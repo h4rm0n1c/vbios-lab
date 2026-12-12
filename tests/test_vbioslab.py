@@ -93,5 +93,89 @@ class SyntheticImage(unittest.TestCase):
         vp = pairwise.vpstate(b[t["0x38"]["ptr"]:t["0x38"]["ptr"] + 45])
         self.assertEqual((vp["row 0"], vp["row 2"]), ((0x0f, 2000), (0x0f, 1000)))   # rows start after the 0x18-byte header
 
+ENVY_TEXT = """Subsystem id: 0x1234:0x5678
+DCB table at 0x5000 version 4.0 unk16 0x01
+DCB 0: type 2 [TMDS] I2C 0 heads 0 1 CONN 0 [0x30] conntag 0 LOCAL OR 0 links 0 1 HDMI
+DCB 1: type 6 [DP] I2C 3 heads 0 1 CONN 1 [0x46] conntag 1 LOCAL OR 1 links 0
+
+I2C table at 0x5100 version 4.0 defaults 2 5
+I2C 0: type 0x05 [PNVIO] loc 0 unk00_4 8
+I2C 3: type 0x06 [AUXCH] loc 0 shared 6
+
+GPIO table at 0x4f00 version 4.1
+GPIO 0: line 0 tag 0x81 [VID_PWM0] OUT DEF 0 param 1 gpio: normal
+GPIO 16: line 16 tag 0x09 [FAN_PWM] IN DEF 0 HW gpio: normal
+GPIO 17: line 17 tag 0x09 [FAN_PWM] IN DEF 0 HW gpio: normal
+
+CONN table at 0x5200 version 4.0
+CONN 0: type 0x30 [DVI_D] tag 0x00
+CONN 1: type 0x46 [DP] tag 0x01
+
+Init script table at 0x4b00: 1 main scripts
+Init script 0 at 0x9000:
+0x00009000: 7a 00 02 00 00 01 00 00 00                     ZM_REG\tR[0x000200] = 0x00000001
+0x00009009: 6e 10 e6 11 00 ff ff ff ff 00 00 00 00        NV_REG\tR[0x11e610] &= 0xffffffff |= 0x00000000
+0x00009016: 7a 00 02 00 00 03 00 00 00                     ZM_REG\tR[0x000200] = 0x00000003
+0x0000901f: 71                                             DONE
+"""
+
+class EnvytoolsAdapter(unittest.TestCase):
+    """The adapter reads nvbios text. The text here is written by hand in that format; no real decode."""
+    def test_board_structure_row(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rom = os.path.join(tmp, "synthetic.rom"); SyntheticImage.put(rom, synth.build())
+            inv = os.path.join(tmp, "inv.json"); self.assertEqual(run("inventory", inv, rom).returncode, 0)
+            with open(inv) as stream:
+                sha = json.load(stream)["records"][0]["sha256"]
+            envy = os.path.join(tmp, "envy"); os.mkdir(envy)
+            with open(os.path.join(envy, sha[:16] + ".txt"), "w") as stream:
+                stream.write(ENVY_TEXT)
+            out = os.path.join(tmp, "board.tsv")
+            done = run("envytools", inv, envy, out); self.assertEqual(done.returncode, 0, done.stderr)
+            with open(out) as stream:
+                head, row = (line.rstrip("\n").split("\t") for line in stream.read().splitlines()[:2])
+            r = dict(zip(head, row))
+            self.assertEqual((r["dcb_version"], r["dcb_outputs"], r["connectors"]), ("4.0", "TMDS+DP", "DVI_D+DP"))
+            self.assertEqual((r["i2c_ports"], r["gpio_tags"]), ("2", "FAN_PWM+VID_PWM0"))      # tags are a set
+            self.assertEqual((r["init_main_scripts"], r["init_reg_targets"]), ("1", "2"))        # 0x000200 twice counts once
+            # An image with no nvbios output is left out of the table, not reported with empty fields.
+            os.remove(os.path.join(envy, sha[:16] + ".txt"))
+            done = run("envytools", inv, envy, out)
+            self.assertNotEqual(done.returncode, 0)
+
+class TableExtent(unittest.TestCase):
+    """Regression: an early version hashed a fixed 32-byte window at each pointer. For a table shorter than
+    32 bytes that window runs into the next table, so two images that differ only in the NEXT table were
+    reported as differing in this one."""
+    def test_a_small_table_is_not_compared_through_its_neighbour(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            a = bytearray(synth.build()); b = bytearray(a)
+            inv_a = inventory.describe(SyntheticImage.put(os.path.join(tmp, "a.rom"), bytes(a)) or os.path.join(tmp, "a.rom"))
+            thermal = inv_a["observed"]["P"]["tables"]["0x10"]["ptr"]; vp = inv_a["observed"]["P"]["tables"]["0x38"]["ptr"]
+            self.assertEqual(vp - thermal, 16)                       # the 16-byte thermal table is followed at once
+            b[vp + 0x18 + 5] ^= 0x01; b[-1] = (-sum(b[:-1])) & 0xff  # change a clock in the NEXT table only
+            SyntheticImage.put(os.path.join(tmp, "b.rom"), bytes(b))
+            inv = os.path.join(tmp, "inv.json"); out = os.path.join(tmp, "pop")
+            self.assertEqual(run("inventory", inv, os.path.join(tmp, "a.rom"), os.path.join(tmp, "b.rom")).returncode, 0)
+            self.assertEqual(run("population", inv, out).returncode, 0)
+            with open(os.path.join(out, "tables.tsv")) as stream:
+                lines = stream.read().splitlines()
+            head = lines[0].split("\t"); rows = [dict(zip(head, l.split("\t"))) for l in lines[1:]]
+            thermal_rows = [r for r in rows if r["p_offset"] == "0x10"]; vp_rows = [r for r in rows if r["p_offset"] == "0x38"]
+            self.assertEqual({r["extent_bytes"] for r in thermal_rows}, {"16"})
+            self.assertEqual(len({r["extent_sha256"] for r in thermal_rows}), 1)     # same thermal table in both
+            self.assertEqual(len({r["extent_sha256"] for r in vp_rows}), 2)          # the difference is where it is
+
+    def test_population_output_is_deterministic(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rom = os.path.join(tmp, "a.rom"); SyntheticImage.put(rom, synth.build())
+            inv = os.path.join(tmp, "inv.json"); self.assertEqual(run("inventory", inv, rom).returncode, 0)
+            outs = []
+            for name in ("one", "two"):
+                out = os.path.join(tmp, name); self.assertEqual(run("population", inv, out).returncode, 0)
+                with open(os.path.join(out, "tables.tsv"), "rb") as t, open(os.path.join(out, "roms.tsv"), "rb") as r:
+                    outs.append((t.read(), r.read()))
+            self.assertEqual(outs[0], outs[1])
+
 if __name__ == "__main__":
     unittest.main()

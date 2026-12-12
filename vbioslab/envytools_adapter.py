@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Board-structure observations taken from envytools nvbios text output (layer: "envytools says").
 
-    python3 -I envy_extract.py inventory.json ENVYTOOLS_OUT_DIR OUT.tsv
+    vbios-lab envytools INVENTORY.json ENVYTOOLS_OUT_DIR OUT.tsv
 One row per image: DCB outputs (type list), connectors, I2C ports, GPIO tags, external devices, init-script
 count and the set of init-script register targets (hash and size). These are envytools' readings of the
 public layout; they are compared between images, not checked against stock.
@@ -30,7 +30,10 @@ for r in R:
                  "i2c_ports": len(i2c), "gpio_tags": "+".join(gpio), "extdev": "+".join(ext),
                  "init_main_scripts": m.group(1) if m else "", "init_reg_targets": len(regs),
                  "init_reg_set_sha256": hashlib.sha256(",".join(regs).encode()).hexdigest()[:16]})
-w = csv.DictWriter(open(out, "w", newline=""), list(rows[0]), delimiter="\t"); w.writeheader(); w.writerows(rows)
+if not rows:
+    sys.exit(f"error: no nvbios output found in {d} for any image of {inv} (expected files named <first 16 hex digits of the SHA-256>.txt)")
+with open(out, "w", newline="") as stream:
+    w = csv.DictWriter(stream, list(rows[0]), delimiter="\t"); w.writeheader(); w.writerows(rows)
 gm = [x for x in rows if x["family_inferred"] == "GM107"]
 for k in ("dcb_outputs", "connectors", "gpio_tags", "extdev", "i2c_ports", "init_reg_set_sha256", "init_reg_targets"):
     c = collections.Counter(x[k] for x in gm)

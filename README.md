@@ -4,7 +4,42 @@ Tools for **comparing** NVIDIA VBIOS images: what structures a set of images has
 It is a research instrument. It does not replace [envytools](https://github.com/envytools/envytools), which
 decodes far more; it uses envytools as one of its sources.
 
-Version 0.1.0rc1. Python 3.10+, standard library only (matplotlib only for the figure).
+Version 0.1.0 (preview). Python 3.10+, standard library only (matplotlib only for the figure).
+
+## What it has found so far
+
+The first study with it (64, later 82, Maxwell images) is nvdriver issue
+[#1376](https://github.com/nvdriver/nvdriver/issues/1376). The figure below is from that study:
+
+![Distinct byte contents of each BIT 'P' table across 56 GM107 images](results/maxwell-2026-12/variants.png)
+
+- All 56 GM107 images share one structure (the same 19 BIT tokens, the same 'P' layout); the contents differ.
+  One table is byte-identical in every image; the most varied one has 23 contents in 14 bytes.
+- Four of eight GM206/GM200 images have a virtual P-state table with a 24-byte header, which nvdriver's
+  decoder refused ([comment on nvdriver #1366](https://github.com/nvdriver/nvdriver/pull/1366#issuecomment-7644937648)).
+- In 82 Maxwell images the rows selected by virtual P-state header bytes 15 and 17 always hold the same clock,
+  so no image in the sample can test which byte feeds which state.
+- Voltage-map mode 2 and the thermal end id 0xfe occur in none of the images.
+- Comparing NVIDIA's public BIT document with real token bytes showed several nvdriver BIT token decoders
+  reading the wrong layout (nvdriver #1369).
+- An early version of the tool itself miscounted variants by hashing a fixed 32-byte window; the extent rule
+  and a regression test come from that mistake.
+
+The field models for the voltage map and the thermal records follow the layout rules published with nvdriver
+[#1374](https://github.com/nvdriver/nvdriver/pull/1374) and [#1375](https://github.com/nvdriver/nvdriver/pull/1375).
+
+## How it is built
+
+```
+vbioslab/inventory.py          file -> record (PCI ROM chain, BIT tokens, 'P' pointers, sized tables)
+vbioslab/corpuslib.py          public table names; the extent rule
+vbioslab/population.py         inventory -> roms.tsv, tables.tsv, variants.png
+vbioslab/pairwise.py           raw and field-level comparison of two images
+vbioslab/envytools_adapter.py  nvbios text -> board-structure table
+vbioslab/synth.py              the synthetic test image (invented values)
+```
+
+There is nothing to install: run it from a checkout.
 
 ## What it does
 

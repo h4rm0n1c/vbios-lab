@@ -167,7 +167,7 @@ def main(argv=None):
                 paths += [os.path.join(root, f) for f in sorted(files)]
         else: paths.append(a)
     recs = [safe_describe(p) for p in sorted(paths) if os.path.getsize(p) <= 64 << 20]
-    json.dump({"schema": SCHEMA, "tool": "vbios-lab 0.1.0rc1", "layers": {
+    json.dump({"schema": SCHEMA, "tool": "vbios-lab 0.1.0", "layers": {
         "observed": "bytes read from the file", "inferred": "names from the PCI id list and the public layout"},
         "records": recs}, open(out, "w"), indent=1)
     print(len(recs), "files;", sum(r["nvidia"] for r in recs), "with an NVIDIA PCI ROM image;",
