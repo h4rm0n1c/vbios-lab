@@ -61,6 +61,27 @@ class SyntheticImage(unittest.TestCase):
         data = json.load(open(out)); self.assertEqual(data["schema"], "vbios-lab/inventory/1")
         self.assertEqual(run().returncode, 2); self.assertEqual(run("nonsense").returncode, 2)
 
+    def test_population_and_pairwise_commands(self):
+        body = bytearray(synth.build()); other = os.path.join(self.tmp.name, "other.rom")
+        body[0x404] ^= 0x01; body[-1] = (-sum(body[:-1])) & 0xff      # one byte of the voltage-map header differs
+        self.put(other, bytes(body))
+        inv = os.path.join(self.tmp.name, "inv.json"); out = os.path.join(self.tmp.name, "pop")
+        self.assertEqual(run("inventory", inv, self.rom, other).returncode, 0)
+        done = run("population", inv, out); self.assertEqual(done.returncode, 0, done.stderr)
+        rows = open(os.path.join(out, "tables.tsv")).read().splitlines()
+        self.assertEqual(len(rows), 1 + 2 * 5)
+        head = rows[0].split("\t"); vm = [dict(zip(head, r.split("\t"))) for r in rows[1:] if "\t0x20\t" in r]
+        self.assertEqual({r["sized_bytes"] for r in vm}, {"167"})          # known extent
+        self.assertEqual({r["extent_bytes"] for r in vm}, {"167"})         # upper bound: here the next table follows at once
+        self.assertEqual(len({r["sized_sha256"] for r in vm}), 2)
+        pts = [dict(zip(head, r.split("\t"))) for r in rows[1:] if "\t0x44\t" in r]
+        self.assertEqual({r["sized_bytes"] for r in pts}, {""})            # no size rule: upper bound only
+        recs = json.load(open(inv))["records"]
+        done = run("pairwise", inv, recs[0]["sha256"][:12], recs[1]["sha256"][:12]); self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("P+0x20 VOLT MAPPING: 1 of 167 bytes differ", done.stdout)
+        self.assertIn("P+0x10 THERMAL: identical", done.stdout)
+        self.assertIn("fields: 1 of 5 differ", done.stdout)
+
     def test_field_models(self):
         b = synth.build(); r = inventory.describe(self.rom); t = r["observed"]["P"]["tables"]
         vm = pairwise.vmap(b[t["0x20"]["ptr"]:t["0x20"]["ptr"] + 167])

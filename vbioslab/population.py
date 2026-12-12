@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 """Population tables and one figure from an inventory JSON (see vbios_inventory.py).
 
-    python3 -I population.py inventory-maxwell.json OUTDIR
+    vbios-lab population INVENTORY.json OUTDIR
 Writes roms.tsv (one row per image), tables.tsv (one row per image and BIT 'P' pointer, with a hash of
 the bytes from the pointer to the next referenced structure) and variants.png.
 """
 import collections, csv, hashlib, json, os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from corpuslib import NAMES, window, _records
 inv, out = sys.argv[1], sys.argv[2]; os.makedirs(out, exist_ok=True)
 R = [r for r in _records(inv) if r["nvidia"]]
-import os, sys
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # -I drops the script directory
-from corpuslib import NAMES, window, _records
 with open(f"{out}/roms.tsv", "w", newline="") as f:
     w = csv.writer(f, delimiter="\t")
     w.writerow(["sha256", "file", "family_inferred", "device", "subsystem", "version", "size", "prefix_bytes", "chain", "chain_complete", "first_image_sha256"])
