@@ -1,0 +1,16 @@
+# No firmware image, dump or decoder output may enter this repository.
+*.rom
+*.ROM
+*.bin
+*.BIN
+*.cap
+*.zip
+*.rar
+*.7z
+*.exe
+*.dump/
+envytools-out/
+inventory*.json
+corpus*/
+private/
+__pycache__/
