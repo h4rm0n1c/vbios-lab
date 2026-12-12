@@ -4,7 +4,7 @@ Tools for **comparing** NVIDIA VBIOS images: what structures a set of images has
 It is a research instrument. It does not replace [envytools](https://github.com/envytools/envytools), which
 decodes far more; it uses envytools as one of its sources.
 
-Version 0.1.0 (preview). Python 3.10+, standard library only (matplotlib only for the figure).
+Version 0.1.0 (preview). Python 3 standard library only, plus matplotlib for the figure. Tested with Python 3.13 and matplotlib 3.10.
 
 ## What it has found so far
 
