@@ -94,7 +94,10 @@ extensions. The tests use one synthetic image whose values are all invented (`vb
 
 - Tested on Maxwell images (GM107, GM108, GM200, GM204, GM206). The chain and BIT reading also works on the
   G70 to Kepler images we tried; the 'P' table names and size rules are for BIT 'P' version 2 as Maxwell uses it.
-- Chip names are inferred from PCI device ids.
+- Chip names are inferred from PCI device ids. The structural decode (PCI ROM chain, BIT tokens, 'P' tables)
+  does not use the BIOS version string or the BIT 'i' version bytes. Community-edited images whose version
+  bytes stop envytools from recognising the chipset still decode here; a test covers an edited version, a
+  1536-byte prefix and an x86 image followed by three EFI images.
 - DCB, GPIO, I2C and init scripts are read through envytools, not natively.
 - Truncated and malformed files become records (incomplete chain, no tables, or an `error` field); they are
   not dropped.

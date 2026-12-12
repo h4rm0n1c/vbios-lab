@@ -43,6 +43,40 @@ class SyntheticImage(unittest.TestCase):
         self.assertFalse(r["chain_complete"]); self.assertFalse(r["chain"][0]["complete"])
         self.assertIsNone(r["images"][0]["checksum_zero"])
 
+    @staticmethod
+    def efi_image(last):
+        """A minimal 512-byte EFI image (code type 3), invented bytes, checksum zero."""
+        import struct
+        img = bytearray(512); img[0:2] = b"\x55\xaa"; img[2] = 1
+        struct.pack_into("<H", img, 0x18, 0x1c)
+        img[0x1c:0x34] = b"PCIR" + struct.pack("<HHHHB3sHHBBH", 0x10de, 0x1380, 0, 0x18, 0, b"\x00\x00\x03", 1, 1, 3,
+                                                0x80 if last else 0, 0)
+        img[-1] = (-sum(img[:-1])) & 0xff
+        return bytes(img)
+
+    def test_structure_does_not_depend_on_version_identifiers(self):
+        """Community-edited images can carry arbitrary version bytes (one reported pair: de.ad.00.be.ef
+        and 41.6b.32.37.01), which stop envytools from recognising the chipset. The structural decode
+        here keys on the PCI ROM chain, the BIT header and the device id, never on those bytes."""
+        plain = inventory.describe(self.rom)
+        body = bytearray(synth.build())
+        body[0xd0:0xde] = b"de.ad.00.be.ef"                   # edited version string (not upper-case hex)
+        body[0x1c0:0x1c5] = bytes([0xef, 0xbe, 0x00, 0xad, 0xde])   # edited BIT 'i' version bytes
+        body[0x8a] = 0x00                                      # first image no longer the last: EFI images follow
+        body[-1] = 0; body[-1] = (-sum(body)) & 0xff
+        rom = b"\x00" * 1536 + bytes(body) + self.efi_image(False) + self.efi_image(False) + self.efi_image(True)
+        p = os.path.join(self.tmp.name, "edited.rom"); self.put(p, rom)
+        r = inventory.describe(p)
+        self.assertEqual((r["device"], r["prefix_bytes"], r["inferred"]["family"]), ("10de:1380", 1536, "GM107"))
+        self.assertEqual([c["type"] for c in r["chain"]], [0, 3, 3, 3])
+        self.assertEqual([c["last"] for c in r["chain"]], [False, False, False, True])
+        self.assertTrue(r["chain_complete"])
+        self.assertEqual(r["observed"]["bit_i_version"], "AD.00.BE.EF")
+        self.assertNotIn("version_string", r["observed"])     # only upper-case hex is taken as a version string
+        for off, table in plain["observed"]["P"]["tables"].items():
+            edited = r["observed"]["P"]["tables"][off]
+            self.assertEqual((edited["head"], edited.get("sha256")), (table["head"], table.get("sha256")), off)
+
     def test_inputs_that_are_not_roms(self):
         for name, data in (("empty.rom", b""), ("noise.rom", bytes(range(256)) * 8), ("sig-only.rom", b"\x55\xaa" + b"\x00" * 100),
                            ("bad-pointer.rom", b"\x55\xaa" + b"\x00" * 0x16 + b"\xf0\xff" + b"\x00" * 64)):
