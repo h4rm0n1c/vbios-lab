@@ -9,12 +9,13 @@
 
 Nothing here evaluates an equation, reads a sensor or computes an operating point. Every rule is version-checked
 and bounded by the header and the file; fields without an established meaning stay raw as [offset, width, value].
-Evidence keys: evidence.py (clkprog10, clkprog-530, clkdom-stock, clkdom-names, vfe3x, vfe-530, vpstate10-slots,
-vpstate10-public, vpstate20-slots, vpstate-ratedtdp, pstate50-pcie).
+Evidence keys: evidence.py (clkprog10, clkprog-530, clkdom-stock, clkdom-names, vfe3x, vfe-530, vfe-names,
+vpstate10-slots, vpstate10-public, vpstate20-slots, vpstate-ratedtdp, pstate50-pcie).
 """
 import math, struct
 from container import u8, u16, u32
 from evidence import section, unsupported
+from kepler import vp10_header, vp10_bytes_read
 
 def f32(x):
     """IEEE-754 single of a raw dword (inference view, evidence vfe-f32); None when not finite."""
@@ -121,7 +122,7 @@ def clock_programming(b, a):
         hdr.update(secondary_vf_entry_size=xs, secondary_vf_entry_count=xn)
     vf_stride = vs + xn_eff * xs
     stride = bs + sn * ss + vn * vf_stride
-    rows, status = [], "decoded"
+    rows, status, bad = [], "decoded", []
     for i in range(n):
         e = a + hs + i * stride
         if not _end(b, e, stride):
@@ -133,6 +134,9 @@ def clock_programming(b, a):
             row["unknown"] = [[k, 1, b[e + k]] for k in range(1, bs)]
             rows.append(row); continue
         row.update(source=PROG_SOURCE.get(src, src), max_mhz=u16(b, e + 1))
+        if src > 2:
+            row["source_flag"] = "source %d: stock rejects the table (0x40)" % src
+            bad.append((i, "entry %d source %d" % (i, src)))
         if src == 0:
             row["pll_step_mhz"] = b[e + 4]
             unk = [[3, 1, b[e + 3]]] + unk
@@ -169,6 +173,7 @@ def clock_programming(b, a):
             row["vf"] = vf
         elif t != 2:
             row["flag"] = "type %d: stock rejects the table" % t
+            bad.append((i, "entry %d type %d" % (i, t)))
         row["unknown"] = unk
         rows.append(row)
     out = section(status, ["clkprog10", "clkprog-530"], version=v, header=hdr, entries=rows)
@@ -190,6 +195,13 @@ def clock_programming(b, a):
         notes.append("type 0xf entries: skipped by _nv013019rm, rejected by _nv013018rm")
     if notes:
         out["stock_notes"] = notes
+    # _nv013019rm with V/F count > 1 returns at the first master entry: later entries are read by _nv013018rm only
+    first = next((r["index"] for r in rows if r["type"] in ("MASTER_RATIO", "MASTER_TABLE")), None)
+    bad = [w for i, w in bad if vn <= 1 or first is None or i <= first]
+    if bad:
+        out["status"] = "refused"
+        out["reason"] = ("%s: _nv013018rm and _nv013019rm reject types other than 0, 1, 2 (0xf: skipped by 019) and "
+                         "sources other than 0, 1, 2 (0x40)" % ", ".join(bad[:4] + (["..."] if len(bad) > 4 else [])))
     return out
 
 def relationships(cd, cp):
@@ -197,7 +209,7 @@ def relationships(cd, cp):
     programs. Positional: indices are Clocks table slots. Returns None without both tables decoded."""
     if not cd or "entries" not in cd or not cp or cp.get("status") not in ("decoded", "truncated"):
         return None
-    ents, progs = cd["entries"], cp["entries"]
+    ents, progs = cd["entries"], cp.get("entries") or []
     ident = [d.get("identity") for d in cd.get("stock", {}).get("entries", [])]
     name = lambda i: (ident[i] or {}).get("name") if i is not None and i < len(ident) else None
     out, used = [], {}
@@ -234,7 +246,8 @@ def relationships(cd, cp):
 # ---------------------------------------------------------------- VFE table ('P'+0x20 0x3X), stock _nv013056rm
 
 VAR_NAMES = {0: "disabled", 1: "frequency", 2: "voltage", 3: "temperature", 4: "fuse", 5: "product", 6: "sum"}
-EQU_NAMES = {0: "disabled", 1: "quadratic", 2: "min/max", 3: "compare"}
+# equation type 0: "skipped" is our label (evidence vfe-names, inference); stock skips types 0, 4 and 5
+EQU_NAMES = {0: "skipped", 1: "quadratic", 2: "min/max", 3: "compare"}
 
 def _var_size(s):
     return 17 if s == 0x11 else 25 if 0x19 <= s <= 0x1c else 29 if s >= 0x1d else None
@@ -300,7 +313,7 @@ def _equation(b, e, size, read, wide):
     elif t == 7:
         x.update(value_index=d0 & 0xffff, value_count=d0 >> 16 & 0xf,
                  coefficient_count={1: 3, 2: 6, 3: 10}.get(d0 >> 16 & 0xf))
-    if t in (4, 5):
+    if t in (0, 4, 5):
         x["stock"] = "type %d: entry skipped by stock (not instantiated)" % t
     x["unknown"] = [[0x17, 1, flags & 0xe0]] + [[k, 1, b[e + k]] for k in range(read, size)] if read >= 24 else \
         [[k, 1, b[e + k]] for k in range(read, size)]
@@ -348,20 +361,21 @@ def vfe(b, a):
         if x["type"] == 7 and b[a + hs + i * vs + 9] > 2:
             flags.append("variable %d (type 7) mode %d: stock rejects the table" % (i, b[a + hs + i * vs + 9]))
         var.append(x)
-    equ = []
+    equ, notes = [], []
     for i in range(qn):
         x = _equation(b, qa + i * qs, qs, rq, wide)
         if x["type"] > 7:
             flags.append("equation %d type %d: stock rejects the table" % (i, x["type"]))
-        if x["type"] not in (0, 4, 5) and x["output_type"] in (5, 15):
+        if x["output_type"] in (5, 15):            # checked for every entry, before the type dispatch
             flags.append("equation %d output type %d: stock rejects the table" % (i, x["output_type"]))
         if x["type"] == 3 and x["function"] > 2:
             flags.append("equation %d compare function %d: stock rejects the table" % (i, x["function"]))
         if x["type"] == 7 and x["coefficient_count"] is None:
-            flags.append("equation %d (type 7) value count %d: stock rejects the table" % (i, x["value_count"]))
+            notes.append("equation %d (type 7) value count %d: not 1..3; stock does not reject it (the coefficients it "
+                         "copies are not derived)" % (i, x["value_count"]))
         equ.append(x)
     hist = lambda xs, names: {names.get(t, "type %d" % t): xs.count(t) for t in sorted(set(xs))}
-    out = section("decoded", ["vfe3x", "vfe-530", "vfe-f32"], version=v, header=hdr, variables=var, equation_entries=equ,
+    out = section("decoded", ["vfe3x", "vfe-530", "vfe-f32"] + (["vfe-names"] if 0 in [x["type"] for x in equ] else []), version=v, header=hdr, variables=var, equation_entries=equ,
                   variable_types=[x["type"] for x in var], variable_type_counts=hist([x["type"] for x in var], VAR_NAMES),
                   equation_type_counts=hist([x["type"] for x in equ], EQU_NAMES),
                   equations=[{"type": x["type"], "variable": x["variable"], "next": x["next"], "output_type": x["output_type"]}
@@ -381,6 +395,8 @@ def vfe(b, a):
                     flags.append("value %d type %d: stock rejects the table" % (i, t))
                 vals.append({"type": t, "value": None if t == 0 else d if t == 1 else d & 0xff if t == 2 else d & 0xffff})
             out["values"] = vals
+    if notes:
+        out["stock_notes"] = notes
     if flags:
         out["status"], out["reason"] = "refused", "; ".join(flags[:4]) + ("; ..." if len(flags) > 4 else "")
     if any(t > 6 for t in out["variable_types"]) or any(x["type"] > 5 for x in equ):
@@ -407,24 +423,26 @@ SLOTS20 = ((6, 0x11, 0), (7, 0x12, 0), (8, 0x10, 0), (9, 0x0e, 0), (10, 0x0f, 0)
            (20, 0x18, 0x14), (21, 0x19, 0x16), (22, 0x1a, 0x16))
 
 def vpstate10_detail(b, a, vp):
-    """Adds the stock header selectors and the public layout of vP-state 1.0 (in place)."""
+    """Adds the stock header selectors and the public layout of vP-state 1.0 (in place). Stock reads 16, 18, 20..24
+    header bytes by the header size and fills the others (R580 _nv000272rm and R470 _nv000226rm alike): every one of
+    the 18 slots gets a value."""
     if vp.get("version") != 0x10 or vp.get("status") not in ("decoded", "truncated") or not _end(b, a, 6):
         return vp
     hs, bs, ss, sc, n = b[a + 1:a + 6]
-    if not _end(b, a, hs):
+    if hs < 0x10 or not _end(b, a, hs):
         return vp
+    hb = vp10_header(b, a, hs)
+    nread = vp10_bytes_read(hs)
     sel = []
     for k, s in sorted(SLOTS10.items()):
-        src = k
-        if hs < 0x12 and s == 0x10:
-            src = 6
-        elif hs < 0x12 and s == 0x12:
-            src = 15
-        if src >= hs or not _end(b, a, src + 1):
-            continue
-        sel.append({"byte": src, "slot": s, "vpstate_key": SLOT_KEY.get(s), "envytools_name": SLOT_NAME.get(s),
-                    "value": b[a + src]})
-    det = {"selectors": sel, "rated_tdp_selector": b[a + 17] if hs > 17 else None,
+        x = {"byte": k, "slot": s, "vpstate_key": SLOT_KEY.get(s), "envytools_name": SLOT_NAME.get(s), "value": hb[k]}
+        if hs <= 0x11 and k in (16, 17):
+            x["byte"] = 15 if k == 16 else 6                 # stock copies byte 15 / 6 into the absent bytes 16 / 17
+            x["header_byte"] = k
+        elif k >= nread:
+            x["stock_default"] = True                        # byte not read: stock holds 0xff (byte 20: 0)
+        sel.append(x)
+    det = {"selectors": sel, "rated_tdp_selector": hb[17], "header_bytes_read": nread,
            "evidence": ["vpstate10-slots", "vpstate10-public", "vpstate-slot-names"]}
     rows = []
     stride = bs + ss * sc

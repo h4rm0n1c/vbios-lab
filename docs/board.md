@@ -45,7 +45,7 @@ returns each, with the expansion adjustment (`bit-P-board`).
 
 | Table | Stock parser | Decoded |
 |---|---|---|
-| Thermal Device 0x1X | `_nv000264rm` -> `_nv013051rm` | header > 3; entry <= 3 bytes: `"3b"` (stride 3), else `"3b2d1w1d"` (17 bytes; 4..16 refused). Byte 0 class -> stock type by the byte table at 0x05d693a0 (01..05 -> 1..5, 20, 21 -> 6, 7, 40..46 -> 8..0xe, 60 -> 0xf, 70..73 -> 0x10..0x13, others: entry skipped). Byte 1: I2C device index for stock types 9, 0xb..0xe; stored for 2, 0x10, 0x12; flags (bits 0..2) for type 1 with 17-byte entries. Byte 2 is not used. Stock types 6, 7, 8, 0xa, 0xf fail the whole parse (status refused). |
+| Thermal Device 0x1X | `_nv000264rm` -> `_nv013051rm` | header > 3; entry <= 3 bytes: `"3b"` (stride 3), else `"3b2d1w1d"` (17 bytes read at each entry; with an entry of 4..16 bytes the read runs into the next entry, as stock does, and the section has a `note`). Byte 0 class -> stock type by the byte table at 0x05d693a0 (01..05 -> 1..5, 20, 21 -> 6, 7, 40..46 -> 8..0xe, 60 -> 0xf, 70..73 -> 0x10..0x13, others: entry skipped). Byte 1: I2C device index for stock types 9, 0xb..0xe; stored for 2, 0x10, 0x12; flags (bits 0..2) for type 1 with 17-byte entries. Byte 2 is not used. Stock types 6, 7, 8, 0xa, 0xf fail the whole parse (status refused). |
 | Thermal Device 0x2X | `_nv013052rm` | header >= 10 (`"6b2w"`: byte 4, byte 5 flags bits 0..2, words 6, 8); entry >= 12 (`"2b1w2d"`): class 1, 2, 3, 4, 7 -> stock types 0x14..0x17, 0x1a. Positional only. |
 | Thermal Channel 0x1X | `_nv000263rm` | header >= 4; header < 9: stock reads no channel (refused); header bytes 4..8 raw; entries `"5b"`: class 1 only (others skipped), byte 1 thermal device index (cross-checked: `device_class`), byte 2 provider index, byte 3 low nibble (<= 4) / bit 4 / bits 5..6 / bit 7 (must be 0), byte 4. |
 | Thermal Channel 0x2X | `_nv000263rm` | header >= 9 (`"5b2w"`), entry >= 14 (`"2b3d"`), types 1..4; flag bit 0 = dword 6 used, bit 1 = dword 10 as two s16. |
@@ -60,7 +60,7 @@ header of the other tables. Stock does not use byte 2 of a device entry.
 ## 3. Voltage Policy (`voltage_policy`, P+0x70, module `pwrtables.py`)
 
 Stock `_nv000276rm`. 0x1X: header >= 4; header byte 4 is read but not used (the parser stores 0 before the
-re-read); entry >= 9: `"1b2d"`, 0x11..0x12 `"1b4d"`, >= 0x13 `"1b4d1w"`. Type = byte 0, 1..5 used, others
+re-read); 0x2X reads 4 header bytes, so byte 4 is not read; entry >= 9: `"1b2d"`, 0x11..0x12 `"1b4d"`, >= 0x13 `"1b4d1w"`. Type = byte 0, 1..5 used, others
 skipped. Type 1: byte 0 of +1. Type 4: byte 0 of +1, low 16 bits of +5, dwords +9, +13. Types 2 and 3: bytes 0, 1
 of +1 as a pair; bytes 2, 3 of +1 as two indices (0xff -> 0xffff), or with entries >= 0x13 extended by the bytes
 of the word at +17 (no 0xff rule); type 2 adds the low 16 bits of +5. Type 3 becomes type 2 when the registry key
@@ -73,7 +73,9 @@ Stock `_nv000257rm` -> `_nv013044rm` (0x1X) / `_nv013045rm` (0x2X). Header byte 
 byte 5 = relationship count; the relationship entries follow the channel entries. Channel entry >= 0x12
 (`"2b4d"`; 0x2X: `"2b5d"` from 0x16, `"2b6d"` from 0x1a); <= 32 channels and relationships; relationship size >= 6
 (`"2b1d"`; 0x2X: `"2b6d1b"` from 0x1b, `"2b11d"` from 0x2e). Channel: type = byte 0 & 0xf (0 skipped), 0x2X
-selector bits 4..5 (0 or 1), byte 1 (0x2X: 0x00..0x37 or 0xa4..0xff), dwords at 2, 6, 10, 14 (18, 22). Types 1 and
+selector bits 4..5 (0 or 1; checked for types 1, 2, 3, 5 only), byte 1 (0x2X: 0x00..0x37 or 0xa4..0xff; type 0 is
+not checked), dwords at 2, 6, 10, 14 (18, 22; a 0x2X entry below 0x16 bytes does not read them and stock uses 0:
+`short_entry`). Types 1 and
 5: sensor index = byte 0 and provider index = byte 1 of d14. Type 4 (0x2X): two indices through `_nv000178rm`
 (x < 0x10 -> 0xf - x, 0x10, 0xff -> 0x81, else 0xff) from d14 / d18, d22 bit 0. Type 6: byte 0 and bits 8..11 of
 d2. Type 7 reads a third table (header byte 14 = entry size >= 9, byte 15 = count) after the relationships
@@ -122,6 +124,10 @@ JUMP_DIRECT (0x5c) or JUMP (0x6a), is framed opcode by opcode.
 - A script ends at INIT_DONE (0x71) or where the interpreter returns (0x6c, 0x66..0x68). Any other opcode
   without an established length stops the walk; the script and the section are then `partial` and
   `stop_opcodes` names the opcode. Jumps do not end the linear walk (envytools does the same).
+- **Bounds** (vbios-lab limits, not stock rules): each distinct script start is walked once (a start shared by
+  several main scripts or calls is reused); at most 256 main and 256 called scripts, 20000 opcodes per script and
+  200000 opcodes per image. A script cut by a limit is partial; when the image budget is used up the section has
+  `opcode_budget`.
 - `stock_interpreter_rejects` lists framed opcodes for which `_nv013060rm` returns an error (0xffff, or 0x56 for
   0x34, 0x4a, 0x4b, 0x79). On Pascal and later the scripts run in the PMU devinit firmware, not in this
   interpreter (inference from the opcodes the interpreter rejects, which Pascal and Volta scripts use).
@@ -164,5 +170,6 @@ opcode sequence of every script it prints) the fields agree except in these clas
 - DCB 4.3: header from stock; sub-tables behind its 32-bit pointers use the 4.x layouts unchecked.
 - Init scripts: framing only. The boot-script segment ('I' +0x18), macros, condition tables and the
   performance settings script ('P'+0x1c) are not walked. 0xb2 (Volta) and 0xb6 (Turing) stop the walk.
-- Kepler: every rule above is R580's; each Kepler section carries `r470_note`. R580 rejects the Kepler leakage
+- Kepler: every rule above is R580's; each Kepler section carries `r470_note` (not `board_xref`, which is an
+  inference cross-reference). R580 rejects the Kepler leakage
   type 4 entries (GK106 / GK107), so those tables are refused.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build synthetic VBIOS-shaped images for tests. Every value is invented; no byte comes from a real ROM.
 
-    vbios-lab synth OUT.rom [--full] [--nvgi] [--ccb41] [--pp30] [--pascal] [--power] [--kepler]
+    vbios-lab synth OUT.rom [--full] [--nvgi] [--ccb41] [--pp30] [--pascal] [--power] [--kepler] [--board]
 
 Default: one legacy PCI ROM image of 0x2000 bytes (PCIR + NPDE, checksum zero) with a checksum-valid BIT
 header and tokens 'i', 'P' (version 2, 104 bytes), 'B', 'C', 'M', 'U'. Behind 'P': P-state 4.0, voltage map
@@ -16,6 +16,8 @@ table shapes of kepler_tables()).
 --pascal makes a Pascal-shaped image (device 10de:1c82, subsystem in a 0x14-byte NPDE, "PMID" at +0x54) with a
 'C' version 2 Clocks table, P-state 5.0, vP-state 2.0, Factory OC, VFE 0x30, Voltage Device / Rail 1.0, Power
 Sensors naming an INA3221 through the DCB I2C devices table, and Power Policy 3.x.
+--board (with --pascal) adds the 0.5.0 board tables: Thermal Device / Channel / Adjustment / Policy / Monitor, Voltage
+Policy, Power Topology, Power Leakage, a DCB GPIO table with hotplug pins and a BIT 'I' token with one init script.
 """
 import struct, sys
 
@@ -130,7 +132,23 @@ def kepler_tables():
     t[0x44] = bytes([0x10, 0x0d, 40, 0, 0, 1, 2, 3, 4, 2, 5, 6, 7])
     return t
 
-def build(full=False, nvgi=False, ccb41=False, pp30=False, pascal=False, power=False, kepler=False):
+BOARD, ITOK, GPIO = 0x1400, 0x1c00, 0x1c80
+
+def board_tables():
+    """0.5.0 board tables (invented values), by 'P' offset: thermal device / channel / adjustment / policy / monitor,
+    voltage policy, power topology, power leakage."""
+    pol = bytearray([0x10, 11, 0x18, 1]) + bytes(7) + bytearray([1, 0]) + bytes(22)
+    struct.pack_into("<I", pol, 11 + 8, 1 << 28)                          # entry dword 8: policy type 1
+    topo = bytearray([0x10, 6, 0x12, 1, 6, 1]) + bytes([0x01, 0]) + bytes(12) + struct.pack("<I", 0x0102)
+    topo += bytes([0x01, 0]) + struct.pack("<I", 5)
+    return {0x14: bytes([0x10, 4, 3, 2, 0x01, 0, 0, 0x45, 2, 0]),
+            0x48: bytes([0x10, 9, 5, 1, 0, 0, 0, 0, 0, 0x01, 0, 0, 0x02, 0]),
+            0x4c: bytes([0x10, 4, 5, 1, 0, 1, 0, 2, 0]),
+            0x50: bytes(pol), 0x94: bytes([0x10, 4, 2, 2, 1, 5, 0x0c, 0]),
+            0x70: bytes([0x10, 5, 9, 1, 0, 1]) + bytes(8),
+            0x3c: bytes(topo), 0x40: bytes([0x10, 5, 0x15, 1, 0, 6]) + bytes(4) + struct.pack("<I", 77) + bytes(12)}
+
+def build(full=False, nvgi=False, ccb41=False, pp30=False, pascal=False, power=False, kepler=False, board=False):
     if pascal:     # a Pascal-shaped image: device 10de:1c82, NPDE of 0x14 bytes holding the subsystem, "PMID" at +0x54
         rom = pci_image(IMG0, 0, last=not full, device=0x1c82, npde_sub=PASCAL_SUB)
         rom[0x54:0x58] = b"PMID"
@@ -142,6 +160,8 @@ def build(full=False, nvgi=False, ccb41=False, pp30=False, pascal=False, power=F
     pat = P_PASCAL if pascal else P
     toks = [("i", 2, 0x34, I), ("P", 2, 0x9c if pascal else 100 if kepler else 104, pat), ("B", 2, 33, B_),
             ("C", 2, 24, C_) if pascal else ("C", 1, 16, C_), ("M", 2, 17, M_), ("U", 1, 5, U_)]
+    if board:
+        toks.append(("I", 1, 0x1c, ITOK))
     rom[BIT:BIT + 12] = b"\xff\xb8BIT\x00" + bytes([0x00, 0x01, 12, 6, len(toks), 0])
     for k, (tid, ver, size, ptr) in enumerate(toks):
         rom[BIT + 12 + 6 * k:BIT + 18 + 6 * k] = bytes([ord(tid), ver]) + struct.pack("<HH", size, ptr)
@@ -187,6 +207,11 @@ def build(full=False, nvgi=False, ccb41=False, pp30=False, pascal=False, power=F
         tables[0x44] = bytes([0x10, 0x0e, 50, 0, 0, 1, 2, 3, 4, 2, 5, 6, 7, 52])
         rom[CLOCKS:CLOCKS + len(clocks)] = clocks
         order, at = (0x20, 0x00, 0x38, 0x98, 0x6c, 0x68, 0x28, 0x2c, 0x44), 0xa00
+        if board:
+            bt = board_tables(); tables.update(bt)
+            o = BOARD
+            for off, t in bt.items():
+                rom[o:o + len(t)] = t; struct.pack_into("<I", rom, pat + off, o); o += len(t)
     else:
         order, at = (0x20, 0x00, 0x10, 0x38, 0x44, 0x2c), 0x400            # not in pointer order
         if power or kepler:
@@ -200,6 +225,15 @@ def build(full=False, nvgi=False, ccb41=False, pp30=False, pascal=False, power=F
     # DCB 4.0: header 27 bytes, three entries (TMDS, DP, end), CCB, connector table
     hdr = bytearray(27); hdr[0:4] = bytes([0x40, 27, 3, 8])
     struct.pack_into("<HIH", hdr, 4, CCB, 0x4edcbdcb, 0); struct.pack_into("<H", hdr, 20, CONN)
+    if board:      # DCB 4.x header +0x0a: GPIO table 4.1, hotplug A on pin 3, hotplug C on pin 9
+        struct.pack_into("<H", hdr, 10, GPIO)
+        g = bytes([0x41, 6, 2, 5, 0, 0])
+        for pin, func in ((3, 0x07), (9, 0x51)):
+            g += struct.pack("<IB", pin | func << 8 | 5 << 24, 0xff)
+        rom[GPIO:GPIO + len(g)] = g
+        struct.pack_into("<H", rom, ITOK, ITOK + 0x20)                     # 'I' +0: script table
+        struct.pack_into("<HH", rom, ITOK + 0x20, ITOK + 0x40, 0)
+        rom[ITOK + 0x40:ITOK + 0x4e] = bytes([0x74, 1, 0, 0x7a]) + bytes(8) + bytes([0x71, 0])
     rom[DCB:DCB + 27] = hdr
     for k, path in enumerate((0x01000302, 0x02011316, 0x0000000e)):
         struct.pack_into("<II", rom, DCB + 27 + 8 * k, path, 0x10 if path & 0xf == 6 else 0)
@@ -257,4 +291,5 @@ if __name__ == "__main__":
         print(__doc__); sys.exit(2)
     with open(out[0], "wb") as stream:
         stream.write(build(full="--full" in args, nvgi="--nvgi" in args, ccb41="--ccb41" in args, pp30="--pp30" in args,
-                           pascal="--pascal" in args, power="--power" in args, kepler="--kepler" in args))
+                           pascal="--pascal" in args, power="--power" in args, kepler="--kepler" in args,
+                           board="--board" in args))

@@ -128,7 +128,7 @@ def voltage_device(b, a):
             p5 = u32(b, e + 24); row["gpio_function"] = p5 & 0xff; row["hi_offset"] = p5 >> 8
         rows.append(row)
     return section("decoded", ["vdev10"], version=v, header={"header_size": hs, "entry_size": es, "entry_count": n,
-                   "unknown": [[k, 1, b[a + k]] for k in range(4, hs)]}, entries=rows)
+                   "unknown": [[k, 1, b[a + k]] for k in range(4, hs) if _end(b, a, k + 1)]}, entries=rows)
 
 def voltage_rail(b, a):
     h = _hdr(b, a, "vrail", (0x10, 0x20), lambda v: 7 if v & 0xf0 == 0x10 else 17)
@@ -209,7 +209,7 @@ def vmap10(b, a):
         rows.append({"min": u32(b, e) & 0x1fffff, "max": u32(b, e + 4) & 0x1fffff,
                      "coefficients": [u32(b, e + 8 + 4 * k) for k in range(3)]})
     return section(status, ["vmap10"], version=v, header={"header_size": hs, "entry_size": es, "entry_count": n,
-                   "unknown": [[k, 1, b[a + k]] for k in range(4, hs)]}, entries=rows)
+                   "unknown": [[k, 1, b[a + k]] for k in range(4, hs) if _end(b, a, k + 1)]}, entries=rows)
 
 # ---------------------------------------------------------------- Power Sensors ('P'+0x28) and INA3221, pending #1419
 
@@ -255,6 +255,8 @@ def power_sensors(b, a, base=None):
     hs, es, n = b[a + 1:a + 4]
     if hs < 4 or es < 13 or not 1 <= n <= 32:
         return section("refused", ["psens"], version=v, reason="header %d, entry %d, count %d (#1419: >= 4, >= 13, 1..32)" % (hs, es, n))
+    if not _end(b, a, hs):
+        return section("truncated", ["psens"], version=v)
     rows, status = [], "decoded"
     for i in range(n):
         e = a + hs + i * es

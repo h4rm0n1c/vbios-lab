@@ -109,7 +109,8 @@ R470[("memory", None)] = "r470-memory"
 
 def kepler(out):
     for name, s in out.items():
-        if name in ("bit", "display", "inforom") or not isinstance(s, dict) or s.get("status") in ("absent", None):
+        # board_xref is an inference cross-reference (no reader to compare), not a table rule
+        if name in ("bit", "display", "inforom", "board_xref") or not isinstance(s, dict) or s.get("status") in ("absent", None):
             continue
         key = R470.get((name, s.get("version"))) or R470.get((name, None))
         if key and key not in s["evidence"]:

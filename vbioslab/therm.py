@@ -94,11 +94,11 @@ def thermal_device(b, a):
         r["unknown"] = [[2, 1, f[2]]] + r["unknown"]
         return r
     ents, status = rows(b, a, hs, 3 if short else es, n, "therm-device", fmt, one)
-    if not short and es < 17:
-        status, reason = "refused", "entry size %d: stock reads 17 bytes per entry (format 3b2d1w1d)" % es
-        return section(status, ["therm-device"], version=v, header=hdr, reason=reason)
     out = section(status, ["therm-device"] + (["therm-device-envy"] if any(e["class"] == 1 for e in ents) else []),
                   version=v, header=hdr, entries=ents, entry_layout="3 bytes" if short else "17 bytes (3b2d1w1d)")
+    if not short and es < 17:
+        out["note"] = ("entry size %d < 17: stock reads 17 bytes (3b2d1w1d) at each entry, into the next entry; the "
+                       "fields past the entry size are reported as stock reads them" % es)
     if bad:
         out.update(status="refused", reason="entries %s have a class whose stock type fails the parse (0x40)" % bad)
     return out

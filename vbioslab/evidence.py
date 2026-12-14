@@ -2,8 +2,16 @@
 
 Layers: "observed" (bytes of the file), "public layout" (NVIDIA documents, envytools, Nouveau),
 "stock-derived" (a layout rule derived from a driver binary in nvdriver work; cited, not included),
-"inference" (our conclusion). For stock-derived rules, "merged" means the rule is in nvdriver master,
-"pending" that it is in an open pull request and not merged.
+"inference" (our conclusion).
+
+Status words (the second field of each entry):
+  merged      a stock-derived rule that is in nvdriver master;
+  pending     a stock-derived rule in an open nvdriver pull request, not merged;
+  n/a         no nvdriver status applies (public layout, observation or inference);
+  read        a stock function read (Ghidra, read-only) for this vbios-lab release; no nvdriver record of it;
+  reader      an R470 reader read statically for this release (layer "stock-derived (R470)");
+  comparison  an R470 reader compared with the R580 reader the decoder follows (same formats and constants);
+  contested   sources disagree; the text lists them.
 """
 NV = "https://github.com/nvdriver/nvdriver"
 CITES = {
@@ -137,12 +145,13 @@ CITES = {
                   "the R470 readers of versions 0x1X and 0x2X were found by call graph (r470-psens10, r470-psens20); "
                   "this key remains for other versions"),
     # 0.5.0 clocks stream: Clock Programming, Clocks table entries, VFE, vP-state selectors (R580 580.178.04 readers)
-    "clkprog10": ("stock-derived", "n/a", "R580 _nv000187rm reads 'C' v2 +0x0c version 0x10 with _nv013018rm or _nv013019rm "
+    "clkprog10": ("stock-derived", "read", "R580 _nv000187rm reads 'C' v2 +0x0c version 0x10 with _nv013018rm or _nv013019rm "
                   "(chosen by a runtime flag, not derived) and 0x35 with _nv013019rm: header 8b (10b when header >= 10): "
                   "+1 header >= 8, +2 entry >= 5 (>= 13: format 1b1w2b2d), +3 count, +4 slave entry >= 3, +5 slave count, "
                   "+6 V/F entry >= 1 (018: >= 2), +7 V/F count < 4, +8 / +9 secondary V/F size / count (019, size >= 2); "
                   "entry stride entry + slaves x size + V/F count x (V/F size + secondary); +0 & 0xf type (0, 1 masters, "
-                  "2 slave, 0xf skipped by 019), (+0 >> 4) & 7 source 0 / 1 / 2 (others rejected), bit 7 kept for "
+                  "2 slave, 0xf skipped by 019, other types return 0x40), (+0 >> 4) & 7 source 0 / 1 / 2 (3..7 return "
+                  "0x40 in both readers; 019 with V/F count > 1 returns at the first master), bit 7 kept for "
                   "masters, u16 +1 kept, PLL source keeps +3 / +4, source 2 keeps the dwords +5 / +9 when entry >= 13; "
                   "slave entry 1b1w: type 1 u16 & 0x3fff, type 0 low byte; V/F entry byte 0, byte 1 kept for source 2 (019)"),
     "clkprog-530": ("stock-derived", "pending", "#530 / #332 gp107_clock_programs.rs: type names MASTER_RATIO / MASTER_TABLE "
@@ -150,18 +159,22 @@ CITES = {
                     "#1316 reads type 0 slave ratios as percent of the master (XBAR 95, NVD 90, SYS 93 on GV100)"),
     "clkprog-1483": ("stock-derived", "pending", "#1483 gp107_clock_programs.rs (95be503e5, _nv013019rm, _nv020765rm): FLL "
                      "masters carry two dwords at +5 / +9 that stock keeps; #530 requires zeros there"),
-    "clkdom-stock": ("stock-derived", "n/a", "R580 _nv000192rm: Clocks table 0x10 -> _nv013024rm (0x35 _nv013025rm, 0x40 / "
+    "clkdom-stock": ("stock-derived", "read", "R580 _nv000192rm: Clocks table 0x10 -> _nv013024rm (0x35 _nv013025rm, 0x40 / "
                      "0x50 others); header 5b1w, entry >= 9 (1b1w1d1w), < 0x20 entries, clocksHAL < 10 indexes the HAL "
                      "table _nv059905rm (0x184-byte rows: per slot internal id, +4 noise-aware); id -> API mask by "
                      "_nv021164rm; FIXED keeps u16 +3; MASTER / SLAVE keep +7 & 0xf, and +7 >> 4 and +8 bit 0 on "
                      "noise-aware slots only; SLAVE +3 & 0xf = 0xf rejected; another usage stops the read"),
     "clkdom-names": ("observed", "merged", "names of the RM API clock masks as nvdriver master uses them (rmapi/gpu.rs, "
                      "ctrl_ext2.rs: GPCCLK 0x1 ... PCIEGENCLK 0x200000); masks without a name there stay hex"),
-    "vfe3x": ("stock-derived", "n/a", "R580 _nv000273rm: 'P'+0x20 version & 0xf0 == 0x30 -> _nv013056rm; header 7b / 9b / "
+    "vfe3x": ("stock-derived", "read", "R580 _nv000273rm: 'P'+0x20 version & 0xf0 == 0x30 -> _nv013056rm; header 7b / 9b / "
               "11b / 12b1w by size (+9 bit 0 wide indices, +10 equation count high byte, +11 value entry size, u16 +12 "
               "value count); variables _nv013100rm (entry 0x11 1b4d, 0x19..0x1c 1b6d, >= 0x1d 1b7d; types 0..12); "
-              "equations 3b5d / 3b5d1b / 3b5d2b (types 0..7, 4 and 5 skipped; output type +0x17 & 0xf, 5 and 15 "
-              "rejected); value table 1b1d after the equations (type 1 u32, 2 u8, 3 u16)"),
+              "equations 3b5d / 3b5d1b / 3b5d2b (types 0..7; 0, 4 and 5 skipped; output type +0x17 & 0xf checked for "
+              "every entry before the type dispatch, 5 and 15 rejected; type 7 value count +0x0b bits 16..19: 1..3 "
+              "select 3 / 6 / 10 coefficients, other counts are not rejected); value table 1b1d after the equations "
+              "(type 1 u32, 2 u8, 3 u16)"),
+    "vfe-names": ("inference", "n/a", "equation type 0 labelled 'skipped': stock _nv013056rm skips types 0, 4 and 5; "
+                  "no source names type 0"),
     "vfe-530": ("stock-derived", "pending", "#530 / #332 gp107_clock_vfe.rs: names of variable types 1..6 (frequency, "
                 "voltage, temperature, fuse, product, sum) and equation types 1..3 (quadratic, min/max, compare); "
                 "temperature +9 channel, +10 / +11 hysteresis; fuse +9 / +10 field ids, +12 flags, +13 default, "
@@ -170,14 +183,16 @@ CITES = {
                 "single: stock copies the dwords raw; corpus 2026-12-14: 113,330 of 113,330 range dwords are finite "
                 "singles, unbounded ranges are -/+FLT_MAX, temperature 0..105, voltage 450000..1175000; fuse scale is "
                 "not a single (0x1000 / 0x32000, the stock defaults)"),
-    "vpstate10-slots": ("stock-derived", "n/a", "R580 _nv000272rm (vP-state 1.0): header byte -> vP-state slot (6..14 -> "
-                        "0..8, 15 -> 0x11, 16 -> 0x12, 17 -> 0x10, 18..23 -> 9, 10, 0xb, 0xc, 0xd, 0x13; header < 0x12: "
-                        "slot 0x10 from byte 6, 0x12 from byte 15); slot -> API key by _nv058431rm (0x10 -> 0x800, "
-                        "0x12 -> 0x400, ...); entry 1b2w, domain values u16 MHz"),
+    "vpstate10-slots": ("stock-derived", "read", "R580 _nv000272rm (vP-state 1.0): header byte -> vP-state slot (6..14 -> "
+                        "0..8, 15 -> 0x11, 16 -> 0x12, 17 -> 0x10, 18..23 -> 9, 10, 0xb, 0xc, 0xd, 0x13); reads 16b "
+                        "(header 0x10, 0x11), 18b (0x12, 0x13), 20b..23b (0x14..0x17), 24b; bytes not read: 16 = byte 15 "
+                        "and 17 = byte 6 (header < 0x12), 18, 19, 21..23 = 0xff, 20 = 0 (as R470 _nv000226rm); 0 rows: "
+                        "nothing read; slot -> API key by _nv058431rm (0x10 -> 0x800, 0x12 -> 0x400, ...; no key for "
+                        "slots 0xb, 0xe, 0xf); entry 1b2w, domain values u16 MHz"),
     "vpstate10-public": ("public layout", "n/a", "NVIDIA open-gpu-doc virtual-P-state-table (commit 9fdf5c4): header +17 "
                          "'Index of Rated TDP vP-state (Base Clock)', entry +0 P-state (0xff skip), +1..+4 reserved, "
                          "domain frequency u16 MHz, 0 = no limit; GF11X..GM20X"),
-    "vpstate20-slots": ("stock-derived", "n/a", "R580 _nv000271rm: vP-state 0x20 -> _nv013055rm (0x21 -> _nv013054rm, not "
+    "vpstate20-slots": ("stock-derived", "read", "R580 _nv000271rm: vP-state 0x20 -> _nv013055rm (0x21 -> _nv013054rm, not "
                         "read): header >= 11; bytes 6..10 -> slots 0x11, 0x12, 0x10, 0xe, 0xf; 11 -> 0x13 (header > 11); "
                         "12..15 -> 5, 6, 0xc, 0xd (> 15); 16, 17 -> 0x14, 0x15 (> 17); 18 -> 0x16 (> 18); 19, 20 -> 0x17, "
                         "0x18 (> 20); 21, 22 -> 0x19, 0x1a (> 22); value = row index; row valid at levels 1..15"),
@@ -201,8 +216,8 @@ CITES = {
                       "kHz, bits 14..15 flags (3 invalid); id <= 15: level 15 - id. List 3 (every Kepler image): entry 3 = "
                       "domain 0x10 (MCLK)"),
     "r470-vp10": ("stock-derived (R470)", "reader", "P+0x38: _nv000226rm: version 0x10, header >= 0x10 (16, 18, 20..24 bytes "
-                  "read; absent bytes 16 = byte 15, 17 = byte 6, 18 / 19 / 21..23 = 0xff), base entry >= 5, sub-entry >= 2 "
-                  "(else no row), 0 rows = nothing; row +0 id (used when 1..15), +1 / +3 u16, clock u16 MHz x 1000 for k < "
+                  "read; absent bytes 16 = byte 15, 17 = byte 6, 18 / 19 / 21..23 = 0xff, 20 = 0), 0 rows = nothing (checked "
+                  "before the base entry), base entry >= 5, sub-entry >= 2 (else no row, success); row +0 id (used when 1..15), +1 / +3 u16, clock u16 MHz x 1000 for k < "
                   "min(sub count, rows - 1); header bytes 6..23 are row indices for R470 slots (16 -> 0x12, 17 -> 0x10)"),
     "r470-psens10": ("stock-derived (R470)", "reader", "P+0x28 0x1X: _nv000213rm -> _nv009417rm: header >= 4 (byte 4 read when "
                      "header > 4), entry >= 11 (3b2d) or >= 19 (3b4d), <= 32 entries; +0 bit 0 flag; +1 = 0 skips the entry; "
@@ -243,10 +258,11 @@ CITES = {
                        "Pascal/Volta images with an NPDE of 0x14 bytes hold 0000:0000 or 'PMID' there"),
     "subsystem-npde": ("inference", "n/a", "corpus observation 2026-12-14 (no driver or public source): in images whose first "
                        "NPDE is 0x14 bytes, NPDE+0x10/+0x12 equals the IFR header dword +0x0c in every image that has "
-                       "both (307 of 307 distinct files) and the listed board vendor except on reference-id boards; on Maxwell images "
+                       "both (312 of 312 distinct files in the 0.5.0 corpus, 2026-12-14; 307 of 307 at 0.3.0) and the listed "
+                       "board vendor except on reference-id boards; on Maxwell images "
                        "with such an NPDE the dword is 0 and image+0x54 is used"),
     # 0.5.0 board stream. Status "read": the stock function was read (Ghidra, read-only) for vbios-lab 0.5.0 and is
-    # recorded in docs/050-board.md; there is no nvdriver record of it.
+    # recorded in docs/board.md; there is no nvdriver record of it.
     "bit-P-board": ("stock-derived", "read", "_nv037435rm (BIT token parser, 'P' version 2 read as a dword array): "
                     "+0x14, +0x3c, +0x40, +0x48, +0x4c, +0x50, +0x70, +0x94 stored and read by one getter each; names "
                     "from the NVIDIA BIT document BIT_PERF_PTRS version 2"),
@@ -257,10 +273,10 @@ CITES = {
                   "init 7, function 15:8, output HW select 23:16, input HW select 28:24, GSYNC 29, PWM 31, lock pin "
                   "35:32, off / on data / enable 36..39"),
     "gpio-names": ("public layout", "n/a", "function names: NVIDIA DCB 4.x specification function list and envytools "
-                   "nvbios/bios.h enum envy_bios_gpio_tag (the two disagree on some numbers: docs/050-board.md)"),
+                   "nvbios/bios.h enum envy_bios_gpio_tag (the two disagree on some numbers: docs/board.md)"),
     "gpio3x": ("public layout", "n/a", "envytools nvbios/gpio.c and nouveau nvkm/subdev/bios/gpio.c: 16-bit entries"),
-    "therm-device": ("stock-derived", "read", "_nv000264rm -> _nv013051rm (0x1X): header > 3; entry <= 3 bytes '3b', "
-                     "else '3b2d1w1d'; class mapped by the byte table at 0x05d693a0; byte 1 = I2C device index for "
+    "therm-device": ("stock-derived", "read", "_nv000264rm -> _nv013051rm (0x1X): header > 3; entry <= 3 bytes '3b' "
+                     "(stride 3), else '3b2d1w1d' (17 bytes read at each entry, also when the entry is 4..16 bytes); class mapped by the byte table at 0x05d693a0; byte 1 = I2C device index for "
                      "stock types 9, 0xb..0xe; stock types 6, 7, 8, 0xa, 0xf fail the parse; byte 2 unused"),
     "therm-device-envy": ("public layout", "n/a", "envytools power.c THERMAL DEVICES 0x10: class 0x01 = GPU"),
     "therm-device2": ("stock-derived", "read", "_nv013052rm (0x2X): header >= 10 '6b2w', entry >= 12 '2b1w2d'"),
@@ -273,12 +289,13 @@ CITES = {
                      "entries, entry >= 0x18 ('2b3w4d' / '5d' / '8d'); class 1 used, 0 and 2 skipped; dword 8 bits "
                      "28..30 type 1..4; _nv013096rm reads bytes 12, 13 and s16 at 14..22"),
     "therm-monitor": ("stock-derived", "read", "_nv000265rm: 0x1X, header >= 4, entry >= 2, entries '2b', class < 0xc"),
-    "vpol": ("stock-derived", "read", "_nv000276rm: 0x1X header >= 4 (byte 4 unused), entry >= 9 '1b2d' / '1b4d' / "
-             "'1b4d1w', types 1..5; 0x2X entry >= 5 '1b1d', type map [7, 5, 8, 1] (.rodata 0x05d698b0); pending #1313 "
+    "vpol": ("stock-derived", "read", "_nv000276rm: 0x1X header >= 4 (byte 4 read when header >= 5, not used), entry >= 9 "
+             "'1b2d' / '1b4d' / '1b4d1w', types 1..5; 0x2X header >= 4 (4 bytes read), entry >= 5 '1b1d', type map [7, 5, 8, 1] (.rodata 0x05d698b0); pending #1313 "
              "names the types"),
     "ptopo": ("stock-derived", "read", "_nv000257rm -> _nv013044rm (0x1X) / _nv013045rm (0x2X): header bytes 4 / 5 = "
               "relationship entry size / count, relationships after the channels; channel '2b4d' / '2b5d' / '2b6d', "
-              "relationship '2b1d' / '2b6d1b' / '2b11d'; <= 32 of each"),
+              "relationship '2b1d' / '2b6d1b' / '2b11d'; <= 32 of each; 0x2X channels: type 0 skipped, byte 1 in "
+              "0..0x37 or 0xa4..0xff, selector (+0 >> 4) & 3 <= 1 for types 1, 2, 3, 5 only, dwords not read hold 0"),
     "pleak": ("stock-derived", "read", "_nv000253rm: header >= 5 (byte 4 & 7 stored), <= 32 entries; 0x1X entry >= 0x15 "
               "'1b2w4d' / '5d' / '6d', types 1, 2, 3, 5..8, type 1 dwords 5 / 9 / 13 are IEEE-754 floats; 0x2X entry "
               ">= 0x19 '1b6d', types 1..3"),
@@ -295,9 +312,9 @@ CITES = {
     "init-names": ("public layout", "n/a", "opcode names: NVIDIA open-gpu-doc Devinit/devinit.xml"),
 }
 
-# memory configuration (0.5.0, memory.py). "unpublished": read in 580.178.04 for vbios-lab; no nvdriver record yet.
+# memory configuration (0.5.0, memory.py). Status "read": read in 580.178.04 for vbios-lab; no nvdriver record yet.
 CITES.update({
-    "bit-M-v1": ("stock-derived", "unpublished", "_nv037435rm 'M' version 1: formats 1w (size <= 4), 1w1b1w (5..8), 1w1b3w "
+    "bit-M-v1": ("stock-derived", "read", "_nv037435rm 'M' version 1: formats 1w (size <= 4), 1w1b1w (5..8), 1w1b3w "
                  "(9..12), 1w1b5w (>= 13) (formats also in #1377 reports/bit-memory-display-tokens-rea/tokens.md); byte 2 "
                  "and word 3 stored in the slots of version 2's count and translation pointer, the information table "
                  "pointer cleared; names: NVIDIA BIT document BIT_MEMORY_PTRS version 1"),
@@ -307,19 +324,20 @@ CITES.update({
     "mem-xlat": ("public layout", "n/a", "nouveau ramcfg.c nvbios_ramcfg_index: index = xlat[strap] (version 1 +3, "
                  "version 2 +1) when no information table entry matches; stock _nv000237rm uses the table only when the "
                  "information table read (_nv000180rm) fails, and refuses an index above the strap data count"),
-    "mem-info": ("stock-derived", "unpublished", "_nv000180rm (R470 _nv000152rm: the same formats): version 0x10, header "
-                 "'5b' >= 5 bytes, byte 4 & 7 selection mode (0 by strap, 4 by another rule); entry formats 1d (4), 1d1b "
+    "mem-info": ("stock-derived", "read", "_nv000180rm (R470 _nv000152rm: the same formats): version 0x10, header "
+                 "'5b' >= 5 bytes, byte 4 & 7 selection mode (0 by strap, 4 by another rule, 1..3 return 0x56, 5..7 return "
+                 "success with no entry selected); entry formats 1d (4), 1d1b "
                  "(5), 1d1b1w (7..11), 1d1b1w5b (12), 1d1b1w5b1w (14), 1d1b1w5b1w2d (>= 22), other sizes refused; strap = "
                  "dword bits 7:4 | byte 4 bit 4, group = bits 11:8 | byte 4 bit 6, slot = byte 4 & 0xf; type 0xf skipped; "
                  "_nv000237rm returns the group of the matched entry of the slot asked for"),
     "mem-info-public": ("public layout", "n/a", "nouveau M0203.c / M0203.h (type byte 0 & 0xf, strap byte 0 >> 4, group "
                         "byte 1 & 0xf; DDR2 0, DDR3 1, GDDR3 2, GDDR5 3, HBM2 6, GDDR5X 8, GDDR6 9, skip 0xf), envytools "
                         "nvbios.c mem_type (same names)"),
-    "mem-type-stock": ("stock-derived", "unpublished", "_nv000180rm maps the type nibble to NV2080_CTRL_FB_INFO_RAM_TYPE "
+    "mem-type-stock": ("stock-derived", "read", "_nv000180rm maps the type nibble to NV2080_CTRL_FB_INFO_RAM_TYPE "
                        "values (names: open-gpu-kernel-modules ctrl2080fb.h): 0 SDDR2, 1 SDDR3, 2 0x0b (no public name), 3 "
                        "GDDR5, 4 SDDR4, 5 HBM1, 6 HBM2, 7 LPDDR4, 8 GDDR5X, 9 GDDR6, 0xa GDDR6X, 0xb HBM4, 0xc HBM3, 0xd "
                        "GDDR7, 0xe invalid"),
-    "mem-clock": ("stock-derived", "unpublished", "_nv000234rm with _nv013082rm (header: 0x10 sizes 8, >= 12; 0x11 sizes "
+    "mem-clock": ("stock-derived", "read", "_nv000234rm with _nv013082rm (header: 0x10 sizes 8, >= 12; 0x11 sizes "
                   "16, 21, 26..27, >= 28), _nv013080rm (base entry: 0x10 sizes 5, 9, 13, > 13; 0x11 sizes 17, 19, >= 20), "
                   "_nv013081rm (strap entry: 0x10 's' byte + 8..13 bytes, >= 9; 0x11 8..11, 12, >= 52 bytes; strap index "
                   "< strap entry count); timing index = strap entry byte 1 (0x10) or byte 0 (0x11), 0xff = none; entry "
@@ -329,7 +347,7 @@ CITES.update({
                          "base, +3 strap entry size, +4 strap count, +5 entry count; base min / max MHz bits 13:0, +9 / +13 "
                          "read/write config 0 / 1; strap entry +0 MemTweak index, +1 bit 7 alignment mode, +8 bit 7 MRS7 "
                          "GDDR5, +10 bit 6 GDDR5X internal VrefC); nouveau rammap.c (versions 0x10 / 0x11)"),
-    "mem-tweak": ("stock-derived", "unpublished", "_nv000298rm (0x20: header >= 6, count byte 5, base entry 0x33 '11d1w5b', "
+    "mem-tweak": ("stock-derived", "read", "_nv000298rm (0x20: header >= 6, count byte 5, base entry 0x33 '11d1w5b', "
                   "0x40 '11d1w6b3d', 0x44 or >= 0x45 '11d1w6b4d', other sizes refused; extended entries '3d', size >= 12; "
                   "bytes 0x2f..0x33 split as the NVIDIA document) and _nv013083rm (0x10: header >= 6, count byte 2, entry "
                   "size byte 3 >= 25, '3b3w16b'). R470 _nv000248rm, _nv009436rm (the same formats)"),

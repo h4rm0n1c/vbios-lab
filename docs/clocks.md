@@ -65,8 +65,12 @@ The entry stride is entry + slaves x slave size + V/F count x (V/F size + second
 **Entry.**
 
 - `+0 & 0xf` is the type. 0 is `MASTER_RATIO`, 1 `MASTER_TABLE` and 2 `SLAVE` (names from #530). 0xf is
-  `DISABLED`: `_nv013019rm` skips it and `_nv013018rm` rejects it. Any other value is rejected.
-- `(+0 >> 4) & 7` is the source. 0 is `PLL` and 2 `FLL` (names from #530); 1 is accepted and has no name.
+  `DISABLED`: `_nv013019rm` skips it and `_nv013018rm` rejects it. Both readers reject any other value (0x40): the
+  entry gets `flag` and the table is refused.
+- `(+0 >> 4) & 7` is the source. 0 is `PLL` and 2 `FLL` (names from #530); 1 is accepted and has no name. Both
+  readers reject sources 3..7 (0x40): the entry gets `source_flag` and the table is refused. With a V/F count above
+  1, `_nv013019rm` returns at the first master entry, so an entry after it refuses the table only for
+  `_nv013018rm`; such an entry is flagged and the table is not refused.
 - Bit 7 is kept for master entries. Its meaning is not established, so it is `flag_bit7`.
 - u16 at +1 is `max_mhz`.
 - With a PLL source, stock keeps bytes +3 and +4. #530 uses +4 as the V/F step in MHz (`pll_step_mhz`); +3 stays
@@ -153,16 +157,18 @@ entries, stock supplies the scale and offset itself: 0x1000, or 0x32000 for fuse
 **Equations** (`_nv013056rm`). The entry is 0x17, 0x18 or 0x19+ bytes.
 
 - +0 is the type, +1 the variable, +2 the next equation, +3 / +7 the out range.
-- `+0x17 & 0xf` is the output type. 5 and 15 reject the table.
+- `+0x17 & 0xf` is the output type. Stock checks it for every entry before the type dispatch, so also for the
+  skipped types 0, 4 and 5: 5 and 15 reject the table.
 
 | Type | Name | Fields |
 |---|---|---|
 | 1 | quadratic | 3 coefficients |
 | 2 | min/max | two equation indices; bit 16 is max |
 | 3 | compare | function `(d1 >> 16) & 0xf` (0..2), true and false indices, criteria at +0x0b (16-bit when `+0x17` bit 4 is set) |
+| 0 | skipped | skipped by stock (the label is ours: `vfe-names`, inference) |
 | 4, 5 | | skipped by stock |
 | 6 | | one equation index |
-| 7 | | a value-table index and a count of 1..3, which gives 3, 6 or 10 coefficients |
+| 7 | | a value-table index and a count of 1..3, which gives 3, 6 or 10 coefficients; stock does not reject another count (`stock_notes`) |
 
 A type above 7 rejects the table. With 16-bit indices, each index takes its high byte from the next dword, and
 `next` takes its high byte from +0x18.
@@ -184,8 +190,12 @@ established. The decoder therefore adds `*_f32` views of ranges, quadratic coeff
 ## Virtual P-state selectors
 
 **Version 1.0** (`_nv000272rm`). Header bytes 6..23 fill vP-state slots: 6..14 go to 0..8, 15 to 0x11, 16 to
-0x12, 17 to 0x10, and 18..23 to 9, 10, 0xb, 0xc, 0xd, 0x13. With a header below 0x12, slot 0x10 comes from
-byte 6 and slot 0x12 from byte 15. The value goes through a key lookup, so it is not a row index.
+0x12, 17 to 0x10, and 18..23 to 9, 10, 0xb, 0xc, 0xd, 0x13. Stock reads 16, 18, 20, 21, 22, 23 or 24 header bytes
+by header size and fills the bytes it does not read, as R470 does (docs/kepler.md): with a header below 0x12, slot
+0x10 comes from byte 6 and slot 0x12 from byte 15; bytes 18, 19 and 21..23 are 0xff and byte 20 (slot 0xb) is 0.
+So a header of 0x13 bytes gives byte 18 as 0xff. Every one of the 18 slots is reported; a value stock supplies has
+`stock_default`. `rated_tdp_selector` is the slot 0x10 value (byte 6 with a header below 0x12). The value goes
+through a key lookup, so it is not a row index.
 
 The public document names byte 17 "Rated TDP vP-state (Base Clock)". It calls entry bytes 1..4 reserved; stock
 reads them as two u16 (`words_raw`). The domain values are u16 MHz, all 16 bits (`domain_mhz`).
@@ -196,7 +206,7 @@ reads them as two u16 (`words_raw`). The domain values are u16 MHz, all 16 bits 
 and 14..27.
 
 **Slot to API key** (`_nv058431rm`). Slot 0x10 is key 0x800, 0x11 is 0x200 and 0x12 is 0x400. The other keys are
-in `clocks.SLOT_KEY`.
+in `clocks.SLOT_KEY`. No key reaches slots 0xb, 0xe and 0xf; their `vpstate_key` is None.
 
 **envytools names.** Each selector gives its envytools name. Every envytools name falls on the same stock slot in
 1.0 and 2.0: vrhot 5, max_batt 6, boost 0x11, turbo_boost 0x12, rated_tdp 0x10, unk15 0xc and unk16 0xd.

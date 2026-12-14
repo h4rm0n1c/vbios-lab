@@ -15,8 +15,10 @@ specification gives them no operands. INIT_GENERIC_CONDITION (0x3a) follows the 
 envytools agree; stock rejects it). A script ends at INIT_DONE (0x71) or where the stock interpreter returns
 (0x6c, 0x66..0x68). Any other opcode has no established length: the walk stops there and the script is partial.
 Jumps do not end the linear walk (envytools does the same); their targets and called scripts are walked too.
+Bounds: each distinct script start is walked once; at most 256 main and 256 called scripts, 20000 opcodes per
+script and 200000 opcodes per image (a vbios-lab limit, not a stock rule): a script cut by a limit is partial.
 """
-import hashlib, os, re, sys
+import collections, hashlib, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from container import u8, u16, resolve
 from evidence import section
@@ -77,7 +79,7 @@ NAMES = {0x10: "NV_REG_STREAM", 0x11: "ZM_REG_STREAM", 0x12: "SETBITS_NV_REG_STR
     0xaf: "NV_REG_ARRAY_REITERATE", 0xb0: "TSOSC", 0xb1: "POLL_NV_COND", 0xb3: "ZM_ALTERNATING16_I2CREG",
     0xb4: "I2C_WORD_CONDITION", 0xb5: None, 0xff: "EOL"}
 
-MAX_OPS, MAX_SCRIPTS = 20000, 256
+MAX_OPS, MAX_SCRIPTS, MAX_IMAGE_OPS = 20000, 256, 200000
 
 def name(op):
     return NAMES.get(op) or "0x%02x" % op
@@ -132,9 +134,9 @@ def length(b, o, strap):
         extra = 0
     return fixed + max(extra, 0), None
 
-def walk(b, base, rel, strap, limit_end=None):
+def walk(b, base, rel, strap, limit_end=None, budget=None):
     """Frame one script from image offset rel: {"ops": [opcode], "bytes", "end", "targets"}. end = "done" at
-    INIT_DONE, else the reason the walk stopped."""
+    INIT_DONE, else the reason the walk stopped. budget: the opcodes left for the image (None: no image limit)."""
     o, ops, targets, skipped = base + rel, [], [], 0
     end_at = len(b) if limit_end is None else min(len(b), limit_end)
     while True:
@@ -142,6 +144,9 @@ def walk(b, base, rel, strap, limit_end=None):
             return {"ops": ops, "bytes": o - base - rel, "end": "past the end of the file", "targets": targets}
         if len(ops) >= MAX_OPS:
             return {"ops": ops, "bytes": o - base - rel, "end": "more than %d opcodes" % MAX_OPS, "targets": targets}
+        if budget is not None and len(ops) >= budget:
+            return {"ops": ops, "bytes": o - base - rel, "end": "image opcode budget (%d) used up" % MAX_IMAGE_OPS,
+                    "targets": targets}
         op = b[o]
         n, why = length(b, o, strap)
         if n is None or o + n > end_at:
@@ -205,31 +210,44 @@ def scripts(b, base, exp, bitdir, keep_ops=False):
             break
         mains.append(p)
 
+    cache, used = {}, [0]
+
     def rec(r, kind, idx=None):
-        w = walk(b, base, resolve(r, exp), strap)
-        out = {"kind": kind, "rel": resolve(r, exp), "bytes": w["bytes"], "opcodes": len(w["ops"]), "end": w["end"],
-               "complete": w["end"] == "done" or w["end"].startswith("end ("), "sequence_sha256": seqhash(w["ops"])}
-        if w.get("condition_blocks_skipped"):
-            out["condition_blocks_skipped"] = w["condition_blocks_skipped"]
-        pub = sorted({name(x) for x in w["ops"] if x in PUBLIC})
-        rej = sorted({name(x) for x in w["ops"] if x in STOCK_REJECTS})
-        if pub: out["framed_by_public_layout"] = pub
-        if rej: out["stock_interpreter_rejects"] = rej
+        rr = resolve(r, exp)
+        if rr not in cache:              # each distinct start is walked once; the image budget bounds the total
+            w = walk(b, base, rr, strap, budget=max(0, MAX_IMAGE_OPS - used[0]))
+            used[0] += len(w["ops"])
+            one = {"rel": rr, "bytes": w["bytes"], "opcodes": len(w["ops"]), "end": w["end"],
+                   "complete": w["end"] == "done" or w["end"].startswith("end ("), "sequence_sha256": seqhash(w["ops"])}
+            if w.get("condition_blocks_skipped"):
+                one["condition_blocks_skipped"] = w["condition_blocks_skipped"]
+            pub = sorted({name(x) for x in set(w["ops"]) if x in PUBLIC})
+            rej = sorted({name(x) for x in set(w["ops"]) if x in STOCK_REJECTS})
+            if pub: one["framed_by_public_layout"] = pub
+            if rej: one["stock_interpreter_rejects"] = rej
+            if "stop_opcode" in w: one["stop_opcode"] = name(w["stop_opcode"])
+            cache[rr] = (w, one)
+        w, one = cache[rr]
+        out = dict({"kind": kind}, **one)
         if idx is not None: out["index"] = idx
-        if "stop_opcode" in w: out["stop_opcode"] = name(w["stop_opcode"])
         if keep_ops: out["ops"] = w["ops"]
         return out, w["targets"]
-    walked, queue, seen = [], [], set()
+    walked, queue, seen, queued = [], collections.deque(), set(), set()
+
+    def enqueue(targets):
+        for t in targets:
+            if t not in queued:
+                queued.add(t); queue.append(t)
     for i, p in enumerate(mains):
-        r, t = rec(p, "main", i); walked.append(r); seen.add(p); queue += t
+        r, t = rec(p, "main", i); walked.append(r); seen.add(p); enqueue(t)
     subs = []
     while queue and len(subs) < MAX_SCRIPTS:
-        kind, arg = queue.pop(0)
+        kind, arg = queue.popleft()
         p = arg if kind == "direct" else (u16(b, a + 2 * arg) if arg < len(mains) else None)
         if not p or p in seen:
             continue
         seen.add(p)
-        r, t = rec(p, "called"); subs.append(r); queue += t
+        r, t = rec(p, "called"); subs.append(r); enqueue(t)
     allw = walked + subs
     status = "decoded" if all(s["complete"] for s in allw) else "partial"
     keys = ["init-I", "init-len", "init-names"] + (["init-len-public"] if any("framed_by_public_layout" in s for s in allw) else [])
@@ -239,6 +257,8 @@ def scripts(b, base, exp, bitdir, keep_ops=False):
     stops = sorted({s["stop_opcode"] for s in allw if "stop_opcode" in s})
     if stops:
         out["stop_opcodes"] = stops
+    if used[0] >= MAX_IMAGE_OPS:
+        out["opcode_budget"] = "the image opcode budget (%d) was used up: later scripts are partial" % MAX_IMAGE_OPS
     return out
 
 # ---------------------------------------------------------------- comparison

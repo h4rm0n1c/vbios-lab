@@ -2,7 +2,8 @@
 import os, random, struct, sys, unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "vbioslab"))
-import synth, inventory, kepler, display, evidence   # noqa: E402
+import json                                          # noqa: E402
+import synth, inventory, kepler, display, evidence, clocks, power   # noqa: E402
 
 def dcb_with_devices(types, size=0x400):
     """A buffer with base 0: image+0x36 -> DCB 4.0 header (signature at +6), DCB+0x12 -> I2C devices table."""
@@ -91,8 +92,9 @@ class PowerPolicy10(unittest.TestCase):
         self.assertEqual((e["min_mw"], e["avg_mw"], e["peak_mw"], e["unkn12"]), (1, 2, 3, 9))
         empty = bytearray([0x10, 29, 24, 0]) + bytes(24) + b"\xff"
         self.assertEqual(kepler.power_policy(bytes(empty), 0)["entries"], [])
-        self.assertEqual(kepler.power_policy(bytes([0x10, 3, 6, 0]), 0)["status"], "refused")
-        self.assertEqual(kepler.power_policy(bytes([0x10, 4, 5, 1]), 0)["status"], "refused")
+        for t in (bytes([0x10, 3, 6, 0]), bytes([0x10, 4, 5, 1])):               # our layout bound, not a stock rule
+            s = kepler.power_policy(t, 0)
+            self.assertEqual(s["status"], "unsupported"); self.assertIn("not a stock rule", s["reason"])
         self.assertEqual(kepler.power_policy(bytes(t6[:-1]), 0)["status"], "truncated")
         self.assertEqual(kepler.power_policy(bytes([0x40, 4, 5, 1]), 0)["status"], "unsupported")   # tables.power_policy
         prefixes(self, kepler.power_policy, t24)
@@ -124,8 +126,11 @@ class VirtualPstate10(unittest.TestCase):
 
     def test_bounds(self):
         self.assertEqual(kepler.vpstate10_r470(bytes(self.table(bs=4)), 0)["status"], "refused")
-        s = kepler.vpstate10_r470(bytes(self.table(ss=1)), 0)
-        self.assertEqual((s["status"], s["entries"]), ("refused", []))
+        s = kepler.vpstate10_r470(bytes(self.table(ss=1)), 0)                               # R470: no row, success
+        self.assertEqual((s["status"], s["entries"]), ("decoded", []))
+        self.assertIn("returns success", s["note"])
+        s = kepler.vpstate10_r470(bytes(self.table(bs=4, rows=())), 0)                      # 0 rows before the base check
+        self.assertEqual((s["status"], s["note"]), ("decoded", "no rows (R470 reads nothing)"))
         s = kepler.vpstate10_r470(bytes(self.table(sc=0, rows=())), 0)
         self.assertEqual((s["status"], s["entries"], s["note"]), ("decoded", [], "no rows (R470 reads nothing)"))
         s = kepler.vpstate10_r470(bytes(self.table(sc=0)), 0)                               # no clock sub-entry
@@ -244,6 +249,38 @@ class KeplerImage(unittest.TestCase):
         self.assertEqual(inventory.describe_bytes(synth.build(kepler=True))["decoded"]["thermal_cooler"]["status"], "absent")
         self.assertNotIn("thermal_cooler", inventory.describe_bytes(synth.build(power=True))["decoded"])
 
+    def test_vpstate10_composition(self):
+        """decode: clocks.vpstate10_detail over kepler.vpstate10 on a Kepler image; the R470 slots and the stock
+        (R580) selectors agree on the filled header bytes."""
+        d = inventory.describe_bytes(synth.build(kepler=True))["decoded"]
+        vp = d["virtual_pstate"]
+        self.assertEqual((vp["status"], vp["header"]["header_size"], vp["r470"]["status"]), ("decoded", 0x16, "decoded"))
+        slots = vp["r470"]["r470_slots"]
+        sel = {x["slot"]: x for x in vp["stock"]["selectors"]}
+        self.assertEqual((slots["0x12"], sel[0x12]["value"], slots["0x10"], sel[0x10]["value"]), (1, 1, 0, 0))
+        self.assertEqual(vp["stock"]["rated_tdp_selector"], 0)
+        self.assertEqual((slots["0x0b"], sel[0x0b]["value"], "stock_default" in sel[0x0b]), (None, 0xff, False))
+        self.assertEqual((slots["0x0d"], sel[0x0d]["value"], sel[0x0d]["stock_default"]), (None, 0xff, True))
+        for k, v in slots.items():                                                         # the same held header
+            self.assertEqual(sel[int(k, 16)]["value"], 0xff if v is None else v, k)
+        for k in ("r470-vp10", "vpstate10-slots"):
+            self.assertIn(k, vp["evidence"])
+        b = bytearray(synth.build(kepler=True)); a = vp["rel"]
+        b[a + 1] = 0x14                                                                    # header 0x14: byte 20 not read
+        b[a + 20] = 0x33
+        vp = clocks.vpstate10_detail(bytes(b), a, kepler.vpstate10(bytes(b), a, "Kepler"))
+        slots = vp.get("r470", vp)["r470_slots"]
+        sel = {x["slot"]: x for x in vp["stock"]["selectors"]}
+        self.assertEqual((sel[0x0b]["value"], sel[0x0b]["stock_default"], slots["0x0b"]), (0, True, 0))
+
+    def test_vdt_and_board_xref_notes(self):
+        b = bytearray(synth.build(kepler=True))
+        a = int.from_bytes(b[synth.P + 0x0c:synth.P + 0x10], "little")
+        b[a] = 0x51
+        d = inventory.describe_bytes(bytes(b))["decoded"]
+        self.assertIn("0x30, 0x40, 0x50 only", d["voltage"]["r470_rejects"])
+        self.assertNotIn("r470_note", d["board_xref"])
+
     def test_keys_defined(self):
         for k in ("r470-pstate40", "r470-vp10", "r470-psens10", "r470-psens20", "r470-pp10", "pp10", "psens10-nouveau",
                   "r470-vdt50-modes", "r470-cooler", "cooler-envytools"):
@@ -257,13 +294,27 @@ class KeplerImage(unittest.TestCase):
         rnd = random.Random(50)
         b = self.image()
         hot = [0x1e00 + k for k in range(48)] + list(range(0x400, 0x600)) + list(range(0xa00, 0xaa8))
+        statuses = ("decoded", "absent", "unsupported", "refused", "truncated", "partial")
+        base = inventory.describe_bytes(b)["decoded"]
+        self.assertEqual((base["thermal_cooler"]["status"], base["virtual_pstate"]["status"]), ("decoded", "decoded"))
+        changed = 0
         for _ in range(300):
             m = bytearray(b)
             for _ in range(rnd.randint(1, 6)):
                 m[rnd.choice(hot)] = rnd.randrange(256)
-            inventory.describe_bytes(bytes(m))                                              # must not raise
+            r = inventory.describe_bytes(bytes(m))
+            json.dumps(r, allow_nan=False)                                                  # finite numbers only
+            d = r.get("decoded") or {}
+            for k in ("pstate", "virtual_pstate", "voltage", "power_sensors", "power_policy", "thermal_cooler"):
+                if k in d:
+                    self.assertIn(d[k]["status"], statuses, k)
+                    for e in d[k]["evidence"]:
+                        self.assertIn(e, evidence.CITES)
+            changed += d.get("thermal_cooler", {}).get("status") != "decoded"
+        self.assertGreater(changed, 0)                                                      # the mutations reach the table
         for n in (0x400, 0xa10, 0xa40, 0x1e10):
-            inventory.describe_bytes(b[:n])
+            r = inventory.describe_bytes(b[:n])
+            self.assertNotEqual((r.get("decoded") or {}).get("thermal_cooler", {}).get("status"), "decoded", n)
 
 if __name__ == "__main__":
     unittest.main()

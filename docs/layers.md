@@ -74,15 +74,15 @@ Keys added in 0.5.0 (the full source text is in `vbioslab/evidence.py`; the rule
 
 | Keys | Layer | Status | Topic |
 |---|---|---|---|
-| clkprog10, clkdom-stock, vfe3x, vpstate10-slots, vpstate20-slots | stock-derived | n/a (= read) | docs/clocks.md |
+| clkprog10, clkdom-stock, vfe3x, vpstate10-slots, vpstate20-slots | stock-derived | read | docs/clocks.md |
 | clkprog-530, clkprog-1483, vfe-530, pstate50-pcie | stock-derived | pending | docs/clocks.md |
 | clkdom-names | observed | merged | docs/clocks.md |
-| vfe-f32 / vpstate-ratedtdp | inference | n/a / contested | docs/clocks.md |
+| vfe-f32, vfe-names / vpstate-ratedtdp | inference | n/a / contested | docs/clocks.md |
 | vpstate10-public, vpstate-slot-names | public layout | n/a | docs/clocks.md |
 | r470-pstate40, r470-vp10, r470-psens10, r470-psens20, r470-pp10, r470-vdt50-modes, r470-cooler | stock-derived (R470) | reader | docs/kepler.md |
 | r470-memory | stock-derived (R470) | comparison | docs/memory.md |
 | pp10, psens10-nouveau, cooler-envytools | public layout | n/a | docs/kepler.md |
-| bit-M-v1, mem-info, mem-type-stock, mem-clock, mem-tweak | stock-derived | unpublished (= read) | docs/memory.md |
+| bit-M-v1, mem-info, mem-type-stock, mem-clock, mem-tweak | stock-derived | read | docs/memory.md |
 | bit-M-public, mem-xlat, mem-info-public, mem-clock-public, mem-tweak-public, mem-train, mem-partition, mem-strap | public layout | n/a | docs/memory.md |
 | mem-config | inference | n/a | docs/memory.md |
 | bit-P-board, therm-device, therm-device2, therm-channel, therm-channel2, therm-adjust, therm-policy, therm-monitor, vpol, ptopo, pleak, init-len | stock-derived | read | docs/board.md |

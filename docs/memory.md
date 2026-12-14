@@ -26,9 +26,9 @@ table; the complete entries are kept).
 
 ## Fields and evidence
 
-Evidence keys are in `vbioslab/evidence.py`. The status `unpublished` marks a stock-derived rule read in 580.178.04
-for this release that has no nvdriver record yet. It has the same meaning as the status `read` (see "Layers" in the
-README). The function is named in the citation, and this file is the record.
+Evidence keys are in `vbioslab/evidence.py`. The status `read` marks a stock-derived rule read in 580.178.04
+for this release that has no nvdriver record yet (see "Layers" in the README). The function is named in the
+citation, and this file is the record.
 
 ### BIT 'M' token
 
@@ -139,7 +139,9 @@ The index of a strap value follows nouveau's `nvbios_ramcfg_index` and stock's `
 1. Memory Information Table, selection mode 0: the group of the entry whose strap equals the value. Type 0xf entries
    are skipped. When entries in several slots match, the slot-0 entry is used; the others are listed.
 2. Selection mode 4 (GP100 and GV100 images): stock chooses the entry by its index, from a value that is not the
-   strap (a HAL call, not derived). No index is reported. nouveau's strap rule is shown beside it.
+   strap (a HAL call, not derived). No index is reported. nouveau's strap rule is shown beside it. Modes 1..3:
+   stock refuses the table (0x56). Modes 5..7: stock returns success and selects no entry. No index is reported
+   for these modes.
 3. No information table: the byte of the translation table at the strap value (16 entries, nouveau's 4-bit strap).
 4. No table at all: the strap value itself.
 

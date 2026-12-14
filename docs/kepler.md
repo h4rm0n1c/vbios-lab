@@ -17,7 +17,7 @@ Counts in this file are of the corpus at 0.5.0. The README states the counting r
 | BIT 'P' | Table | R470 reader |
 |---|---|---|
 | +0x00 | P-state | `_nv000215rm` dispatch (0x40, 0x50, 0x60); 0x40: `_nv009421rm`, header `_nv000251rm`, entry `_nv009438rm` |
-| +0x0c | Voltage Device Table | `_nv000210rm` (0x3X, 0x4X, 0x5X; 0x50 modes 0 to 3) |
+| +0x0c | Voltage Device Table | `_nv000210rm` (0x30, 0x40, 0x50: family by `& 0xf0`, then the exact version; 0x50 modes 0 to 3) |
 | +0x18 | thermal coolers | `_nv000178rm` ('P' version 2 only), called from the thermal set-up `_nv011574rm` |
 | +0x28 | Power Sensors | `_nv000213rm` dispatch: 0x1X `_nv009417rm`, 0x2X `_nv009418rm` |
 | +0x2c | Power Policy | `_nv000212rm` dispatch: 0x1X reads nothing, 0x2X `_nv009415rm`, 0x3X `_nv009416rm` |
@@ -64,15 +64,18 @@ layout):
 - a longer entry has min, average and peak at +2, +6 and +10, and `unkn12` at +0x12 when the entry is 0x16 bytes
   or more.
 
-There is no TGP index. Every Kepler table of this version in our corpus has 0 entries.
+There is no TGP index. Every Kepler table of this version in our corpus has 0 entries. A header below 4 bytes or an
+entry below 6 bytes does not fit that layout: the section is `unsupported` (a vbios-lab bound, not a stock rule).
 
 ### Virtual P-state 1.0 on Kepler: `r470-vp10`
 
 R470 accepts a version 0x10 table when:
 
 - the header is at least 0x10 bytes;
-- the base entry is at least 5 bytes;
-- the sub-entry is at least 2 bytes (with a smaller sub-entry, R470 reads no row).
+- the table has 0 rows (valid and empty; checked before the base entry size), or the base entry is at least 5
+  bytes;
+- with a sub-entry below 2 bytes, R470 reads no row and returns success (the section is decoded, with no rows and
+  a note).
 
 A table with 0 rows is valid and empty. Any sub-entry count is accepted, including 0. vbios-lab uses this rule on
 Kepler only when the nvdriver master rule refuses the table. When the master rule decodes it, the R470 reading is
@@ -135,7 +138,8 @@ R470 takes the mode from the low nibble of byte 4.
 R470 rejects some versions:
 
 - P-state versions other than 0x40, 0x50 and 0x60 (one GK110 image has 0x35);
-- VDT versions outside 0x3X to 0x5X (the same image has 0x20).
+- VDT versions other than 0x30, 0x40 and 0x50 (the same image has 0x20). R470 dispatches on `version & 0xf0` and
+  then compares the exact version, so 0x51..0x5F are rejected too.
 
 These sections get `r470_rejects`.
 

@@ -114,8 +114,9 @@ def mem_info(b, a):
         entries.append(row)
     out = section(status, ["mem-info", "mem-info-public", "mem-type-stock"], version=v, header=hdr, entries=entries)
     if hdr["selection_mode"] != 0:
-        out["note"] = ("selection mode %d: stock selects entries by strap only in mode 0 (mode 4 by another rule, "
-                       "other modes are refused)" % hdr["selection_mode"])
+        out["note"] = ("selection mode %d: stock selects entries by strap only in mode 0 (mode 4 by another rule; "
+                       "modes 1..3 are refused with 0x56; modes 5..7 return success with no entry selected)"
+                       % hdr["selection_mode"])
     return out
 
 # ---------------------------------------------------------------- Memory Clock Table (rammap / ramcfg)
@@ -357,8 +358,11 @@ def index_of_strap(mem, strap):
     if mode == 4:
         return None, ("selection mode 4: stock picks the information-table entry by its index from a value that is not "
                       "the strap (a HAL call, not derived)"), []
+    if mode in (1, 2, 3):
+        return None, "selection mode %d: stock refuses the table (0x56)" % mode, []
     if mode not in (None, 0):
-        return None, "selection mode %d: stock refuses the table" % mode, []
+        return None, ("selection mode %d: stock returns success and selects no entry (the group it then reads is not "
+                      "set by the table)" % mode), []
     if mode == 0:
         hits = [e for e in info["entries"] if not e["skip"] and e["stock_strap"] == strap]
         if not hits:

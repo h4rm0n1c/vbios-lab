@@ -1,6 +1,6 @@
 """Tests of the 0.5.0 board decoders: GPIO, thermal tables, voltage policy, power topology / leakage, DCB 4.3 header,
 board cross-references and init-script framing. All bytes are synthetic (built here)."""
-import os, random, struct, subprocess, sys, unittest
+import json, os, random, struct, subprocess, sys, time, unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "vbioslab"))
 import gpio, therm, pwrtables, dcb43, initscript, display, synth, inventory
@@ -70,8 +70,11 @@ class Thermal(unittest.TestCase):
         b, a = at(bytes([0x10, 4, 17, 1, 0x01, 0x07, 0]) + struct.pack("<IIHI", 1, 2, 3, 4))
         s = therm.thermal_device(b, a)
         self.assertEqual(s["entries"][0]["flags"], 7)
-        b, a = at(bytes([0x10, 4, 10, 1]) + bytes(10))
-        self.assertEqual(therm.thermal_device(b, a)["status"], "refused")
+        b, a = at(bytes([0x10, 4, 10, 2, 0x01, 0x05]) + bytes(8) + bytes([0x45, 3]) + bytes(8))
+        s = therm.thermal_device(b, a)                       # entry 10 bytes: stock reads 17 at each entry (not refused)
+        self.assertEqual((s["status"], len(s["entries"]), s["entries"][1]["i2c_device_index"]), ("decoded", 2, 3))
+        self.assertEqual(s["entries"][0]["flags"], 5); self.assertIn("into the next entry", s["note"])
+        self.assertEqual(therm.thermal_device(b[:a + 4 + 10 + 16], a)["status"], "truncated")    # last entry needs 17
 
     def test_device_class_the_stock_parser_rejects(self):
         b, a = at(bytes([0x10, 4, 3, 2, 0x01, 0, 0, 0x20, 0, 0]))
@@ -197,15 +200,26 @@ class Power(unittest.TestCase):
                   (pwrtables.power_leakage, bytes([0x10, 5, 0x1d, 2, 0]) + bytes(58)),
                   (lambda b, a: gpio.gpio(b, 0, a), bytes([0x41, 6, 2, 5, 0, 0]) + bytes(10))]
         rnd = random.Random(5)
+        statuses = ("decoded", "absent", "truncated", "refused", "unsupported")
         for fn, t in tables:
+            if fn is not tables[-1][0]:                                                  # gpio at offset 0 is a null pointer
+                self.assertEqual(fn(t, 0)["status"], "decoded", fn)
             for n in range(len(t) + 1):
                 s = fn(t[:n], 0)
-                self.assertIn(s["status"], ("decoded", "absent", "truncated", "refused", "unsupported"), (fn, n, s))
+                self.assertIn(s["status"], statuses, (fn, n, s))
+                if n < len(t) and n >= 4:
+                    self.assertNotEqual(s["status"], "decoded", (fn, n))              # a cut table is never whole
+            seen = set()
             for _ in range(200):
                 m = bytearray(t)
                 for _ in range(4):
                     m[rnd.randrange(len(m))] = rnd.randrange(256)
-                fn(bytes(m), 0)
+                s = fn(bytes(m), 0)
+                self.assertIn(s["status"], statuses, fn); seen.add(s["status"])
+                json.dumps(s, allow_nan=False)                                          # finite numbers only
+                for k in s.get("evidence", []):
+                    self.assertIn(k, __import__("evidence").CITES)
+            self.assertTrue(seen - {"decoded"}, fn)                                     # mutations reach a refusal path
 
 class Dcb43(unittest.TestCase):
     def header43(self, hs=53):
@@ -319,7 +333,103 @@ class InitScripts(unittest.TestCase):
         self.assertEqual(rows[1], {"script": 1, "only_in": "A"})
         self.assertTrue(initscript.compare(sa, sa)[0]["same_sequence"])
 
+class Hardening(unittest.TestCase):
+    def test_power_topology_short_v2_channel_type4(self):
+        """M4: a v2 channel entry of 0x12..0x15 bytes is read '2b4d'; a type-4 channel uses 0 for the dwords 18 / 22."""
+        for cs in (0x12, 0x13, 0x14, 0x15):
+            t = bytes([0x20, 6, cs, 1, 6, 0, 4]) + bytes(cs - 1) + bytes(6)
+            s = pwrtables.power_topology(t, 0)
+            c = s["channels"][0]
+            self.assertEqual((s["status"], c["type"], c["index_a"], c["index_b"], c["d22_bit0"]), ("decoded", 4, 0xf, 0xf, 0))
+            self.assertIn("not read", c["short_entry"])
+        s = pwrtables.power_topology(bytes([0x20, 6, 0x12, 1, 6, 0, 4]) + bytes(0x11), 0)      # the review's repro
+        self.assertEqual((s["status"], s["channels"][0]["index_b"]), ("decoded", 0xf))
+
+    def test_power_topology_v2_selector_and_type0(self):
+        def topo(b0, b1=0):
+            return bytes([0x20, 6, 0x16, 1, 6, 0]) + bytes([b0, b1]) + bytes(0x14)
+        self.assertEqual(pwrtables.power_topology(topo(0x24), 0)["status"], "decoded")          # type 4, selector 2: not checked
+        self.assertEqual(pwrtables.power_topology(topo(0x21), 0)["status"], "refused")          # type 1, selector 2
+        self.assertEqual(pwrtables.power_topology(topo(0x30, 0x50), 0)["status"], "decoded")    # type 0 is skipped
+        self.assertEqual(pwrtables.power_topology(topo(0x04, 0x50), 0)["status"], "refused")    # byte 1 0x50
+
+    def test_power_leakage_float_not_finite(self):
+        """L1: NaN / infinity become None (JSON has no such numbers)."""
+        t = bytes([0x10, 5, 0x15, 1, 0, 1, 0, 0, 0, 0]) + struct.pack("<III", 0x7fc00000, 0x7f800000, 0x3fc00000) + bytes(4)
+        s = pwrtables.power_leakage(*at(t))
+        self.assertEqual(s["entries"][0]["floats_5_9_13"], [None, None, 1.5])
+        json.dumps(s, allow_nan=False)
+
+    def test_power_sensors_header_past_the_file(self):
+        """M5: a header size past the end of the file gives 'truncated', not an exception."""
+        import power, kepler
+        t = bytes([0x20, 40, 13, 1]) + bytes(10)
+        self.assertEqual(power.power_sensors(t, 0)["status"], "truncated")
+        self.assertEqual(kepler.power_sensors(t, 0, 0, "Kepler")["status"], "truncated")
+        self.assertEqual(power.voltage_device(bytes([0x10, 40, 24, 1]) + bytes(10), 0)["status"], "truncated")
+
+    def test_voltage_policy_byte4(self):
+        s = pwrtables.voltage_policy(*at(bytes([0x20, 5, 5, 1, 9, 3, 0, 0, 0, 0])))
+        self.assertIn("not read", s["header"]["note"])
+        s = pwrtables.voltage_policy(*at(bytes([0x10, 5, 9, 1, 9, 1]) + bytes(8)))
+        self.assertIn("stores 0", s["header"]["note"])
+
+    def init_image(self, mains, subs=0, ops=20000):
+        """BIT 'I' with `mains` script-table entries; every script is `ops` SUB_DIRECT opcodes (to `subs` distinct
+        targets) and DONE. Bytes are synthetic."""
+        size = 0x400 + 3 * ops + 16 + (subs + 1) * 0x10
+        b = bytearray(size)
+        bd = {"tokens": [{"id": "I", "version": 1, "size": 0x1c, "rel": 0x100}, {"id": "M", "version": 2, "size": 3, "rel": 0x140}]}
+        struct.pack_into("<H", b, 0x100, 0x180)
+        for k in range(mains):
+            struct.pack_into("<H", b, 0x180 + 2 * k, 0x400)
+        o = 0x400
+        tail = 0x400 + 3 * ops + 16
+        for k in range(ops):
+            b[o] = 0x5b; struct.pack_into("<H", b, o + 1, tail + 0x10 * (k % subs) if subs else 0x400); o += 3
+        b[o] = 0x71
+        for k in range(subs):
+            b[tail + 0x10 * k] = 0x71
+        return bytes(b), bd
+
+    def test_init_script_time_bound(self):
+        """M3: 256 main scripts of 20000 opcodes, with SUB_DIRECT fan-out, decode within the time bound; the image
+        opcode budget marks the result partial."""
+        for mains, subs in ((256, 0), (256, 256)):
+            b, bd = self.init_image(mains, subs)
+            t = time.time()
+            s = initscript.scripts(b, 0, (0, 0), bd)
+            self.assertLess(time.time() - t, 2.0, (mains, subs))
+            self.assertEqual((len(s["main_scripts"]), s["main_scripts"][-1]["opcodes"]), (256, 20000))
+        b, bd = self.init_image(1, 300, ops=3000)
+        s = initscript.scripts(b, 0, (0, 0), bd)
+        self.assertEqual((s["status"], len(s["called_scripts"])), ("decoded", 256))
+        # 12 distinct starts in one run of END_REPEAT (1 byte): 12 x 20000 opcodes pass the 200000 budget
+        n, ops = 12, 20100
+        b = bytearray(0x400 + ops + 16)
+        struct.pack_into("<H", b, 0x100, 0x180)
+        b[0x400:0x400 + ops] = bytes([0x36]) * ops; b[0x400 + ops] = 0x71
+        for k in range(n):
+            struct.pack_into("<H", b, 0x180 + 2 * k, 0x400 + k)
+        s = initscript.scripts(bytes(b), 0, (0, 0), bd)
+        self.assertEqual(s["status"], "partial"); self.assertIn("budget", s["opcode_budget"])
+        self.assertLessEqual(sum(m["opcodes"] for m in s["main_scripts"]), initscript.MAX_IMAGE_OPS)
+
 class Integration(unittest.TestCase):
+    def test_board_image_integrated(self):
+        """A synthetic Pascal image that carries every board table, a GPIO table and an init script."""
+        d = inventory.describe_bytes(bytes(synth.build(pascal=True, board=True)))["decoded"]
+        for k in ("gpio", "board_xref", "init_scripts", "thermal_device", "thermal_channel", "thermal_policy",
+                  "voltage_policy", "power_topology", "power_leakage", "thermal_adjustment", "thermal_monitor"):
+            self.assertEqual(d[k]["status"], "decoded", k)
+        self.assertEqual(d["gpio"]["hotplug_pins"], {"A": 3, "C": 9})
+        self.assertEqual([o["hotplug_gpio_pins"] for o in d["board_xref"]["outputs"]], [{"A": 3}, {"B": None}])
+        self.assertEqual((d["init_scripts"]["complete"], d["init_scripts"]["main_scripts"][0]["opcodes"]), (1, 3))
+        self.assertEqual(d["thermal_channel"]["entries"][0]["device_class"], 1)
+        self.assertEqual((d["thermal_policy"]["entries"][0]["policy_type"], d["power_leakage"]["entries"][0]["d5"]), (1, 77))
+        self.assertEqual(d["power_topology"]["channels"][0]["sensor_index"], 2)
+        self.assertNotIn("r470_note", d["board_xref"])
+
     def test_inventory_record_has_the_board_sections(self):
         for kw in ({}, {"pascal": True}, {"kepler": True}):
             r = inventory.describe_bytes(bytes(synth.build(**kw)))

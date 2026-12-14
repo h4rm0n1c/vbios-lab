@@ -68,7 +68,15 @@ class ClockProgramming(unittest.TestCase):
         dis = clkprog(entries=(prog_entry(0x0f, 0),))
         self.assertEqual(clocks.clock_programming(dis, 0)["entries"][0]["type"], "DISABLED")
         bad = clkprog(entries=(prog_entry(0x03, 0),))
-        self.assertIn("flag", clocks.clock_programming(bad, 0)["entries"][0])
+        cp = clocks.clock_programming(bad, 0)
+        self.assertIn("flag", cp["entries"][0]); self.assertEqual(cp["status"], "refused")       # both readers: 0x40
+        for src in range(3, 8):                                                             # source 3..7: 0x40
+            cp = clocks.clock_programming(clkprog(entries=(prog_entry(src << 4, 1000),)), 0)
+            self.assertEqual((cp["status"], cp["entries"][0]["source"]), ("refused", src), src)
+            self.assertIn("source_flag", cp["entries"][0])
+        late = clkprog(vn=2, entries=(prog_entry(0x00, 1500, vn=2), prog_entry(0x52, 0, vn=2)))
+        cp = clocks.clock_programming(late, 0)                    # 019 returns at the first master: 018 alone reads entry 1
+        self.assertEqual((cp["status"], "source_flag" in cp["entries"][1]), ("decoded", True))
 
     def test_malformed(self):
         self.assertEqual(clocks.clock_programming(b"", 0)["status"], "absent")
@@ -135,6 +143,16 @@ class ClockDomains(unittest.TestCase):
         self.assertTrue(rel["masters"][0]["flags"])                                         # MCLK is not a slave of GPC2CLK
         self.assertIsNone(clocks.relationships(cd, {"status": "absent"}))
 
+    def test_relationships_header_truncated(self):
+        """H1: Clock Programming cut inside its header is 'truncated' without entries; the record must not fail."""
+        b = clocks_table(2, (1, 2, 1, 2, 2, 0, 0, 1, 2))
+        cd = clocks.clock_domain_detail(b, 0, perf.clock_domains(b, 0))
+        cp = clocks.clock_programming(clkprog(hs=10)[:9], 0)
+        self.assertEqual((cp["status"], "entries" in cp), ("truncated", False))
+        rel = clocks.relationships(cd, cp)
+        self.assertEqual([m["master"] for m in rel["masters"]], [0, 2, 7])
+        self.assertTrue(all("past the table" in f for m in rel["masters"] for f in m["flags"]))
+
 def vfe_table(variables, equations, hs=7, vs=25, qs=24, extra=b"", values=b""):
     h = bytearray([0x30, hs, vs, len(variables), qs, len(equations) & 0xff, 200]) + extra
     h += bytes(max(0, hs - len(h)))
@@ -172,7 +190,7 @@ class Vfe(unittest.TestCase):
         self.assertEqual((q[2]["function"], q[2]["equations"], q[2]["criteria_f32"]), (2, [4, 5], 500000.0))
         self.assertIn("stock", q[3])
         self.assertEqual(q[4]["equation"], 3)
-        self.assertEqual(v["equation_type_counts"], {"disabled": 1, "quadratic": 1, "min/max": 1, "compare": 1, "type 4": 1, "type 6": 1})
+        self.assertEqual(v["equation_type_counts"], {"skipped": 1, "quadratic": 1, "min/max": 1, "compare": 1, "type 4": 1, "type 6": 1})
         self.assertEqual(v["equations"][0], {"type": 1, "variable": 0, "next": 1, "output_type": 2})
         self.assertEqual(CITES["vfe-f32"][0], "inference")
 
@@ -186,6 +204,17 @@ class Vfe(unittest.TestCase):
         self.assertEqual((v["header"]["wide_indices"], v["header"]["equation_count"]), (True, 257))
         self.assertEqual((v["equation_entries"][0]["value_count"], v["equation_entries"][0]["coefficient_count"]), (2, 6))
         self.assertEqual([x["value"] for x in v["values"]], [0xdeadbeef, 0xff, 0x2345])
+
+    def test_output_type_every_type_and_type7_count(self):
+        """Stock checks the output type of every equation before the type dispatch (also types 0, 4, 5); a type-7
+        value count outside 1..3 is a note, not a refusal."""
+        for t in (0, 4, 5):
+            v = clocks.vfe(vfe_table([var(2)], [equ(t, out=15)]), 0)
+            self.assertEqual(v["status"], "refused", t); self.assertIn("output type 15", v["reason"])
+        v = clocks.vfe(vfe_table([var(2)], [equ(7, d=(0x5_0000, 0, 0))]), 0)
+        self.assertEqual((v["status"], v["equation_entries"][0]["coefficient_count"]), ("decoded", None))
+        self.assertIn("does not reject", v["stock_notes"][0])
+        self.assertEqual(CITES["vfe-names"][0], "inference"); self.assertIn("vfe-names", clocks.vfe(self.table(), 0)["evidence"])
 
     def test_refusals(self):
         self.assertEqual(clocks.vfe(vfe_table([var(2)], [equ(1)], vs=0x15), 0)["status"], "refused")
@@ -222,12 +251,27 @@ class Vpstate(unittest.TestCase):
         self.assertEqual((sel[0x12]["byte"], sel[0x12]["vpstate_key"], sel[0x10]["envytools_name"], vp["stock"]["rated_tdp_selector"]),
                          (16, 0x400, "rated_tdp", 0))
         self.assertEqual(vp["stock"]["entries"][0], {"words_raw": [3, 4], "domain_mhz": [1000]})
+        self.assertEqual((sel[0x0b]["value"], "stock_default" in sel[0x0b], sel[0x13]["stock_default"], sel[0x13]["value"]),
+                         (0, False, True, 0xff))                                             # header 23: byte 20 read, 23 not
         h[1] = 0x10                                                                          # header 0x10: slots 0x10 / 0x12 from bytes 6 / 15
         b = bytes(h[:16]) + rows
         vp = clocks.vpstate10_detail(b, 0, {"version": 0x10, "status": "decoded", "evidence": []})
         sel = {x["slot"]: x for x in vp["stock"]["selectors"]}
         self.assertEqual((sel[0x10]["byte"], sel[0x10]["value"], sel[0x12]["byte"], sel[0x12]["value"]), (6, 9, 15, 7))
-        self.assertIsNone(vp["stock"]["rated_tdp_selector"])
+        self.assertEqual(vp["stock"]["rated_tdp_selector"], 9)                              # slot 0x10 from byte 6
+        self.assertEqual((len(sel), sel[0x0b]["value"], sel[0x0b]["vpstate_key"], sel[9]["value"]), (18, 0, None, 0xff))
+
+    def test_v10_short_headers(self):
+        """Header 0x13: stock reads 18 bytes and forces byte 18 to 0xff; header 0x14: byte 20 (slot 0x0b) is 0."""
+        h = bytearray(range(0x40, 0x40 + 0x18)); h[0:6] = bytes([0x10, 0x13, 5, 2, 1, 0])
+        vp = clocks.vpstate10_detail(bytes(h), 0, {"version": 0x10, "status": "decoded", "evidence": []})
+        sel = {x["byte"]: x for x in vp["stock"]["selectors"]}
+        self.assertEqual((sel[18]["value"], sel[18]["stock_default"], sel[17]["value"], vp["stock"]["header_bytes_read"]),
+                         (0xff, True, h[17], 18))
+        h[1] = 0x14
+        vp = clocks.vpstate10_detail(bytes(h), 0, {"version": 0x10, "status": "decoded", "evidence": []})
+        sel = {x["slot"]: x for x in vp["stock"]["selectors"]}
+        self.assertEqual((sel[0x0b]["value"], sel[9]["value"], sel[0x0c]["value"]), (0, h[18], 0xff))
 
 class Integration(unittest.TestCase):
     def test_pascal(self):

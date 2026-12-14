@@ -246,6 +246,10 @@ class Image(unittest.TestCase):
         s4 = memory.select(m4, 1)
         self.assertEqual((s4["ramcfg_index"], s4["nouveau_index"]), (None, 1))
         self.assertIn("selection mode 4", s4["rule"])
+        for mode, word in ((2, "refuses the table (0x56)"), (6, "returns success and selects no entry")):
+            mm = self.mem(info=info_table([(6, 0, 0, 0), (6, 1, 1, 0)], esz=8, mode=mode, hs=7), clock=STD_CLOCK)
+            self.assertIn(word, memory.select(mm, 1)["rule"], mode)
+            self.assertIn("modes 5..7 return success", mm["info"]["note"])
         self.assertIn("refuses", memory.select(self.mem(info=info_table([(3, 0, 0, 0)], mode=2), clock=STD_CLOCK), 0)["rule"])
         self.assertEqual(m4["configurations"]["types"], ["HBM2"])
 

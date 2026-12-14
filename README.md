@@ -114,7 +114,7 @@ python3 -m vbioslab population INVENTORY.json OUTDIR [--no-figure]
 python3 -m vbioslab population INVENTORY.json --out DIR [--manifest TSV ...] [--study 1|2|3|4|5|all] [--no-figure]
 python3 -m vbioslab pairwise INVENTORY.json SHA_A SHA_B        two images: raw tables and decoded fields
 python3 -m vbioslab envytools INVENTORY.json ENVY_DIR OUT.tsv  board structure from nvbios text output
-python3 -m vbioslab synth OUT.rom [--full] [--nvgi] [--ccb41] [--pp30] [--pascal] [--power] [--kepler]
+python3 -m vbioslab synth OUT.rom [--full] [--nvgi] [--ccb41] [--pp30] [--pascal] [--power] [--kepler] [--board]
 python3 -m vbioslab coverage INVENTORY.json [--manifest TSV ...] [--out DIR]   counts, duplicates, wrapper variants
 python3 -m vbioslab provenance INVENTORY.json --manifest TSV [...] [--all]    manifest consistency
 python3 -m vbioslab select INVENTORY.json CONDITION [...]                      images by decoded fields
@@ -355,15 +355,13 @@ Each evidence key also has a status. These are all the status values in `vbiosla
 | `merged` | stock-derived, public layout, observed | the rule (or the code that reads the value) is in nvdriver master |
 | `pending` | stock-derived, observed, inference | the rule is in an open nvdriver pull request or a research record posted on one; it can still change |
 | `read` | stock-derived | the stock function was read (read-only, statically) for vbios-lab 0.5.0; there is no nvdriver record yet. The citation names the function, and the topic file in docs/ is the record |
-| `unpublished` | stock-derived | the same as `read` (memory keys `bit-M-v1`, `mem-info`, `mem-type-stock`, `mem-clock`, `mem-tweak`) |
 | `comparison` | stock-derived (R470) | the R470 reader was found by its format strings and compared with the cited R580 reader |
 | `reader` | stock-derived (R470) | the R470 reader was found from the R470 BIT parser and read for 0.5.0; it was not compared with an R580 reader |
 | `contested` | inference | the sources disagree; the output reports both readings and vbios-lab does not choose |
-| `n/a` | public layout, inference | no nvdriver status applies. Exception: the stock-derived clock keys `clkprog10`, `clkdom-stock`, `vfe3x`, `vpstate10-slots` and `vpstate20-slots` also have `n/a`; for them it means the same as `read` |
+| `n/a` | public layout, inference | no nvdriver status applies |
 
-`read`, `unpublished` and the `n/a` of the five clock keys are one meaning with three labels in this release.
-This README uses `read` for all three in the table of decoded structures. A public name is not a statement about
-what any driver does with the table. See docs/layers.md for every key.
+The `evidence.py` docstring defines the same words. A public name is not a statement about what any driver does
+with the table. See docs/layers.md for every key.
 
 ## Subsystem
 

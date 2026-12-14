@@ -74,9 +74,14 @@ def pstate40_r470(b, a, s):
 VP_SLOTS = {6: 0, 7: 1, 8: 2, 9: 3, 10: 4, 11: 5, 12: 6, 13: 7, 14: 8, 15: 0x11, 16: 0x12, 17: 0x10,
             18: 9, 19: 0xa, 20: 0xb, 21: 0xc, 22: 0xd, 23: 0x13}
 
-def _vp_header(b, a, hs):
-    """Header bytes 0..23 as R470 holds them: it reads 16, 18, 20..24 bytes by the header size and fills the rest."""
-    nread = 24 if hs >= 0x18 else hs if hs >= 0x14 else 18 if hs >= 0x12 else 16
+def vp10_bytes_read(hs):
+    """Header bytes the vP-state 1.0 reader reads (R470 _nv000226rm and R580 _nv000272rm: 16, 18, 20..24)."""
+    return 24 if hs >= 0x18 else hs if hs >= 0x14 else 18 if hs >= 0x12 else 16
+
+def vp10_header(b, a, hs):
+    """Header bytes 0..23 as R470 and R580 hold them: read 16, 18, 20..24 bytes by the header size and fill the rest
+    (16 = byte 15 and 17 = byte 6 when header <= 0x11; 18, 19, 21..23 = 0xff; 20 = 0)."""
+    nread = vp10_bytes_read(hs)
     hb = [b[a + k] if k < nread else 0 for k in range(24)]
     if hs <= 0x11:
         hb[17], hb[16] = hb[6], hb[15]
@@ -101,9 +106,10 @@ def vpstate10_r470(b, a):
     hs, bs, ss, sc, n = b[a + 1:a + 6]
     hdr = {"header_size": hs, "base_entry_size": bs, "sub_entry_size": ss, "sub_entry_count": sc, "entry_count": n,
            "byte16_vpstate_0x400_selector": b[a + 16] if hs > 16 else None, "byte17_slot_0x10_selector": b[a + 17] if hs > 17 else None}
-    if hs < 0x10 or bs < 5:
-        return section("refused", ["r470-vp10"], version=v, header=hdr, reason="R470 refuses header < 0x10 or base entry < 5")
-    hb = _vp_header(b, a, hs)
+    if hs < 0x10 or (n and bs < 5):          # R470 (and R580) check the row count before the base entry size
+        return section("refused", ["r470-vp10"], version=v, header=hdr, reason="R470 refuses header < 0x10 or, with rows, "
+                       "base entry < 5")
+    hb = vp10_header(b, a, hs)
     slots = {"0x%02x" % VP_SLOTS[k]: (None if hb[k] == 0xff else hb[k]) for k in sorted(VP_SLOTS)}
     out = section("decoded", ["r470-vp10"], version=v, header=hdr, r470_slots=slots, entries=[])
     if hs < 0x18:
@@ -113,7 +119,7 @@ def vpstate10_r470(b, a):
         out["note"] = "no rows (R470 reads nothing)"
         return out
     if ss < 2:
-        out.update(status="refused", reason="sub-entry size %d < 2: R470 reads no row" % ss)
+        out["note"] = "sub-entry size %d < 2: R470 reads no row and returns success" % ss
         return out
     stride, nclk = bs + ss * sc, min(sc, n - 1)
     for i in range(n):
@@ -231,7 +237,8 @@ def power_policy(b, a):
     hs, es, n = b[a + 1:a + 4]
     hdr = {"header_size": hs, "entry_size": es, "entry_count": n, "tgp_index": None}
     if hs < 4 or (n and es < 6):
-        return section("refused", ["r470-pp10", "pp10"], version=v, header=hdr, reason="header < 4 or entry < 6")
+        return unsupported(["r470-pp10", "pp10"], "header < 4 or entry < 6: the envytools layout does not fit (a vbios-lab "
+                           "bound, not a stock rule: R470 accepts version 0x1X and reads nothing)", version=v, header=hdr)
     if not _end(b, a, hs):
         return section("truncated", ["r470-pp10", "pp10"], version=v, header=hdr)
     hdr["unknown"] = [[k, 1, b[a + k]] for k in range(4, hs)]
@@ -341,8 +348,8 @@ def annotate(out, b, base, exp):
     elif isinstance(ps, dict) and isinstance(ps.get("version"), int) and ps["version"] not in (0x40, 0x50, 0x60):
         ps["r470_rejects"] = "R470 _nv000215rm accepts P-state versions 0x40, 0x50, 0x60 only"
     v = out.get("voltage")
-    if isinstance(v, dict) and isinstance(v.get("version"), int) and v["version"] & 0xf0 not in (0x30, 0x40, 0x50):
-        v["r470_rejects"] = "R470 _nv000210rm accepts VDT versions 0x3X, 0x4X, 0x5X only"
+    if isinstance(v, dict) and isinstance(v.get("version"), int) and v["version"] not in (0x30, 0x40, 0x50):
+        v["r470_rejects"] = "R470 _nv000210rm accepts VDT versions 0x30, 0x40, 0x50 only (family by & 0xf0, then the exact version)"
     P = out.get("bit", {}).get("P")
     ptr = (P or {}).get("public_pointers", {}).get("0x18") if (P or {}).get("version") == 2 else None
     if not ptr:

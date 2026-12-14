@@ -5,7 +5,7 @@ widths, version and size checks, the entry types each parser accepts and how it 
 types and the physical meaning of the fields are not derived; fields are reported by offset as stored, with the
 stock parser's internal type.
 """
-import struct
+import math, struct
 from container import u8
 from evidence import section, unsupported
 from therm import read, head, rows, _end
@@ -27,7 +27,8 @@ def voltage_policy(b, a):
         return section("refused", ["vpol"], version=v, header=hdr, reason="header size %d < 4 (stock 0x40)" % hs)
     if hs >= 5 and _end(b, a, 5):
         hdr["unknown"] = [[4, 1, b[a + 4]]]
-        hdr["note"] = "header byte 4 is read but not used by the stock parser (it stores 0)"
+        hdr["note"] = ("header byte 4 is read but not used by the stock parser (it stores 0)" if fam == 0x10 else
+                       "header byte 4 is not read by the stock parser (version 0x2X reads 4 header bytes)")
     if fam == 0x20:
         if es < 5:
             return section("refused", ["vpol"], version=v, header=hdr, reason="entry size %d < 5 (stock 0x40)" % es)
@@ -118,14 +119,18 @@ def power_topology(b, a):
                 r["d%d" % k] = f[k]
         if v2:
             r["sel"] = sel
-            if not (f[1] <= 0x37 or f[1] >= 0xa4) or sel > 1 or t > 7:
+            # stock: type 0 skipped; byte 1 checked for the other types, the selector only for types 1, 2, 3, 5
+            if t and (not (f[1] <= 0x37 or f[1] >= 0xa4) or (sel > 1 and t in (1, 2, 3, 5)) or t > 7):
                 bad.append(i)
         elif t > 3:
             bad.append(i)
         if t in (1, 5):
             r.update(sensor_index=f[14] & 0xff, provider_index=f[14] >> 8 & 0xff)
         elif t == 4 and v2:
-            r.update(index_a=_f(f[14] & 0xff), index_b=_f(f[18] & 0xff), d22_bit0=f.get(22, 0) & 1)
+            # entry < 0x16: stock reads '2b4d'; the dwords at 18 / 22 keep the zeros the parser starts with
+            r.update(index_a=_f(f[14] & 0xff), index_b=_f(f.get(18, 0) & 0xff), d22_bit0=f.get(22, 0) & 1)
+            if 18 not in f:
+                r["short_entry"] = "entry size %d < 0x16: dwords 18 and 22 are not read (stock uses 0)" % cs
         elif t == 6 and v2:
             r.update(byte_d2=f[2] & 0xff, subtype=f[2] >> 8 & 0xf)
             if r["subtype"] > 5:
@@ -170,7 +175,9 @@ def power_topology(b, a):
 # ---------------------------------------------------------------- Power Leakage (P+0x40)
 
 def f32(x):
-    return struct.unpack("<f", struct.pack("<I", x))[0]
+    """IEEE-754 single of a raw dword; None when not finite (NaN / infinity are not valid JSON)."""
+    f = struct.unpack("<f", struct.pack("<I", x & 0xffffffff))[0]
+    return f if math.isfinite(f) else None
 
 def power_leakage(b, a):
     if not _end(b, a, 5):
