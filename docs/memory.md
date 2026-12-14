@@ -1,4 +1,4 @@
-# Memory configuration (0.5.0)
+# Memory configuration (from 0.5.0)
 
 `vbioslab/memory.py` decodes the memory configuration of an image, Fermi to Volta: the BIT 'M' token, the tables it
 points to, and the two memory tables behind BIT 'P'. Every inventory record has a `decoded.memory` section; `profile`
@@ -26,8 +26,9 @@ table; the complete entries are kept).
 
 ## Fields and evidence
 
-Evidence keys are in `vbioslab/evidence.py`. "unpublished" marks a stock-derived rule read in 580.178.04 for this
-release that has no nvdriver record yet. The function is named in the citation.
+Evidence keys are in `vbioslab/evidence.py`. The status `unpublished` marks a stock-derived rule read in 580.178.04
+for this release that has no nvdriver record yet. It has the same meaning as the status `read` (see "Layers" in the
+README). The function is named in the citation, and this file is the record.
 
 ### BIT 'M' token
 
@@ -154,7 +155,9 @@ user". It contains:
 
 Without `--strap`, nothing is reported as selected.
 
-## Comparison with envytools nvbios (corpus, 1,148 Fermi to Volta images)
+## Comparison with envytools nvbios (Fermi to Volta images of the corpus at 0.5.0)
+
+Counts in this section are of the images that the envytools comparison covered. They are not corpus totals.
 
 These agree completely:
 - information-table positions, counts and type names (18,496 entries);

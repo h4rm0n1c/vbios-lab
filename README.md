@@ -5,10 +5,37 @@ and what the structures whose layout is established say about each board.
 It is a research instrument. It does not replace [envytools](https://github.com/envytools/envytools), which
 decodes far more; it uses envytools as one of its sources and as a reference.
 
-Version 0.4.0. Python 3 standard library only, plus matplotlib for the one figure. Tested with Python 3.13 and
+Version 0.5.0. Python 3 standard library only, plus matplotlib for the figures. Tested with Python 3.13 and
 matplotlib 3.10.
 
+## 0.5.0
+
+- **Memory configuration:** BIT 'M' versions 1 and 2, the Memory Information, Memory Clock and Memory Tweak tables,
+  the training, training-pattern and partition tables, and the configurations that a strap value can select
+  (`profile --strap N`). See docs/memory.md.
+- **Clock tables:** the Clock Programming table, the stock entry rules of the Clocks table, VFE 3.x (header,
+  variables, equations, value table) and the selectors of the vP-state 1.0 and 2.0 headers. See docs/clocks.md.
+- **Kepler:** readers found from the R470 BIT parser for P-state 4.0, Virtual P-state 1.0, Power Sensors 0x1X and
+  0x2X, Power Policy 0x1X, the Voltage Device Table 0x50 modes and the thermal coolers table ('P'+0x18). See
+  docs/kepler.md.
+- **Board tables:** the DCB GPIO table, five thermal tables (device, channel, adjustment, policy, monitor), voltage
+  policy, power topology and power leakage, the DCB 4.3 header, a cross-reference of DCB outputs, connectors, CCB
+  ports and hotplug GPIO pins, and init-script framing (`initscripts`). See docs/board.md.
+- **Population studies:** `population INVENTORY.json --out DIR [--study 1..5|all]` writes the tables of nvdriver
+  #1530 to #1534 (see "Population studies").
+- New evidence statuses for stock functions read for this release (see "Layers").
+
+The inventory schema stays `vbios-lab/inventory/2` (see "Schema 2").
+
 ## What it has found so far
+
+**Corpus counts.** A file counts once by the SHA-256 of the whole file. A legacy image is the first image of the
+chain when its code type is 0 (x86); it counts once by its SHA-256. A relabelled image has a P-state table version
+of an older generation than the generation of its device id. At 0.5.0 the private corpus has 1,212 distinct NVIDIA
+files and 1,051 legacy images. 8 legacy images are relabelled: 7 with Pascal device ids carry 70.xx Fermi-style
+builds, and 1 with a GTX 780 device id carries a G92 build. This leaves 1,043 legacy images. The population
+studies use the Fermi to Volta ones: 1,012 legacy images. Kepler has 252 (without the relabelled GTX 780 id).
+Counts in this README and in docs/ are of legacy images at 0.5.0 unless they say "files" or name another release.
 
 The first study with it (64, later 82, Maxwell images) is nvdriver issue
 [#1376](https://github.com/nvdriver/nvdriver/issues/1376). The figure below is from that study (version 0.1.0):
@@ -24,15 +51,21 @@ The first study with it (64, later 82, Maxwell images) is nvdriver issue
 - Voltage-map mode 2 and the thermal end id 0xfe occur in none of the images.
 - Comparing NVIDIA's public BIT document with real token bytes showed several nvdriver BIT token decoders
   reading the wrong layout (nvdriver #1369).
-- Version 0.3.0 on 856 distinct files (732 legacy images; Pascal 320, Volta 8): in 177 of the 181 Pascal
-  images with a non-zero Factory OC section 1 [0], section 2 [0] minus section 1 [0] is the board's reference
-  base clock within 1 MHz (GPC2; the other four differ by 26 to 76 MHz), which supports the pending #1451
-  reading. Pascal and Volta images keep the board subsystem in a 0x14-byte NPDE (307 of 307 agree with the IFR
-  header). Seven files with Pascal device ids carry Fermi-era tables.
-- Version 0.4.0 on 1,212 distinct files (1,051 legacy images; Kepler 253, Tesla-era 29) adds Kepler. Each Kepler
-  decode says whether R470's reader of that table matches R580's (evidence `r470-*`) or was not checked
-  (`r470_note`). 44 of the new images are
-  copies that Apple system firmware carries for the GPUs of its Macs.
+- At 0.3.0 (a smaller corpus than now): in 177 of the 181 Pascal images with a non-zero Factory OC section 1 [0],
+  section 2 [0] minus section 1 [0] is the board's reference base clock within 1 MHz (GPC2; the other four differ
+  by 26 to 76 MHz), which supports the pending #1451 reading. Pascal and Volta images keep the board subsystem in
+  a 0x14-byte NPDE (307 of 307 files agreed with the IFR header at that release; 312 of 312 at 0.5.0). Files with
+  Pascal device ids that carry Fermi-era tables were found then; they are the relabelled images of "Corpus
+  counts".
+- 0.4.0 added Kepler. Each Kepler decode says whether R470's reader of that table matches R580's (evidence
+  `r470-*`) or was not checked (`r470_note`). 44 of the files added at that release are copies that Apple system
+  firmware carries for the GPUs of its Macs.
+- 0.5.0 read the R470 readers that 0.4.0 did not find. R470 reads Voltage Device Table 0x50 mode 1 as GPIO VID,
+  not PWM as envytools prints it (2 GK107 images; the header limits agree with R470's reading). R470 confirms
+  envytools' P-state 4.0 memory clock entry (entry 3) on every Kepler image.
+- The vP-state 2.0 header byte of the rated TDP is contested: stock puts byte 8 in the rated-TDP slot, nvdriver
+  master comments name byte 6. The two rows hold the same clock in 336 of 338 legacy images; vbios-lab reports
+  both rows and does not choose (docs/clocks.md).
 - An early version of the tool itself miscounted variants by hashing a fixed 32-byte window; the extent rule
   and a regression test come from that mistake.
 
@@ -43,8 +76,16 @@ vbioslab/container.py          IFR (NVGI) prefix, PCI ROM image chain, pointer a
 vbioslab/bit.py                BIT header and token directory; decoders of tokens 'B', 'C', 'M', 'U', 'P', 'i'
 vbioslab/tables.py             decoders of tables behind BIT 'P' (by version); voltage-map evaluation
 vbioslab/perf.py               Clocks table ('C' v2), P-state 5.0, vP-state 2.x, Factory OC reading, Boost, CSTEP
-vbioslab/power.py              Voltage Device 5.0 / 1.x, Voltage Rail, VFE 0x30, voltage map 0x10, Power Sensors, INA3221
+vbioslab/power.py              Voltage Device 5.0 / 1.x, Voltage Rail, voltage map 0x10, Power Sensors, INA3221
+vbioslab/clocks.py             Clock Programming, Clocks table stock rules, VFE 3.x, vP-state selectors (docs/clocks.md)
+vbioslab/kepler.py             R470 readings: P-state 4.0, vP-state 1.0, Power Sensors and Policy 0x1X, VDT modes, coolers
+vbioslab/memory.py             BIT 'M', memory information / clock / tweak / training tables, strap view (docs/memory.md)
 vbioslab/display.py            DCB 4.x devices, connector table, CCB I2C / DP AUX ports
+vbioslab/dcb43.py              DCB 4.3 header; outputs, connectors, CCB ports and hotplug GPIO pins (board_xref)
+vbioslab/gpio.py               DCB GPIO Assignment Table
+vbioslab/therm.py              Thermal Device, Channel, Adjustment, Policy and Monitor tables
+vbioslab/pwrtables.py          Voltage Policy, Power Topology, Power Leakage
+vbioslab/initscript.py         BIT 'I' script table; init-script framing (opcode lengths only) and comparison
 vbioslab/decode.py             all decoders for one image; the list of what is not decoded
 vbioslab/evidence.py           evidence layers and the citation of every decoded section
 vbioslab/catalogue.py          PCI device id -> chip and generation (public PCI ID list; nvdriver chip profiles)
@@ -68,15 +109,16 @@ There is nothing to install: run it from a checkout.
 
 ```
 python3 -m vbioslab inventory OUT.json FILE_OR_DIR [...] [--files-from LIST] [--update]   one record per file
-python3 -m vbioslab profile FILE [--json OUT] [--voltage-eval SPEEDO:FUSE_VERSION:TEMPERATURE]
+python3 -m vbioslab profile FILE [--json OUT] [--voltage-eval SPEEDO:FUSE_VERSION:TEMPERATURE] [--strap N]
 python3 -m vbioslab population INVENTORY.json OUTDIR [--no-figure]
 python3 -m vbioslab population INVENTORY.json --out DIR [--manifest TSV ...] [--study 1|2|3|4|5|all] [--no-figure]
 python3 -m vbioslab pairwise INVENTORY.json SHA_A SHA_B        two images: raw tables and decoded fields
 python3 -m vbioslab envytools INVENTORY.json ENVY_DIR OUT.tsv  board structure from nvbios text output
-python3 -m vbioslab synth OUT.rom [--full] [--nvgi] [--ccb41] [--pp30] [--pascal]
+python3 -m vbioslab synth OUT.rom [--full] [--nvgi] [--ccb41] [--pp30] [--pascal] [--power] [--kepler]
 python3 -m vbioslab coverage INVENTORY.json [--manifest TSV ...] [--out DIR]   counts, duplicates, wrapper variants
 python3 -m vbioslab provenance INVENTORY.json --manifest TSV [...] [--all]    manifest consistency
 python3 -m vbioslab select INVENTORY.json CONDITION [...]                      images by decoded fields
+python3 -m vbioslab initscripts FILE_A [FILE_B]                                init-script framing; two files: comparison
 ```
 
 - **inventory** reads each file by content, not by name. It finds the image (at offset 0, behind an IFR
@@ -85,15 +127,21 @@ python3 -m vbioslab select INVENTORY.json CONDITION [...]                      i
   structure whose layout is established (table below). The output is JSON with schema id
   `vbios-lab/inventory/2`. Identity is the SHA-256 of the whole file; copies of one file count once.
 - **profile** prints one board: identity (full SHA-256, PCI ids, BIOS version from 'B'), containers and image
-  chain, BIT tokens, P-states and virtual P-states, memory token, power policy limits, thermal records,
-  voltage map summary, DCB outputs with their CCB ports, InfoROM location, PERF TEST SPEC, and the list of what
-  is not decoded. Every section names its evidence; the citations are printed at the end and stored in the
-  JSON. `--voltage-eval` evaluates the voltage map with caller-supplied inputs only (see Limits).
+  chain, BIT tokens, Clocks table, P-states and virtual P-states, memory tables, power policy limits, thermal
+  records, voltage map summary, DCB outputs with their CCB ports, InfoROM location, PERF TEST SPEC, and the list
+  of what is not decoded. Every section names its evidence; the citations are printed at the end and stored in
+  the JSON. The Clock Programming table, the board tables of 0.5.0 (GPIO, thermal device to monitor, voltage
+  policy, power topology and leakage, `board_xref`), the thermal coolers table and the init scripts are in the
+  inventory record (`decoded`) only; `initscripts` prints the init scripts. `--voltage-eval` evaluates the voltage map with caller-supplied inputs only (see Limits).
+  `--strap N` (N = 0 to 31) adds `memory_selected`: the memory configuration that hardware strap value N would
+  index, labelled "selected for strap N given by the user". The file does not hold the strap; without `--strap`
+  nothing is reported as selected.
 - **population** writes one row per image (`roms.tsv`), one row per image and 'P' table with the two
   extents and their hashes (`tables.tsv`), one row per image of selected decoded values (`decoded.tsv`), and
   per inferred family the distribution of each decoded value (`distributions.tsv`: TGP limits, P0 memory
   clock, BIOS versions, DCB output counts and types, CCB port maps, InfoROM presence, ...). The output is
-  sorted and does not depend on the order of the inventory.
+  sorted and does not depend on the order of the inventory. With `--out DIR` it runs the population studies
+  instead; `--study N` (1 to 5, or `all`, the default) selects one (see "Population studies").
 - **pairwise** compares two images. Raw: for each 'P' table, identical / differing byte offsets / different
   extent. Decoded: for every decoded section, the fields whose values differ. Pointers and offsets are counted
   apart, so a table that only moved is not reported as a different value. Images are selected by full SHA-256
@@ -118,12 +166,18 @@ python3 -m vbioslab select INVENTORY.json CONDITION [...]                      i
   into the record (`decoded.pstate.header.entry_count`). Nothing is evaluated as code.
 - **envytools** takes the text output of `nvbios` and extracts DCB outputs, connectors, I2C ports, GPIO tags and
   init-script register targets. The text of an image must be named by the full SHA-256 of the file.
+- **initscripts** frames the init scripts of one file (BIT 'I' script table, the main scripts and the scripts
+  they call): script offsets, byte and opcode counts, end reason, a hash of the opcode sequence. With two files it
+  compares the main scripts by index: same sequence or not, change counts, the first differing opcodes (names
+  only) and the per-opcode count difference. It never executes a script and never reports register addresses or
+  values. See docs/board.md.
 
 ## Decoded structures and their evidence
 
-"merged": the layout rule is in nvdriver master. "pending": it is in an open nvdriver pull request or a
-research record posted on one, not merged. Unknown versions are reported as `unsupported` with the version;
-fields without an established meaning stay raw as `[offset, width, value]`.
+The Status column gives the evidence status of the rule; "Layers" defines every value. "public layout" and
+"inference" mark rows that rest on that layer only. Unknown versions are reported as `unsupported` with the
+version; fields without an established meaning stay raw as `[offset, width, value]`. The topic files in docs/
+give the full rules of the 0.5.0 rows.
 
 | Structure | Versions decoded | Evidence | Status |
 |---|---|---|---|
@@ -135,11 +189,14 @@ fields without an established meaning stay raw as `[offset, width, value]`.
 | BIT token directory | 6- and 8-byte entries | master `rom_bit::read_bit_token` | merged |
 | BIT 'B' BIOSDATA | 0, 1, 2 | #1380 | merged |
 | BIT 'C' clock pointers | 1 (14, 16 bytes), 2 (24+ bytes) | #1379 | merged |
-| BIT 'M' memory pointers | 2 (13+ bytes) | #1377 | merged |
+| BIT 'M' memory pointers | 2 (13+ bytes): +1, +3; +5, +9, +0x0d | #1377; nouveau, envytools and NVIDIA BIT document for +5, +9, +0x0d | merged; public layout |
+| BIT 'M' version 1 (`memory.token`) | 1 (format by token size) | stock `_nv037435rm`; NVIDIA BIT document names | read |
 | BIT 'U' display pointers | 1 | #1377 (public document only) | merged |
 | BIT 'P' pointers | 1, 2 (voltage/thermal exchanged) | #1369; voltage map #1374 | merged |
 | BIT 'P' power pointers (dwords 10, 11) | 2 | #1414 | pending |
 | BIT 'P' PERF TEST SPEC pointer (dword 17) | 2 | #1415 | pending |
+| BIT 'P' board pointers (+0x14, +0x3c, +0x40, +0x48, +0x4c, +0x50, +0x70, +0x94) | 2 | stock `_nv037435rm`; NVIDIA BIT document names | read |
+| BIT 'I' pointers, init-script table | 16-bit pointers | NVIDIA BIT document, `rom_nvswitch.h`, nouveau | public layout |
 | BIT 'i' version bytes, chip SKU | 2 | envytools; master `chip_sku_from_bit_i` | public layout |
 | P-state Table | 0x40: P0 = id 0x0f, domain 3 = memory clock | #1314 (GM10x); #1406 (GM20x) | merged; GM20x pending |
 | Virtual P-state Table | 0x10 (base 5, 2 x 1): byte 16 selects 0x400, key 0 = row 0 | master `prom_vpstate_v10_boost_khz` | merged |
@@ -167,51 +224,102 @@ fields without an established meaning stay raw as `[offset, width, value]`.
 | Voltage Device Table ('P'+0x0c) | 0x50 header: mode, PWM Hz, min / max, base / scale (22-bit signed); entries kept as count only | #1416 (`_nv000251rm`) | pending |
 | Voltage Device ('P'+0x6c) | 0x1X, entry >= 24: type, rail, settle, PWM Hz, min / max / base / scale, operation | #1313, #332 | pending |
 | Voltage Rail ('P'+0x68) | 0x1X / 0x2X: split rail flag, boot uV; v1 VFE indices | #1313 (`_nv000915rm`) | pending |
-| VFE table ('P'+0x20) | 0x30: header, variable types, equation type / variable / next / output; parameters positional | #332; master GV100 reader (one capture) | pending; merged (observed) |
+| VFE table ('P'+0x20) | 0x3X: header, variables (types 0..12), equations (types 0..7), value table; ranges, coefficients and criteria also as IEEE-754 singles | stock `_nv000273rm`, `_nv013056rm`, `_nv013100rm`; #530 / #332 names; corpus check of the singles | read; pending; inference |
 | Voltage map | 0x1X: min / max (& 0x1fffff), three coefficients | merged report `vbios-voltage-map-rea/parser.md`; envytools header | merged |
 | Power Sensors ('P'+0x28) | >= 0x20: class, I2C device index, shunts (mOhm or 1/256 mOhm), config word | #1419 (`_nv013039rm`); envytools for the config name | pending |
 | External power monitor | DCB I2C devices table: type (0x4e INA3221), address, port select; port table logical port; CCB entry | #1419 (`_nv060134rm`) | pending |
 | Boost table ('P'+0x30) | 0x11: rows (level, domain index, min / max MHz), sub-entries | envytools; #1361 (GM107 level / domain word) | public layout; pending |
 | CSTEP table ('P'+0x34) | 0x10: index records (level, domain, entry range), entries (MHz, voltage-map entry) | envytools; #1361 | public layout; pending |
-| Voltage Device Table ('P'+0x0c), GPIO mode | 0x50, mode 2: VID GPIO mask, base, step, min / max, VID levels | envytools | public layout |
+| Voltage Device Table ('P'+0x0c), GPIO modes | 0x50, mode 2: VID GPIO mask, base, step, min / max, VID levels; mode 0: one entry per VID | envytools | public layout |
 | P-state Table 4.0 memory clock on Kepler | 0x40: clock entry 3 | envytools (chipsets 0xe4..0x12f) | public layout |
-| Kepler: R470 readers | see "Kepler" below | static comparison of 470.256.02 with 580.178.04 | `r470` |
+| Clock Programming table ('C' v2 dword 3) | 0x10, 0x35: header, master and slave entries, V/F entries; master / slave relationships | stock `_nv000187rm`, `_nv013018rm`, `_nv013019rm`; #530 names, #1483 FLL dwords | read; pending |
+| Clocks table stock entry rules | 0x10: HAL rows (domain identities), FIXED, MASTER and SLAVE entry fields | stock `_nv000192rm`, `_nv013024rm`, `_nv059905rm`, `_nv021164rm` | read |
+| vP-state header selectors | 0x10, 0x20: header byte -> vP-state slot -> API key; envytools names; rated-TDP byte | stock `_nv000272rm`, `_nv013055rm`, `_nv058431rm`; NVIDIA vP-state document; envytools | read; public layout; contested |
+| P-state Table 5.0 clock identities | 0x50: clock entry named by its Clocks table slot; PCIEGENCLK rate code | stock HAL table; #530 | read; pending |
+| Memory Information Table ('M' v2 +3) | 0x10: type, strap, group, slot; stock RAM type | stock `_nv000180rm`; nouveau M0203; `ctrl2080fb.h` names | read; public layout |
+| Strap translation table ('M' v1 +3, v2 +1) | no header | nouveau `nvbios_ramcfg_index`; stock `_nv000237rm` | public layout |
+| Memory Clock Table ('P'+0x04) | 0x10, 0x11: base entries (min / max MHz), strap entries (tweak index) | stock `_nv013080rm` to `_nv013082rm`; NVIDIA document; nouveau rammap | read; public layout |
+| Memory Tweak Table ('P'+0x08; 'P' v1 +0x04) | 0x10, 0x20: CONFIG0 to CONFIG5 fields, named bytes | stock `_nv000298rm`, `_nv013083rm`; NVIDIA document; nouveau timing | read; public layout |
+| Training, training-pattern and partition tables ('M' v2 +5, +9, +0x0d) | 0x10; pattern data and partition entries as hashes | nouveau M0205 / M0209; envytools | public layout |
+| Memory configurations | one row per strap index; `profile --strap N` | nouveau and stock `_nv000237rm` rules; signature | public layout; inference |
+| Kepler: R470 readers found by format strings | see "Kepler" below | static comparison of 470.256.02 with 580.178.04 | comparison |
+| Kepler: P-state 4.0 | 0x40: clock list selector, presence mask; list 3 entry 3 = MCLK | R470 `_nv000215rm`, `_nv009421rm` | reader |
+| Kepler: Virtual P-state 1.0 | 0x10: R470 bounds, slots and rows; used when the nvdriver rule refuses the table | R470 `_nv000226rm` | reader |
+| Power Sensors 0x1X (all generations) | INA219 / INA209 shunt and config, ADS1112 value | R470 `_nv009417rm`; nouveau `iccsense.c` | reader; public layout |
+| Kepler: Power Sensors 0x2X | class above 3 rejects the table; INA3221 words +13 to +19 raw | R470 `_nv009418rm` | reader |
+| Power Policy 0x1X (all generations) | entries min / avg / peak; no TGP index | R470 `_nv000212rm` (reads nothing); envytools POWER BUDGET | reader; public layout |
+| Kepler: Voltage Device Table 0x50 modes | mode 1 (GPIO VID), mode 0 entry valid bit, mode 2 arithmetic | R470 `_nv000210rm` | reader |
+| Kepler: thermal coolers ('P'+0x18) | 0x10: entries, the entry the cooler code uses | R470 `_nv000178rm`; envytools names | reader; public layout |
+| DCB GPIO Assignment Table | 0x40, 0x41; 2-byte 3.x entries by the public layout; hotplug pins | stock `_nv059910rm`, master `DcbGpioEntry`; DCB 4.x specification; envytools | merged; public layout |
+| Thermal Device ('P'+0x14) | 0x1X; 0x2X positional | stock `_nv000264rm`, `_nv013051rm`, `_nv013052rm` | read |
+| Thermal Channel ('P'+0x48) | 0x1X; 0x2X positional | stock `_nv000263rm` | read |
+| Thermal Adjustment ('P'+0x4c) | 0x1X | stock `_nv000261rm` | read |
+| Thermal Policy ('P'+0x50) | 0x10 | stock `_nv000267rm`, `_nv013046rm` | read |
+| Thermal Monitor ('P'+0x94) | 0x1X | stock `_nv000265rm` | read |
+| Voltage Policy ('P'+0x70) | 0x1X, 0x2X | stock `_nv000276rm` | read |
+| Power Topology ('P'+0x3c) | 0x1X, 0x2X: channels and relationships | stock `_nv000257rm`, `_nv013044rm`, `_nv013045rm` | read |
+| Power Leakage ('P'+0x40) | 0x1X, 0x2X | stock `_nv000253rm` | read |
+| DCB 4.3 header | 0x43 (32-bit pointers); fields of 0x40 to 0x42 headers | stock `_nv000066rm`, master `rom_dcb::parse_header` | merged |
+| Board cross-reference (`board_xref`) | per DCB output: connector, CCB port, hotplug lines and their GPIO pins | the DCB, connector and GPIO rows above; DCB 4.x specification (hotplug lines) | merged; public layout |
+| Init-script framing | opcode lengths only, never operands | stock `_nv013017rm`, `_nv013060rm`; `devinit.xml` and envytools for 0xb3 | read; public layout |
 
-Not decoded (the reason is in `decode.NOT_DECODED` and in every profile): memory timing tables and the 'M'
-memory tables (no nvdriver reader; the strap translation that picks an entry is not established), Voltage
-Device 5.0 entries and non-PWM modes, voltage policy / power topology / power leakage / thermal channel (only a
-GV100 capture or #1313), VFE parameters, the Clock Programming table, Power Policy 0x4X, Power Sensors 0x10,
-thermal tables of Pascal and later, DCB GPIO tables and init scripts (read through the envytools command), DCB
-4.3, BIT 'M' versions 1 and 3, and the contents of an InfoROM.
+Not decoded (the reason is in `decode.NOT_DECODED` and in every profile):
+
+- memory-table fields that no source names, and the board's strap (a hardware value, not in the file; see
+  `profile --strap N`);
+- Voltage Device 5.0 entries and non-PWM modes (#1416 reads the header only);
+- the number formats of VFE output ranges, coefficients, criteria and fuse scales (stock copies the dwords raw);
+- Clock Programming: the meaning of PLL byte +3, flag bit 7, V/F byte 1 and the FLL dwords, and which of the two
+  stock 0x10 readers runs;
+- P-state 5.0 base bytes and header +6 and +8; vP-state 2.x clock bits 14..27 and 28..31; vP-state 0x21;
+- Boost and CSTEP on Pascal and later, and versions other than 0x11 / 0x10;
+- Power Policy 0x4X;
+- Voltage Device Table 0x50 mode 1 GPIO pins (entry bytes 0, 1);
+- Power Sensors 0x20 sensor bytes 13 and on, and header bytes 4 and on;
+- BIT 'M' version 3;
+- the contents of an InfoROM (JFFS objects);
+- Thermal Device 0x2X and Thermal Channel 0x2X (positional only), Thermal Policy 0x20 / 0x30;
+- init-script operands, the boot-script segment ('I' +0x18), macros and condition tables;
+- DCB 4.3 sub-tables (read with the 4.x layouts; no image with DCB 4.3 is known).
 
 ## Kepler
 
 Kepler images (GK104, GK106, GK107, GK110 / GK110B, GK208 / GK208B, GK210 by the catalogue; PMC_BOOT_42
 architecture 0x0e / 0x0f / 0x10 from the R470 chip table in nvdriver #1238) have the same BIT token set as
 Maxwell, and most tables behind 'P' have the same versions. The stock reference for Kepler is NVIDIA's R470
-(470.256.02), not R580. For each table, the R470 reader was found by its format strings and compared with the
-R580 reader that the decoder follows (evidence keys `r470-*`, layer "stock-derived (R470)"). A Kepler section
-whose R470 reader was not found or not compared carries `r470_note`.
+(470.256.02), not R580. The evidence keys are `r470-*`, with the layer "stock-derived (R470)":
 
-| Table ('P' offset) | Kepler | Maxwell1 | Maxwell2 | R470 reader against R580 |
+- 0.4.0 found R470 readers by their format strings and compared them with the R580 reader that the decoder
+  follows (status `comparison`).
+- 0.5.0 found the other readers from the R470 BIT parser: it stores each BIT 'P' dword, one getter returns each
+  pointer, and the callers of the getters are the table readers (status `reader`). See docs/kepler.md.
+
+A Kepler section whose R470 reader was not found or not compared carries `r470_note`.
+
+| Table ('P' offset) | Kepler | Maxwell1 | Maxwell2 | R470 reader |
 |---|---|---|---|---|
 | 'P' token size | 68, 72, 80, 84, 88, 100, 104 | 104 | 104 | |
 | 'C' / 'p' tokens | C1 14 or 16 bytes; p1 | C1 16; p2 | C1 16; p2 | not compared |
-| P-state (+0x00) | 0x40, header 29 / 30, base entry 21 / 25 / 26 | 0x40, header 33, base 32 | 0x40, header 35 | not found; memory clock in entry 3 by envytools (not on GK210, which envytools does not know) |
-| Voltage Device Table (+0x0c) | 0x50, header 26 / 27 / 29; mode 2 GPIO from the header (172), 3 PWM (42), 0 GPIO entries (23), 1 (2, not decoded) | 0x50 PWM | 0x50 PWM or mode 2 | `_nv000210rm`: same formats, same mode field; mode handlers not compared |
+| P-state (+0x00) | 0x40, header 29 / 30, base entry 21 / 25 / 26 | 0x40, header 33, base 32 | 0x40, header 35 | `_nv000215rm` / `_nv009421rm` (reader): clock list 3 on every Kepler image, entry 3 = MCLK, as envytools. `p0_memory_clock_mhz` is not given on GK210, which envytools does not know; `pstate.r470` names its MCLK entry |
+| Voltage Device Table (+0x0c) | 0x50, header 26 / 27 / 29; mode 2 GPIO from the header (169), 3 PWM (42), 0 GPIO entries (39), 1 GPIO VID (2) | 0x50 PWM | 0x50 PWM or mode 2 | `_nv000210rm`: same formats, same mode field (comparison); mode handlers (reader) |
 | Thermal (+0x10) | 0x24 | 0x24 | 0x24 | `_nv039875rm` = `_nv059504rm` |
-| +0x18 | 0x10 table present (entry 16 or 20 bytes) | absent | absent | not decoded |
+| Thermal coolers (+0x18) | 0x10 (entry 16 or 20 bytes) | absent | absent | `_nv000178rm` (reader) |
 | Voltage map (+0x20) | 0x20, header 10 / 12 / 13, entry 34 / 38 | 0x20, header 13 | 0x20, header 15 | `_nv000229rm` = `_nv000274rm` |
-| Power Sensors (+0x28) | 0x20, header 4, entry 13 / 17 / 21; 0x10 on 30 early GK107 (unsupported) | 0x20, header 8 | 0x20, header 8 | no R470 reader with the R580 formats |
-| Power Policy (+0x2c) | 0x20, header 31 or 13; 0x10 on 30 early GK107 (unsupported) | 0x20 / 0x30 | 0x30 | `_nv009415rm`: same formats and 0x2X bounds |
+| Power Sensors (+0x28) | 0x20, header 4, entry 13 / 17 / 21 (198); 0x10 (header 5, entry 19) on 42 early GK107 | 0x20, header 8 | 0x20, header 8 | 0x2X `_nv009418rm`, 0x1X `_nv009417rm` (reader) |
+| Power Policy (+0x2c) | 0x20, header 31 or 13 (198); 0x10 (header 29, no entries) on 42 early GK107 | 0x20 / 0x30 | 0x30 | 0x2X `_nv009415rm`: same formats and bounds (comparison); 0x1X: `_nv000212rm` reads nothing (reader) |
 | Boost (+0x30) / CSTEP (+0x34) | 0x11 / 0x10 (CSTEP header 6 or 7) | same | same | `_nv000203rm` / `_nv000207rm` = R580 |
-| Virtual P-state (+0x38) | 0x10, header 0x12..0x17; 24 early GK107 tables have no clock entry (refused, as nvdriver) | 0x10, 0x17 | 0x10, 0x17 or 0x18 | not found |
+| Virtual P-state (+0x38) | 0x10, header 0x10 (1) or 0x12..0x17; 25 early GK107 tables fail the nvdriver rule and are decoded by the R470 rule | 0x10, 0x17 | 0x10, 0x17 or 0x18 | `_nv000226rm` (reader) |
 | PERF TEST SPEC (+0x44) | 0x10, header 13 or 14 | header 14 | header 14 | `_nv000206rm` = `_nv000248rm` |
+| Memory ('M', 'P'+0x04, +0x08) | decoded (252) | decoded | decoded | information, clock and tweak readers match R580 by format strings (comparison) |
+| Board tables (+0x14, +0x3c, +0x40, +0x48, +0x4c, +0x50) | thermal device, channel, adjustment (49); thermal policy (209); power topology (198); power leakage (198, of which 19 refused) | all | all | not compared (`r470_note`) |
 | DCB / CCB | 4.0 / 4.0 | 4.0 / 4.0 | 4.1 / 4.1 | not compared |
 
-Corpus (2026-12-14): 250 Kepler files, 237 legacy images (GK104 88, GK106 45, GK107 39, GK110 43, GK180 1,
-GK208 19, GK210 2); 10 OEM carves hold only an EFI or continuation image and have no legacy image. One GK110-id
-file carries a 'P' version 1 token with P-state 0x35 (flagged by `structure_note`).
+Counts in brackets are of Kepler legacy images at 0.5.0. Corpus: 252 Kepler legacy images (GK104 92, GK106 45,
+GK107 51, GK110 42, GK180 1, GK208 19, GK210 2). Some OEM carves hold only an EFI or continuation image and have no
+legacy image. One file with a GK110 (GTX 780) device id carries a G92 build: a 'P' version 1 token with P-state
+0x35 (flagged by `structure_note`). It is the relabelled image of "Corpus counts" and is not in the 252.
+
+R580 refuses the leakage type 4 entries of 19 Kepler images (GK106 14, GK107 5), so those tables are refused.
 
 "=" means the same format strings and the same compare constants. This shows that R470 carries the same reader;
 it is not a derivation of every branch.
@@ -235,11 +343,27 @@ Every value belongs to one layer, and each decoded section names its evidence ke
 |---|---|
 | `observed` | bytes read from the file |
 | public layout | names and fields from public sources (NVIDIA documents, envytools, Nouveau) |
-| stock-derived | layout rules derived from a driver binary in nvdriver work; cited (merged or pending), not included |
+| stock-derived | layout rules derived from a driver binary (R580, 580.178.04); cited, not included |
+| stock-derived (R470) | the same for Kepler, from NVIDIA's R470 driver (470.256.02) |
 | `inference` | our conclusion (family from the PCI id, units of the power limits, the InfoROM translation) |
 | envytools | what `nvbios` printed (record the envytools revision with the run) |
 
-A public name is not a statement about what any driver does with the table. See docs/layers.md.
+Each evidence key also has a status. These are all the status values in `vbioslab/evidence.py`:
+
+| Status | Used with | Meaning |
+|---|---|---|
+| `merged` | stock-derived, public layout, observed | the rule (or the code that reads the value) is in nvdriver master |
+| `pending` | stock-derived, observed, inference | the rule is in an open nvdriver pull request or a research record posted on one; it can still change |
+| `read` | stock-derived | the stock function was read (read-only, statically) for vbios-lab 0.5.0; there is no nvdriver record yet. The citation names the function, and the topic file in docs/ is the record |
+| `unpublished` | stock-derived | the same as `read` (memory keys `bit-M-v1`, `mem-info`, `mem-type-stock`, `mem-clock`, `mem-tweak`) |
+| `comparison` | stock-derived (R470) | the R470 reader was found by its format strings and compared with the cited R580 reader |
+| `reader` | stock-derived (R470) | the R470 reader was found from the R470 BIT parser and read for 0.5.0; it was not compared with an R580 reader |
+| `contested` | inference | the sources disagree; the output reports both readings and vbios-lab does not choose |
+| `n/a` | public layout, inference | no nvdriver status applies. Exception: the stock-derived clock keys `clkprog10`, `clkdom-stock`, `vfe3x`, `vpstate10-slots` and `vpstate20-slots` also have `n/a`; for them it means the same as `read` |
+
+`read`, `unpublished` and the `n/a` of the five clock keys are one meaning with three labels in this release.
+This README uses `read` for all three in the table of decoded structures. A public name is not a statement about
+what any driver does with the table. See docs/layers.md for every key.
 
 ## Subsystem
 
@@ -255,8 +379,8 @@ structure version into account:
 | otherwise | unknown, with the reason | |
 
 The NPDE location is not in any driver code or public document we have; it is our observation that NPDE+0x10
-equals the subsystem dword of the IFR header (file offset 0x0c) in all 307 corpus files that have both, and the
-listed board vendor except on boards that carry NVIDIA's reference id. Maxwell images with a 0x14-byte NPDE hold
+equals the subsystem dword of the IFR header (file offset 0x0c) in every corpus file that has both (312 of 312
+files at 0.5.0), and the listed board vendor except on boards that carry NVIDIA's reference id. Maxwell images with a 0x14-byte NPDE hold
 zero there and fall back to image+0x54. When the file has an IFR header, `subsystem.ifr_header` and
 `agrees_with_ifr_header` give the cross-check.
 
@@ -282,6 +406,22 @@ sections; only file offsets and the container fields differ.
 - 'P' table `head` is 4 bytes (was 8); `raw` (table bytes) is gone: outputs hold hashes and decoded fields only.
 - Known extents are computed only for the table version of their rule.
 - `pairwise` takes full hashes or unambiguous prefixes; the envytools command needs files named by the full hash.
+
+0.5.0 keeps schema 2. Re-run `inventory` to get the new fields; `--update` does not reuse records of another tool
+version. Changes:
+
+- New decoded sections: `clock_programming`, `memory`, `gpio`, `board_xref`, `init_scripts`, `thermal_device`,
+  `thermal_channel`, `thermal_adjustment`, `thermal_policy`, `thermal_monitor`, `voltage_policy`,
+  `power_topology`, `power_leakage`, and on Kepler images `thermal_cooler`.
+- New fields inside sections: `clock_domains.stock`, `pstate.stock`, `virtual_pstate.stock` (with `byte6_vs_byte8` on 2.0);
+  on Kepler `pstate.r470`, `virtual_pstate.r470`, `voltage.r470`, `r470_rejects`; `display.header.fields`.
+- The BIT 'P' version 2 pointers +0x14, +0x3c, +0x40, +0x48, +0x4c, +0x50, +0x70 and +0x94 move from
+  `bit.P.public_pointers` to named fields of `bit.P.fields` (`thermal_device_table_ptr`, ...).
+- The VFE table ('P'+0x20, 0x30 to 0x3f) in `voltage_map` follows the stock reader (evidence `vfe3x`, was `vfe30`).
+- Power Sensors 0x1X and Power Policy 0x1X are decoded (they were `unsupported`). On Kepler, Virtual P-state 1.0
+  tables that the nvdriver rule refuses are decoded by the R470 rule, and Voltage Device Table mode 1 is decoded.
+  Sections with an R470 reader lose `r470_note`.
+- `coverage` counts the new sections.
 
 0.4.0 keeps schema 2 and adds `r470_note`, the `vdt50-gpio` fields of Voltage Device Table modes 2 and 0 and the
 Kepler memory clock of P-state 4.0. `coverage` counts a legacy image only when the chain starts with code type 0.
@@ -346,7 +486,7 @@ $ python3 -m vbioslab synth /tmp/a.rom; python3 -m vbioslab synth /tmp/b.rom --p
 $ python3 -m vbioslab inventory /tmp/inv.json /tmp/a.rom /tmp/b.rom
 $ python3 -m vbioslab pairwise /tmp/inv.json 1cfa4dea 4f2b0b4f
 P+0x2c POWER BUDGET: 27 of 256 bytes differ (first offsets [0, 2, 9, 10, 11, 66, 68, 72])
-display (decoded): 3 of 64 fields differ
+display (decoded): 3 of 78 fields differ
     ccb.ports.0.access: 5 | <absent>
     ...
 power_policy (decoded): 8 of 38 fields differ
@@ -393,45 +533,58 @@ extensions and inventory files. The tests use synthetic images whose values are 
 
 ## Support and limits
 
-- Tested on Kepler (GK104, GK110, GK208), Maxwell (GM107, GM108, GM200, GM204, GM206), Pascal (GP102 to GP108)
-  and Volta (GV100) images and read without errors on G70 to Fermi and one Turing image. Decoders return
-  `unsupported` for versions they do not know (G9x P-state 0x35, Power Policy 0x1X, ...).
+- Tested on Kepler (GK104 to GK210), Maxwell (GM107, GM108, GM200, GM204, GM206), Pascal (GP100 to GP108) and
+  Volta (GV100) images and read without errors on G70 to Fermi and one Turing image. Decoders return
+  `unsupported` for versions they do not know (G9x P-state 0x35, Power Policy 0x4X, BIT 'M' version 3, ...).
 - Chip names are inferred from PCI device ids through an explicit catalogue (`vbioslab/catalogue.py`: the device
   rows of pci.ids 2025.06.09 for Kepler to Turing and the older ids of our corpus; nvdriver's chip profiles for
   the generation names). An id that is not in the catalogue is `unknown`; no numeric range is used. The decode
   does not use the BIOS version string or the BIT 'i' version bytes to find structures, so community-edited
   images still decode.
-- Board subsystem ids: see "Subsystem". Two Pascal images and one Curie image of our corpus have none (both
-  locations read zero).
+- Board subsystem ids: see "Subsystem". Eight legacy images of our corpus have none (Kepler 3, Pascal 2,
+  Tesla 2, Curie 1).
 - Truncated and malformed files become records (incomplete chain, `truncated` or `refused` sections, or an
   `error` field); they are not dropped. No read goes past the end of the file.
-- The memory clock of P-state 4.0 domain 3 is given for GM10x (merged) and GM20x (pending) only. P-state 5.0
+- The memory clock of P-state 4.0 domain 3 is given for GM10x (merged), GM20x (pending) and Kepler (below) only.
+  P-state 5.0
   clocks are named through the Clocks table (clocksHAL); without a decoded Clocks table they stay unnamed.
 - P-state 5.0 max and vP-state 2.x clocks follow nvdriver (bits 14..27 and 0..13); envytools reads other bits
   (the third u16, and u16 at +3 of a 10-byte slot) and gets other values. Both are reported in the cross-check
   note, not mixed.
-- Factory OC: the #1451 reading is pending and has no stock derivation. In our corpus, section 2 [0] minus
-  section 1 [0] equals the reference base clock of the board's device id within 1 MHz in 177 of 181 images
+- Factory OC: the #1451 reading is pending and has no stock derivation. At 0.3.0, section 2 [0] minus
+  section 1 [0] equalled the reference base clock of the board's device id within 1 MHz in 177 of 181 images
   (GPC2 MHz: 1080 Ti 2960, 1080 / 1070 Ti 3214, 1070 / 1060 3011, 1050 2707, 1050 Ti 2581, GT 1030 2455),
   which supports reading section 1 [0] as the GPC delta.
 - Voltage Device Table 5.0: #1416 accepts PWM mode 3 only. Modes 2 (GPIO VID, levels from the header) and 0
-  (GPIO VID, one entry per VID) are decoded by the envytools layout and keep `nvdriver_1416` = refused; mode 1 is
-  refused.
-- Kepler: the memory clock of P-state 4.0 entry 3 rests on envytools only (the R470 P-state reader was not
-  found) and is not given for GK210; see "Kepler" for which rules are checked against R470.
-- Power Sensors: on 67 Kepler files a shunt word of an I2C sensor has bit 14 set (e.g. 0x400a). nouveau reads
+  (GPIO VID, one entry per VID) are decoded by the envytools layout and keep `nvdriver_1416` = refused. Mode 1
+  (GPIO VID) is decoded by the R470 reading on Kepler images and refused on other generations.
+- Kepler: the memory clock of P-state 4.0 entry 3 follows envytools, and the R470 reader confirms entry 3 as MCLK
+  on every Kepler image. `p0_memory_clock_mhz` is not given for GK210; `pstate.r470` names its MCLK entry. See
+  "Kepler" for which rules are checked against R470.
+- Power Sensors 0x1X and Power Policy 0x1X follow R470 (a Kepler-and-later driver) and the public layout. On Fermi
+  images no Fermi driver was read. On two GF110 images R470 would skip INA219 rails that envytools and nouveau use
+  (docs/kepler.md).
+- Power Sensors: on 67 Kepler legacy images a shunt word of an I2C sensor has bit 14 set (e.g. 0x400a). nouveau reads
   that bit as "channel disabled" (per #1419); that is not established, so the value stays raw and is flagged as
   above 100 mOhm.
 - `vid_pwm_uv` (power.py) is the #1416 arithmetic on caller-supplied PWM period and duty; nothing reads a
   register.
 - `inferred.structure_note` marks an image whose P-state version differs from that of its catalogue generation
-  (seven files with Pascal device ids carry 0x40 tables and BIT 'B' 70.xx versions).
+  (the relabelled images of "Corpus counts": seven with Pascal device ids carry 0x40 tables and BIT 'B' 70.xx
+  versions; one with a GTX 780 device id carries P-state 0x35).
 - Power limits are in mW by inference (stock applies no scaling). An index of 0xff means no TGP policy.
 - The voltage-map evaluation is the stock arithmetic (#1444) on caller-supplied speedo, fuse version and
   temperature. It infers none of them, selects no entry for any clock, and is not a physical limit.
 - The InfoROM location is image-relative and file offset; the driver's translation into the PROM window is not
   derived (the 4 KiB alignment and the JFFS check are observations).
-- DCB, CCB and connectors are decoded natively; GPIO, I2C devices and init scripts only through envytools.
+- DCB, CCB, connectors and the GPIO table are decoded natively. Init scripts are framed natively (opcode lengths
+  only, never operands; 0xb2 and 0xb6 stop the walk). The DCB I2C devices table is read only for the power
+  monitor of a Power Sensors entry. I2C devices, GPIO tags and init-script register targets otherwise come
+  through the envytools command.
+- Board tables (thermal, voltage policy, power topology and leakage): positions only; no physical units or type
+  names are derived. On Kepler their rules are R580's (`r470_note`).
+- Memory: the board's strap is not in the file; `--strap` is the user's value. Selection mode 4 (GP100, GV100) is
+  not derived. Tweak values have no units (docs/memory.md).
 
 ## Reproducing a population study
 
@@ -479,6 +632,15 @@ origin and stratum cannot be read from a ROM, so they come from a study manifest
 Several rows can name one file: the best-ranked origin, `extreme-oc` if any row says so, and the first non-empty
 vendor and model count. The full rules are in the docstring of `vbioslab/popstudies.py`. Without a manifest every
 file is retail with an unspecified origin and no vendor.
+
+The studies use Fermi to Volta legacy images (study 2: Kepler to Volta). In our corpus at 0.5.0 that is 1,012
+legacy images (see "Corpus counts"). `--study N` writes one study; `--study all` (the default) writes all five.
+
+**Versions.** The published tables of #1530 to #1534 were made with v0.4.0. To reproduce #1530 to #1533 exactly,
+use v0.4.0: make the inventory with v0.4.0. v0.4.0 has no `population --out`, but the command reads any schema 2
+inventory. #1534 and the corrected Volta values of #1531 are reproduced by this command from the first commit of
+0.5.0 (1412742). The new Kepler decoders of 0.5.0 change some Kepler counts: for example, Power Sensors and Power
+Policy 0x1X are decoded, and 25 GK107 Virtual P-state 1.0 tables are decoded by the R470 rule.
 
 ## Sharing results
 

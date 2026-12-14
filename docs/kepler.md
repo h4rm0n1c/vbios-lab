@@ -1,4 +1,4 @@
-# 0.5.0 Kepler: tables read by the R470 readers
+# Kepler: tables read by the R470 readers (from 0.5.0)
 
 Kepler GPUs are not supported by the 580 driver, so the stock reference for Kepler is 470.256.02 (R470). In 0.4.0,
 vbios-lab compared R470 with R580 readers by format strings only. That method did not find the readers of the
@@ -8,7 +8,11 @@ pointer, and the callers of the getters are the table readers. The code is in `v
 citations are the `r470-*` keys in `vbioslab/evidence.py`.
 
 All of this is static reading of `nv-kernel.o_binary` (objdump, pyelftools). Nothing ran on hardware. Function
-names are the symbol names in the object file.
+names are the symbol names in the object file. The keys found this way have the layer "stock-derived (R470)" and
+the status `reader`; the 0.4.0 keys found by format strings have the status `comparison` (see "Layers" in the
+README).
+
+Counts in this file are of the corpus at 0.5.0. The README states the counting rule.
 
 | BIT 'P' | Table | R470 reader |
 |---|---|---|
@@ -135,7 +139,7 @@ R470 rejects some versions:
 
 These sections get `r470_rejects`.
 
-## Comparison with envytools (all Kepler and Fermi images of the corpus)
+## Comparison with envytools (Kepler and Fermi images of the corpus)
 
 The comparison found agreement on these fields:
 

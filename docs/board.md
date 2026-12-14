@@ -1,8 +1,8 @@
-# 0.5.0 board stream: GPIO, thermal, voltage policy, power topology and leakage, DCB 4.3, init scripts
+# Board tables: GPIO, thermal, voltage policy, power topology and leakage, DCB 4.3, init scripts (from 0.5.0)
 
-New decoders and their evidence. Every section carries evidence keys (`vbioslab/evidence.py`). Status `read`
-means that the stock 580.178.04 function was read (Ghidra, read-only) for this release. No nvdriver record of
-it exists; this file is the record. Field names come from NVIDIA public documents where those name the field;
+Decoders added in 0.5.0 and their evidence. Every section carries evidence keys (`vbioslab/evidence.py`). The
+status `read` means that the stock 580.178.04 function was read (Ghidra, read-only) for this release. No nvdriver
+record of it exists; this file is the record (see "Layers" in the README). Field names come from NVIDIA public documents where those name the field;
 otherwise fields are named by offset (`d8` = the dword at +8). Unknown fields stay raw as `[offset, width, value]`.
 
 ## 1. DCB GPIO Assignment Table (`gpio`, module `gpio.py`)

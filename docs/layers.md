@@ -10,7 +10,10 @@
 3. **Stock-derived.** A layout rule derived from a driver binary by reverse engineering in nvdriver work.
    vbios-lab includes none of that material. Each decoder re-implements the rule in a few lines and cites the
    public record of the derivation. A rule in nvdriver master is "merged"; a rule in an open pull request (or a
-   research record posted on one) is "pending" and can still change.
+   research record posted on one) is "pending" and can still change. From 0.5.0, a rule can also come from a
+   stock function that was read for vbios-lab and has no nvdriver record yet ("read"); the topic file in docs/
+   is then the record. Kepler rules from NVIDIA's R470 driver have the layer "stock-derived (R470)". The README
+   ("Layers") lists every status value.
 4. **Inference.** Anything concluded from comparison or naming: "this table follows the board", "this value is
    in mW", "this byte is a temperature", the chip from the PCI id (catalogue), the subsystem location in a 0x14-byte NPDE. Always marked, never mixed into the
    layers above.
@@ -65,6 +68,25 @@ layer and their status are defined in `vbioslab/evidence.py`; a profile prints t
 | ccb40, ccb41 | stock-derived | pending, merged | #1455 (`reports/ccb-entry-rea/README.md`), master `decode_v41` |
 | family | inference | | catalogue.py: pci.ids 2025.06.09 chip labels; nvdriver chip profiles (generation names, PMC_BOOT_42 ids) |
 | subsystem-0x54 | public layout | | envytools reads the subsystem at image+0x54 |
-| subsystem-npde | inference | | corpus observation: NPDE (0x14 bytes) +0x10 equals the IFR header subsystem in 307 of 307 files |
+| subsystem-npde | inference | | corpus observation: NPDE (0x14 bytes) +0x10 equals the IFR header subsystem in every file that has both (307 of 307 at 0.3.0, 312 of 312 at 0.5.0) |
+
+Keys added in 0.5.0 (the full source text is in `vbioslab/evidence.py`; the rules are in the topic files):
+
+| Keys | Layer | Status | Topic |
+|---|---|---|---|
+| clkprog10, clkdom-stock, vfe3x, vpstate10-slots, vpstate20-slots | stock-derived | n/a (= read) | docs/clocks.md |
+| clkprog-530, clkprog-1483, vfe-530, pstate50-pcie | stock-derived | pending | docs/clocks.md |
+| clkdom-names | observed | merged | docs/clocks.md |
+| vfe-f32 / vpstate-ratedtdp | inference | n/a / contested | docs/clocks.md |
+| vpstate10-public, vpstate-slot-names | public layout | n/a | docs/clocks.md |
+| r470-pstate40, r470-vp10, r470-psens10, r470-psens20, r470-pp10, r470-vdt50-modes, r470-cooler | stock-derived (R470) | reader | docs/kepler.md |
+| r470-memory | stock-derived (R470) | comparison | docs/memory.md |
+| pp10, psens10-nouveau, cooler-envytools | public layout | n/a | docs/kepler.md |
+| bit-M-v1, mem-info, mem-type-stock, mem-clock, mem-tweak | stock-derived | unpublished (= read) | docs/memory.md |
+| bit-M-public, mem-xlat, mem-info-public, mem-clock-public, mem-tweak-public, mem-train, mem-partition, mem-strap | public layout | n/a | docs/memory.md |
+| mem-config | inference | n/a | docs/memory.md |
+| bit-P-board, therm-device, therm-device2, therm-channel, therm-channel2, therm-adjust, therm-policy, therm-monitor, vpol, ptopo, pleak, init-len | stock-derived | read | docs/board.md |
+| gpio, dcb43 | stock-derived | merged | docs/board.md |
+| gpio-spec, gpio-names, gpio3x, therm-device-envy, init-I, init-len-public, init-names | public layout | n/a | docs/board.md |
 
 nvdriver references are to https://github.com/nvdriver/nvdriver (pull requests and paths in its tree).

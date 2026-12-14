@@ -1,6 +1,6 @@
-# vbios-lab 0.5.0: clock tables (clocks stream)
+# Clock tables (from 0.5.0)
 
-Module `vbioslab/clocks.py` adds these decoders. It reads tables and nothing else. It does not evaluate a VFE
+Module `vbioslab/clocks.py` has these decoders. It reads tables and nothing else. It does not evaluate a VFE
 equation, read a sensor or compute a clock or a voltage.
 
 | Structure | Where | Versions | Inventory key |
@@ -19,7 +19,10 @@ selectors apply to Kepler and Maxwell.
 ## Evidence
 
 The keys are in `vbioslab/evidence.py`. Stock functions are in 580.178.04 (`nv-kernel.o`). They were read with
-the Ghidra MCP in read-only mode.
+Ghidra in read-only mode for this release. There is no nvdriver record of them; this file is the record. In
+`evidence.py` the stock-derived keys of this file without an nvdriver reference (`clkprog10`, `clkdom-stock`,
+`vfe3x`, `vpstate10-slots`, `vpstate20-slots`) have the status `n/a`. It has the same meaning as the status `read`
+(see "Layers" in the README).
 
 | Key | Layer | Source |
 |---|---|---|
@@ -112,7 +115,8 @@ Masks without a name in nvdriver master stay hex.
 
 `fixed_u16` is MHz, except on PCIEGENCLK, where it is a PCIe generation. This is inference from the corpus:
 
-- PWRCLK holds 540 in 356 images, the PWRCLK value nvdriver master records from stock.
+- PWRCLK holds 540 in all 356 files with a Clocks table 0x10 (338 legacy images), the PWRCLK value nvdriver master
+  records from stock.
 - NVDCLK holds 600, GP100 MCLK holds 715 and HOSTCLK holds 0.
 - PCIEGENCLK holds 3, the value nvdriver master records for "Gen3".
 
@@ -201,8 +205,8 @@ in `clocks.SLOT_KEY`.
 
 - Stock, the public 1.0 document and envytools make 2.0 byte 8 the rated-TDP slot (0x10, key 0x800).
 - nvdriver master comments say byte 6 is `RATED_TDP` and byte 8 is `BOOST`.
-- In 354 of 356 tables the two rows hold the same clock. In the other two (GP104 mobile, GP107 mobile) the byte 6
-  row is the lower clock.
+- In 354 of 356 files (336 of 338 legacy images) the two rows hold the same clock. In the other two (GP104 mobile,
+  GP107 mobile) the byte 6 row is the lower clock.
 
 `byte6_vs_byte8` reports both rows. vbios-lab does not choose.
 
@@ -222,5 +226,6 @@ PCIEGENCLK entry holds a PCIe rate code (#530).
 - These meanings are not established: PLL byte +3, flag bit 7, V/F byte 1, the FLL dwords, `byte7_low` /
   `byte7_high` / `byte8_bit0`, VFE output types, compare functions, and variable types 7..12.
 - Clocks table 0x35 (Turing, `_nv013025rm`) gets no stock detail.
-- vP-state 1.0 tables that `tables.vpstate10` refuses get no selectors: 25 GK107 and 27 Fermi images, which fail
-  its (5, 2, 1) layout rule. Stock accepts header sizes from 0x10.
+- vP-state 1.0 tables that fail the nvdriver (5, 2, 1) layout rule of `tables.vpstate10` are decoded on Kepler by the
+  R470 rule (docs/kepler.md) and get selectors: 25 GK107 legacy images. The 27 Fermi legacy images that fail the rule
+  are refused and get no selectors. Stock accepts header sizes from 0x10.
