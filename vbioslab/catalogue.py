@@ -22,6 +22,12 @@ BOOT42 = {"GM107": (0x11, 0x7), "GM108": (0x11, 0x8), "GM200": (0x12, 0x0), "GM2
           "GP100": (0x13, 0x0), "GP102": (0x13, 0x2), "GP104": (0x13, 0x4), "GP106": (0x13, 0x6), "GP107": (0x13, 0x7),
           "GP108": (0x13, 0x8), "GV100": (0x14, 0x0)}
 
+# Kepler: R470's chip table (nvdriver #1238, pending: architecture 0x0e implementations 4, 6, 7; 0x0f 0, 1, 2; 0x10
+# 8, 6), with envytools' chipset numbers for the GK10x split (NVE4, NVE6, NVE7; NV108 GK208, NV106 GK208B)
+BOOT42_KEPLER = {"GK104": "arch 0x0e impl 0x4", "GK106": "arch 0x0e impl 0x6", "GK107": "arch 0x0e impl 0x7",
+                 "GK110": "arch 0x0f impl 0x0..0x2 (GK110 / GK110B; split not given)",
+                 "GK208": "arch 0x10 impl 0x8 (GK208) or 0x6 (GK208B)"}
+
 ROWS = """\
 0091 G70 GeForce 7800 GTX
 0604 G92 GeForce 9800 GX2
@@ -577,4 +583,6 @@ def lookup(device):
     out = {"chip": chip, "generation": generation_of(chip), "label": hit[0], "name": hit[1], "source": "pci.ids " + PCI_IDS_VERSION}
     if chip in BOOT42:
         out["boot42"] = "arch 0x%02x impl 0x%x" % BOOT42[chip]
+    elif chip in BOOT42_KEPLER:
+        out["boot42"] = BOOT42_KEPLER[chip] + " (R470 chip table, #1238)"
     return out

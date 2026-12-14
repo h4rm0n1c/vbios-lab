@@ -1,5 +1,5 @@
 """All semantic decoders for one image: BIT tokens, tables behind BIT 'P', DCB/CCB, InfoROM location."""
-import bit, display, tables, perf, power
+import bit, display, tables, perf, power, catalogue
 from container import inforom, resolve
 from evidence import section
 
@@ -62,6 +62,23 @@ def clocks(b, base, exp, toks):
     out["rel"], out["evidence"] = a - base, ["bit-C"] + out["evidence"]
     return out
 
+# Kepler: sections whose R470 reader matches the R580 reader the decoder follows (evidence.py r470-*), by section
+# and version; every other decoded Kepler section gets a note that its rule is R580's and unchecked against R470.
+R470 = {("voltage_map", 0x20): "r470-vmap20", ("thermal", None): "r470-thermal", ("perf_test_spec", None): "r470-pts",
+        ("boost", 0x11): "r470-boost", ("cstep", 0x10): "r470-cstep", ("voltage", 0x50): "r470-vdt50",
+        ("power_policy", 0x20): "r470-pp20", ("power_sensors", None): "r470-none"}
+
+def kepler(out):
+    for name, s in out.items():
+        if name in ("bit", "display", "inforom") or not isinstance(s, dict) or s.get("status") in ("absent", None):
+            continue
+        key = R470.get((name, s.get("version"))) or R470.get((name, None))
+        if key:
+            s["evidence"] = s["evidence"] + [key]
+        if key in (None, "r470-none"):
+            s["r470_note"] = "Kepler image: this rule comes from R580 / nvdriver and is not checked against R470"
+    return out
+
 def decode(b, base, exp, bitdir, family):
     out = {}
     toks = bit.decode_tokens(b, base, bitdir) if bitdir else {}
@@ -81,6 +98,8 @@ def decode(b, base, exp, bitdir, family):
         out[name]["rel"] = a - base
         out[name]["evidence"] = [key] + [k for k in out[name]["evidence"] if k != key]
     out["display"] = display.dcb(b, base)
+    if catalogue.generation_of(family) == "Kepler":
+        kepler(out)
     return out
 
 def with_inforom(out, b, base, images):

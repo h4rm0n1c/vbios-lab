@@ -56,6 +56,9 @@ layer and their status are defined in `vbioslab/evidence.py`; a profile prints t
 | vfe30 / vfe30-gv100 | stock-derived / observed | pending / merged | #332; master gv100_pmu_tables (one capture) |
 | vmap10 | stock-derived | merged | reports/vbios-voltage-map-rea/parser.md |
 | psens, ina3221 / psens-config | stock-derived / public layout | pending / n/a | #1419; envytools |
+| vdt50-gpio, pstate40-kepler | public layout | | envytools nvbios.c (VDT 0x50 GPIO mode; P-state 4.0 memclk entry for chipsets 0xe4..0x12f) |
+| r470-vmap20, r470-thermal, r470-pts, r470-boost, r470-cstep, r470-vdt50, r470-pp20 | stock-derived (R470) | comparison | the R470 reader found by format strings and compared with the cited R580 reader |
+| r470-none | inference | | no R470 reader with the R580 formats (power sensors); the R580 rule is applied unchecked |
 | bit-P-public | public layout | | NVIDIA BIT document slot list (+0x30, +0x34, +0x68, +0x6c) |
 | dcb, dcb-wfd | stock-derived | merged, pending | master `rom_dcb`, `display_outputs`; #1407 |
 | connector | public layout | merged | DCB 4.x specification, master `DcbConnectorEntry` |

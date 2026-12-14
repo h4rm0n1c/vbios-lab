@@ -19,7 +19,7 @@ import container, bit, decode, catalogue
 from container import u8, u16, u32, resolve
 
 SCHEMA = "vbios-lab/inventory/2"
-TOOL = "vbios-lab 0.3.0"
+TOOL = "vbios-lab 0.4.0"
 MAX_FILE = 64 << 20
 
 def sha(b): return hashlib.sha256(b).hexdigest()
@@ -28,7 +28,7 @@ SIZE_RULES = {  # 'P' offset: (rule, version predicate) -> known extent (see REA
     0x00: ("pstate40", lambda v: v == 0x40), 0x0c: ("h1_e2_n3", lambda v: True), 0x10: ("h1_e2_n3", lambda v: v >= 0x20),
     0x20: ("h1_e2_n3", lambda v: v == 0x20), 0x38: ("vpstate10", lambda v: v == 0x10)}
 
-EXPECTED_PSTATE = {"Maxwell1": 0x40, "Maxwell2": 0x40, "Pascal": 0x50, "Volta": 0x50}   # corpus observation, 2026-12-14
+EXPECTED_PSTATE = {"Kepler": 0x40, "Maxwell1": 0x40, "Maxwell2": 0x40, "Pascal": 0x50, "Volta": 0x50}   # corpus observation, 2026-12-14
 
 def family(dev):
     """Chip of a PCI device id by the catalogue (catalogue.py); "unknown" when the id is not listed."""

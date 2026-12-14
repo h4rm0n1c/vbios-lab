@@ -255,7 +255,7 @@ class Tables(unittest.TestCase):
         ps = self.d["pstate"]
         self.assertEqual((ps["status"], ps["p0_memory_clock_mhz"]), ("decoded", 1234))
         self.assertEqual([e["pstate_id"] for e in ps["entries"]], [0x07, 0x0f])
-        other = tables.pstate40(self.b, self.at("0x00"), family="GK104")
+        other = tables.pstate40(self.b, self.at("0x00"), family="GF110")
         self.assertNotIn("p0_memory_clock_mhz", other); self.assertIn("note", other)
         self.assertIn("pstate40-gm20x", tables.pstate40(self.b, self.at("0x00"), family="GM204")["evidence"])
         self.assertEqual(tables.pstate40(self.b[:self.at("0x00") + 20], self.at("0x00"), "GM107")["status"], "truncated")
@@ -465,7 +465,10 @@ class MaxwellPowerTables(unittest.TestCase):
         self.assertEqual(neg["offset_scale_uv"], -500000)
         self.assertEqual(power.vid_pwm_uv(neg, 100, 40), 800000)                           # duty counted from the period
         a = self.r["observed"]["P"]["tables"]["0x0c"]["rel"]; b = bytearray(self.b)
-        b[a + 4] = 0x02
+        b[a + 4] = 0x02                                                                    # GPIO mode: decoded (envytools)
+        g = power.vdt50(bytes(b), a)
+        self.assertEqual((g["status"], g["fields"]["pwm"], g["nvdriver_1416"]), ("decoded", False, "refused: mode is not PWM (3)"))
+        b[a + 4] = 0x01
         self.assertEqual(power.vdt50(bytes(b), a)["status"], "refused")
         b[a + 1] = 25; self.assertEqual(power.vdt50(bytes(b), a)["status"], "refused")
         self.assertEqual(power.vdt50(self.b[:a + 20], a)["status"], "truncated")
@@ -486,9 +489,57 @@ class MaxwellPowerTables(unittest.TestCase):
         s = views.summary(self.r)
         self.assertEqual((s["vdt50_pwm_hz"], s["boost_p0_max_mhz"], s["cstep_entries"], s["power_sensor_classes"]), (1000000, 2400, 3, "2"))
 
+class KeplerTables(unittest.TestCase):
+    """Kepler-shaped image (synth --kepler): table shapes, VID GPIO levels, R470 evidence and notes."""
+    def setUp(self):
+        self.b = synth.build(kepler=True); self.r = inventory.describe_bytes(self.b); self.d = self.r["decoded"]
+
+    def test_identity_and_shapes(self):
+        inf = self.r["inferred"]
+        self.assertEqual((inf["family"], inf["generation"]), ("GK104", "Kepler"))
+        self.assertIn("arch 0x0e impl 0x4", inf["nvdriver_boot42"]); self.assertNotIn("structure_note", inf)
+        self.assertEqual(self.r["observed"]["P"]["size"], 100)
+        ps = self.d["pstate"]
+        self.assertEqual((ps["header"]["header_size"], ps["header"]["base_entry_size"]), (30, 25))
+        self.assertEqual([e["pstate_id"] for e in ps["entries"]], [0x07, 0x0f])
+        self.assertEqual(ps["p0_memory_clock_mhz"], 3000)                                # domain 3: envytools memclk
+        self.assertIn("pstate40-kepler", ps["evidence"])
+        vp = self.d["virtual_pstate"]
+        self.assertEqual((vp["header"]["header_size"], vp["vpstate_0x400"]["row"]), (0x16, 1))
+        self.assertEqual(self.d["perf_test_spec"]["header_size"], 13)
+        self.assertEqual(self.d["power_sensors"]["header"]["header_size"], 4)
+
+    def test_vid_gpio_levels(self):
+        v = self.d["voltage"]
+        self.assertEqual(v["fields"], {"mode": 2, "pwm": False, "gpio_vid_mask": 0x0f, "min_uv": 850000, "max_uv": 1150000,
+                                       "base_uv": 1150000, "step_uv": -25000})
+        self.assertEqual((v["vid_levels"][0], v["vid_levels"][-1], len(v["vid_levels"])), ([0, 1150000], [12, 850000], 13))
+        self.assertIn("vdt50-gpio", v["evidence"])
+
+    def test_r470_evidence_and_notes(self):
+        ev = {k: s["evidence"] for k, s in self.d.items() if k != "bit" and s.get("status") != "absent"}
+        for name, key in (("voltage_map", "r470-vmap20"), ("thermal", "r470-thermal"), ("perf_test_spec", "r470-pts"),
+                          ("boost", "r470-boost"), ("cstep", "r470-cstep"), ("voltage", "r470-vdt50"), ("power_policy", "r470-pp20")):
+            self.assertIn(key, ev[name], name); self.assertNotIn("r470_note", self.d[name])
+        for name in ("pstate", "virtual_pstate", "power_sensors"):
+            self.assertIn("r470_note", self.d[name], name)
+        self.assertNotIn("r470_note", self.d["display"])
+        m = inventory.describe_bytes(synth.build(power=True))["decoded"]                  # no R470 tags on Maxwell
+        self.assertFalse(any(k.startswith("r470") for s in m.values() if isinstance(s, dict) for k in s.get("evidence", [])))
+        self.assertFalse(any("r470_note" in s for s in m.values() if isinstance(s, dict)))
+
+    def test_profile_prints_r470_citations(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = put(os.path.join(tmp, "k.rom"), self.b)
+            p = profile.build(path)
+            keys = {c["key"] for c in p["citations"]}
+            self.assertTrue({"r470-vmap20", "r470-none", "vdt50-gpio"} <= keys)
+            self.assertIn("stock-derived (R470)", "\n".join(profile.text(p)))
+
 class MalformedInput(unittest.TestCase):
     """Truncations and byte mutations of every synthetic variant: every one becomes a record, nothing raises."""
-    VARIANTS = ({}, {"power": True}, {"pascal": True, "nvgi": True}, {"full": True, "nvgi": True}, {"pp30": True, "ccb41": True})
+    VARIANTS = ({}, {"power": True}, {"pascal": True, "nvgi": True}, {"full": True, "nvgi": True}, {"pp30": True, "ccb41": True},
+                {"kepler": True, "nvgi": True})
 
     def check(self, b):
         r = inventory.describe_bytes(b)

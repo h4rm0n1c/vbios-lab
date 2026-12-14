@@ -5,7 +5,7 @@ and what the structures whose layout is established say about each board.
 It is a research instrument. It does not replace [envytools](https://github.com/envytools/envytools), which
 decodes far more; it uses envytools as one of its sources and as a reference.
 
-Version 0.3.0. Python 3 standard library only, plus matplotlib for the one figure. Tested with Python 3.13 and
+Version 0.4.0. Python 3 standard library only, plus matplotlib for the one figure. Tested with Python 3.13 and
 matplotlib 3.10.
 
 ## What it has found so far
@@ -167,6 +167,9 @@ fields without an established meaning stay raw as `[offset, width, value]`.
 | External power monitor | DCB I2C devices table: type (0x4e INA3221), address, port select; port table logical port; CCB entry | #1419 (`_nv060134rm`) | pending |
 | Boost table ('P'+0x30) | 0x11: rows (level, domain index, min / max MHz), sub-entries | envytools; #1361 (GM107 level / domain word) | public layout; pending |
 | CSTEP table ('P'+0x34) | 0x10: index records (level, domain, entry range), entries (MHz, voltage-map entry) | envytools; #1361 | public layout; pending |
+| Voltage Device Table ('P'+0x0c), GPIO mode | 0x50, mode 2: VID GPIO mask, base, step, min / max, VID levels | envytools | public layout |
+| P-state Table 4.0 memory clock on Kepler | 0x40: clock entry 3 | envytools (chipsets 0xe4..0x12f) | public layout |
+| Kepler: R470 readers | see "Kepler" below | static comparison of 470.256.02 with 580.178.04 | `r470` |
 
 Not decoded (the reason is in `decode.NOT_DECODED` and in every profile): memory timing tables and the 'M'
 memory tables (no nvdriver reader; the strap translation that picks an entry is not established), Voltage
@@ -174,6 +177,35 @@ Device 5.0 entries and non-PWM modes, voltage policy / power topology / power le
 GV100 capture or #1313), VFE parameters, the Clock Programming table, Power Policy 0x4X, Power Sensors 0x10,
 thermal tables of Pascal and later, DCB GPIO tables and init scripts (read through the envytools command), DCB
 4.3, BIT 'M' versions 1 and 3, and the contents of an InfoROM.
+
+## Kepler
+
+Kepler images (GK104, GK106, GK107, GK110 / GK110B, GK208 / GK208B, GK210 by the catalogue; PMC_BOOT_42
+architecture 0x0e / 0x0f / 0x10 from the R470 chip table in nvdriver #1238) have the same BIT token set as
+Maxwell, and most tables behind 'P' have the same versions. The stock reference for Kepler is NVIDIA's R470
+(470.256.02), not R580. For each table, the R470 reader was found by its format strings and compared with the
+R580 reader that the decoder follows (evidence keys `r470-*`, layer "stock-derived (R470)"). A Kepler section
+whose R470 reader was not found or not compared carries `r470_note`.
+
+| Table ('P' offset) | Kepler | Maxwell1 | Maxwell2 | R470 reader against R580 |
+|---|---|---|---|---|
+| 'P' token size | 88, 100, 104 | 104 | 104 | |
+| 'C' / 'p' tokens | C1 14 or 16 bytes; p1 | C1 16; p2 | C1 16; p2 | not compared |
+| P-state (+0x00) | 0x40, header 30, base entry 25 / 26 | 0x40, header 33, base 32 | 0x40, header 35 | not found; memory clock in entry 3 by envytools |
+| Voltage Device Table (+0x0c) | 0x50, PWM (GK208) or GPIO VID mode 2 (GK104, GK110) | 0x50 PWM | 0x50 PWM or mode 2 | `_nv000210rm`: same formats, same mode field; mode handlers not compared |
+| Thermal (+0x10) | 0x24 | 0x24 | 0x24 | `_nv039875rm` = `_nv059504rm` |
+| +0x18 | 0x10 table present | absent | absent | not decoded |
+| Voltage map (+0x20) | 0x20, header 13 (GK110: 128 entries, mode 2 used) | 0x20, header 13 | 0x20, header 15 | `_nv000229rm` = `_nv000274rm` |
+| Power Sensors (+0x28) | 0x20, header 4 | 0x20, header 8 | 0x20, header 8 | no R470 reader with the R580 formats |
+| Power Policy (+0x2c) | 0x20, header 31 or 13 | 0x20 / 0x30 | 0x30 | `_nv009415rm`: same formats and 0x2X bounds |
+| Boost (+0x30) / CSTEP (+0x34) | 0x11 / 0x10 | same | same | `_nv000203rm` / `_nv000207rm` = R580 |
+| Virtual P-state (+0x38) | 0x10, header 0x15, 0x16 or 0x17 | 0x10, 0x17 | 0x10, 0x17 or 0x18 | not found |
+| PERF TEST SPEC (+0x44) | 0x10, header 13 or 14 | header 14 | header 14 | `_nv000206rm` = `_nv000248rm` |
+| DCB / CCB | 4.0 / 4.0 | 4.0 / 4.0 | 4.1 / 4.1 | not compared |
+
+"=" means the same format strings and the same compare constants. This shows that R470 carries the same reader;
+it is not a derivation of every branch. Values in our Kepler sample come from overclocking BIOSes (8 of 9
+images); the structure is representative, the values are not.
 
 ## Two things that must not be confused
 
@@ -241,6 +273,9 @@ sections; only file offsets and the container fields differ.
 - 'P' table `head` is 4 bytes (was 8); `raw` (table bytes) is gone: outputs hold hashes and decoded fields only.
 - Known extents are computed only for the table version of their rule.
 - `pairwise` takes full hashes or unambiguous prefixes; the envytools command needs files named by the full hash.
+
+0.4.0 keeps schema 2 and adds `r470_note`, the `vdt50-gpio` fields of Voltage Device Table mode 2 and the Kepler
+memory clock of P-state 4.0.
 
 0.3.0 keeps schema 2: no field changes its meaning, so there is no migration. It adds fields: `subsystem`
 (version-aware; `subsystem_at_0x54` stays the raw dword), `mtime_ns`, `inferred.generation`, `pci_ids_label`,
@@ -348,9 +383,9 @@ extensions and inventory files. The tests use synthetic images whose values are 
 
 ## Support and limits
 
-- Tested on Maxwell (GM107, GM108, GM200, GM204, GM206), Pascal (GP102 to GP108) and Volta (GV100) images and
-  read without errors on G70 to Kepler and one Turing image. Decoders return `unsupported` for versions they do
-  not know (G9x P-state 0x35, Power Policy 0x1X, ...).
+- Tested on Kepler (GK104, GK110, GK208), Maxwell (GM107, GM108, GM200, GM204, GM206), Pascal (GP102 to GP108)
+  and Volta (GV100) images and read without errors on G70 to Fermi and one Turing image. Decoders return
+  `unsupported` for versions they do not know (G9x P-state 0x35, Power Policy 0x1X, ...).
 - Chip names are inferred from PCI device ids through an explicit catalogue (`vbioslab/catalogue.py`: the device
   rows of pci.ids 2025.06.09 for Kepler to Turing and the older ids of our corpus; nvdriver's chip profiles for
   the generation names). An id that is not in the catalogue is `unknown`; no numeric range is used. The decode
@@ -369,8 +404,10 @@ extensions and inventory files. The tests use synthetic images whose values are 
   section 1 [0] equals the reference base clock of the board's device id within 1 MHz in 177 of 181 images
   (GPC2 MHz: 1080 Ti 2960, 1080 / 1070 Ti 3214, 1070 / 1060 3011, 1050 2707, 1050 Ti 2581, GT 1030 2455),
   which supports reading section 1 [0] as the GPC delta.
-- Voltage Device Table 5.0: #1416 accepts PWM mode 3 only; 78 GM20x images have mode 2 and are reported as
-  `refused` with their header fields.
+- Voltage Device Table 5.0: #1416 accepts PWM mode 3 only. Mode 2 (GPIO VID, levels from the header; 78 GM20x
+  and 8 Kepler images) is decoded by the envytools layout and keeps `nvdriver_1416` = refused.
+- Kepler: the memory clock of P-state 4.0 entry 3 rests on envytools only (the R470 P-state reader was not
+  found); see "Kepler" for which rules are checked against R470.
 - `vid_pwm_uv` (power.py) is the #1416 arithmetic on caller-supplied PWM period and duty; nothing reads a
   register.
 - `inferred.structure_note` marks an image whose P-state version differs from that of its catalogue generation

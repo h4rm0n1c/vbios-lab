@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build synthetic VBIOS-shaped images for tests. Every value is invented; no byte comes from a real ROM.
 
-    vbios-lab synth OUT.rom [--full] [--nvgi] [--ccb41] [--pp30] [--pascal] [--power]
+    vbios-lab synth OUT.rom [--full] [--nvgi] [--ccb41] [--pp30] [--pascal] [--power] [--kepler]
 
 Default: one legacy PCI ROM image of 0x2000 bytes (PCIR + NPDE, checksum zero) with a checksum-valid BIT
 header and tokens 'i', 'P' (version 2, 104 bytes), 'B', 'C', 'M', 'U'. Behind 'P': P-state 4.0, voltage map
@@ -11,6 +11,8 @@ header and tokens 'i', 'P' (version 2, 104 bytes), 'B', 'C', 'M', 'U'. Behind 'P
 reaches through the expansion adjustment, a 0x70 image with an ISBN BV record and a 0x70 image with an
 ISBN RI record and an InfoROM area. --nvgi puts a 0x600-byte IFR (NVGI version 1) prefix in front.
 --power adds a Voltage Device Table 5.0, Power Sensors, Boost 0x11 and CSTEP 0x10 to the Maxwell image.
+--kepler makes a Kepler-shaped image (device 10de:1187, 'P' token of 100 bytes, the --power tables, and the Kepler
+table shapes of kepler_tables()).
 --pascal makes a Pascal-shaped image (device 10de:1c82, subsystem in a 0x14-byte NPDE, "PMID" at +0x54) with a
 'C' version 2 Clocks table, P-state 5.0, vP-state 2.0, Factory OC, VFE 0x30, Voltage Device / Rail 1.0, Power
 Sensors naming an INA3221 through the DCB I2C devices table, and Power Policy 3.x.
@@ -109,17 +111,36 @@ def pascal_tables():
     t[0x2c] = bytes(pp)
     return bytes(clocks), t
 
-def build(full=False, nvgi=False, ccb41=False, pp30=False, pascal=False, power=False):
+def kepler_tables():
+    """Kepler-shaped tables (invented values; shapes as in Kepler images): P-state 4.0 with a 30-byte header and a
+    25-byte base entry, vP-state 1.0 with a 0x16-byte header, Voltage Device Table 5.0 in GPIO VID mode (levels
+    from the header), Power Sensors with a 4-byte header, PERF TEST SPEC with a 13-byte header."""
+    t = {}
+    perf = bytearray([0x40, 30, 25, 4, 4, 2]) + bytes(24)
+    for pid, clocks in ((0x07, (324, 324, 324, 0x4000 | 405)), (0x0f, (950, 950, 950, 0x4000 | 3000))):
+        perf += bytes([pid]) + bytes(24) + b"".join(struct.pack("<HH", c, 0) for c in clocks)
+    t[0x00] = bytes(perf)
+    vp = bytearray([0x10, 0x16, 5, 2, 1, 3] + [0xff] * 10 + [1, 0] + [0xff] * 4)
+    for clock in (1900, 2000, 1800): vp += bytes([0x0f, 0, 0, 0, 0]) + struct.pack("<H", clock)
+    t[0x38] = bytes(vp)
+    vdt = bytearray([0x50, 29, 4, 3, 0x02, 0x03, 0x0f, 0, 0, 0xff]) + struct.pack("<IIIhH", 850000, 1150000, 1150000, -25000, 0)
+    vdt += bytes([0, 0x80, 0]) + bytes(12)
+    t[0x0c] = bytes(vdt)
+    t[0x28] = bytes([0x20, 4, 0x15, 2]) + bytes([2, 4]) + bytes(19) + bytes(21)
+    t[0x44] = bytes([0x10, 0x0d, 40, 0, 0, 1, 2, 3, 4, 2, 5, 6, 7])
+    return t
+
+def build(full=False, nvgi=False, ccb41=False, pp30=False, pascal=False, power=False, kepler=False):
     if pascal:     # a Pascal-shaped image: device 10de:1c82, NPDE of 0x14 bytes holding the subsystem, "PMID" at +0x54
         rom = pci_image(IMG0, 0, last=not full, device=0x1c82, npde_sub=PASCAL_SUB)
         rom[0x54:0x58] = b"PMID"
     else:
-        rom = pci_image(IMG0, 0, last=not full)
+        rom = pci_image(IMG0, 0, last=not full, device=0x1187 if kepler else 0x1380)
         struct.pack_into("<HH", rom, 0x54, 0x1234, 0x5678)
     struct.pack_into("<H", rom, 0x36, DCB)
     rom[0xd0:0xde] = b"12.34.56.78.9A"
     pat = P_PASCAL if pascal else P
-    toks = [("i", 2, 0x34, I), ("P", 2, 0x9c if pascal else 104, pat), ("B", 2, 33, B_),
+    toks = [("i", 2, 0x34, I), ("P", 2, 0x9c if pascal else 100 if kepler else 104, pat), ("B", 2, 33, B_),
             ("C", 2, 24, C_) if pascal else ("C", 1, 16, C_), ("M", 2, 17, M_), ("U", 1, 5, U_)]
     rom[BIT:BIT + 12] = b"\xff\xb8BIT\x00" + bytes([0x00, 0x01, 12, 6, len(toks), 0])
     for k, (tid, ver, size, ptr) in enumerate(toks):
@@ -168,8 +189,10 @@ def build(full=False, nvgi=False, ccb41=False, pp30=False, pascal=False, power=F
         order, at = (0x20, 0x00, 0x38, 0x98, 0x6c, 0x68, 0x28, 0x2c, 0x44), 0xa00
     else:
         order, at = (0x20, 0x00, 0x10, 0x38, 0x44, 0x2c), 0x400            # not in pointer order
-        if power:
+        if power or kepler:
             tables.update(maxwell_power_tables()); order += (0x0c, 0x28, 0x30, 0x34)
+        if kepler:
+            tables.update(kepler_tables())
     for off in order:
         if not pascal and off == 0x0c: at = 0xa00                          # the power tables go after the DCB
         rom[at:at + len(tables[off])] = tables[off]
@@ -234,4 +257,4 @@ if __name__ == "__main__":
         print(__doc__); sys.exit(2)
     with open(out[0], "wb") as stream:
         stream.write(build(full="--full" in args, nvgi="--nvgi" in args, ccb41="--ccb41" in args, pp30="--pp30" in args,
-                           pascal="--pascal" in args, power="--power" in args))
+                           pascal="--pascal" in args, power="--power" in args, kepler="--kepler" in args))

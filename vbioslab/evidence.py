@@ -42,6 +42,8 @@ CITES = {
     # tables
     "pstate40": ("stock-derived", "merged", "#1314, nvdriver master nvml_ctrl prom_pstate40_p0_mclk_khz: P-state Table 4.0, "
                  "P0 = id 0x0f, clock domain 3 low 14 bits = memory clock MHz on GM10x"),
+    "pstate40-kepler": ("public layout", "n/a", "envytools nvbios.c P-state 4.0: for chipsets 0xe4..0x12f (GK104 to GM20x) "
+                        "clock entry 3 is memclk, MHz in bits 0..13; the R470 reader is not identified"),
     "pstate40-gm20x": ("stock-derived", "pending", "#1406: the same domain 3 rule on GM20x"),
     "vpstate10": ("stock-derived", "merged", "nvdriver master nvml_ctrl prom_vpstate_v10_boost_khz, reports/vpstate10-rea/"
                   "byte16-to-0x400.md: header byte 16 selects vP-state 0x400, byte 17 slot 0x10; key 0 = row 0"),
@@ -110,6 +112,27 @@ CITES = {
     "ina3221": ("stock-derived", "pending", "#1419 (_nv060134rm): DCB+0x12 I2C devices table, entry +0 type (0x4e INA3221; "
                 "envytools 0x4c INA219, 0x4d INA209), +1 8-bit address, +2 bit 4 secondary port; DCB+0x04 port table "
                 "header +4 / +5 & 0xf primary / secondary logical port, entry decoded as a CCB entry"),
+    "vdt50-gpio": ("public layout", "n/a", "envytools nvbios.c Voltage table 0x50: byte 4 bit 0 PWM, bit 1 GPIO levels from the "
+                   "header; byte 6 VID GPIO mask, +10 / +14 min / max uV, +18 & 0xffffff base uV, s16 +22 step uV"),
+    # Kepler: R470 (470.256.02 nv-kernel.o_binary) readers compared statically with the R580 readers cited above
+    "r470-vmap20": ("stock-derived (R470)", "comparison", "R470 _nv000229rm = R580 _nv000274rm: the same 11 reader format "
+                    "strings and the same compare constants (0x9, 0xb, 0xc, 0xe, 0x20, 0x21, 0x25, 0x80, ...)"),
+    "r470-thermal": ("stock-derived (R470)", "comparison", "R470 _nv039875rm = R580 _nv059504rm: formats 1b1w, 4b; constants "
+                     "0x3, 0x1f, 0xf1, 0xfe"),
+    "r470-pts": ("stock-derived (R470)", "comparison", "R470 _nv000206rm = R580 _nv000248rm: formats 2b, 3b1w1d4b, 3b1w1d5b; "
+                 "header compare 0xd"),
+    "r470-boost": ("stock-derived (R470)", "comparison", "R470 _nv000203rm = R580 _nv000243rm (step table): formats 2b, 2b2w, "
+                   "3w, 4b, 6b; constants 0x3..0x6, 0xd, 0x10, 0x11"),
+    "r470-cstep": ("stock-derived (R470)", "comparison", "R470 _nv000207rm = R580 _nv000249rm (quantiser table): formats "
+                   "1w2b, 1w3b; constants 0x1..0x4, 0x50, 0x8100"),
+    "r470-vdt50": ("stock-derived (R470)", "comparison", "R470 _nv000210rm and R580 _nv000251rm: the same 11 formats "
+                   "(6b5d1b1w, ...), version 0x50 compare, the same split of the mode field (& 0xf, >> 4 & 7); R470 "
+                   "dispatches the mode through a jump table, the mode handlers are not compared"),
+    "r470-pp20": ("stock-derived (R470)", "comparison", "R470 _nv009415rm and R580 _nv000255rm: the same 12 formats "
+                  "(2b8d3b2w, 4b1w5b1w2b4d, ...) and the bounds 0x6, 0x15, 0x9 of the 0x2X rule; R470 has none of R580's "
+                  "version-family compares (0x10, 0x20, 0x30, 0x40)"),
+    "r470-none": ("inference", "n/a", "no R470 reader found with the R580 reader's format strings (power sensors: R580 "
+                  "_nv013039rm formats 22b1w2b, 1b3d1w are absent from R470); the R580 rule is applied unchecked"),
     # display
     "dcb": ("stock-derived", "merged", "nvdriver master rom_dcb::parse_header and Dcb4xDeviceEntry, display_outputs::enumerate"),
     "dcb-wfd": ("stock-derived", "pending", "#1407: DCB device type 8 (WFD)"),

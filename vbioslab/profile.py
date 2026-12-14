@@ -35,6 +35,7 @@ def build(path, veval=None):
                       "subsystem_at_0x54": r["subsystem_at_0x54"], "subsystem": r["subsystem"], "family_inferred": r["inferred"]["family"],
                       "generation_inferred": r["inferred"]["generation"], "pci_ids_name": r["inferred"]["pci_ids_name"],
                       "structure_note": r["inferred"].get("structure_note"),
+                      "r470_unchecked": sorted(k for k, v in d.items() if isinstance(v, dict) and "r470_note" in v),
                       "bios_version": summary(r)["bios_version"], "version_string_observed": r["observed"].get("version_string")},
          "containers": {"file_kind": r["file_kind"], "ifr": r["ifr"], "prefix_bytes": r["prefix_bytes"],
                         "images": [{k: i.get(k) for k in ("rel", "code_type", "length", "last", "complete", "checksum_zero", "device")}
@@ -84,6 +85,8 @@ def text(p):
           f"subsystem {sub(i['subsystem'])}" + ev(i["subsystem"]),
           f"BIOS      {i['bios_version']} (BIT 'B')  string {i['version_string_observed']} (observed)"]
     if i.get("structure_note"): L.append(f"note      {i['structure_note']}")
+    if i.get("r470_unchecked"):
+        L.append("Kepler    rules not checked against R470 (R580 / nvdriver only): " + ", ".join(i["r470_unchecked"]))
     L.append("")
     ifr = c["ifr"]
     L.append(f"container {c['file_kind']}, image at file 0x{c['prefix_bytes']:x}"

@@ -10,6 +10,8 @@ def _end(b, a, n):
 
 # ---------------------------------------------------------------- P-state Table 4.0 (P+0x00)
 
+KEPLER_CHIPS = ("GK104", "GK106", "GK107", "GK110", "GK208", "GK210")   # envytools chipsets 0xe4..0x108
+
 def pstate40(b, a, family=None):
     v = u8(b, a)
     if v is None:
@@ -22,7 +24,8 @@ def pstate40(b, a, family=None):
     if hs < 6 or bs == 0 or cs < 2:
         return section("refused", ["pstate40"], version=v, reason="header %d, base entry %d, clock entry %d" % (hs, bs, cs))
     stride, rows, status = bs + cs * cc, [], "decoded"
-    mclk_ev = "pstate40" if family in ("GM107", "GM108") else "pstate40-gm20x" if family in ("GM200", "GM204", "GM206") else None
+    mclk_ev = ("pstate40" if family in ("GM107", "GM108") else "pstate40-gm20x" if family in ("GM200", "GM204", "GM206")
+               else "pstate40-kepler" if family in KEPLER_CHIPS else None)
     for i in range(n):
         e = a + hs + i * stride
         if not _end(b, e, stride):
@@ -33,14 +36,14 @@ def pstate40(b, a, family=None):
         if cc > 3 and mclk_ev:
             row["memory_clock_mhz"] = row["clock_words"][3] & 0x3fff
         rows.append(row)
-    ev = ["pstate40"] + (["pstate40-gm20x"] if mclk_ev == "pstate40-gm20x" else [])
+    ev = ["pstate40"] + ([mclk_ev] if mclk_ev in ("pstate40-gm20x", "pstate40-kepler") else [])
     out = section(status, ev, version=v, header={"header_size": hs, "base_entry_size": bs, "clock_entry_size": cs,
                                                   "clock_count": cc, "entry_count": n}, entries=rows)
     p0 = [r for r in rows if r["p0"]]
     if p0 and "memory_clock_mhz" in p0[0]:
         out["p0_memory_clock_mhz"] = p0[0]["memory_clock_mhz"]
     elif not mclk_ev:
-        out["note"] = "clock domain 3 as memory clock is established for GM10x (merged) and GM20x (pending) only"
+        out["note"] = "clock domain 3 as memory clock is established for GM10x (merged), GM20x (pending) and Kepler (public layout) only"
     return out
 
 # ---------------------------------------------------------------- Virtual P-state Table 1.0 (P+0x38)
