@@ -135,7 +135,7 @@ def length(b, o, strap):
 def walk(b, base, rel, strap, limit_end=None):
     """Frame one script from image offset rel: {"ops": [opcode], "bytes", "end", "targets"}. end = "done" at
     INIT_DONE, else the reason the walk stopped."""
-    o, ops, targets = base + rel, [], []
+    o, ops, targets, skipped = base + rel, [], [], 0
     end_at = len(b) if limit_end is None else min(len(b), limit_end)
     while True:
         if o >= end_at:
@@ -147,13 +147,15 @@ def walk(b, base, rel, strap, limit_end=None):
         if n is None or o + n > end_at:
             return {"ops": ops, "bytes": o - base - rel, "end": why or "truncated", "stop_opcode": op, "targets": targets}
         ops.append(op)
+        if op == 0x3a and n > 3:
+            skipped += 1
         if op in CALLS:
             arg = u16(b, o + 1) if CALLS[op] == "direct" else b[o + 1]
             targets.append((CALLS[op], arg))
         o += n
         if op in END:
             return {"ops": ops, "bytes": o - base - rel, "end": "done" if op == 0x71 else "end (%s)" % name(op),
-                    "targets": targets}
+                    "targets": targets, "condition_blocks_skipped": skipped}
 
 def seqhash(ops):
     return hashlib.sha256(bytes(ops)).hexdigest()
@@ -207,6 +209,8 @@ def scripts(b, base, exp, bitdir, keep_ops=False):
         w = walk(b, base, resolve(r, exp), strap)
         out = {"kind": kind, "rel": resolve(r, exp), "bytes": w["bytes"], "opcodes": len(w["ops"]), "end": w["end"],
                "complete": w["end"] == "done" or w["end"].startswith("end ("), "sequence_sha256": seqhash(w["ops"])}
+        if w.get("condition_blocks_skipped"):
+            out["condition_blocks_skipped"] = w["condition_blocks_skipped"]
         pub = sorted({name(x) for x in w["ops"] if x in PUBLIC})
         rej = sorted({name(x) for x in w["ops"] if x in STOCK_REJECTS})
         if pub: out["framed_by_public_layout"] = pub

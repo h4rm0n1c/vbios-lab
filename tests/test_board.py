@@ -276,6 +276,7 @@ class InitScripts(unittest.TestCase):
                          ["ZM_REG", "REG_ARRAY", "XMEMSEL_ZM_NV_REG_ARRAY", "XMEMSEL_PLLID", "GENERIC_CONDITION",
                           "GENERIC_CONDITION", "NV_REG_ARRAY_REITERATE", "ZM_AUTOINC_I2CREG", "SUB_DIRECT", "SUB", "DONE"])
         self.assertEqual(m0["bytes"], len(s0))
+        self.assertEqual(m0["condition_blocks_skipped"], 1)
         self.assertEqual([c["rel"] for c in s["called_scripts"]], [0x1000])
         self.assertEqual(s["strap_data_count"], 4)
         self.assertNotIn("ops", initscript.scripts(b, 0, (0, 0), bd)["main_scripts"][0])
