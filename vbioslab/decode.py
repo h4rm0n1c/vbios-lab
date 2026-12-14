@@ -1,6 +1,7 @@
 """All semantic decoders for one image: BIT tokens, tables behind BIT 'P', DCB/CCB, InfoROM location."""
 import bit, display, tables, perf, power, catalogue, clocks as clk
 import kepler as k470
+import memory
 from container import inforom, resolve
 from evidence import section
 
@@ -37,8 +38,8 @@ TABLES = (  # name, 'P' field, decoder (b, a, ctx), evidence of the pointer
     ("cstep", "cstep_table_ptr", lambda b, a, c: perf.cstep(b, a), "bit-P-public"),
 )
 NOT_DECODED = {
-    "P+0x04 / +0x08 memory timing tables, BIT 'M' memory tables": "no nvdriver reader (master or PR); envytools "
-        "layouts only, and the strap translation that selects an entry is not established",
+    "Memory tables: unknown fields; the board's strap": "memory.py keeps fields without a public name raw; the "
+        "strap that selects a configuration is a hardware value, not in the file (profile --strap N)",
     "Voltage Device 5.0 entries and non-PWM modes": "no layout established (#1416 reads the header only)",
     "P+0x70 voltage policy, P+0x3c power topology, P+0x40 power leakage, P+0x48 thermal channel": "established only "
         "on GV100 from one board's capture (master gv100_pmu_tables) or in #1313; not decoded",
@@ -56,7 +57,7 @@ NOT_DECODED = {
     "Thermal tables of Pascal and later (BIT 'P' +0x10 is zero)": "not established",
     "DCB GPIO table, init scripts": "read through envytools only (envytools command)",
     "DCB 4.3 header": "32-bit header fields; not implemented",
-    "BIT 'M' versions 1 and 3": "other formats, not derived",
+    "BIT 'M' version 3": "stock needs 33 bytes; layout not derived (no image Fermi to Volta has it)",
     "InfoROM contents (JFFS objects)": "location only",
 }
 
@@ -92,6 +93,7 @@ R470 = {("voltage_map", 0x20): "r470-vmap20", ("thermal", None): "r470-thermal",
         ("power_policy", 0x20): "r470-pp20", ("power_sensors", None): "r470-none",
         ("pstate", 0x40): "r470-pstate40", ("virtual_pstate", 0x10): "r470-vp10", ("power_sensors", 0x10): "r470-psens10",
         ("power_sensors", 0x20): "r470-psens20", ("power_policy", 0x10): "r470-pp10", ("thermal_cooler", 0x10): "r470-cooler"}
+R470[("memory", None)] = "r470-memory"
 
 def kepler(out):
     for name, s in out.items():
@@ -124,6 +126,7 @@ def decode(b, base, exp, bitdir, family):
         out[name]["rel"] = a - base
         out[name]["evidence"] = [key] + [k for k in out[name]["evidence"] if k != key]
     out["display"] = display.dcb(b, base)
+    out["memory"] = memory.decode(b, base, exp, (bitdir or {}).get("tokens"), P)
     if catalogue.generation_of(family) == "Kepler":
         k470.annotate(out, b, base, exp)
         kepler(out)

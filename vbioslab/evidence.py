@@ -247,6 +247,61 @@ CITES = {
                        "with such an NPDE the dword is 0 and image+0x54 is used"),
 }
 
+# memory configuration (0.5.0, memory.py). "unpublished": read in 580.178.04 for vbios-lab; no nvdriver record yet.
+CITES.update({
+    "bit-M-v1": ("stock-derived", "unpublished", "_nv037435rm 'M' version 1: formats 1w (size <= 4), 1w1b1w (5..8), 1w1b3w "
+                 "(9..12), 1w1b5w (>= 13) (formats also in #1377 reports/bit-memory-display-tokens-rea/tokens.md); byte 2 "
+                 "and word 3 stored in the slots of version 2's count and translation pointer, the information table "
+                 "pointer cleared; names: NVIDIA BIT document BIT_MEMORY_PTRS version 1"),
+    "bit-M-public": ("public layout", "n/a", "BIT 'M' version 2 +5 / +9 dwords: nouveau M0205.c / M0209.c (read when the "
+                     "token is longer than 8 / 12 bytes), envytools mem.c TRAIN / TRAIN PATTERN; +0x0d: NVIDIA BIT document "
+                     "memory partition information table, envytools UNK0D"),
+    "mem-xlat": ("public layout", "n/a", "nouveau ramcfg.c nvbios_ramcfg_index: index = xlat[strap] (version 1 +3, "
+                 "version 2 +1) when no information table entry matches; stock _nv000237rm uses the table only when the "
+                 "information table read (_nv000180rm) fails, and refuses an index above the strap data count"),
+    "mem-info": ("stock-derived", "unpublished", "_nv000180rm (R470 _nv000152rm: the same formats): version 0x10, header "
+                 "'5b' >= 5 bytes, byte 4 & 7 selection mode (0 by strap, 4 by another rule); entry formats 1d (4), 1d1b "
+                 "(5), 1d1b1w (7..11), 1d1b1w5b (12), 1d1b1w5b1w (14), 1d1b1w5b1w2d (>= 22), other sizes refused; strap = "
+                 "dword bits 7:4 | byte 4 bit 4, group = bits 11:8 | byte 4 bit 6, slot = byte 4 & 0xf; type 0xf skipped; "
+                 "_nv000237rm returns the group of the matched entry of the slot asked for"),
+    "mem-info-public": ("public layout", "n/a", "nouveau M0203.c / M0203.h (type byte 0 & 0xf, strap byte 0 >> 4, group "
+                        "byte 1 & 0xf; DDR2 0, DDR3 1, GDDR3 2, GDDR5 3, HBM2 6, GDDR5X 8, GDDR6 9, skip 0xf), envytools "
+                        "nvbios.c mem_type (same names)"),
+    "mem-type-stock": ("stock-derived", "unpublished", "_nv000180rm maps the type nibble to NV2080_CTRL_FB_INFO_RAM_TYPE "
+                       "values (names: open-gpu-kernel-modules ctrl2080fb.h): 0 SDDR2, 1 SDDR3, 2 0x0b (no public name), 3 "
+                       "GDDR5, 4 SDDR4, 5 HBM1, 6 HBM2, 7 LPDDR4, 8 GDDR5X, 9 GDDR6, 0xa GDDR6X, 0xb HBM4, 0xc HBM3, 0xd "
+                       "GDDR7, 0xe invalid"),
+    "mem-clock": ("stock-derived", "unpublished", "_nv000234rm with _nv013082rm (header: 0x10 sizes 8, >= 12; 0x11 sizes "
+                  "16, 21, 26..27, >= 28), _nv013080rm (base entry: 0x10 sizes 5, 9, 13, > 13; 0x11 sizes 17, 19, >= 20), "
+                  "_nv013081rm (strap entry: 0x10 's' byte + 8..13 bytes, >= 9; 0x11 8..11, 12, >= 52 bytes; strap index "
+                  "< strap entry count); timing index = strap entry byte 1 (0x10) or byte 0 (0x11), 0xff = none; entry "
+                  "clock = maximum (0x11) or maximum + signed strap byte 0 (0x10), maximum 0 = unused. R470 _nv009433rm, "
+                  "_nv009434rm, _nv009435rm (the same formats except the 52-byte strap entry and the 28-byte header)"),
+    "mem-clock-public": ("public layout", "n/a", "NVIDIA open-gpu-doc Memory Clock Table (version 0x11: header +1 size, +2 "
+                         "base, +3 strap entry size, +4 strap count, +5 entry count; base min / max MHz bits 13:0, +9 / +13 "
+                         "read/write config 0 / 1; strap entry +0 MemTweak index, +1 bit 7 alignment mode, +8 bit 7 MRS7 "
+                         "GDDR5, +10 bit 6 GDDR5X internal VrefC); nouveau rammap.c (versions 0x10 / 0x11)"),
+    "mem-tweak": ("stock-derived", "unpublished", "_nv000298rm (0x20: header >= 6, count byte 5, base entry 0x33 '11d1w5b', "
+                  "0x40 '11d1w6b3d', 0x44 or >= 0x45 '11d1w6b4d', other sizes refused; extended entries '3d', size >= 12; "
+                  "bytes 0x2f..0x33 split as the NVIDIA document) and _nv013083rm (0x10: header >= 6, count byte 2, entry "
+                  "size byte 3 >= 25, '3b3w16b'). R470 _nv000248rm, _nv009436rm (the same formats)"),
+    "mem-tweak-public": ("public layout", "n/a", "NVIDIA open-gpu-doc Memory Tweak Table (version 0x20: CONFIG0..5 fields, "
+                         "drive strength, voltage 0..5, R2P, RDCRC, TIMING22 at 0x38); nouveau timing.c (version 0x10 "
+                         "field names WR, WTR, CL, RC, RFC, RAS, RP, RCDRD, RCDWR, RRD, ODT, CWL)"),
+    "mem-train": ("public layout", "n/a", "nouveau M0205.c, M0209.c, ramgk104.c gk104_ram_train_type (sub-entry by strap "
+                  "index = M0209 entry; M0209 +2 & 7: 1 direct, 2 remapped through entry +3); envytools mem.c"),
+    "mem-partition": ("public layout", "n/a", "envytools mem.c UNK0D header (+1 header, +2 entry size, +3 count); NVIDIA "
+                      "BIT document name"),
+    "mem-strap": ("public layout", "n/a", "nouveau ramcfg.c / fb base.c: the strap is register 0x101000 bits 5:2, read on "
+                  "the board; the information table entry of that strap gives the type and group, the group indexes the "
+                  "Memory Clock Table strap entries. A file does not hold the strap. Stock: _nv000237rm (5-bit strap)"),
+    "mem-config": ("inference", "n/a", "configurations grouped by strap index; a signature hashes the strap entry and "
+                   "the referenced tweak entry of every clock entry"),
+    "r470-memory": ("stock-derived (R470)", "comparison", "R470 readers with the R580 formats: _nv000152rm (information "
+                    "table), _nv009433rm / _nv009434rm / _nv009435rm (Memory Clock Table), _nv000248rm / _nv009436rm "
+                    "(Memory Tweak Table)"),
+})
+
 def cite(*keys):
     """The citations of `keys` as dicts, for an output record."""
     return [{"key": k, "layer": CITES[k][0], "status": CITES[k][1], "source": CITES[k][2]} for k in keys]

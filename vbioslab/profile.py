@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """Board profile of one VBIOS file: what the established layouts say about it, with the evidence of each part.
 
-    vbios-lab profile FILE [--json OUT] [--voltage-eval SPEEDO:FUSE_VERSION:TEMPERATURE]
+    vbios-lab profile FILE [--json OUT] [--voltage-eval SPEEDO:FUSE_VERSION:TEMPERATURE] [--strap N]
 
 TEMPERATURE is "none", "fixed" (127.0 C) or a reading in degrees Celsius (e.g. 30.5). The voltage-map
 evaluation runs only with these caller-supplied inputs (nothing is inferred) and is arithmetic on the table,
 not a physical limit. Every section names its evidence keys; the citations are listed at the end.
+
+--strap N (0..31) shows the memory configuration that hardware strap value N would index, labelled "selected for
+strap N given by the user". The file does not hold the strap; without --strap nothing is reported as selected.
 """
 import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import inventory, tables
+import inventory, tables, memory
 from decode import NOT_DECODED
 from evidence import CITES, cite
 from views import summary
@@ -24,7 +27,7 @@ def state(s):
     st = s.get("status")
     return st + (f" ({s['reason']})" if s.get("reason") else "") + (f" version 0x{s['version']:02x}" if isinstance(s.get("version"), int) else "")
 
-def build(path, veval=None):
+def build(path, veval=None, strap=None):
     with open(path, "rb") as stream:
         b = stream.read(inventory.MAX_FILE + 1)
     r = inventory.describe_bytes(b, path)
@@ -53,6 +56,9 @@ def build(path, veval=None):
          "power_sensors": d["power_sensors"],
          "display": d["display"], "inforom": d["inforom"], "perf_test_spec": d["perf_test_spec"],
          "not_decoded": NOT_DECODED}
+    p["memory_tables"] = d.get("memory")
+    if strap is not None and d.get("memory"):
+        p["memory_selected"] = memory.select(d["memory"], strap)
     if veval:
         vm = d["voltage_map"]
         p["voltage_map_evaluation"] = (tables.vmap20_evaluate(vm, *veval) if vm.get("status") == "decoded" and vm.get("version") == 0x20
@@ -149,6 +155,7 @@ def text(p):
     m = p["memory"]
     L += ["", f"memory    BIT 'M' {state(m)}: " + (", ".join(f"{k}={v:#x}" if k.endswith("_ptr") else f"{k}={v}"
                                                          for k, v in m.get("fields", {}).items()) + ev(m) if m else "")]
+    L += memory.text(p.get("memory_tables"), p.get("memory_selected"))
     pw = p["power"]
     L += ["", f"power     {state(pw)}" + ev(pw)]
     if pw.get("header"):
@@ -224,7 +231,7 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     pos, opts, it = [], {}, iter(argv)
     for a in it:
-        if a in ("--json", "--voltage-eval"):
+        if a in ("--json", "--voltage-eval", "--strap"):
             opts[a] = next(it, None)
         else:
             pos.append(a)
@@ -232,7 +239,10 @@ def main(argv=None):
         print(__doc__); return 2
     path = pos[0]
     veval = parse_eval(opts["--voltage-eval"]) if "--voltage-eval" in opts else None
-    p = build(path, veval)
+    strap = int(opts["--strap"], 0) if "--strap" in opts else None
+    if strap is not None and not 0 <= strap <= 31:
+        print("--strap: a value 0..31"); return 2
+    p = build(path, veval, strap)
     print("\n".join(text(p)))
     if "--json" in opts:
         with open(opts["--json"], "w") as stream:
