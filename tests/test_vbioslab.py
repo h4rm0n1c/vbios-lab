@@ -431,6 +431,22 @@ class Commands(Tmp):
         with self.assertRaises(ValueError):
             corpuslib._cache.clear(); corpuslib.file_bytes(rec)
 
+    def test_profile_command(self):
+        js = self.path("p.json")
+        done = run("profile", self.rom, "--json", js, "--voltage-eval", "1500:1:none")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("TGP limits (mW): {'min': 25000", done.stdout)
+        self.assertIn("not decoded:", done.stdout)
+        with open(js) as stream:
+            p = json.load(stream)
+        self.assertEqual(p["identity"]["sha256"], inventory.sha(synth.build()))
+        self.assertEqual(p["identity"]["bios_version"], "12.34.56.78.9A")
+        self.assertIn("pp20", {c["key"] for c in p["citations"]})
+        self.assertEqual(p["voltage_map_evaluation"]["inputs"]["fuse_speedo"], 1500)
+        self.assertEqual(run("profile").returncode, 2)
+        noise = put(self.path("noise.bin"), bytes(range(256)))
+        self.assertIn("no NVIDIA PCI ROM image", run("profile", noise).stdout)
+
 ENVY_TEXT = """BIOS size 0x2000 [orig: 0x{orig:x}]
 Subsystem id: 0x1234:0x5678
 DCB table at 0x5000 version 4.0 unk16 0x01
