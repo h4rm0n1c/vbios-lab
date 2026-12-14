@@ -2,6 +2,9 @@
 """Population tables from an inventory JSON (schema vbios-lab/inventory/2).
 
     vbios-lab population INVENTORY.json OUTDIR [--no-figure]
+    vbios-lab population INVENTORY.json --out DIR [--manifest TSV ...] [--study 1|2|3|4|5|all] [--no-figure]
+
+With --out, the command runs the five population studies of nvdriver #1530 to #1534 instead (popstudies.py).
 
 Writes, one image per SHA-256 (copies of one file count once):
   roms.tsv           one row per image
@@ -26,6 +29,9 @@ def cell(v):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    if "--out" in argv:
+        import popstudies
+        return popstudies.main(argv)
     if len(argv) < 2:
         print(__doc__); return 2
     inv, out = argv[0], argv[1]; os.makedirs(out, exist_ok=True)

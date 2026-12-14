@@ -2,6 +2,8 @@
 
     python3 -m vbioslab inventory OUT.json FILE_OR_DIR [...] [--files-from LIST] [--update]   per-image record
     python3 -m vbioslab population INVENTORY.json OUTDIR         roms/tables/decoded/distributions.tsv, variants.png
+    python3 -m vbioslab population INVENTORY.json --out DIR [--manifest TSV ...] [--study 1|2|3|4|5|all]
+                                                                the population studies of nvdriver #1530 to #1534
     python3 -m vbioslab pairwise INVENTORY.json SHA_A SHA_B      two images: raw tables and decoded fields
     python3 -m vbioslab profile FILE [--json OUT]               board profile of one file, with evidence
     python3 -m vbioslab envytools INVENTORY.json ENVY_DIR OUT.tsv  board structure from nvbios output

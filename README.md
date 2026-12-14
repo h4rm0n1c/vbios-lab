@@ -52,6 +52,7 @@ vbioslab/inventory.py          file -> record (structure, hashes, decoded sectio
 vbioslab/views.py              one-row summary and flat field map of a record
 vbioslab/profile.py            board profile of one file
 vbioslab/population.py         inventory -> roms.tsv, tables.tsv, decoded.tsv, distributions.tsv, variants.png
+vbioslab/popstudies.py         the population studies of nvdriver #1530 to #1534 (population --out)
 vbioslab/pairwise.py           raw and decoded comparison of two images
 vbioslab/coverage.py           counts by generation, chip, board, table version, source; duplicates
 vbioslab/provenance.py         inventory against acquisition manifests
@@ -69,6 +70,7 @@ There is nothing to install: run it from a checkout.
 python3 -m vbioslab inventory OUT.json FILE_OR_DIR [...] [--files-from LIST] [--update]   one record per file
 python3 -m vbioslab profile FILE [--json OUT] [--voltage-eval SPEEDO:FUSE_VERSION:TEMPERATURE]
 python3 -m vbioslab population INVENTORY.json OUTDIR [--no-figure]
+python3 -m vbioslab population INVENTORY.json --out DIR [--manifest TSV ...] [--study 1|2|3|4|5|all] [--no-figure]
 python3 -m vbioslab pairwise INVENTORY.json SHA_A SHA_B        two images: raw tables and decoded fields
 python3 -m vbioslab envytools INVENTORY.json ENVY_DIR OUT.tsv  board structure from nvbios text output
 python3 -m vbioslab synth OUT.rom [--full] [--nvgi] [--ccb41] [--pp30] [--pascal]
@@ -440,6 +442,49 @@ extensions and inventory files. The tests use synthetic images whose values are 
    `python3 -m vbioslab envytools inv.json DIR out/board.tsv`.
 
 Run Python with `-I` on directories of untrusted files (`python3 -I vbioslab/inventory.py ...`).
+
+## Population studies
+
+`population INVENTORY.json --out DIR` writes the tables and figures of the five studies published as nvdriver
+issues. The corpus of the published studies is private and is not distributed; run the command on your own files.
+
+| Study | Issue | What it counts |
+|---|---|---|
+| 1 | [#1530](https://github.com/nvdriver/nvdriver/issues/1530) | method; per generation: BIT header and tokens, 'P' sizes, table versions and statuses, header and entry sizes within one version |
+| 2 | [#1531](https://github.com/nvdriver/nvdriver/issues/1531) | per generation and product class: boost, P0 memory clock, Voltage Device Table header, Power Policy TGP limits, factory OC table |
+| 3 | [#1532](https://github.com/nvdriver/nvdriver/issues/1532) | Power Sensors: class-1 device types, fixed-point flag, INA3221 shunt values, zero or out-of-range channel values |
+| 4 | [#1533](https://github.com/nvdriver/nvdriver/issues/1533) | consecutive BIOS versions of one board identity: which decoded sections change |
+| 5 | [#1534](https://github.com/nvdriver/nvdriver/issues/1534) | per file: InfoROM RI record and declared size, IFR prefix, chain image types, wrapper variants, what copies leave out |
+
+```
+python3 -m vbioslab inventory inv.json --files-from files.txt
+python3 -m vbioslab population inv.json --manifest study.tsv --out out/ --study all
+```
+
+The output is `out/method.md` (sample and exclusions) and, per study, `out/studyN/tables.md`, TSV files and the
+figure (studies 1 to 4). The rules are those of the method section of #1530: one file per legacy image (x86 first
+image; board image before update package before OEM system-firmware copy, then the lowest file SHA-256); files
+without an x86 first image and relabelled files (a P-state table version of an older generation than the device
+id's) are left out; studies 2 to 5 leave out the extreme-OC stratum; study 5 counts distinct files. Vendor, model,
+origin and stratum cannot be read from a ROM, so they come from a study manifest: a TSV with a `sha256` column
+(SHA-256 of the whole file) and these optional columns:
+
+| Column | Values | Used for |
+|---|---|---|
+| `origin` | `board-image`, `update-package`, `oem-system-firmware` (empty: unspecified, ranked last) | the file used per legacy image; study 5 |
+| `stratum` | `retail`, `extreme-oc` (empty: retail) | BIOSes made for extreme overclocking, left out of studies 2 to 5 |
+| `vendor` (or `listed_manufacturer`) | listed board vendor | board identity (study 4); listed-as-NVIDIA boards (study 2) |
+| `model` (or `listed_model`) | listed model text | the mobile classifier |
+
+Several rows can name one file: the best-ranked origin, `extreme-oc` if any row says so, and the first non-empty
+vendor and model count. The full rules are in the docstring of `vbioslab/popstudies.py`. Without a manifest every
+file is retail with an unspecified origin and no vendor.
+
+## Sharing results
+
+`inventory` and `profile` output holds local paths, file hashes and offsets. The whole-file hash of a real board
+dump can be unique to one board. Do not post raw output, ROM files or dumps. Post decoded values, PCI IDs and the
+VBIOS version. The `population --out` tables name images only by a legacy-image hash prefix.
 
 ## Tests
 
