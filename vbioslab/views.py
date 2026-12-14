@@ -81,8 +81,8 @@ def summary(r):
     vr = d.get("voltage_rail", {})
     s["rail_boot_uv"] = "+".join(str(e["boot_uv"]) for e in vr.get("entries", [])) or None
     sens = d.get("power_sensors", {}).get("entries") or []
-    mon = [e for e in sens if e["class"] == 1]
-    s["power_sensor_classes"] = "+".join(str(e["class"]) for e in sens if e["class"]) or None
+    mon = [e for e in sens if e.get("class") == 1]
+    s["power_sensor_classes"] = "+".join(str(e["class"]) for e in sens if e.get("class")) or None
     s["power_monitors"] = " ".join("%s@0x%02x/port%s" % (e["device"].get("type_name") or "type0x%02x" % e["device"]["type"],
                                    e["device"]["address_7bit"], e["device"].get("logical_port")) if isinstance(e.get("device"), dict)
                                    else "unresolved" for e in mon) or None

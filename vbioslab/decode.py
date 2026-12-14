@@ -1,5 +1,6 @@
 """All semantic decoders for one image: BIT tokens, tables behind BIT 'P', DCB/CCB, InfoROM location."""
 import bit, display, tables, perf, power, catalogue
+import kepler as k470
 from container import inforom, resolve
 from evidence import section
 
@@ -20,14 +21,15 @@ TABLES = (  # name, 'P' field, decoder (b, a, ctx), evidence of the pointer
                                                           None: lambda b, a, c: tables.vmap20(b, a)}), "bit-P-vmap"),
     ("virtual_pstate", "virtual_pstate_table_ptr", _by_version({
         0x20: lambda b, a, c: perf.vpstate2x(b, a, c["clock_domains"]), 0x21: lambda b, a, c: perf.vpstate2x(b, a, c["clock_domains"]),
-        None: lambda b, a, c: tables.vpstate10(b, a)}), "bit-P-vpstate"),
-    ("power_policy", "power_policy_table_ptr", lambda b, a, c: tables.power_policy(b, a), "bit-P-power"),
+        None: lambda b, a, c: k470.vpstate10(b, a, catalogue.generation_of(c["family"]))}), "bit-P-vpstate"),
+    ("power_policy", "power_policy_table_ptr", lambda b, a, c: k470.power_policy(b, a), "bit-P-power"),
     ("perf_test_spec", "perf_test_spec_table_ptr", lambda b, a, c: tables.perf_test_spec(b, a), "bit-P-pts"),
     ("factory_oc", "factory_oc_table_ptr", lambda b, a, c: perf.factory_oc_semantics(tables.factory_oc(b, a), c["clock_domains"]), "foc"),
-    ("voltage", "voltage_table_ptr", lambda b, a, c: power.vdt50(b, a), "bit-P"),
+    ("voltage", "voltage_table_ptr", lambda b, a, c: k470.vdt50(b, a, catalogue.generation_of(c["family"])), "bit-P"),
     ("voltage_device", "voltage_device_table_ptr", lambda b, a, c: power.voltage_device(b, a), "bit-P-public"),
     ("voltage_rail", "voltage_rail_table_ptr", lambda b, a, c: power.voltage_rail(b, a), "bit-P-public"),
-    ("power_sensors", "power_sensors_table_ptr", lambda b, a, c: power.power_sensors(b, a, c["base"]), "bit-P-power"),
+    ("power_sensors", "power_sensors_table_ptr",
+     lambda b, a, c: k470.power_sensors(b, a, c["base"], catalogue.generation_of(c["family"])), "bit-P-power"),
     ("boost", "boost_table_ptr", lambda b, a, c: perf.boost(b, a), "bit-P-public"),
     ("cstep", "cstep_table_ptr", lambda b, a, c: perf.cstep(b, a), "bit-P-public"),
 )
@@ -43,7 +45,9 @@ NOT_DECODED = {
         "not established",
     "Boost / CSTEP on Pascal and later, other versions than 0x11 / 0x10": "not established",
     "Power Policy 0x4X": "stock has a separate parser (_nv013041rm), not derived",
-    "Power Sensors version 0x10, sensor bytes 13 and on, header bytes 4 and on": "not established",
+    "Voltage Device Table 0x50 mode 1 GPIO pins (entry bytes 0, 1)": "R470 looks the GPIO up from them; meaning not derived",
+    "Power Sensors version 0x20 sensor bytes 13 and on, header bytes 4 and on": "not established (R470 reads INA3221 "
+        "words at +13, +17, +19 on Kepler; meanings not derived)",
     "Thermal tables of Pascal and later (BIT 'P' +0x10 is zero)": "not established",
     "DCB GPIO table, init scripts": "read through envytools only (envytools command)",
     "DCB 4.3 header": "32-bit header fields; not implemented",
@@ -66,14 +70,16 @@ def clocks(b, base, exp, toks):
 # and version; every other decoded Kepler section gets a note that its rule is R580's and unchecked against R470.
 R470 = {("voltage_map", 0x20): "r470-vmap20", ("thermal", None): "r470-thermal", ("perf_test_spec", None): "r470-pts",
         ("boost", 0x11): "r470-boost", ("cstep", 0x10): "r470-cstep", ("voltage", 0x50): "r470-vdt50",
-        ("power_policy", 0x20): "r470-pp20", ("power_sensors", None): "r470-none"}
+        ("power_policy", 0x20): "r470-pp20", ("power_sensors", None): "r470-none",
+        ("pstate", 0x40): "r470-pstate40", ("virtual_pstate", 0x10): "r470-vp10", ("power_sensors", 0x10): "r470-psens10",
+        ("power_sensors", 0x20): "r470-psens20", ("power_policy", 0x10): "r470-pp10", ("thermal_cooler", 0x10): "r470-cooler"}
 
 def kepler(out):
     for name, s in out.items():
         if name in ("bit", "display", "inforom") or not isinstance(s, dict) or s.get("status") in ("absent", None):
             continue
         key = R470.get((name, s.get("version"))) or R470.get((name, None))
-        if key:
+        if key and key not in s["evidence"]:
             s["evidence"] = s["evidence"] + [key]
         if key in (None, "r470-none"):
             s["r470_note"] = "Kepler image: this rule comes from R580 / nvdriver and is not checked against R470"
@@ -99,6 +105,7 @@ def decode(b, base, exp, bitdir, family):
         out[name]["evidence"] = [key] + [k for k in out[name]["evidence"] if k != key]
     out["display"] = display.dcb(b, base)
     if catalogue.generation_of(family) == "Kepler":
+        k470.annotate(out, b, base, exp)
         kepler(out)
     return out
 

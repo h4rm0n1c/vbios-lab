@@ -128,12 +128,52 @@ CITES = {
                    "1w2b, 1w3b; constants 0x1..0x4, 0x50, 0x8100"),
     "r470-vdt50": ("stock-derived (R470)", "comparison", "R470 _nv000210rm and R580 _nv000251rm: the same 11 formats "
                    "(6b5d1b1w, ...), version 0x50 compare, the same split of the mode field (& 0xf, >> 4 & 7); R470 "
-                   "dispatches the mode through a jump table, the mode handlers are not compared"),
+                   "dispatches the mode through a jump table; the mode handlers are read in 0.5.0 (r470-vdt50-modes)"),
     "r470-pp20": ("stock-derived (R470)", "comparison", "R470 _nv009415rm and R580 _nv000255rm: the same 12 formats "
                   "(2b8d3b2w, 4b1w5b1w2b4d, ...) and the bounds 0x6, 0x15, 0x9 of the 0x2X rule; R470 has none of R580's "
                   "version-family compares (0x10, 0x20, 0x30, 0x40)"),
     "r470-none": ("inference", "n/a", "no R470 reader found with the R580 reader's format strings (power sensors: R580 "
-                  "_nv013039rm formats 22b1w2b, 1b3d1w are absent from R470); the R580 rule is applied unchecked"),
+                  "_nv013039rm formats 22b1w2b, 1b3d1w are absent from R470); the R580 rule is applied unchecked. 0.5.0: "
+                  "the R470 readers of versions 0x1X and 0x2X were found by call graph (r470-psens10, r470-psens20); "
+                  "this key remains for other versions"),
+    # Kepler 0.5.0: R470 readers reached from the R470 BIT parser _nv027646rm (the 'P' v2 dwords are stored in the VBIOS
+    # object; one getter per pointer) through the getter slots and their callers; read statically, not compared with R580
+    "r470-pstate40": ("stock-derived (R470)", "reader", "P+0x00: _nv000215rm accepts 0x40 (_nv009421rm), 0x50, 0x60; header "
+                      "_nv000251rm (version 0x40, header >= 27, format 7b1d1b3w1b2d..); entry _nv009438rm (base >= 16, clock "
+                      "entry >= 4, <= 16 clocks of 1w2b); header dword +7: low byte clock list selector (1, 3, 4), bits 8..23 "
+                      "clock presence mask; clock k = API domain of the list (rodata, _nv000148rm), u16 & 0x3fff MHz x 1000 = "
+                      "kHz, bits 14..15 flags (3 invalid); id <= 15: level 15 - id. List 3 (every Kepler image): entry 3 = "
+                      "domain 0x10 (MCLK)"),
+    "r470-vp10": ("stock-derived (R470)", "reader", "P+0x38: _nv000226rm: version 0x10, header >= 0x10 (16, 18, 20..24 bytes "
+                  "read; absent bytes 16 = byte 15, 17 = byte 6, 18 / 19 / 21..23 = 0xff), base entry >= 5, sub-entry >= 2 "
+                  "(else no row), 0 rows = nothing; row +0 id (used when 1..15), +1 / +3 u16, clock u16 MHz x 1000 for k < "
+                  "min(sub count, rows - 1); header bytes 6..23 are row indices for R470 slots (16 -> 0x12, 17 -> 0x10)"),
+    "r470-psens10": ("stock-derived (R470)", "reader", "P+0x28 0x1X: _nv000213rm -> _nv009417rm: header >= 4 (byte 4 read when "
+                     "header > 4), entry >= 11 (3b2d) or >= 19 (3b4d), <= 32 entries; +0 bit 0 flag; +1 = 0 skips the entry; "
+                     "+2 DCB I2C device index, device type map 0x30, 0x4b..0x4e; INA219 / INA209: u16 +3 / +5 / +7, 1/256 "
+                     "flag off; ADS1112 (0x30): u32 +3, value = u16 x 1000 unless bits 16..17 set, bits 18..20, 21..23; "
+                     "u32 +15 passed on when entry >= 19. R470 is a Kepler-and-later driver: on Fermi images this is R470's "
+                     "reading, not that of a Fermi driver"),
+    "r470-psens20": ("stock-derived (R470)", "reader", "P+0x28 0x2X: _nv009418rm: the #1419 fields (+0 & 0xf class, +1 I2C "
+                     "device, +2 bit 0 1/256 mOhm, INA3221 u16 +5 / +7 / +9 shunts, +11 config) with header >= 4, entry >= "
+                     "13, <= 32 entries; class above 3 rejects the table; INA3221 entries > 20 bytes add u16 +13, byte +15, "
+                     "u16 +17 (0 -> 0x1000), u16 +19"),
+    "r470-pp10": ("stock-derived (R470)", "reader", "P+0x2c: _nv000212rm dispatches by version & 0xf0: 0x10 returns success "
+                  "without reading, 0x20 _nv009415rm, 0x30 _nv009416rm, other versions an error"),
+    "pp10": ("public layout", "n/a", "envytools power.c envy_bios_parse_power_budget: version 0x10 header +1 / +2 / +3; entry "
+             "of 6 bytes u32 +2 avg, else +2 / +6 / +10 min / avg / peak, +0x12 unkn12"),
+    "psens10-nouveau": ("public layout", "n/a", "nouveau nvkm/subdev/bios/iccsense.c version 0x10: +1 mode ((& 0xf8) = 0xf8), "
+                        "+2 extdev, resistor byte +3 mOhm, +4 bit 6 disabled, config u16 after the resistors"),
+    "r470-vdt50-modes": ("stock-derived (R470)", "reader", "P+0x0c 0x50 modes (_nv000210rm, & 0xf): 0 one entry per VID (bit 31 "
+                         "valid, & 0x1fffff uV, bits 23..30 VID), 1 and 2 GPIO VID from the header (+6 mask byte, +10 / +14 & "
+                         "0x1fffff min / max, +18 / +22 low 24 bits base / step, negative when bit 21 is set; VID range = (min "
+                         "- base) / step .. (max - base) / step), 1 with one GPIO entry per VID bit (bit 31 valid, bits 23..30 "
+                         "index), 3 PWM (#1416 fields)"),
+    "r470-cooler": ("stock-derived (R470)", "reader", "P+0x18 (only 'P' version 2): _nv000178rm from the thermal set-up "
+                    "_nv011574rm: version 0x10, header >= 4, <= 10 entries, entry read as 5 / 4 dwords (>= 20 / 16 bytes) or "
+                    "2 dwords and a word; the cooler code (_nv019798rm) uses the first entry with +0 & 0xf = 1 and +1 & 7 = 1"),
+    "cooler-envytools": ("public layout", "n/a", "envytools power.c envy_bios_parse_power_fan_calib (THERMAL COOLERS / FAN "
+                         "CALIBRATION): +0 enable, +1 mode, +8 PWM frequency, +10 duty max, +12 duty offset"),
     # display
     "dcb": ("stock-derived", "merged", "nvdriver master rom_dcb::parse_header and Dcb4xDeviceEntry, display_outputs::enumerate"),
     "dcb-wfd": ("stock-derived", "pending", "#1407: DCB device type 8 (WFD)"),

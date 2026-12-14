@@ -182,7 +182,7 @@ def text(p):
     pss = p["power_sensors"]
     L += [f"sensors   {state(pss)}" + ev(pss)]
     for i, e in enumerate(pss.get("entries", [])):
-        if e["class"]:
+        if e.get("class"):
             dv = e.get("device")
             L.append(f"  {i}: class {e['class']} I2C device {e['i2c_device_index']}, shunts {e['shunt_mohm']} mOhm"
                      + (f"; {dv.get('type_name') or hex(dv['type'])} at 0x{dv['address_7bit']:02x}, port {dv.get('logical_port')}"
