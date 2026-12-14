@@ -1,5 +1,6 @@
 """All semantic decoders for one image: BIT tokens, tables behind BIT 'P', DCB/CCB, InfoROM location."""
 import bit, display, tables, perf, power, catalogue
+import gpio, therm, pwrtables, initscript, dcb43
 from container import inforom, resolve
 from evidence import section
 
@@ -30,13 +31,21 @@ TABLES = (  # name, 'P' field, decoder (b, a, ctx), evidence of the pointer
     ("power_sensors", "power_sensors_table_ptr", lambda b, a, c: power.power_sensors(b, a, c["base"]), "bit-P-power"),
     ("boost", "boost_table_ptr", lambda b, a, c: perf.boost(b, a), "bit-P-public"),
     ("cstep", "cstep_table_ptr", lambda b, a, c: perf.cstep(b, a), "bit-P-public"),
+    # 0.5.0 board stream
+    ("thermal_device", "thermal_device_table_ptr", lambda b, a, c: therm.thermal_device(b, a), "bit-P-board"),
+    ("thermal_channel", "thermal_channel_table_ptr",
+     lambda b, a, c: therm.thermal_channel(b, a, c["out"].get("thermal_device")), "bit-P-board"),
+    ("thermal_adjustment", "thermal_adjustment_table_ptr", lambda b, a, c: therm.thermal_adjustment(b, a), "bit-P-board"),
+    ("thermal_policy", "thermal_policy_table_ptr", lambda b, a, c: therm.thermal_policy(b, a), "bit-P-board"),
+    ("thermal_monitor", "thermal_monitor_table_ptr", lambda b, a, c: therm.thermal_monitor(b, a), "bit-P-board"),
+    ("voltage_policy", "voltage_policy_table_ptr", lambda b, a, c: pwrtables.voltage_policy(b, a), "bit-P-board"),
+    ("power_topology", "power_topology_table_ptr", lambda b, a, c: pwrtables.power_topology(b, a), "bit-P-board"),
+    ("power_leakage", "power_leakage_table_ptr", lambda b, a, c: pwrtables.power_leakage(b, a), "bit-P-board"),
 )
 NOT_DECODED = {
     "P+0x04 / +0x08 memory timing tables, BIT 'M' memory tables": "no nvdriver reader (master or PR); envytools "
         "layouts only, and the strap translation that selects an entry is not established",
     "Voltage Device 5.0 entries and non-PWM modes": "no layout established (#1416 reads the header only)",
-    "P+0x70 voltage policy, P+0x3c power topology, P+0x40 power leakage, P+0x48 thermal channel": "established only "
-        "on GV100 from one board's capture (master gv100_pmu_tables) or in #1313; not decoded",
     "VFE (P+0x20 0x30) variable and equation parameters": "positional in #332; names and units not established",
     "Clock Programming table ('C' v2 dword 3)": "only the GP107 shape in #530, whose zero check fails on a P40",
     "P-state 5.0 base bytes, header +6 and +8; vP-state 2.x bytes 9, 10, 12 and on; the second clock field":
@@ -44,11 +53,14 @@ NOT_DECODED = {
     "Boost / CSTEP on Pascal and later, other versions than 0x11 / 0x10": "not established",
     "Power Policy 0x4X": "stock has a separate parser (_nv013041rm), not derived",
     "Power Sensors version 0x10, sensor bytes 13 and on, header bytes 4 and on": "not established",
-    "Thermal tables of Pascal and later (BIT 'P' +0x10 is zero)": "not established",
-    "DCB GPIO table, init scripts": "read through envytools only (envytools command)",
-    "DCB 4.3 header": "32-bit header fields; not implemented",
     "BIT 'M' versions 1 and 3": "other formats, not derived",
     "InfoROM contents (JFFS objects)": "location only",
+    "Thermal Device 0x2X, Thermal Channel 0x2X, Thermal Policy 0x20 / 0x30": "positional or not decoded (no corpus "
+        "table; stock layout read only in part)",
+    "Init-script operands, the boot-script segment ('I' +0x18), macros and condition tables": "framing only: opcode "
+        "lengths, never operand values",
+    "DCB 4.3 sub-tables (CCB, connector, GPIO behind 32-bit pointers)": "read with the 4.x sub-table layouts; no image "
+        "with DCB 4.3 known",
 }
 
 def clocks(b, base, exp, toks):
@@ -79,12 +91,24 @@ def kepler(out):
             s["r470_note"] = "Kepler image: this rule comes from R580 / nvdriver and is not checked against R470"
     return out
 
+def gpio_section(b, base):
+    """The DCB GPIO table (0.5.0 board stream): the pointer from the DCB 4.x header (16-bit, or 32-bit in DCB 4.3)."""
+    from container import u16
+    from evidence import section
+    d = u16(b, base + 0x36)
+    if not d:
+        return section("absent", ["gpio"], reason="no DCB pointer at image +0x36")
+    h, why = dcb43.header(b, base + d)
+    if h is None:
+        return section("absent", ["gpio"], reason="no DCB 4.x header: " + why)
+    return gpio.gpio(b, base, h["gpio_ptr"])
+
 def decode(b, base, exp, bitdir, family):
     out = {}
     toks = bit.decode_tokens(b, base, bitdir) if bitdir else {}
     out["bit"] = toks
     out["clock_domains"] = clocks(b, base, exp, toks)
-    ctx = {"family": family, "base": base, "clock_domains": out["clock_domains"]}
+    ctx = {"family": family, "base": base, "clock_domains": out["clock_domains"], "out": out}
     P = toks.get("P")
     pf = P["fields"] if P and P["status"] == "decoded" else {}
     for name, field, dec, key in TABLES:
@@ -98,6 +122,9 @@ def decode(b, base, exp, bitdir, family):
         out[name]["rel"] = a - base
         out[name]["evidence"] = [key] + [k for k in out[name]["evidence"] if k != key]
     out["display"] = display.dcb(b, base)
+    out["gpio"] = gpio_section(b, base)
+    out["board_xref"] = dcb43.xref(out["display"], out["gpio"])
+    out["init_scripts"] = initscript.scripts(b, base, exp, bitdir)
     if catalogue.generation_of(family) == "Kepler":
         kepler(out)
     return out

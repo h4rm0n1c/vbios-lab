@@ -11,12 +11,13 @@
     python3 -m vbioslab coverage INVENTORY.json [--manifest TSV ...] [--out DIR]   counts, duplicates, wrapper variants
     python3 -m vbioslab provenance INVENTORY.json --manifest TSV [...]           manifest consistency
     python3 -m vbioslab select INVENTORY.json CONDITION [...]   images by decoded fields (sha256, path)
+    python3 -m vbioslab initscripts FILE_A [FILE_B]             init-script framing; two files: opcode-sequence comparison
 """
 import os, runpy, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 COMMANDS = {"inventory": "inventory.py", "population": "population.py", "pairwise": "pairwise.py", "profile": "profile.py",
             "envytools": "envytools_adapter.py", "synth": "synth.py", "coverage": "coverage.py", "provenance": "provenance.py",
-            "select": "selection.py"}
+            "select": "selection.py", "initscripts": "initscript.py"}
 
 def main():
     if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:

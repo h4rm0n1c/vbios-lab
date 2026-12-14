@@ -149,6 +149,54 @@ CITES = {
                        "NPDE is 0x14 bytes, NPDE+0x10/+0x12 equals the IFR header dword +0x0c in every image that has "
                        "both (307 of 307 distinct files) and the listed board vendor except on reference-id boards; on Maxwell images "
                        "with such an NPDE the dword is 0 and image+0x54 is used"),
+    # 0.5.0 board stream. Status "read": the stock function was read (Ghidra, read-only) for vbios-lab 0.5.0 and is
+    # recorded in docs/050-board.md; there is no nvdriver record of it.
+    "bit-P-board": ("stock-derived", "read", "_nv037435rm (BIT token parser, 'P' version 2 read as a dword array): "
+                    "+0x14, +0x3c, +0x40, +0x48, +0x4c, +0x50, +0x70, +0x94 stored and read by one getter each; names "
+                    "from the NVIDIA BIT document BIT_PERF_PTRS version 2"),
+    "gpio": ("stock-derived", "merged", "_nv059910rm (read): DCB header +0x0a pointer, header '4b1w', entries at "
+             "ptr + header + i x entry size, version 0x40 '1d' / 0x41 '1d1w', function 0xff skips; nvdriver master "
+             "rom_dcb::DcbGpioEntry and display_outputs (GPIO walk)"),
+    "gpio-spec": ("public layout", "n/a", "NVIDIA DCB 4.x specification, GPIO Assignment Table 4.1: pin 5:0, I/O type 6, "
+                  "init 7, function 15:8, output HW select 23:16, input HW select 28:24, GSYNC 29, PWM 31, lock pin "
+                  "35:32, off / on data / enable 36..39"),
+    "gpio-names": ("public layout", "n/a", "function names: NVIDIA DCB 4.x specification function list and envytools "
+                   "nvbios/bios.h enum envy_bios_gpio_tag (the two disagree on some numbers: docs/050-board.md)"),
+    "gpio3x": ("public layout", "n/a", "envytools nvbios/gpio.c and nouveau nvkm/subdev/bios/gpio.c: 16-bit entries"),
+    "therm-device": ("stock-derived", "read", "_nv000264rm -> _nv013051rm (0x1X): header > 3; entry <= 3 bytes '3b', "
+                     "else '3b2d1w1d'; class mapped by the byte table at 0x05d693a0; byte 1 = I2C device index for "
+                     "stock types 9, 0xb..0xe; stock types 6, 7, 8, 0xa, 0xf fail the parse; byte 2 unused"),
+    "therm-device-envy": ("public layout", "n/a", "envytools power.c THERMAL DEVICES 0x10: class 0x01 = GPU"),
+    "therm-device2": ("stock-derived", "read", "_nv013052rm (0x2X): header >= 10 '6b2w', entry >= 12 '2b1w2d'"),
+    "therm-channel": ("stock-derived", "read", "_nv000263rm (0x1X): header >= 4 (< 9: no channel), header bytes 4..8, "
+                      "entries '5b': class 1 only, byte 1 thermal device index, byte 2 provider index, byte 3 low "
+                      "nibble <= 4 and bit 7 clear; pending #1313 reads the same entry 0 fields"),
+    "therm-channel2": ("stock-derived", "read", "_nv000263rm (0x2X): header >= 9 '5b2w', entry >= 14 '2b3d', types 1..4"),
+    "therm-adjust": ("stock-derived", "read", "_nv000261rm: 0x1X, header >= 4, entries '1b2w' (channel index, two words)"),
+    "therm-policy": ("stock-derived", "read", "_nv000267rm -> _nv013046rm (0x10): header >= 6 (fields by size), <= 16 "
+                     "entries, entry >= 0x18 ('2b3w4d' / '5d' / '8d'); class 1 used, 0 and 2 skipped; dword 8 bits "
+                     "28..30 type 1..4; _nv013096rm reads bytes 12, 13 and s16 at 14..22"),
+    "therm-monitor": ("stock-derived", "read", "_nv000265rm: 0x1X, header >= 4, entry >= 2, entries '2b', class < 0xc"),
+    "vpol": ("stock-derived", "read", "_nv000276rm: 0x1X header >= 4 (byte 4 unused), entry >= 9 '1b2d' / '1b4d' / "
+             "'1b4d1w', types 1..5; 0x2X entry >= 5 '1b1d', type map [7, 5, 8, 1] (.rodata 0x05d698b0); pending #1313 "
+             "names the types"),
+    "ptopo": ("stock-derived", "read", "_nv000257rm -> _nv013044rm (0x1X) / _nv013045rm (0x2X): header bytes 4 / 5 = "
+              "relationship entry size / count, relationships after the channels; channel '2b4d' / '2b5d' / '2b6d', "
+              "relationship '2b1d' / '2b6d1b' / '2b11d'; <= 32 of each"),
+    "pleak": ("stock-derived", "read", "_nv000253rm: header >= 5 (byte 4 & 7 stored), <= 32 entries; 0x1X entry >= 0x15 "
+              "'1b2w4d' / '5d' / '6d', types 1, 2, 3, 5..8, type 1 dwords 5 / 9 / 13 are IEEE-754 floats; 0x2X entry "
+              ">= 0x19 '1b6d', types 1..3"),
+    "dcb43": ("stock-derived", "merged", "_nv000066rm (read): version 0x43 '4b8d1b4d', header > 0x34; nvdriver master "
+              "rom_dcb::parse_header"),
+    "init-I": ("public layout", "n/a", "NVIDIA BIT document BIT_NVINIT_PTRS; open-gpu-kernel-modules "
+               "src/common/nvswitch/kernel/inc/rom_nvswitch.h NVSWITCH_BIT_NVINIT_PTRS (16-bit fields); nouveau "
+               "bios/init.c init_script: script table = 16-bit pointers up to the first 0"),
+    "init-len": ("stock-derived", "read", "_nv013017rm (devinit opcode decoder): reader format per opcode from the table "
+                 "at 0x05d680c0 (opcode - 0x31, default 'b') and the variable length switch; BIT 'M' strap data count as "
+                 "nouveau nvbios_ramcfg_count"),
+    "init-len-public": ("public layout", "n/a", "opcode 0xb3 ZM_ALTERNATING16_I2CREG = 4 + 3 x byte 3 by NVIDIA "
+                        "devinit.xml and envytools nvbios.c; the stock decoder does not frame it and _nv013060rm rejects it"),
+    "init-names": ("public layout", "n/a", "opcode names: NVIDIA open-gpu-doc Devinit/devinit.xml"),
 }
 
 def cite(*keys):

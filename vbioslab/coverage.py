@@ -18,7 +18,9 @@ from corpuslib import _records, load_manifests
 
 SHOW = 20
 STRUCTS = ("clock_domains", "pstate", "virtual_pstate", "voltage_map", "thermal", "power_policy", "perf_test_spec",
-           "factory_oc", "voltage", "voltage_device", "voltage_rail", "power_sensors", "boost", "cstep", "display")
+           "factory_oc", "voltage", "voltage_device", "voltage_rail", "power_sensors", "boost", "cstep", "display",
+           "gpio", "thermal_device", "thermal_channel", "thermal_adjustment", "thermal_policy", "thermal_monitor",
+           "voltage_policy", "power_topology", "power_leakage", "init_scripts")
 
 def first_image(r):
     """SHA-256 of the legacy image (the first image of the chain when its code type is 0), else None: a file whose
