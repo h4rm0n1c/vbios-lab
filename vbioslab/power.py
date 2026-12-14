@@ -199,6 +199,8 @@ def vmap10(b, a):
     hs, es, n = b[a + 1:a + 4]
     if hs < 4 or es < 20 or n > 0x80:
         return section("refused", ["vmap10"], version=v, reason="header %d, entry %d (< 20 bytes), count %d (> 0x80)" % (hs, es, n))
+    if not _end(b, a, hs):
+        return section("truncated", ["vmap10"], version=v)
     rows, status = [], "decoded"
     for i in range(n):
         e = a + hs + i * es

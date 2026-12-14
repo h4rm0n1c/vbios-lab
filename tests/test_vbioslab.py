@@ -535,8 +535,8 @@ class KeplerTables(unittest.TestCase):
         for name, key in (("voltage_map", "r470-vmap20"), ("thermal", "r470-thermal"), ("perf_test_spec", "r470-pts"),
                           ("boost", "r470-boost"), ("cstep", "r470-cstep"), ("voltage", "r470-vdt50"), ("power_policy", "r470-pp20")):
             self.assertIn(key, ev[name], name); self.assertNotIn("r470_note", self.d[name])
-        for name in ("pstate", "virtual_pstate", "power_sensors"):
-            self.assertIn("r470_note", self.d[name], name)
+        for name, key in (("pstate", "r470-pstate40"), ("virtual_pstate", "r470-vp10"), ("power_sensors", "r470-psens20")):
+            self.assertIn(key, ev[name], name); self.assertNotIn("r470_note", self.d[name], name)   # 0.5.0: R470 readers
         self.assertNotIn("r470_note", self.d["display"])
         m = inventory.describe_bytes(synth.build(power=True))["decoded"]                  # no R470 tags on Maxwell
         self.assertFalse(any(k.startswith("r470") for s in m.values() if isinstance(s, dict) for k in s.get("evidence", [])))
@@ -547,7 +547,7 @@ class KeplerTables(unittest.TestCase):
             path = put(os.path.join(tmp, "k.rom"), self.b)
             p = profile.build(path)
             keys = {c["key"] for c in p["citations"]}
-            self.assertTrue({"r470-vmap20", "r470-none", "vdt50-gpio"} <= keys)
+            self.assertTrue({"r470-vmap20", "r470-psens20", "vdt50-gpio"} <= keys)
             self.assertIn("stock-derived (R470)", "\n".join(profile.text(p)))
 
 class MalformedInput(unittest.TestCase):
