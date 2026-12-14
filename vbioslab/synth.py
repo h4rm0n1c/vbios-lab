@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build synthetic VBIOS-shaped images for tests. Every value is invented; no byte comes from a real ROM.
 
-    vbios-lab synth OUT.rom [--full] [--nvgi] [--ccb41] [--pp30]
+    vbios-lab synth OUT.rom [--full] [--nvgi] [--ccb41] [--pp30] [--pascal]
 
 Default: one legacy PCI ROM image of 0x2000 bytes (PCIR + NPDE, checksum zero) with a checksum-valid BIT
 header and tokens 'i', 'P' (version 2, 104 bytes), 'B', 'C', 'M', 'U'. Behind 'P': P-state 4.0, voltage map
@@ -10,6 +10,7 @@ header and tokens 'i', 'P' (version 2, 104 bytes), 'B', 'C', 'M', 'U'. Behind 'P
 --full appends an EFI image (code type 3), a code-type 0xe0 image holding a table that a BIT 'P' pointer
 reaches through the expansion adjustment, a 0x70 image with an ISBN BV record and a 0x70 image with an
 ISBN RI record and an InfoROM area. --nvgi puts a 0x600-byte IFR (NVGI version 1) prefix in front.
+--pascal makes a Pascal-shaped image (device 10de:1c82, subsystem in a 0x14-byte NPDE, "PMID" at +0x54).
 """
 import struct, sys
 
@@ -22,8 +23,9 @@ def fix_checksum(img, at=None):
     at = len(img) - 1 if at is None else at
     img[at] = 0; img[at] = (-sum(img)) & 0xff
 
-def pci_image(size, code_type, last, device=0x1380, npde=True, extra_pcir=0):
-    """A bare PCI image: 55AA, PCIR at 0x1c (or 0x60), optional NPDE. No checksum yet."""
+def pci_image(size, code_type, last, device=0x1380, npde=True, extra_pcir=0, npde_sub=None):
+    """A bare PCI image: 55AA, PCIR at 0x1c (or 0x60), optional NPDE (0x0c bytes, or 0x14 bytes with the
+    subsystem dword `npde_sub` at +0x10). No checksum yet."""
     img = bytearray(size)
     img[0:2] = b"\x55\xaa"; img[2] = size // 512
     pc = 0x60 if npde else 0x1c
@@ -32,12 +34,21 @@ def pci_image(size, code_type, last, device=0x1380, npde=True, extra_pcir=0):
                                             size // 512, 1, code_type, 0x80 if last else 0, 0)
     if npde:
         e = (pc + 0x18 + extra_pcir + 0xf) & ~0xf
-        img[e:e + 12] = b"NPDE" + struct.pack("<HHHBB", 0x0101, 0x0c, size // 512, 0x80 if last else 0, 0)
+        ln = 0x0c if npde_sub is None else 0x14
+        img[e:e + 12] = b"NPDE" + struct.pack("<HHHBB", 0x0101, ln, size // 512, 0x80 if last else 0, 0)
+        if npde_sub is not None:
+            struct.pack_into("<I", img, e + 0x10, npde_sub)
     return img
 
-def build(full=False, nvgi=False, ccb41=False, pp30=False):
-    rom = pci_image(IMG0, 0, last=not full)
-    struct.pack_into("<HH", rom, 0x54, 0x1234, 0x5678)
+PASCAL_SUB = 0xabcd4321                  # invented subsystem 4321:abcd (vendor 0x4321, device 0xabcd)
+
+def build(full=False, nvgi=False, ccb41=False, pp30=False, pascal=False):
+    if pascal:     # a Pascal-shaped image: device 10de:1c82, NPDE of 0x14 bytes holding the subsystem, "PMID" at +0x54
+        rom = pci_image(IMG0, 0, last=not full, device=0x1c82, npde_sub=PASCAL_SUB)
+        rom[0x54:0x58] = b"PMID"
+    else:
+        rom = pci_image(IMG0, 0, last=not full)
+        struct.pack_into("<HH", rom, 0x54, 0x1234, 0x5678)
     struct.pack_into("<H", rom, 0x36, DCB)
     rom[0xd0:0xde] = b"12.34.56.78.9A"
     toks = [("i", 2, 0x34, I), ("P", 2, 104, P), ("B", 2, 33, B_), ("C", 1, 16, C_), ("M", 2, 17, M_), ("U", 1, 5, U_)]
@@ -99,7 +110,7 @@ def build(full=False, nvgi=False, ccb41=False, pp30=False):
     struct.pack_into("<II", rom, CONN + 5, 0x1030, 0x2146)
     if not full:
         fix_checksum(rom)
-        return (ifr_prefix() if nvgi else b"") + bytes(rom)
+        return (ifr_prefix(sub=PASCAL_SUB if pascal else 0x56781234) if nvgi else b"") + bytes(rom)
     # --full: image 0 is not the last; EFI, 0xe0 continuation, 0x70 BV, 0x70 RI
     fix_checksum(rom)
     efi = pci_image(0x200, 3, last=False, npde=False)
@@ -118,12 +129,14 @@ def build(full=False, nvgi=False, ccb41=False, pp30=False):
     ri[S + 8:S + 14] = b"RI" + struct.pack("<I", 0x400 + 0x10)
     ri[S + 0x10:S + 0x14] = b"JFFS"
     fix_checksum(ri)
-    return (ifr_prefix() if nvgi else b"") + bytes(rom + efi + cont + bv + ri)
+    return (ifr_prefix(sub=PASCAL_SUB if pascal else 0x56781234) if nvgi else b"") + bytes(rom + efi + cont + bv + ri)
 
-def ifr_prefix(base=0x600):
-    """A minimal IFR: NVGI, version 1, the base dword at 0x14."""
+def ifr_prefix(base=0x600, sub=None):
+    """A minimal IFR: NVGI, version 1, the base dword at 0x14, optionally a subsystem dword at 0x0c."""
     p = bytearray(b"\xff" * base)
     p[0:8] = b"NVGI" + struct.pack("<I", 0x10 << 16 | 1 << 8)
+    if sub is not None:
+        struct.pack_into("<I", p, 0x0c, sub)
     struct.pack_into("<I", p, 0x14, base)
     return bytes(p)
 
@@ -133,4 +146,5 @@ if __name__ == "__main__":
     if len(out) != 1:
         print(__doc__); sys.exit(2)
     with open(out[0], "wb") as stream:
-        stream.write(build(full="--full" in args, nvgi="--nvgi" in args, ccb41="--ccb41" in args, pp30="--pp30" in args))
+        stream.write(build(full="--full" in args, nvgi="--nvgi" in args, ccb41="--ccb41" in args, pp30="--pp30" in args,
+                           pascal="--pascal" in args))

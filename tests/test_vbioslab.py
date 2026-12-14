@@ -2,7 +2,7 @@
 import json, os, struct, subprocess, sys, tempfile, unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "vbioslab"))
-import synth, inventory, container, bit, tables, display, corpuslib, views   # noqa: E402
+import synth, inventory, container, bit, tables, display, corpuslib, views, catalogue   # noqa: E402
 
 def run(*args):
     return subprocess.run([sys.executable, "-m", "vbioslab", *args], cwd=ROOT, capture_output=True, text=True)
@@ -446,6 +446,58 @@ class Commands(Tmp):
         self.assertEqual(run("profile").returncode, 2)
         noise = put(self.path("noise.bin"), bytes(range(256)))
         self.assertIn("no NVIDIA PCI ROM image", run("profile", noise).stdout)
+
+class Identity(unittest.TestCase):
+    """Chip from the device catalogue (no numeric ranges); version-aware subsystem location."""
+    def test_catalogue_ids_fixed_in_0_3_0(self):
+        for dev, chip, gen in ((0x137a, "GM108", "Maxwell1"), (0x137b, "GM108", "Maxwell1"), (0x1617, "GM204", "Maxwell2"),
+                               (0x1d81, "GV100", "Volta"), (0x1db1, "GV100", "Volta"), (0x1db4, "GV100", "Volta"),
+                               (0x1db5, "GV100", "Volta"), (0x1db6, "GV100", "Volta"), (0x1dba, "GV100", "Volta"),
+                               (0x1b06, "GP102", "Pascal"), (0x1b80, "GP104", "Pascal"), (0x1c03, "GP106", "Pascal"),
+                               (0x1be0, "GP104", "Pascal"), (0x100a, "GK110", "Kepler"), (0x1380, "GM107", "Maxwell1")):
+            e = catalogue.lookup(dev)
+            self.assertEqual((e["chip"], e["generation"]), (chip, gen), hex(dev))
+        self.assertEqual(catalogue.lookup(0x1dba)["label"], "GV100GL")
+        self.assertEqual(catalogue.lookup(0x1380)["boot42"], "arch 0x11 impl 0x7")
+
+    def test_unlisted_ids_are_unknown_not_guessed(self):
+        for dev in (0x1383, 0x13b5, 0x1d7f, 0x1db9, 0xffff):         # inside the old numeric ranges, not in pci.ids
+            self.assertFalse(dev in catalogue.CATALOGUE, hex(dev))
+            self.assertEqual(inventory.family(dev), "unknown", hex(dev))
+            self.assertIsNone(catalogue.lookup(dev)["generation"])
+
+    def test_catalogue_rows_parse(self):
+        self.assertEqual(catalogue.parse("1234 GM999GLM Invented Board / Other\n\n"), {0x1234: ("GM999GLM", "Invented Board / Other")})
+        self.assertEqual([catalogue.chip_of(x) for x in ("GK110B", "GP104BM", "TU117GLM", "G92", "nForce")],
+                         ["GK110", "GP104", "TU117", "G92", None])
+
+    def test_record_identity(self):
+        r = inventory.describe_bytes(synth.build())
+        self.assertEqual((r["inferred"]["family"], r["inferred"]["generation"], r["inferred"]["pci_ids_name"]),
+                         ("GM107", "Maxwell1", "GeForce GTX 750 Ti"))
+        self.assertEqual(r["subsystem"], {"value": "1234:5678", "location": "image+0x54", "evidence": ["subsystem-0x54"]})
+
+    def test_pascal_subsystem_is_in_the_npde(self):
+        b = synth.build(pascal=True, nvgi=True)
+        r = inventory.describe_bytes(b)
+        self.assertEqual((r["device"], r["inferred"]["family"], r["subsystem_at_0x54"]), ("10de:1c82", "GP107", "4d50:4449"))
+        s = r["subsystem"]
+        self.assertEqual((s["value"], s["location"], s["ifr_header"], s["agrees_with_ifr_header"]),
+                         ("4321:abcd", "npde+0x10", "4321:abcd", True))
+        self.assertEqual(views.summary(r)["subsystem"], "4321:abcd")
+
+    def test_subsystem_unknown_with_reason(self):
+        b = bytearray(synth.build(pascal=True)); npde = inventory.describe_bytes(bytes(b))["images"][0]["npde"]["offset"]
+        b[npde + 0x10:npde + 0x14] = bytes(4)                               # NPDE dword 0 and "PMID" at +0x54
+        s = inventory.describe_bytes(bytes(b))["subsystem"]
+        self.assertIsNone(s["value"]); self.assertIn("PMID", s["reason"])
+        b[0x54:0x58] = bytes(4); b[npde + 6] = 0x0c                         # short NPDE, 0000:0000 at +0x54
+        s = inventory.describe_bytes(bytes(b))["subsystem"]
+        self.assertEqual(s["reason"], "image+0x54 reads 0000:0000; no NPDE of 0x14 bytes or more")
+        b[0x54:0x58] = struct.pack("<HH", 0x1111, 0x2222)                   # a short NPDE: +0x54 is used
+        self.assertEqual(inventory.describe_bytes(bytes(b))["subsystem"]["location"], "image+0x54")
+        cut = synth.build(pascal=True)[:0x56]                               # never read past the file
+        self.assertIsNone(inventory.describe_bytes(cut).get("subsystem", {}).get("value"))
 
 ENVY_TEXT = """BIOS size 0x2000 [orig: 0x{orig:x}]
 Subsystem id: 0x1234:0x5678

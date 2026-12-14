@@ -10,34 +10,50 @@ PCI device id. Nothing here is a claim about what a driver does with a value.
 """
 import hashlib, json, os, re, stat, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # -I drops the script directory
-import container, bit, decode
+import container, bit, decode, catalogue
 from container import u8, u16, u32, resolve
 
 SCHEMA = "vbios-lab/inventory/2"
-TOOL = "vbios-lab 0.2.0"
+TOOL = "vbios-lab 0.3.0"
 MAX_FILE = 64 << 20
 
 def sha(b): return hashlib.sha256(b).hexdigest()
 
-FAMILIES = [  # (low, high, family) by PCI device id; public id lists; INFERRED
-    (0x0090, 0x009f, "G70"), (0x0290, 0x029f, "G71"), (0x0400, 0x042f, "G84/G86"),
-    (0x0600, 0x062f, "G92"), (0x0640, 0x065f, "G96"), (0x05e0, 0x05ff, "GT200"),
-    (0x06c0, 0x06df, "GF100"), (0x0dc0, 0x0dff, "GF106/GF108"), (0x0e20, 0x0e3f, "GF104"),
-    (0x1080, 0x109f, "GF110"), (0x1200, 0x121f, "GF114"), (0x1240, 0x125f, "GF116"),
-    (0x0fc0, 0x0fff, "GK107"), (0x11c0, 0x11ff, "GK106"), (0x1180, 0x11bf, "GK104"),
-    (0x1000, 0x103f, "GK110"), (0x1280, 0x12bf, "GK208"),
-    (0x1340, 0x134f, "GM108"), (0x1380, 0x13bf, "GM107"), (0x13c0, 0x13ff, "GM204"),
-    (0x1400, 0x143f, "GM206"), (0x1740, 0x179f, "GM108"), (0x17c0, 0x17ff, "GM200"),
-    (0x1b00, 0x1bff, "GP102/GP104"), (0x1c00, 0x1cff, "GP106/GP107"), (0x1d00, 0x1dff, "GP108"),
-    (0x15f0, 0x15ff, "GP100"), (0x1db0, 0x1dbf, "GV100"), (0x1e00, 0x1fff, "TU10x/TU11x"),
-    (0x2180, 0x21ff, "TU116/TU117"), (0x2200, 0x25ff, "GA10x"), (0x2680, 0x28ff, "AD10x"),
-]
 SIZE_RULES = {  # 'P' offset: (rule, version predicate) -> known extent (see README)
     0x00: ("pstate40", lambda v: v == 0x40), 0x0c: ("h1_e2_n3", lambda v: True), 0x10: ("h1_e2_n3", lambda v: v >= 0x20),
     0x20: ("h1_e2_n3", lambda v: v == 0x20), 0x38: ("vpstate10", lambda v: v == 0x10)}
 
 def family(dev):
-    return next((f for lo, hi, f in FAMILIES if lo <= dev <= hi), "unknown")
+    """Chip of a PCI device id by the catalogue (catalogue.py); "unknown" when the id is not listed."""
+    return catalogue.lookup(dev)["chip"]
+
+def _ids(v, d):
+    return None if v is None or d is None else "%04x:%04x" % (v, d)
+
+def subsystem(b, base, img0, ifr_rec):
+    """The board's subsystem vendor:device, by the structure version of the image (README, "Subsystem").
+    NPDE of 0x14 bytes or more with a non-zero dword at +0x10: that dword (inference from the corpus). Else
+    image+0x54 unless it reads 0000:0000 or "PMID" (envytools layout). Else unknown, with the reason. The IFR
+    header's +0x0c dword is reported beside it as a cross-check."""
+    np_, out = img0.get("npde"), {}
+    if ifr_rec.get("present"):
+        out["ifr_header"] = _ids(u16(b, 0x0c), u16(b, 0x0e))
+    raw54 = b[base + 0x54:base + 0x58]
+    if np_ and not np_.get("truncated") and (np_.get("len") or 0) >= 0x14:
+        v = _ids(u16(b, np_["offset"] + 0x10), u16(b, np_["offset"] + 0x12))
+        if v not in (None, "0000:0000"):
+            out.update(value=v, location="npde+0x10", evidence=["subsystem-npde"])
+    if "value" not in out:
+        v = _ids(u16(b, base + 0x54), u16(b, base + 0x56))
+        if v is not None and v != "0000:0000" and raw54 != b"PMID":
+            out.update(value=v, location="image+0x54", evidence=["subsystem-0x54"])
+        else:
+            why = "image+0x54 reads %s" % ("PMID" if raw54 == b"PMID" else v or "past the end of the file")
+            out.update(value=None, location=None, evidence=["subsystem-0x54", "subsystem-npde"],
+                       reason=why + ("" if np_ and (np_.get("len") or 0) >= 0x14 else "; no NPDE of 0x14 bytes or more"))
+    if "ifr_header" in out and out["value"] is not None:
+        out["agrees_with_ifr_header"] = out["ifr_header"] == out["value"]
+    return out
 
 def sized(b, a, kind):
     """Bytes of a table when its header gives the size by the rule; else None (never past the file)."""
@@ -70,6 +86,7 @@ def describe_bytes(b, path=None):
     rec["device"] = "%04x:%04x" % (first["vendor"], first["device"])
     ssv, ssd = u16(b, base + 0x54), u16(b, base + 0x56)
     rec["subsystem_at_0x54"] = "%04x:%04x" % (ssv, ssd) if ssd is not None else None
+    rec["subsystem"] = subsystem(b, base, first, f)
     exp = container.expansion(b, base)
     rec["expansion"] = {"image0_end": exp[0], "delta": exp[1], "evidence": ["expansion"]}
     end = base + max(first["length"], (first["pcir_blocks"] or 0) * 512) if first["length"] else len(b)
@@ -101,8 +118,12 @@ def describe_bytes(b, path=None):
         if m: obs["version_string"] = m.group().decode()
         obs["tokens"] = " ".join("%s%d" % (t["id"] if len(t["id"]) == 1 else "?", t["version"]) for t in B["tokens"])
     rec["observed"] = obs
-    fam = family(first["device"])
-    rec["inferred"] = {"family": fam, "evidence": ["family"]}
+    cat = catalogue.lookup(first["device"])
+    fam = cat["chip"]
+    rec["inferred"] = {"family": fam, "generation": cat["generation"], "pci_ids_label": cat["label"], "pci_ids_name": cat["name"],
+                       "catalogue_source": cat["source"], "evidence": ["family"]}
+    if "boot42" in cat:
+        rec["inferred"]["nvdriver_boot42"] = cat["boot42"]
     rec["decoded"] = decode.with_inforom(decode.decode(b, base, exp, B, fam), b, base, imgs)
     return rec
 
@@ -138,7 +159,7 @@ def main(argv=None):
     with open(argv[0], "w") as stream:
         json.dump({"schema": SCHEMA, "tool": TOOL, "layers": {
             "observed": "bytes read from the file", "decoded": "fields by established layouts; see each section's evidence",
-            "inferred": "names from the PCI id list"}, "records": recs}, stream, indent=1)
+            "inferred": "chip and generation from the device catalogue (catalogue.py)"}, "records": recs}, stream, indent=1)
     print(len(recs), "files;", sum(r["nvidia"] for r in recs), "with an NVIDIA PCI ROM image;",
           len({r["sha256"] for r in recs if r.get("nvidia")}), "distinct;", sum("error" in r for r in recs), "unreadable")
     return 0

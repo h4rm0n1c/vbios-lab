@@ -30,9 +30,9 @@ def main(argv=None):
         print(__doc__); return 2
     inv, out = argv[0], argv[1]; os.makedirs(out, exist_ok=True)
     R = unique(_records(inv))
-    tsv(f"{out}/roms.tsv", ["sha256", "file", "family_inferred", "device", "subsystem", "version", "size", "file_kind",
+    tsv(f"{out}/roms.tsv", ["sha256", "file", "family_inferred", "device", "subsystem", "subsystem_at_0x54", "version", "size", "file_kind",
                             "prefix_bytes", "chain", "chain_complete", "chain_end_rel", "first_image_sha256"],
-        [[r["sha256"], os.path.basename(r["path"]), r["inferred"]["family"], r["device"], r["subsystem_at_0x54"],
+        [[r["sha256"], os.path.basename(r["path"]), r["inferred"]["family"], r["device"], cell((r.get("subsystem") or {}).get("value")), r["subsystem_at_0x54"],
           cell(r["observed"].get("version_string")), r["size"], r["file_kind"], r["prefix_bytes"],
           "+".join(f"{c['type']}:{c['len']}" for c in r["chain"]), int(r["chain_complete"]), cell(r["chain_end_rel"]),
           r["images"][0]["sha256"]] for r in R])
@@ -49,7 +49,7 @@ def main(argv=None):
     keys = list(S[0][1]) if S else []
     tsv(f"{out}/decoded.tsv", ["sha256"] + keys, [[h] + [cell(s[k]) for k in keys] for h, s in S])
     dist = collections.Counter((s["family_inferred"], k, cell(s[k])) for _, s in S for k in keys
-                               if k not in ("family_inferred", "device", "subsystem"))
+                               if k not in ("family_inferred", "generation_inferred", "device", "subsystem"))
     fam_n = collections.Counter(s["family_inferred"] for _, s in S)
     tsv(f"{out}/distributions.tsv", ["family_inferred", "images_in_family", "field", "value", "images"],
         [[f, fam_n[f], k, v, n] for (f, k, v), n in sorted(dist.items(), key=lambda x: (x[0][0], x[0][1], -x[1], x[0][2]))])

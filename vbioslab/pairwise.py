@@ -64,7 +64,7 @@ def main(argv=None):
     R = [r for r in _records(argv[0]) if r.get("nvidia")]
     a, b = select(R, argv[1]), select(R, argv[2])
     for tag, r in (("A", a), ("B", b)):
-        print(f"{tag} {r['sha256']}  {r['device']}  {r['subsystem_at_0x54']}  {r['observed'].get('version_string')}  "
+        print(f"{tag} {r['sha256']}  {r['device']}  {(r.get('subsystem') or {}).get('value')}  {r['observed'].get('version_string')}  "
               f"{r['inferred']['family']} (inferred)")
     if a["sha256"] == b["sha256"]:
         print("same image (same SHA-256)"); return 0

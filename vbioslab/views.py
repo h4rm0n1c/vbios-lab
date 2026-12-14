@@ -35,7 +35,8 @@ def _get(d, *keys):
 def summary(r):
     """Selected decoded values of record `r`, in a fixed order. None = absent or not decoded."""
     d = r.get("decoded", {})
-    s = {"family_inferred": _get(r, "inferred", "family"), "device": r.get("device"), "subsystem": r.get("subsystem_at_0x54"),
+    s = {"family_inferred": _get(r, "inferred", "family"), "generation_inferred": _get(r, "inferred", "generation"),
+         "device": r.get("device"), "subsystem": _get(r, "subsystem", "value"), "subsystem_location": _get(r, "subsystem", "location"),
          "file_kind": r.get("file_kind"), "chain_types": "+".join("%x" % c["type"] for c in r.get("chain", [])),
          "bios_version": _get(d, "bit", "B", "fields", "bios_version_string"),
          "chip_sku": _get(d, "bit", "i", "fields", "chip_sku")}

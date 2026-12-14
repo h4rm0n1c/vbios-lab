@@ -12,7 +12,7 @@
    public record of the derivation. A rule in nvdriver master is "merged"; a rule in an open pull request (or a
    research record posted on one) is "pending" and can still change.
 4. **Inference.** Anything concluded from comparison or naming: "this table follows the board", "this value is
-   in mW", "this byte is a temperature", the GPU family from the PCI id. Always marked, never mixed into the
+   in mW", "this byte is a temperature", the chip from the PCI id (catalogue), the subsystem location in a 0x14-byte NPDE. Always marked, never mixed into the
    layers above.
 
 ## Citations
@@ -49,6 +49,8 @@ layer and their status are defined in `vbioslab/evidence.py`; a profile prints t
 | dcb, dcb-wfd | stock-derived | merged, pending | master `rom_dcb`, `display_outputs`; #1407 |
 | connector | public layout | merged | DCB 4.x specification, master `DcbConnectorEntry` |
 | ccb40, ccb41 | stock-derived | pending, merged | #1455 (`reports/ccb-entry-rea/README.md`), master `decode_v41` |
-| family | inference | | public PCI device id lists |
+| family | inference | | catalogue.py: pci.ids 2025.06.09 chip labels; nvdriver chip profiles (generation names, PMC_BOOT_42 ids) |
+| subsystem-0x54 | public layout | | envytools reads the subsystem at image+0x54 |
+| subsystem-npde | inference | | corpus observation: NPDE (0x14 bytes) +0x10 equals the IFR header subsystem in 307 of 307 files |
 
 nvdriver references are to https://github.com/nvdriver/nvdriver (pull requests and paths in its tree).

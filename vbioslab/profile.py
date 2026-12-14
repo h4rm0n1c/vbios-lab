@@ -32,7 +32,8 @@ def build(path, veval=None):
         return {"path": path, "sha256": r["sha256"], "size": r["size"], "nvidia": False, "file_kind": r["file_kind"]}
     d = r["decoded"]
     p = {"identity": {"path": path, "sha256": r["sha256"], "size": r["size"], "device": r["device"],
-                      "subsystem_at_0x54": r["subsystem_at_0x54"], "family_inferred": r["inferred"]["family"],
+                      "subsystem_at_0x54": r["subsystem_at_0x54"], "subsystem": r["subsystem"], "family_inferred": r["inferred"]["family"],
+                      "generation_inferred": r["inferred"]["generation"], "pci_ids_name": r["inferred"]["pci_ids_name"],
                       "bios_version": summary(r)["bios_version"], "version_string_observed": r["observed"].get("version_string")},
          "containers": {"file_kind": r["file_kind"], "ifr": r["ifr"], "prefix_bytes": r["prefix_bytes"],
                         "images": [{k: i.get(k) for k in ("rel", "code_type", "length", "last", "complete", "checksum_zero", "device")}
@@ -63,12 +64,20 @@ def build(path, veval=None):
     p["citations"] = cite(*sorted(keys))
     return p
 
+def sub(s):
+    if s.get("value") is None:
+        return f"unknown ({s.get('reason')})" + (f"; IFR header {s['ifr_header']}" if s.get("ifr_header") else "")
+    return (f"{s['value']} at {s['location']}" + (f"; IFR header {s['ifr_header']}"
+            + ("" if s.get("agrees_with_ifr_header") else " (differs)") if s.get("ifr_header") else ""))
+
 def text(p):
     if "identity" not in p:
         return [f"{p['path']}: no NVIDIA PCI ROM image ({p['file_kind']}); sha256 {p['sha256']}"]
     i, c, L = p["identity"], p["containers"], []
     L += [f"file      {i['path']}", f"sha256    {i['sha256']}  ({i['size']} bytes)",
-          f"device    {i['device']}  subsystem {i['subsystem_at_0x54']}  family {i['family_inferred']} (inference)",
+          f"device    {i['device']} ({i['pci_ids_name'] or 'not in the catalogue'})  chip {i['family_inferred']} "
+          f"{i['generation_inferred'] or ''} (inference: catalogue)",
+          f"subsystem {sub(i['subsystem'])}" + ev(i["subsystem"]),
           f"BIOS      {i['bios_version']} (BIT 'B')  string {i['version_string_observed']} (observed)", ""]
     ifr = c["ifr"]
     L.append(f"container {c['file_kind']}, image at file 0x{c['prefix_bytes']:x}"

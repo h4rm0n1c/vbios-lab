@@ -58,7 +58,15 @@ CITES = {
     "connector": ("public layout", "merged", "DCB 4.x specification, nvdriver master DcbConnectorEntry"),
     "ccb40": ("stock-derived", "pending", "#1455, reports/ccb-entry-rea/README.md (_nv021796rm): CCB version <= 0x40"),
     "ccb41": ("stock-derived", "merged", "nvdriver master DcbI2cEntry::decode_v41; #1455 confirms in stock"),
-    "family": ("inference", "n/a", "GPU family from public PCI device id lists"),
+    "family": ("inference", "n/a", "chip and generation from the PCI device id by catalogue.py: pci.ids 2025.06.09 "
+               "(pci-ids.ucw.cz) chip labels; generation names and PMC_BOOT_42 ids of nvdriver master chip profiles "
+               "(legacy_hal_data.rs, chip_arch.rs); unknown ids stay unknown"),
+    "subsystem-0x54": ("public layout", "n/a", "envytools nvbios (bios.c) reads the subsystem vendor:device at image+0x54/+0x56; "
+                       "Pascal/Volta images with an NPDE of 0x14 bytes hold 0000:0000 or 'PMID' there"),
+    "subsystem-npde": ("inference", "n/a", "corpus observation 2026-12-14 (no driver or public source): in images whose first "
+                       "NPDE is 0x14 bytes, NPDE+0x10/+0x12 equals the IFR header dword +0x0c in every image that has "
+                       "both (307 of 307 distinct files) and the listed board vendor except on reference-id boards; on Maxwell images "
+                       "with such an NPDE the dword is 0 and image+0x54 is used"),
 }
 
 def cite(*keys):

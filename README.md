@@ -36,6 +36,7 @@ vbioslab/tables.py             decoders of tables behind BIT 'P' (by version); v
 vbioslab/display.py            DCB 4.x devices, connector table, CCB I2C / DP AUX ports
 vbioslab/decode.py             all decoders for one image; the list of what is not decoded
 vbioslab/evidence.py           evidence layers and the citation of every decoded section
+vbioslab/catalogue.py          PCI device id -> chip and generation (public PCI ID list; nvdriver chip profiles)
 vbioslab/inventory.py          file -> record (structure, hashes, decoded sections)
 vbioslab/views.py              one-row summary and flat field map of a record
 vbioslab/profile.py            board profile of one file
@@ -151,6 +152,25 @@ Every value belongs to one layer, and each decoded section names its evidence ke
 
 A public name is not a statement about what any driver does with the table. See docs/layers.md.
 
+## Subsystem
+
+`subsystem_at_0x54` is the raw dword at image+0x54 (where envytools reads the subsystem). It is the board's
+subsystem vendor:device on Maxwell and older images and on Pascal images with a short NPDE, but reads
+`0000:0000` or `PMID` in Pascal and Volta images whose first NPDE is 0x14 bytes long. `subsystem` takes the
+structure version into account:
+
+| Image | Location | Evidence |
+|---|---|---|
+| first NPDE 0x14 bytes or longer, dword +0x10 not zero | NPDE+0x10 (vendor), +0x12 (device) | inference: corpus observation |
+| otherwise, image+0x54 not `0000:0000` and not `PMID` | image+0x54, +0x56 | public layout (envytools) |
+| otherwise | unknown, with the reason | |
+
+The NPDE location is not in any driver code or public document we have; it is our observation that NPDE+0x10
+equals the subsystem dword of the IFR header (file offset 0x0c) in all 307 corpus files that have both, and the
+listed board vendor except on boards that carry NVIDIA's reference id. Maxwell images with a 0x14-byte NPDE hold
+zero there and fall back to image+0x54. When the file has an IFR header, `subsystem.ifr_header` and
+`agrees_with_ifr_header` give the cross-check.
+
 ## Coordinates
 
 Pointers stored in the ROM are image-relative. The inventory keeps them as stored (`ptr`) and as resolved
@@ -223,8 +243,13 @@ extensions and inventory files. The tests use synthetic images whose values are 
 
 - Tested on Maxwell images (GM107, GM108, GM200, GM204, GM206) and read without errors on G70 to Kepler images.
   Decoders return `unsupported` for versions they do not know (Fermi P-state 0x35, voltage map 0x10, ...).
-- Chip names are inferred from PCI device ids. The decode does not use the BIOS version string or the BIT 'i'
-  version bytes to find structures, so community-edited images still decode.
+- Chip names are inferred from PCI device ids through an explicit catalogue (`vbioslab/catalogue.py`: the device
+  rows of pci.ids 2025.06.09 for Kepler to Turing and the older ids of our corpus; nvdriver's chip profiles for
+  the generation names). An id that is not in the catalogue is `unknown`; no numeric range is used. The decode
+  does not use the BIOS version string or the BIT 'i' version bytes to find structures, so community-edited
+  images still decode.
+- Board subsystem ids: see "Subsystem". Two Pascal images and one Curie image of our corpus have none (both
+  locations read zero).
 - Truncated and malformed files become records (incomplete chain, `truncated` or `refused` sections, or an
   `error` field); they are not dropped. No read goes past the end of the file.
 - The memory clock of P-state domain 3 is given for GM10x (merged) and GM20x (pending) only.
