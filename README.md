@@ -1,15 +1,17 @@
 # vbios-lab
 
-Tools for **comparing** NVIDIA VBIOS images: what structures a set of images has, which of them differ, and how.
+Tools for **comparing** NVIDIA VBIOS images: what structures a set of images has, which of them differ, and how,
+and what the structures whose layout is established say about each board.
 It is a research instrument. It does not replace [envytools](https://github.com/envytools/envytools), which
-decodes far more; it uses envytools as one of its sources.
+decodes far more; it uses envytools as one of its sources and as a reference.
 
-Version 0.1.0 (preview). Python 3 standard library only, plus matplotlib for the figure. Tested with Python 3.13 and matplotlib 3.10.
+Version 0.2.0. Python 3 standard library only, plus matplotlib for the one figure. Tested with Python 3.13 and
+matplotlib 3.10.
 
 ## What it has found so far
 
 The first study with it (64, later 82, Maxwell images) is nvdriver issue
-[#1376](https://github.com/nvdriver/nvdriver/issues/1376). The figure below is from that study:
+[#1376](https://github.com/nvdriver/nvdriver/issues/1376). The figure below is from that study (version 0.1.0):
 
 ![Distinct byte contents of each BIT 'P' table across 56 GM107 images](results/maxwell-2026-12/variants.png)
 
@@ -25,18 +27,23 @@ The first study with it (64, later 82, Maxwell images) is nvdriver issue
 - An early version of the tool itself miscounted variants by hashing a fixed 32-byte window; the extent rule
   and a regression test come from that mistake.
 
-The field models for the voltage map and the thermal records follow the layout rules published with nvdriver
-[#1374](https://github.com/nvdriver/nvdriver/pull/1374) and [#1375](https://github.com/nvdriver/nvdriver/pull/1375).
-
 ## How it is built
 
 ```
-vbioslab/inventory.py          file -> record (PCI ROM chain, BIT tokens, 'P' pointers, sized tables)
-vbioslab/corpuslib.py          public table names; the extent rule
-vbioslab/population.py         inventory -> roms.tsv, tables.tsv, variants.png
-vbioslab/pairwise.py           raw and field-level comparison of two images
+vbioslab/container.py          IFR (NVGI) prefix, PCI ROM image chain, pointer adjustment, InfoROM location
+vbioslab/bit.py                BIT header and token directory; decoders of tokens 'B', 'C', 'M', 'U', 'P', 'i'
+vbioslab/tables.py             decoders of tables behind BIT 'P' (by version); voltage-map evaluation
+vbioslab/display.py            DCB 4.x devices, connector table, CCB I2C / DP AUX ports
+vbioslab/decode.py             all decoders for one image; the list of what is not decoded
+vbioslab/evidence.py           evidence layers and the citation of every decoded section
+vbioslab/inventory.py          file -> record (structure, hashes, decoded sections)
+vbioslab/views.py              one-row summary and flat field map of a record
+vbioslab/profile.py            board profile of one file
+vbioslab/population.py         inventory -> roms.tsv, tables.tsv, decoded.tsv, distributions.tsv, variants.png
+vbioslab/pairwise.py           raw and decoded comparison of two images
 vbioslab/envytools_adapter.py  nvbios text -> board-structure table
-vbioslab/synth.py              the synthetic test image (invented values)
+vbioslab/corpuslib.py          public table names; the extent rule; inventory loading and identity
+vbioslab/synth.py              synthetic test images (invented values)
 ```
 
 There is nothing to install: run it from a checkout.
@@ -44,71 +51,199 @@ There is nothing to install: run it from a checkout.
 ## What it does
 
 ```
-python3 -m vbioslab inventory OUT.json FILE_OR_DIR [...]       one structural record per file
-python3 -m vbioslab population INVENTORY.json OUTDIR           roms.tsv, tables.tsv, variants.png
-python3 -m vbioslab pairwise INVENTORY.json SHA_A SHA_B        two images, table by table
+python3 -m vbioslab inventory OUT.json FILE_OR_DIR [...]       one record per file
+python3 -m vbioslab profile FILE [--json OUT] [--voltage-eval SPEEDO:FUSE_VERSION:TEMPERATURE]
+python3 -m vbioslab population INVENTORY.json OUTDIR [--no-figure]
+python3 -m vbioslab pairwise INVENTORY.json SHA_A SHA_B        two images: raw tables and decoded fields
 python3 -m vbioslab envytools INVENTORY.json ENVY_DIR OUT.tsv  board structure from nvbios text output
-python3 -m vbioslab synth OUT.rom                              the synthetic test image
+python3 -m vbioslab synth OUT.rom [--full] [--nvgi] [--ccb41] [--pp30]
 ```
 
-- **inventory** reads each file by content, not by name: the PCI ROM image chain (PCIR and NPDE), any container
-  prefix before the first image, checksums, the BIT header and tokens, and every pointer of the BIT 'P'
-  version 2 token. The output is JSON with a schema id (`vbios-lab/inventory/1`).
-- **population** writes one row per image and one row per image and table, with two hashes per table (below),
-  and a figure of how many distinct contents each table has.
-- **pairwise** compares two images. For each table it reports the raw difference, and for tables with a field
-  model (voltage map, thermal records, virtual P-state) the fields that differ.
+- **inventory** reads each file by content, not by name. It finds the image (at offset 0, behind an IFR
+  "NVGI" prefix by the stock IFR decode, or behind any other prefix), walks the image chain as the driver
+  does, locates the checksum-valid BIT header, lists the tokens and every BIT 'P' pointer, and decodes every
+  structure whose layout is established (table below). The output is JSON with schema id
+  `vbios-lab/inventory/2`. Identity is the SHA-256 of the whole file; copies of one file count once.
+- **profile** prints one board: identity (full SHA-256, PCI ids, BIOS version from 'B'), containers and image
+  chain, BIT tokens, P-states and virtual P-states, memory token, power policy limits, thermal records,
+  voltage map summary, DCB outputs with their CCB ports, InfoROM location, PERF TEST SPEC, and the list of what
+  is not decoded. Every section names its evidence; the citations are printed at the end and stored in the
+  JSON. `--voltage-eval` evaluates the voltage map with caller-supplied inputs only (see Limits).
+- **population** writes one row per image (`roms.tsv`), one row per image and 'P' table with the two
+  extents and their hashes (`tables.tsv`), one row per image of selected decoded values (`decoded.tsv`), and
+  per inferred family the distribution of each decoded value (`distributions.tsv`: TGP limits, P0 memory
+  clock, BIOS versions, DCB output counts and types, CCB port maps, InfoROM presence, ...). The output is
+  sorted and does not depend on the order of the inventory.
+- **pairwise** compares two images. Raw: for each 'P' table, identical / differing byte offsets / different
+  extent. Decoded: for every decoded section, the fields whose values differ. Pointers and offsets are counted
+  apart, so a table that only moved is not reported as a different value. Images are selected by full SHA-256
+  or by a prefix that matches exactly one image; an ambiguous prefix is an error.
 - **envytools** takes the text output of `nvbios` and extracts DCB outputs, connectors, I2C ports, GPIO tags and
-  init-script register targets, so that they can be compared between images.
+  init-script register targets. The text of an image must be named by the full SHA-256 of the file.
+
+## Decoded structures and their evidence
+
+"merged": the layout rule is in nvdriver master. "pending": it is in an open nvdriver pull request or a
+research record posted on one, not merged. Unknown versions are reported as `unsupported` with the version;
+fields without an established meaning stay raw as `[offset, width, value]`.
+
+| Structure | Versions decoded | Evidence | Status |
+|---|---|---|---|
+| IFR (NVGI) prefix | IFR 1, 2, 3 (RFRD) | stock `_nv059939rm` decode, nvdriver master `rom_prom`/`rom_descriptors`; #1479 | merged (consolidation pending) |
+| Image chain | PCIR / NPDS / RGIS, NPDE 0x100/0x101 | master `rom_validate::npde`, `parse_owned_gv100`; lessons of #1470 | merged |
+| Image extent (chain end) | | #1468 | pending |
+| Pointer adjustment past image 0 | | master `prom_expansion_rom_delta` (`_nv060069rm`) | merged |
+| BIT header | checksum-valid header | master `rom_bit::locate_validated` | merged |
+| BIT token directory | 6- and 8-byte entries | master `rom_bit::read_bit_token` | merged |
+| BIT 'B' BIOSDATA | 0, 1, 2 | #1380 | merged |
+| BIT 'C' clock pointers | 1 (14, 16 bytes), 2 (24+ bytes) | #1379 | merged |
+| BIT 'M' memory pointers | 2 (13+ bytes) | #1377 | merged |
+| BIT 'U' display pointers | 1 | #1377 (public document only) | merged |
+| BIT 'P' pointers | 1, 2 (voltage/thermal exchanged) | #1369; voltage map #1374 | merged |
+| BIT 'P' power pointers (dwords 10, 11) | 2 | #1414 | pending |
+| BIT 'P' PERF TEST SPEC pointer (dword 17) | 2 | #1415 | pending |
+| BIT 'i' version bytes, chip SKU | 2 | envytools; master `chip_sku_from_bit_i` | public layout |
+| P-state Table | 0x40: P0 = id 0x0f, domain 3 = memory clock | #1314 (GM10x); #1406 (GM20x) | merged; GM20x pending |
+| Virtual P-state Table | 0x10 (base 5, 2 x 1): byte 16 selects 0x400, key 0 = row 0 | master `prom_vpstate_v10_boost_khz` | merged |
+| Virtual P-state non-zero selector as row | 0x10 | #1366 | pending |
+| Voltage map | 0x20 (modes 0 to 3, 22-bit limits) | #1374 | merged |
+| Voltage-map evaluation | 0x20, caller inputs only | #1444 | pending |
+| Thermal records | 0x20 and above | #1375 | merged |
+| Power Policy (TGP limits) | 0x2X | research record on #1413 (comment 7681902037) | pending |
+| Power Policy (TGP limits) | 0x3X | #1413 | pending |
+| PERF TEST SPEC | header 13, 14+ (positional fields) | #1415 | pending |
+| Factory OC (BIT 'P' +0x98) | 0x10 (structure only, not applied) | #1451: one board's table, no stock derivation | pending, observed only |
+| DCB 4.x devices | 0x40 to 0x42, entry 8 bytes | master `rom_dcb`, `display_outputs` | merged |
+| DCB device type 8 (WFD) | | #1407 | pending |
+| DCB connector table | 4-byte entries | DCB 4.x specification, master `DcbConnectorEntry` | public layout |
+| CCB ports | version <= 0x40 (access 5 / 6, port 3:0, speed 7:4) | #1455 (stock `_nv021796rm`) | pending |
+| CCB ports | version > 0x40 (I2C 4:0, AUX 9:5) | master `decode_v41`; #1455 | merged |
+| InfoROM location | code-type 0x70 images, ISBN record type RI | stock `_nv037083rm`, issue #1454 | pending |
+
+Not decoded (the reason is in `decode.NOT_DECODED` and in every profile): memory timing tables, the voltage
+table at 'P' +0x0c, the power sensors table, boost / cstep tables, P-state Table 5.x and Virtual P-state 2.x
+(Pascal and later), voltage map 0x10, Power Policy 0x4X, the Clock Domains tables, DCB GPIO and I2C device
+tables and init scripts (read through the envytools command), DCB 4.3, BIT 'M' versions 1 and 3, and the
+contents of an InfoROM.
 
 ## Two things that must not be confused
 
 **Known extent and upper-bound extent.** For a few tables the size follows from the table's own header and a
-layout rule; that is the *known* extent (`sized_bytes`, `sized_sha256`). For every table the tool also takes
-the bytes from the pointer to the next referenced structure; that is an *upper bound* (`extent_bytes`,
-`extent_sha256`) and can include padding. A fixed-size window is never used: it reads into the next table.
+layout rule; that is the *known* extent (`sized_bytes`, `sized_sha256`, computed only for the table version the
+rule belongs to). For every table the tool also takes the bytes from the table to the next referenced
+structure; that is an *upper bound* (`extent_bytes`, `extent_sha256`) and can include padding. A fixed-size
+window is never used: it reads into the next table.
 
-**A different hash is not a different meaning.** Hashes count byte contents. The field models are the only
-normalised comparison, and they exist for three tables.
+**A different hash is not a different meaning.** Hashes count byte contents. The decoded sections are the
+normalised comparison, and pairwise reports moved tables (position fields) apart from changed values.
 
 ## Layers
 
-Every value in the output belongs to one layer, and the layer is named in the output:
+Every value belongs to one layer, and each decoded section names its evidence keys (`vbioslab/evidence.py`):
 
 | Layer | Meaning |
 |---|---|
 | `observed` | bytes read from the file |
-| `inferred` | names from the PCI id list and from public table layouts |
+| public layout | names and fields from public sources (NVIDIA documents, envytools, Nouveau) |
+| stock-derived | layout rules derived from a driver binary in nvdriver work; cited (merged or pending), not included |
+| `inference` | our conclusion (family from the PCI id, units of the power limits, the InfoROM translation) |
 | envytools | what `nvbios` printed (record the envytools revision with the run) |
-| stock-derived | layout rules derived from a driver binary; cited, not included (see docs/layers.md) |
 
-A public name is not a statement about what any driver does with the table.
+A public name is not a statement about what any driver does with the table. See docs/layers.md.
+
+## Coordinates
+
+Pointers stored in the ROM are image-relative. The inventory keeps them as stored (`ptr`) and as resolved
+image-relative offsets (`rel`, after the adjustment for code-type-3 images). File offsets are `prefix_bytes +
+rel`. The same image behind an IFR prefix, behind another prefix or at offset 0 gives the same decoded
+sections; only file offsets and the container fields differ.
+
+## Schema 2 (from 0.2.0)
+
+`vbios-lab/inventory/2` replaces `/1`. Inventories of schema 1 are refused by the other commands; re-run
+`inventory`. Changes:
+
+- The image chain is walked as the driver walks it (NPDE at the aligned absolute position, 16-bit NPDE length,
+  short-NPDE rule, NPDE revision check, the walk going on past a PCIR "last" bit when the NPDE says so), not
+  found by scanning for `55 AA`. `chain[].last` follows those rules; `images[]` has new fields (`rel`, `ds`,
+  `npde`, `pcir_last`, `isbn_rel`, `sha256`).
+- New: `file_kind` (image-at-0, raw-ifr, other-prefix), `ifr`, `chain_end_rel`, `chain_notes`, `expansion`,
+  `bit.checksum_valid`, BIT token `rel`, 'P' table `rel`, and `decoded`.
+- BIT token pointers are 32-bit when the token size is 8 or more.
+- 'P' table `head` is 4 bytes (was 8); `raw` (table bytes) is gone: outputs hold hashes and decoded fields only.
+- Known extents are computed only for the table version of their rule.
+- `pairwise` takes full hashes or unambiguous prefixes; the envytools command needs files named by the full hash.
+
+## Examples (synthetic image; all values invented)
+
+```
+$ python3 -m vbioslab synth /tmp/s.rom --full --nvgi
+$ python3 -m vbioslab profile /tmp/s.rom
+sha256    5de98fdb9f5544341b2de94ba5546d69b6ccabdda9512f76120d8fcd6e6b22d9  (15872 bytes)
+device    10de:1380  subsystem 1234:5678  family GM107 (inference)
+BIOS      12.34.56.78.9A (BIT 'B')  string 12.34.56.78.9A (observed)
+container raw-ifr, image at file 0x600, IFR version 1 ok [chain: stock-derived, merged, ...]
+  image rel 0x000000 type 0x00    8192 bytes checksum True
+  image rel 0x002000 type 0x03     512 bytes checksum not checked
+  ...
+P-states  decoded version 0x40 [bit-P: stock-derived, merged, pstate40: stock-derived, merged]
+  id 0x0f (P0)  clock words [900, 1000, 1100, 17618]  memory clock 1234 MHz
+power     decoded version 0x20 [bit-P-power: stock-derived, pending, pp20: stock-derived, pending, ...]
+  3 entries, TGP index 2; TGP limits (mW): {'min': 25000, 'rated': 41000, 'max': 41000, 'class': 1}
+display   DCB decoded version 0x40 [ccb40: stock-derived, pending, ...]
+  entry 0: TMDS ccb 0 heads 0x3 connector 0 (type 0x30 DVI-I) or 0x1 loc 0
+  entry 1: DP ccb 1 heads 0x3 connector 1 (type 0x46 DisplayPort) or 0x2 loc 0
+  CCB version 0x40: 0:i2c0 1:aux1
+InfoROM   located: area rel 0x291e (file 0x2f1e), size 0x400, JFFS at file offset True; seen ['ISBN BV', 'ISBN RI']
+```
+
+```
+$ python3 -m vbioslab synth /tmp/a.rom; python3 -m vbioslab synth /tmp/b.rom --pp30 --ccb41
+$ python3 -m vbioslab inventory /tmp/inv.json /tmp/a.rom /tmp/b.rom
+$ python3 -m vbioslab pairwise /tmp/inv.json 1cfa4dea 4f2b0b4f
+P+0x2c POWER BUDGET: 27 of 256 bytes differ (first offsets [0, 2, 9, 10, 11, 66, 68, 72])
+display (decoded): 3 of 64 fields differ
+    ccb.version: 64 | 65
+power_policy (decoded): 8 of 38 fields differ
+    header.entry_size: 35 | 46
+    version: 32 | 48
+thermal (decoded): identical (11 fields)
+$ python3 -m vbioslab population /tmp/inv.json /tmp/pop --no-figure
+$ grep tgp_rated /tmp/pop/distributions.tsv
+GM107	2	tgp_rated_mw	41000	2
+```
 
 ## What is not here
 
 No firmware image, no table dump, no driver binary. `.gitignore` refuses the usual image and archive
-extensions. The tests use one synthetic image whose values are all invented (`vbioslab/synth.py`).
-`results/` holds hashes, sizes and identifiers only.
+extensions and inventory files. The tests use synthetic images whose values are all invented
+(`vbioslab/synth.py`). `results/` holds hashes, sizes and identifiers only.
 
 ## Support and limits
 
-- Tested on Maxwell images (GM107, GM108, GM200, GM204, GM206). The chain and BIT reading also works on the
-  G70 to Kepler images we tried; the 'P' table names and size rules are for BIT 'P' version 2 as Maxwell uses it.
-- Chip names are inferred from PCI device ids. The structural decode (PCI ROM chain, BIT tokens, 'P' tables)
-  does not use the BIOS version string or the BIT 'i' version bytes. Community-edited images whose version
-  bytes stop envytools from recognising the chipset still decode here; a test covers an edited version, a
-  1536-byte prefix and an x86 image followed by three EFI images.
-- DCB, GPIO, I2C and init scripts are read through envytools, not natively.
-- Truncated and malformed files become records (incomplete chain, no tables, or an `error` field); they are
-  not dropped.
-- Field models: voltage map version 0x20, thermal records, virtual P-state 1.0. Nothing is evaluated.
+- Tested on Maxwell images (GM107, GM108, GM200, GM204, GM206) and read without errors on G70 to Kepler images.
+  Decoders return `unsupported` for versions they do not know (Fermi P-state 0x35, voltage map 0x10, ...).
+- Chip names are inferred from PCI device ids. The decode does not use the BIOS version string or the BIT 'i'
+  version bytes to find structures, so community-edited images still decode.
+- Truncated and malformed files become records (incomplete chain, `truncated` or `refused` sections, or an
+  `error` field); they are not dropped. No read goes past the end of the file.
+- The memory clock of P-state domain 3 is given for GM10x (merged) and GM20x (pending) only.
+- Power limits are in mW by inference (stock applies no scaling). An index of 0xff means no TGP policy.
+- The voltage-map evaluation is the stock arithmetic (#1444) on caller-supplied speedo, fuse version and
+  temperature. It infers none of them, selects no entry for any clock, and is not a physical limit.
+- The InfoROM location is image-relative and file offset; the driver's translation into the PROM window is not
+  derived (the 4 KiB alignment and the JFFS check are observations).
+- DCB, CCB and connectors are decoded natively; GPIO, I2C devices and init scripts only through envytools.
 
 ## Reproducing a population study
 
 1. Assemble images yourself (see docs/acquisition.md; no downloader is provided for sites that forbid it).
 2. `python3 -m vbioslab inventory inv.json DIR` then `python3 -m vbioslab population inv.json out/`.
-3. Optional: build envytools, run `nvbios` on each image into a directory named by the first 16 hex digits of
-   the file's SHA-256, then `python3 -m vbioslab envytools inv.json DIR out/board.tsv`.
+3. Optional: build envytools, run `nvbios` on the PCI image of each file (the file without its first
+   `prefix_bytes` bytes) into `DIR/<full SHA-256 of the file>.txt`, then
+   `python3 -m vbioslab envytools inv.json DIR out/board.tsv`.
+
+Run Python with `-I` on directories of untrusted files (`python3 -I vbioslab/inventory.py ...`).
 
 ## Tests
 

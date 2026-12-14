@@ -2,13 +2,53 @@
 
 1. **Observed.** Bytes of the file. Pointers, sizes, hashes, table heads. Reproducible by anyone with the file.
 2. **Public layout.** Names and field meanings from public sources: NVIDIA's BIOS Information Table document
-   (https://nvidia.github.io/open-gpu-doc/BIOS-Information-Table/BIOS-Information-Table.html), envytools,
-   Nouveau. These sources do not always agree. Example: BIT 'P' version 2 offset 0x20 is "Continuous Virtual
-   Binning Table" in NVIDIA's document, "VOLT MAPPING TABLE" in envytools and the voltage map in Nouveau;
-   offset 0x0c is "Power Control Table" against "VOLTAGE TABLE". vbios-lab prints the envytools names and
-   keeps the others in this file.
-3. **Stock-derived.** A layout rule derived from a driver binary by reverse engineering. vbios-lab includes none
-   of that material. Where a field model follows such a rule it cites the public record of the derivation
-   (nvdriver pull requests 1374 and 1375 for the voltage map and the thermal records).
-4. **Inference.** Anything concluded from comparison: "this table follows the board", "this byte is a
-   temperature". Always marked, never mixed into the layers above.
+   (https://nvidia.github.io/open-gpu-doc/BIOS-Information-Table/BIOS-Information-Table.html), the DCB 4.x
+   specification (open-gpu-doc), envytools, Nouveau. These sources do not always agree. Example: BIT 'P'
+   version 2 offset 0x20 is "Continuous Virtual Binning Table" in NVIDIA's document, "VOLT MAPPING TABLE" in
+   envytools and the voltage map in Nouveau; offset 0x0c is "Power Control Table" against "VOLTAGE TABLE".
+   vbios-lab prints the envytools names and keeps the others in this file.
+3. **Stock-derived.** A layout rule derived from a driver binary by reverse engineering in nvdriver work.
+   vbios-lab includes none of that material. Each decoder re-implements the rule in a few lines and cites the
+   public record of the derivation. A rule in nvdriver master is "merged"; a rule in an open pull request (or a
+   research record posted on one) is "pending" and can still change.
+4. **Inference.** Anything concluded from comparison or naming: "this table follows the board", "this value is
+   in mW", "this byte is a temperature", the GPU family from the PCI id. Always marked, never mixed into the
+   layers above.
+
+## Citations
+
+Every decoded section of an inventory record or a profile has an `evidence` list of keys. The keys, their
+layer and their status are defined in `vbioslab/evidence.py`; a profile prints the citations it used.
+
+| Key | Layer | Status | Source |
+|---|---|---|---|
+| chain | stock-derived | merged | nvdriver master `rom_validate::npde`, `rom_descriptors::parse_owned_gv100`; #1470 corpus-check lessons |
+| chain-end | stock-derived | pending | nvdriver #1468 |
+| ifr | stock-derived | merged | `_nv059939rm` in master `rom_prom` / `rom_descriptors`; one decode in #1479 |
+| expansion | stock-derived | merged | master `nvml_ctrl::prom_expansion_rom_delta` (`_nv060069rm`) |
+| isbn | stock-derived | pending | `_nv037083rm`, issue #1454 |
+| isbn-translation | inference | | the IFR offset added to the located area gives a 4 KiB aligned JFFS area in 20 known cases |
+| bit-locate, bit-token | stock-derived | merged | master `rom_bit::locate_validated`, `read_bit_token` |
+| bit-B, bios-version | stock-derived | merged | #1380, `reports/bit-biosdata-token-rea/versions.md`; `read_prom_bios_version` |
+| bit-C | stock-derived | merged | #1379, `reports/bit-clock-token-rea/versions.md` |
+| bit-M | stock-derived | merged | #1377, `reports/bit-memory-display-tokens-rea/tokens.md` |
+| bit-U | public layout | merged | #1377 (NVIDIA BIT document; stock's BIT parser has no case for 'U') |
+| bit-P, bit-P-vmap | stock-derived | merged | #1369, #1374, `reports/bit-perf-token-rea/voltage-thermal-pointers.md` |
+| bit-P-power | stock-derived | pending | #1414, `reports/bit-perf-token-rea/power-pointers.md` |
+| bit-P-pts | stock-derived | pending | #1415 |
+| bit-P-vpstate | stock-derived | merged | master `nvml_ctrl::prom_perf_tables` |
+| bit-P-names, bit-i | public layout | | envytools |
+| pstate40 / pstate40-gm20x | stock-derived | merged / pending | #1314 / #1406 |
+| vpstate10 / vpstate10-row | stock-derived | merged / pending | master `prom_vpstate_v10_boost_khz`, `reports/vpstate10-rea/byte16-to-0x400.md` / #1366 |
+| vmap20 / vmap20-eval | stock-derived | merged / pending | #1374 / #1444 (`reports/vbios-voltage-map-rea/evaluation.md`) |
+| thermal | stock-derived | merged | #1375, `reports/vbios-thermal-table-rea/reader.md` |
+| pp20, pp3x | stock-derived | pending | research record on #1413 (comment 7681902037), #1413 |
+| pp-unit | inference | | power limits in mW |
+| pts | stock-derived | pending | #1415, `reports/perf-test-spec-rea/README.md` |
+| foc | observed | pending | #1451 (one board's table and stock nvidia-smi values) |
+| dcb, dcb-wfd | stock-derived | merged, pending | master `rom_dcb`, `display_outputs`; #1407 |
+| connector | public layout | merged | DCB 4.x specification, master `DcbConnectorEntry` |
+| ccb40, ccb41 | stock-derived | pending, merged | #1455 (`reports/ccb-entry-rea/README.md`), master `decode_v41` |
+| family | inference | | public PCI device id lists |
+
+nvdriver references are to https://github.com/nvdriver/nvdriver (pull requests and paths in its tree).
