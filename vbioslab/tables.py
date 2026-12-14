@@ -15,7 +15,7 @@ def pstate40(b, a, family=None):
     if v is None:
         return section("absent", ["pstate40"], reason="pointer outside the file")
     if v != 0x40:
-        return unsupported(["pstate40"], "version 0x%02x (only 0x40)" % v, version=v)
+        return unsupported(["pstate40"], "version 0x%02x (0x40 here, 0x50 in perf.pstate50)" % v, version=v)
     if not _end(b, a, 6):
         return section("truncated", ["pstate40"], version=v)
     hs, bs, cs, cc, n = b[a + 1:a + 6]
@@ -50,7 +50,7 @@ def vpstate10(b, a):
     if v is None:
         return section("absent", ["vpstate10"], reason="pointer outside the file")
     if v != 0x10:
-        return unsupported(["vpstate10"], "version 0x%02x (only 0x10)" % v, version=v)
+        return unsupported(["vpstate10"], "version 0x%02x (0x10 here, 0x20 / 0x21 in perf.vpstate2x)" % v, version=v)
     if not _end(b, a, 6) or not _end(b, a, b[a + 1]):
         return section("truncated", ["vpstate10"], version=v)
     hs, bs, ss, sc, n = b[a + 1:a + 6]
@@ -89,7 +89,7 @@ def vmap20(b, a):
     if v is None:
         return section("absent", ["vmap20"], reason="pointer outside the file")
     if v != 0x20:
-        return unsupported(["vmap20"], "version 0x%02x (only 0x20)" % v, version=v)
+        return unsupported(["vmap20"], "version 0x%02x (0x20 here, 0x1X and 0x30 in power.py)" % v, version=v)
     hs = u8(b, a + 1)
     if hs is None or not _end(b, a, 9):
         return section("truncated", ["vmap20"], version=v)

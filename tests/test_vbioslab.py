@@ -2,7 +2,8 @@
 import json, os, struct, subprocess, sys, tempfile, unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "vbioslab"))
-import synth, inventory, container, bit, tables, display, corpuslib, views, catalogue   # noqa: E402
+import synth, inventory, container, bit, tables, display, corpuslib, views, catalogue, perf, power, profile   # noqa: E402
+import random   # noqa: E402
 
 def run(*args):
     return subprocess.run([sys.executable, "-m", "vbioslab", *args], cwd=ROOT, capture_output=True, text=True)
@@ -338,6 +339,188 @@ class Tables(unittest.TestCase):
         self.assertEqual(tables.factory_oc(bytes([0x20]) + foc[1:], 0)["status"], "unsupported")
         self.assertEqual(self.d["factory_oc"]["status"], "absent")            # 'P' of 104 bytes has no +0x98
 
+class PascalTables(unittest.TestCase):
+    """Clocks table, P-state 5.0, vP-state 2.x, Factory OC, VFE, voltage device / rail, power sensors (synth --pascal)."""
+    def setUp(self):
+        self.b = synth.build(pascal=True); self.r = inventory.describe_bytes(self.b); self.d = self.r["decoded"]
+
+    def at(self, key):
+        return self.r["observed"]["P"]["tables"][key]["rel"]
+
+    def test_clock_domains(self):
+        cd = self.d["clock_domains"]
+        self.assertEqual((cd["status"], cd["header"]["clocks_hal"], cd["hal"]["domain0"], cd["hal"]["mclk_index"]), ("decoded", 2, "GPC2CLK", 2))
+        self.assertEqual([e["usage"] for e in cd["entries"]][:3], ["MASTER", "SLAVE", "MASTER"])
+        self.assertEqual((cd["entries"][0]["oc_delta_min_mhz"], cd["entries"][0]["oc_delta_max_mhz"]), (-300, 2000))
+        self.assertEqual(cd["entries"][2]["domain"], "MCLK"); self.assertIn("clkdom-hal2", cd["evidence"])
+        c = bytearray(self.b[synth.CLOCKS:synth.CLOCKS + 0x60])
+        self.assertEqual(perf.clock_domains(bytes([0x20]) + bytes(c[1:]), 0)["status"], "unsupported")
+        c[4] = 12; self.assertIn("note", perf.clock_domains(bytes(c), 0))                  # clocksHAL outside 0..9
+        c[1] = 4; self.assertEqual(perf.clock_domains(bytes(c), 0)["status"], "refused")
+        self.assertEqual(perf.clock_domains(bytes(c[:4]), 0)["status"], "truncated")
+
+    def test_pstate50(self):
+        ps = self.d["pstate"]
+        self.assertEqual((ps["status"], ps["version"], ps["header"]["boot_level"]), ("decoded", 0x50, 7))
+        p0 = ps["entries"][1]
+        self.assertEqual((p0["level"], p0["p0"], p0["pstate"]), (0x0f, True, 0))
+        self.assertEqual({k: p0["clocks"][0][k] for k in ("nominal_mhz", "min_mhz", "max_mhz", "domain")},
+                         {"nominal_mhz": 1100, "min_mhz": 300, "max_mhz": 3500, "domain": "GPC2CLK"})
+        self.assertEqual((ps["p0"]["gpc_max_khz"], ps["p0"]["mclk_mhz"]), (1750000, 3600))   # GPC2CLK MHz x 500; max(3500, 3600)
+        a = self.at("0x00"); b = bytearray(self.b)
+        b[a + 1] = 9; self.assertEqual(perf.pstate50(bytes(b), a)["status"], "refused")
+        self.assertEqual(perf.pstate50(self.b[:a + 40], a)["status"], "truncated")
+        self.assertIn("note", perf.pstate50(self.b, a, None))                              # no Clocks table: domains not named
+        self.assertEqual(tables.pstate40(self.b, a)["status"], "unsupported")
+
+    def test_vpstate2x(self):
+        vp = self.d["virtual_pstate"]
+        self.assertEqual(vp["header"]["indices"], {"rated_tdp": 0, "turbo_boost": 2, "boost": 1, "cuda_max": 1})
+        self.assertEqual((vp["vpstate_0x400"]["row"], vp["vpstate_0x400"]["khz"]), (2, 1550000))
+        self.assertEqual(vp["entries"][0]["second_field_raw"][0], 0x1234)                   # bits 14..27 kept raw
+        a = self.at("0x38"); b = bytearray(self.b)
+        b[a + 7] = 1                                                                       # TURBO_BOOST names row 1
+        self.assertTrue(perf.vpstate2x(bytes(b), a, self.d["clock_domains"])["semantic"]["turbo_boost"]["valid"])
+        b[a + 7] = 9                                                                       # beyond the rows
+        self.assertNotIn("vpstate_0x400", perf.vpstate2x(bytes(b), a, self.d["clock_domains"]))
+        b = bytearray(self.b); b[a + 16 + 41 * 2] = 0x10                                    # level 0x10 under clocksHAL 2
+        self.assertNotIn("vpstate_0x400", perf.vpstate2x(bytes(b), a, self.d["clock_domains"]))
+        b = bytearray(self.b); struct.pack_into("<I", b, a + 16 + 41 * 2 + 1, 8000)          # 4000000 kHz: dropped (#786)
+        self.assertIn("flag", perf.vpstate2x(bytes(b), a, self.d["clock_domains"])["semantic"]["turbo_boost"])
+        b = bytearray(self.b); b[a + 1] = 10
+        self.assertEqual(perf.vpstate2x(bytes(b), a)["status"], "refused")
+        self.assertEqual(tables.vpstate10(self.b, a)["status"], "unsupported")
+
+    def test_factory_oc_semantics(self):
+        s = self.d["factory_oc"]["semantic"]
+        self.assertEqual((s["gpc_delta_khz"], s["factory_base_khz"], s["factory_boost_khz"], s["base_minus_delta_khz"]),
+                         (200000, 3000000, 3300000, 2800000))
+        self.assertEqual((s["section1_domains"], s["mclk_delta_khz"], s["clock"]), ([0, 2], 150000, "GPC2CLK"))
+        self.assertTrue(s["flag_is_value_nonzero"])
+        foc = tables.factory_oc(bytes([0x10, 6, 5, 2, 5, 2]) + bytes([1]) + struct.pack("<i", 1) + bytes([0]) + struct.pack("<i", 5)
+                                + bytes([0]) + bytes(4) + bytes([1]) + struct.pack("<i", 7), 0)
+        s = perf.factory_oc_semantics(foc, self.d["clock_domains"])["semantic"]
+        self.assertEqual((s["factory_base_khz"], s["mclk_delta_khz"], s["flag_is_value_nonzero"]), (None, None, False))
+        foc = tables.factory_oc(bytes([0x10, 6, 5, 2, 5, 0]) + bytes([1]) + struct.pack("<i", 0) + bytes([1]) + struct.pack("<i", 999000), 0)
+        self.assertIn("mclk_delta_flag", perf.factory_oc_semantics(foc, self.d["clock_domains"])["semantic"])   # outside -900..900 MHz
+
+    def test_vfe_voltage_device_rail(self):
+        vm = self.d["voltage_map"]
+        self.assertEqual((vm["version"], vm["variable_types"], vm["equation_type_counts"]), (0x30, [1, 3], {"quadratic": 1, "min/max": 1}))
+        self.assertEqual((vm["equations"][0]["next"], vm["equations"][0]["output_type"], vm["equations"][1]["next"]), (1, 2, None))
+        a = self.at("0x20"); b = bytearray(self.b); b[a + 7] = 9
+        self.assertIn("flag", power.vfe30(bytes(b), a))
+        self.assertEqual(power.vfe30(self.b[:a + 60], a)["status"], "truncated")
+        vd = self.d["voltage_device"]["entries"]
+        self.assertEqual([(e["pwm"], e["operation"], e["min_uv"], e["max_uv"], e["base_uv"], e["offset_scale_uv"]) for e in vd],
+                         [(True, "DEFAULT", 400000, 1250000, 400000, 900000), (True, "LPWR_SLEEP", 400000, 1250000, 400000, 900000)])
+        self.assertEqual(vd[0]["pwm_frequency_hz"], 500000)
+        self.assertEqual(self.d["voltage_rail"]["entries"][0]["boot_uv"], 850000)
+        self.assertEqual(self.d["voltage_rail"]["entries"][0]["alt_rel_limit_vfe"], None)
+        self.assertEqual(power.voltage_device(bytes([0x10, 4, 20, 1]) + bytes(20), 0)["status"], "refused")
+        self.assertEqual(power.voltage_rail(bytes([0x30, 5, 11, 1]) + bytes(20), 0)["status"], "unsupported")
+
+    def test_power_sensors_and_ina3221(self):
+        e = self.d["power_sensors"]["entries"]
+        self.assertEqual((e[0]["class"], e[0]["shunt_fx8_8"], e[0]["shunt_mohm"], e[0]["config"]), (1, True, [5.0, 5.0, 2.0], 0x7127))
+        dev = e[0]["device"]
+        self.assertEqual((dev["type_name"], dev["address_7bit"], dev["logical_port"], dev["port"]["i2c"]), ("INA3221", 0x40, 2, 2))
+        self.assertNotIn("device", e[1])                                                   # class 2: no I2C device
+        self.assertIn("ina3221", self.d["power_sensors"]["evidence"])
+        a = self.at("0x28"); b = bytearray(self.b); b[a + 8 + 2] = 0                       # integer mOhm: 0x500 = 1280 mOhm
+        self.assertIn("flag", power.power_sensors(bytes(b), a, 0)["entries"][0])
+        b = bytearray(self.b); b[synth.CCB + 4] = 0x0f                                     # primary port "none"
+        self.assertIsNone(power.power_sensors(bytes(b), a, 0)["entries"][0]["device"]["logical_port"])
+        b = bytearray(self.b); struct.pack_into("<H", b, synth.DCB + 0x12, 0)
+        self.assertEqual(power.power_sensors(bytes(b), a, 0)["entries"][0]["device"], "no I2C devices table")
+        self.assertEqual(power.power_sensors(bytes([0x10, 4, 11, 0]), 0)["status"], "unsupported")
+        self.assertEqual(power.power_sensors(bytes([0x20, 8, 12, 1]) + bytes(20), 0)["status"], "refused")
+
+    def test_summary_and_select_fields(self):
+        s = views.summary(self.r)
+        self.assertEqual((s["clocks_hal"], s["p0_gpc_max_khz"], s["vpstate_0x400_khz"], s["foc_mclk_delta_khz"]), (2, 1750000, 1550000, 150000))
+        self.assertEqual((s["power_monitors"], s["shunts_mohm"], s["voltage_devices"], s["rail_boot_uv"]),
+                         ("INA3221@0x40/port2", "5/5/2", "DEFAULT:0+LPWR_SLEEP:0", "850000"))
+        self.assertIsNone(s["structure_note"])
+
+    def test_structure_note_for_a_foreign_device_id(self):
+        b = bytearray(synth.build())                                                       # Maxwell tables under a Pascal id
+        struct.pack_into("<H", b, 0x60 + 6, 0x1c82); synth.fix_checksum(b)
+        r = inventory.describe_bytes(bytes(b))
+        self.assertEqual(r["inferred"]["family"], "GP107"); self.assertIn("0x40", r["inferred"]["structure_note"])
+
+class MaxwellPowerTables(unittest.TestCase):
+    """Voltage Device Table 5.0, Power Sensors, Boost 0x11 and CSTEP 0x10 (synth --power)."""
+    def setUp(self):
+        self.b = synth.build(power=True); self.r = inventory.describe_bytes(self.b); self.d = self.r["decoded"]
+
+    def test_vdt50(self):
+        v = self.d["voltage"]
+        self.assertEqual(v["fields"], {"mode": 3, "pwm": True, "pwm_frequency_hz": 1000000, "min_uv": 600000, "max_uv": 1200000,
+                                       "base_uv": 600000, "offset_scale_uv": 500000})
+        self.assertEqual(v["unknown"][3], [21, 1, 1])                                      # byte 21 stays raw
+        self.assertEqual([power.vid_pwm_uv(v["fields"], 100, d) for d in (0, 50, 100, 101)], [600000, 850000, 1100000, None])
+        self.assertIsNone(power.vid_pwm_uv(v["fields"], 0, 0))
+        neg = dict(v["fields"], base_uv=1100000, offset_scale_uv=power.s22(-500000 & 0x3fffff))
+        self.assertEqual(neg["offset_scale_uv"], -500000)
+        self.assertEqual(power.vid_pwm_uv(neg, 100, 40), 800000)                           # duty counted from the period
+        a = self.r["observed"]["P"]["tables"]["0x0c"]["rel"]; b = bytearray(self.b)
+        b[a + 4] = 0x02
+        self.assertEqual(power.vdt50(bytes(b), a)["status"], "refused")
+        b[a + 1] = 25; self.assertEqual(power.vdt50(bytes(b), a)["status"], "refused")
+        self.assertEqual(power.vdt50(self.b[:a + 20], a)["status"], "truncated")
+        self.assertEqual(power.vdt50(bytes([0x40, 29]), 0)["status"], "unsupported")
+
+    def test_boost_cstep_sensors(self):
+        bo = self.d["boost"]
+        self.assertEqual([(r["level"], r["domain_index"], r["min_mhz"], r["max_mhz"]) for r in bo["rows"]], [(7, 0, 300, 900), (15, 0, 300, 2400)])
+        self.assertEqual(bo["rows"][1]["sub_entries"][0], {"domain": 4, "percent": 90, "min_mhz": 1000, "max_mhz": 2400})
+        cs = self.d["cstep"]
+        self.assertEqual([(x["level"], x["first_entry"], x["last_entry"]) for x in cs["index"]], [(7, 0, 0), (15, 1, 3)])
+        self.assertEqual([(x["mhz"], x["voltage_map_entry"]) for x in cs["entries"]], [(900, 10), (1000, 11), (1100, 12)])
+        self.assertEqual(perf.boost(bytes([0x10, 6]), 0)["status"], "unsupported")
+        self.assertEqual(perf.cstep(bytes([0x10, 7, 8, 2, 5, 200]) + bytes(20), 0)["status"], "truncated")
+        self.assertEqual(perf.cstep(bytes([0x10, 7, 3, 2, 5, 1, 0]) + bytes(20), 0)["status"], "refused")
+        ps = self.d["power_sensors"]["entries"]
+        self.assertEqual([(e["class"], e["i2c_device_index"]) for e in ps], [(2, 5), (0, 0)])
+        s = views.summary(self.r)
+        self.assertEqual((s["vdt50_pwm_hz"], s["boost_p0_max_mhz"], s["cstep_entries"], s["power_sensor_classes"]), (1000000, 2400, 3, "2"))
+
+class MalformedInput(unittest.TestCase):
+    """Truncations and byte mutations of every synthetic variant: every one becomes a record, nothing raises."""
+    VARIANTS = ({}, {"power": True}, {"pascal": True, "nvgi": True}, {"full": True, "nvgi": True}, {"pp30": True, "ccb41": True})
+
+    def check(self, b):
+        r = inventory.describe_bytes(b)
+        views.flatten(r.get("decoded", {})); views.summary(r)
+        return r
+
+    def test_truncations(self):
+        for kw in self.VARIANTS:
+            b = synth.build(**kw)
+            for n in list(range(0, len(b), 61)) + [len(b) - 1]:
+                with self.subTest(variant=kw, length=n):
+                    self.check(b[:n])
+
+    def test_mutations(self):
+        rnd = random.Random(20261214)
+        for kw in self.VARIANTS:
+            base = synth.build(**kw)
+            for _ in range(150):
+                b = bytearray(base)
+                for _ in range(rnd.choice((1, 4, 16))):
+                    b[rnd.randrange(len(b))] = rnd.choice((0, 0xff, rnd.randrange(256)))
+                with self.subTest(variant=kw):
+                    self.check(bytes(b))
+
+    def test_profile_text_of_every_variant(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for kw in self.VARIANTS:
+                path = os.path.join(tmp, "v.rom")
+                put(path, synth.build(**kw))
+                p = profile.build(path, (1500, 1, ("none",)))
+                self.assertIn("citations", p); self.assertTrue(profile.text(p))
+
 class Display(unittest.TestCase):
     def test_dcb_ccb40_connectors(self):
         d = display.dcb(synth.build(), 0)
@@ -540,8 +723,10 @@ class CorpusTooling(Tmp):
         self.assertEqual([os.path.basename(p) for p in sel("chip=GP107")], ["pascal.rom"])
         self.assertEqual(len(sel("chip", "in", "GM107,GP107")), 4)
         self.assertEqual(len(sel("generation=Maxwell1", "power_policy_version>=0x30")), 1)
-        self.assertEqual(len(sel("version:power_policy=0x20", "has:voltage_map")), 3)
-        self.assertEqual(len(sel("!has:factory_oc", "subsystem.location=npde+0x10")), 1)
+        self.assertEqual(len(sel("version:power_policy=0x20", "has:voltage_map")), 2)
+        self.assertEqual(len(sel("has:factory_oc", "subsystem.location=npde+0x10")), 1)
+        self.assertEqual(len(sel("!has:factory_oc")), 3)
+        self.assertEqual(len(sel("p0_gpc_max_khz>=1000000", "power_monitors~INA3221")), 1)
         self.assertEqual(len(sel("decoded.pstate.header.entry_count=2", "file_kind~prefix")), 1)
         self.assertEqual(sel("tgp_rated_mw>99999999"), [])
         self.assertEqual(sel("no_such_field=1"), [])

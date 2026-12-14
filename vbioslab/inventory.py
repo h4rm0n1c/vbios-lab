@@ -28,6 +28,8 @@ SIZE_RULES = {  # 'P' offset: (rule, version predicate) -> known extent (see REA
     0x00: ("pstate40", lambda v: v == 0x40), 0x0c: ("h1_e2_n3", lambda v: True), 0x10: ("h1_e2_n3", lambda v: v >= 0x20),
     0x20: ("h1_e2_n3", lambda v: v == 0x20), 0x38: ("vpstate10", lambda v: v == 0x10)}
 
+EXPECTED_PSTATE = {"Maxwell1": 0x40, "Maxwell2": 0x40, "Pascal": 0x50, "Volta": 0x50}   # corpus observation, 2026-12-14
+
 def family(dev):
     """Chip of a PCI device id by the catalogue (catalogue.py); "unknown" when the id is not listed."""
     return catalogue.lookup(dev)["chip"]
@@ -130,6 +132,11 @@ def describe_bytes(b, path=None):
     if "boot42" in cat:
         rec["inferred"]["nvdriver_boot42"] = cat["boot42"]
     rec["decoded"] = decode.with_inforom(decode.decode(b, base, exp, B, fam), b, base, imgs)
+    want = EXPECTED_PSTATE.get(cat["generation"])
+    got = rec["decoded"]["pstate"].get("version")
+    if want and isinstance(got, int) and got != want:
+        rec["inferred"]["structure_note"] = ("P-state table version 0x%02x where %s images have 0x%02x: the device id may "
+                                             "not belong to this image (inference)" % (got, cat["generation"], want))
     return rec
 
 def describe(path):

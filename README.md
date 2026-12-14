@@ -5,7 +5,7 @@ and what the structures whose layout is established say about each board.
 It is a research instrument. It does not replace [envytools](https://github.com/envytools/envytools), which
 decodes far more; it uses envytools as one of its sources and as a reference.
 
-Version 0.2.0. Python 3 standard library only, plus matplotlib for the one figure. Tested with Python 3.13 and
+Version 0.3.0. Python 3 standard library only, plus matplotlib for the one figure. Tested with Python 3.13 and
 matplotlib 3.10.
 
 ## What it has found so far
@@ -24,6 +24,11 @@ The first study with it (64, later 82, Maxwell images) is nvdriver issue
 - Voltage-map mode 2 and the thermal end id 0xfe occur in none of the images.
 - Comparing NVIDIA's public BIT document with real token bytes showed several nvdriver BIT token decoders
   reading the wrong layout (nvdriver #1369).
+- Version 0.3.0 on 856 distinct files (732 legacy images; Pascal 320, Volta 8): in 177 of the 181 Pascal
+  images with a non-zero Factory OC section 1 [0], section 2 [0] minus section 1 [0] is the board's reference
+  base clock within 1 MHz (GPC2; the other four differ by 26 to 76 MHz), which supports the pending #1451
+  reading. Pascal and Volta images keep the board subsystem in a 0x14-byte NPDE (307 of 307 agree with the IFR
+  header). Seven files with Pascal device ids carry Fermi-era tables.
 - An early version of the tool itself miscounted variants by hashing a fixed 32-byte window; the extent rule
   and a regression test come from that mistake.
 
@@ -33,6 +38,8 @@ The first study with it (64, later 82, Maxwell images) is nvdriver issue
 vbioslab/container.py          IFR (NVGI) prefix, PCI ROM image chain, pointer adjustment, InfoROM location
 vbioslab/bit.py                BIT header and token directory; decoders of tokens 'B', 'C', 'M', 'U', 'P', 'i'
 vbioslab/tables.py             decoders of tables behind BIT 'P' (by version); voltage-map evaluation
+vbioslab/perf.py               Clocks table ('C' v2), P-state 5.0, vP-state 2.x, Factory OC reading, Boost, CSTEP
+vbioslab/power.py              Voltage Device 5.0 / 1.x, Voltage Rail, VFE 0x30, voltage map 0x10, Power Sensors, INA3221
 vbioslab/display.py            DCB 4.x devices, connector table, CCB I2C / DP AUX ports
 vbioslab/decode.py             all decoders for one image; the list of what is not decoded
 vbioslab/evidence.py           evidence layers and the citation of every decoded section
@@ -42,6 +49,9 @@ vbioslab/views.py              one-row summary and flat field map of a record
 vbioslab/profile.py            board profile of one file
 vbioslab/population.py         inventory -> roms.tsv, tables.tsv, decoded.tsv, distributions.tsv, variants.png
 vbioslab/pairwise.py           raw and decoded comparison of two images
+vbioslab/coverage.py           counts by generation, chip, board, table version, source; duplicates
+vbioslab/provenance.py         inventory against acquisition manifests
+vbioslab/selection.py          the select command (condition language, no eval)
 vbioslab/envytools_adapter.py  nvbios text -> board-structure table
 vbioslab/corpuslib.py          public table names; the extent rule; inventory loading and identity
 vbioslab/synth.py              synthetic test images (invented values)
@@ -134,19 +144,36 @@ fields without an established meaning stay raw as `[offset, width, value]`.
 | Power Policy (TGP limits) | 0x2X | research record on #1413 (comment 7681902037) | pending |
 | Power Policy (TGP limits) | 0x3X | #1413 | pending |
 | PERF TEST SPEC | header 13, 14+ (positional fields) | #1415 | pending |
-| Factory OC (BIT 'P' +0x98) | 0x10 (structure only, not applied) | #1451: one board's table, no stock derivation | pending, observed only |
+| Factory OC (BIT 'P' +0x98) | 0x10 structure ([flag, value] sections) | #1451: no stock derivation | pending, observed |
 | DCB 4.x devices | 0x40 to 0x42, entry 8 bytes | master `rom_dcb`, `display_outputs` | merged |
 | DCB device type 8 (WFD) | | #1407 | pending |
 | DCB connector table | 4-byte entries | DCB 4.x specification, master `DcbConnectorEntry` | public layout |
 | CCB ports | version <= 0x40 (access 5 / 6, port 3:0, speed 7:4) | #1455 (stock `_nv021796rm`) | pending |
 | CCB ports | version > 0x40 (I2C 4:0, AUX 9:5) | master `decode_v41`; #1455 | merged |
 | InfoROM location | code-type 0x70 images, ISBN record type RI | stock `_nv037083rm`, issue #1454 | pending |
+| P-state Table | 0x50: header, entries, clock entries; nominal and max MHz; P0 = first level 0x0f; P0 MCLK = max(nominal, max) | master `read_prom_vbios_p0_clocks` (#636, #786) | merged |
+| P-state Table 5.0 min MHz, boot level (+7), P-state = 0xf - level | 0x50 | #530 | pending |
+| Clocks table ('C' v2 dword 2) | 0x10, 0x35: header, clocksHAL -> domain 0 (GPC2CLK / GPCCLK, kHz per MHz), MCLK index | master `read_prom_vbios_p0_clocks` | merged (code, no REA record) |
+| Clocks table entries | usage, programming range, MASTER OC delta range, SLAVE master; clocksHAL 2 domain names | #530, #1451 fixtures | pending |
+| Virtual P-state Table | 0x20, 0x21: header, rows (MHz bits 0..13), +7 TURBO_BOOST = vP-state 0x400, level and range rules | #797 (stock REA), #786 | merged |
+| Virtual P-state 2.x +6 / +8 / +11 | RATED_TDP, BOOST, CUDA_MAX | master code comments (no stock record; envytools differs) | merged code |
+| Factory OC reading | 0x10: flag 1 = used; section 2 [0] base, [1] boost; section 1 [0] GPC delta; MCLK slot by the Clocks table | #1451 (no stock derivation); corpus relation in Limits | pending, observed |
+| Voltage Device Table ('P'+0x0c) | 0x50 header: mode, PWM Hz, min / max, base / scale (22-bit signed); entries kept as count only | #1416 (`_nv000251rm`) | pending |
+| Voltage Device ('P'+0x6c) | 0x1X, entry >= 24: type, rail, settle, PWM Hz, min / max / base / scale, operation | #1313, #332 | pending |
+| Voltage Rail ('P'+0x68) | 0x1X / 0x2X: split rail flag, boot uV; v1 VFE indices | #1313 (`_nv000915rm`) | pending |
+| VFE table ('P'+0x20) | 0x30: header, variable types, equation type / variable / next / output; parameters positional | #332; master GV100 reader (one capture) | pending; merged (observed) |
+| Voltage map | 0x1X: min / max (& 0x1fffff), three coefficients | merged report `vbios-voltage-map-rea/parser.md`; envytools header | merged |
+| Power Sensors ('P'+0x28) | >= 0x20: class, I2C device index, shunts (mOhm or 1/256 mOhm), config word | #1419 (`_nv013039rm`); envytools for the config name | pending |
+| External power monitor | DCB I2C devices table: type (0x4e INA3221), address, port select; port table logical port; CCB entry | #1419 (`_nv060134rm`) | pending |
+| Boost table ('P'+0x30) | 0x11: rows (level, domain index, min / max MHz), sub-entries | envytools; #1361 (GM107 level / domain word) | public layout; pending |
+| CSTEP table ('P'+0x34) | 0x10: index records (level, domain, entry range), entries (MHz, voltage-map entry) | envytools; #1361 | public layout; pending |
 
-Not decoded (the reason is in `decode.NOT_DECODED` and in every profile): memory timing tables, the voltage
-table at 'P' +0x0c, the power sensors table, boost / cstep tables, P-state Table 5.x and Virtual P-state 2.x
-(Pascal and later), voltage map 0x10, Power Policy 0x4X, the Clock Domains tables, DCB GPIO and I2C device
-tables and init scripts (read through the envytools command), DCB 4.3, BIT 'M' versions 1 and 3, and the
-contents of an InfoROM.
+Not decoded (the reason is in `decode.NOT_DECODED` and in every profile): memory timing tables and the 'M'
+memory tables (no nvdriver reader; the strap translation that picks an entry is not established), Voltage
+Device 5.0 entries and non-PWM modes, voltage policy / power topology / power leakage / thermal channel (only a
+GV100 capture or #1313), VFE parameters, the Clock Programming table, Power Policy 0x4X, Power Sensors 0x10,
+thermal tables of Pascal and later, DCB GPIO tables and init scripts (read through the envytools command), DCB
+4.3, BIT 'M' versions 1 and 3, and the contents of an InfoROM.
 
 ## Two things that must not be confused
 
@@ -215,13 +242,22 @@ sections; only file offsets and the container fields differ.
 - Known extents are computed only for the table version of their rule.
 - `pairwise` takes full hashes or unambiguous prefixes; the envytools command needs files named by the full hash.
 
+0.3.0 keeps schema 2: no field changes its meaning, so there is no migration. It adds fields: `subsystem`
+(version-aware; `subsystem_at_0x54` stays the raw dword), `mtime_ns`, `inferred.generation`, `pci_ids_label`,
+`pci_ids_name`, `catalogue_source`, `nvdriver_boot42`, `structure_note`, and the decoded sections
+`clock_domains`, `voltage`, `voltage_device`, `voltage_rail`, `power_sensors`, `boost`, `cstep` (and new
+versions inside `pstate`, `virtual_pstate`, `voltage_map`, `factory_oc`). `inferred.family` is now a chip name
+from the catalogue (`GP104`, not the range label `GP102/GP104`) or `unknown`. Re-run `inventory` to get them;
+`--update` does not reuse records of another tool version.
+
 ## Examples (synthetic image; all values invented)
 
 ```
 $ python3 -m vbioslab synth /tmp/s.rom --full --nvgi
 $ python3 -m vbioslab profile /tmp/s.rom
-sha256    5de98fdb9f5544341b2de94ba5546d69b6ccabdda9512f76120d8fcd6e6b22d9  (15872 bytes)
-device    10de:1380  subsystem 1234:5678  family GM107 (inference)
+sha256    2e0f4679952d2a00237afb966406da65fcd6ebff39f01844d39ef2cdb95416b1  (15872 bytes)
+device    10de:1380 (GeForce GTX 750 Ti)  chip GM107 Maxwell1 (inference: catalogue)
+subsystem 1234:5678 at image+0x54; IFR header 1234:5678 [subsystem-0x54: public layout, n/a]
 BIOS      12.34.56.78.9A (BIT 'B')  string 12.34.56.78.9A (observed)
 container raw-ifr, image at file 0x600, IFR version 1 ok [chain: stock-derived, merged, ...]
   image rel 0x000000 type 0x00    8192 bytes checksum True
@@ -235,7 +271,29 @@ display   DCB decoded version 0x40 [ccb40: stock-derived, pending, ...]
   entry 0: TMDS ccb 0 heads 0x3 connector 0 (type 0x30 DVI-I) or 0x1 loc 0
   entry 1: DP ccb 1 heads 0x3 connector 1 (type 0x46 DisplayPort) or 0x2 loc 0
   CCB version 0x40: 0:i2c0 1:aux1
-InfoROM   located: area rel 0x291e (file 0x2f1e), size 0x400, JFFS at file offset True; seen ['ISBN BV', 'ISBN RI']
+InfoROM   located: area rel 0x291e (file 0x2f1e), size 0x400, JFFS at file offset True; seen ['ISBN BV', 'ISBN RI'] [...]
+```
+
+```
+$ python3 -m vbioslab synth /tmp/p.rom --pascal
+$ python3 -m vbioslab profile /tmp/p.rom
+sha256    0882488beff2011f5974ffe76c0e68341cbb5c38e604247f92715f2ae009570f  (8192 bytes)
+device    10de:1c82 (GeForce GTX 1050 Ti)  chip GP107 Pascal (inference: catalogue)
+subsystem 4321:abcd at npde+0x10 [subsystem-npde: inference, n/a]
+...
+clocks    Clocks table decoded version 0x10 [bit-C: stock-derived, merged, clkdom: stock-derived, merged, ...]
+  clocksHAL 2: domain 0 GPC2CLK (kHz = MHz x 500), MCLK index 2
+  0: MASTER GPC2CLK OC delta -300..2000 MHz
+  ...
+P-states  decoded version 0x50 [bit-P: stock-derived, merged, pstate50: stock-derived, merged, ...]
+  level 0x0f (P0)  nominal/min/max MHz GPC2CLK:1100/300/3500 XBAR2CLK:500/100/900 MCLK:3500/3500/3600 ...
+  P0: {'domain0': 'GPC2CLK', ..., 'gpc_max_khz': 1750000, 'mclk_index': 2, 'mclk_mhz': 3600, ...}
+vP-states decoded version 0x20 [bit-P-vpstate: stock-derived, merged, vpstate2x: stock-derived, merged, ...]
+  turbo_boost: row 2 3100 MHz = 1550000 kHz GPC2CLK [vpstate2x: stock-derived, merged]
+sensors   decoded version 0x20 [bit-P-power: stock-derived, pending, psens: stock-derived, pending, ...]
+  0: class 1 I2C device 0, shunts [5.0, 5.0, 2.0] mOhm; INA3221 at 0x40, port 2
+factory OC decoded version 0x10 [foc: observed, pending, foc-1451: observed, pending, foc-reference: inference, pending]
+  #1451 reading (pending): {'gpc_delta_khz': 200000, 'factory_base_khz': 3000000, 'factory_boost_khz': 3300000, ...}
 ```
 
 ```
@@ -244,10 +302,11 @@ $ python3 -m vbioslab inventory /tmp/inv.json /tmp/a.rom /tmp/b.rom
 $ python3 -m vbioslab pairwise /tmp/inv.json 1cfa4dea 4f2b0b4f
 P+0x2c POWER BUDGET: 27 of 256 bytes differ (first offsets [0, 2, 9, 10, 11, 66, 68, 72])
 display (decoded): 3 of 64 fields differ
-    ccb.version: 64 | 65
+    ccb.ports.0.access: 5 | <absent>
+    ...
 power_policy (decoded): 8 of 38 fields differ
     header.entry_size: 35 | 46
-    version: 32 | 48
+    ...
 thermal (decoded): identical (11 fields)
 $ python3 -m vbioslab population /tmp/inv.json /tmp/pop --no-figure
 $ grep tgp_rated /tmp/pop/distributions.tsv
@@ -275,8 +334,10 @@ chip                                  files  legacy images
 ...
 $ python3 -m vbioslab select /tmp/inv.json chip in GM107,GP107 has:voltage_map '!version:power_policy=0x30'
 1cfa4dea7365fb3538f941008ae99bc6208ef462baf73b946a052e58952a792f	/tmp/x/a-copy.rom
-1fc045f2ae148a018ef49c1222a7326e8964bd93c17ef812f22845cdd1929794	/tmp/x/b.rom
-2 images
+1 images
+$ python3 -m vbioslab select /tmp/inv.json generation=Pascal 'foc_base_minus_delta_khz>=2800000' 'power_monitors~INA3221'
+fc31689f767858aa7d030a8103fd839790b99d49e9cb54245d83b1da9986bbc6	/tmp/x/b.rom
+1 images
 ```
 
 ## What is not here
@@ -287,8 +348,9 @@ extensions and inventory files. The tests use synthetic images whose values are 
 
 ## Support and limits
 
-- Tested on Maxwell images (GM107, GM108, GM200, GM204, GM206) and read without errors on G70 to Kepler images.
-  Decoders return `unsupported` for versions they do not know (Fermi P-state 0x35, voltage map 0x10, ...).
+- Tested on Maxwell (GM107, GM108, GM200, GM204, GM206), Pascal (GP102 to GP108) and Volta (GV100) images and
+  read without errors on G70 to Kepler and one Turing image. Decoders return `unsupported` for versions they do
+  not know (G9x P-state 0x35, Power Policy 0x1X, ...).
 - Chip names are inferred from PCI device ids through an explicit catalogue (`vbioslab/catalogue.py`: the device
   rows of pci.ids 2025.06.09 for Kepler to Turing and the older ids of our corpus; nvdriver's chip profiles for
   the generation names). An id that is not in the catalogue is `unknown`; no numeric range is used. The decode
@@ -298,7 +360,21 @@ extensions and inventory files. The tests use synthetic images whose values are 
   locations read zero).
 - Truncated and malformed files become records (incomplete chain, `truncated` or `refused` sections, or an
   `error` field); they are not dropped. No read goes past the end of the file.
-- The memory clock of P-state domain 3 is given for GM10x (merged) and GM20x (pending) only.
+- The memory clock of P-state 4.0 domain 3 is given for GM10x (merged) and GM20x (pending) only. P-state 5.0
+  clocks are named through the Clocks table (clocksHAL); without a decoded Clocks table they stay unnamed.
+- P-state 5.0 max and vP-state 2.x clocks follow nvdriver (bits 14..27 and 0..13); envytools reads other bits
+  (the third u16, and u16 at +3 of a 10-byte slot) and gets other values. Both are reported in the cross-check
+  note, not mixed.
+- Factory OC: the #1451 reading is pending and has no stock derivation. In our corpus, section 2 [0] minus
+  section 1 [0] equals the reference base clock of the board's device id within 1 MHz in 177 of 181 images
+  (GPC2 MHz: 1080 Ti 2960, 1080 / 1070 Ti 3214, 1070 / 1060 3011, 1050 2707, 1050 Ti 2581, GT 1030 2455),
+  which supports reading section 1 [0] as the GPC delta.
+- Voltage Device Table 5.0: #1416 accepts PWM mode 3 only; 78 GM20x images have mode 2 and are reported as
+  `refused` with their header fields.
+- `vid_pwm_uv` (power.py) is the #1416 arithmetic on caller-supplied PWM period and duty; nothing reads a
+  register.
+- `inferred.structure_note` marks an image whose P-state version differs from that of its catalogue generation
+  (seven files with Pascal device ids carry 0x40 tables and BIT 'B' 70.xx versions).
 - Power limits are in mW by inference (stock applies no scaling). An index of 0xff means no TGP policy.
 - The voltage-map evaluation is the stock arithmetic (#1444) on caller-supplied speedo, fuse version and
   temperature. It infers none of them, selects no entry for any clock, and is not a physical limit.

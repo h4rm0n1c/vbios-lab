@@ -17,8 +17,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from corpuslib import _records, load_manifests
 
 SHOW = 20
-STRUCTS = ("pstate", "virtual_pstate", "voltage_map", "thermal", "power_policy", "perf_test_spec", "factory_oc",
-           "clock_domains", "voltage_device", "power_sensors", "boost", "cstep", "display")
+STRUCTS = ("clock_domains", "pstate", "virtual_pstate", "voltage_map", "thermal", "power_policy", "perf_test_spec",
+           "factory_oc", "voltage", "voltage_device", "voltage_rail", "power_sensors", "boost", "cstep", "display")
 
 def first_image(r):
     return r["images"][0]["sha256"] if r.get("images") else None

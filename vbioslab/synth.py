@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build synthetic VBIOS-shaped images for tests. Every value is invented; no byte comes from a real ROM.
 
-    vbios-lab synth OUT.rom [--full] [--nvgi] [--ccb41] [--pp30] [--pascal]
+    vbios-lab synth OUT.rom [--full] [--nvgi] [--ccb41] [--pp30] [--pascal] [--power]
 
 Default: one legacy PCI ROM image of 0x2000 bytes (PCIR + NPDE, checksum zero) with a checksum-valid BIT
 header and tokens 'i', 'P' (version 2, 104 bytes), 'B', 'C', 'M', 'U'. Behind 'P': P-state 4.0, voltage map
@@ -10,7 +10,10 @@ header and tokens 'i', 'P' (version 2, 104 bytes), 'B', 'C', 'M', 'U'. Behind 'P
 --full appends an EFI image (code type 3), a code-type 0xe0 image holding a table that a BIT 'P' pointer
 reaches through the expansion adjustment, a 0x70 image with an ISBN BV record and a 0x70 image with an
 ISBN RI record and an InfoROM area. --nvgi puts a 0x600-byte IFR (NVGI version 1) prefix in front.
---pascal makes a Pascal-shaped image (device 10de:1c82, subsystem in a 0x14-byte NPDE, "PMID" at +0x54).
+--power adds a Voltage Device Table 5.0, Power Sensors, Boost 0x11 and CSTEP 0x10 to the Maxwell image.
+--pascal makes a Pascal-shaped image (device 10de:1c82, subsystem in a 0x14-byte NPDE, "PMID" at +0x54) with a
+'C' version 2 Clocks table, P-state 5.0, vP-state 2.0, Factory OC, VFE 0x30, Voltage Device / Rail 1.0, Power
+Sensors naming an INA3221 through the DCB I2C devices table, and Power Policy 3.x.
 """
 import struct, sys
 
@@ -42,7 +45,71 @@ def pci_image(size, code_type, last, device=0x1380, npde=True, extra_pcir=0, npd
 
 PASCAL_SUB = 0xabcd4321                  # invented subsystem 4321:abcd (vendor 0x4321, device 0xabcd)
 
-def build(full=False, nvgi=False, ccb41=False, pp30=False, pascal=False):
+P_PASCAL, I2CDEV, CLOCKS = 0x900, 0x8e0, 0x1800
+
+def maxwell_power_tables():
+    """Voltage Device Table 5.0, Power Sensors, Boost 0x11 and CSTEP 0x10 (invented values), by 'P' offset."""
+    vdt = bytearray([0x50, 29, 4, 2, 0x03, 0x03]) + struct.pack("<IIIII", 0xff000000 | 1000000, 600000, 1200000,
+                                                               600000 | 1 << 24, 500000) + bytes([0, 0x80, 0])
+    vdt += bytes([1, 2, 3, 4, 5, 6, 7, 8])
+    sens = bytearray([0x20, 8, 0x15, 2, 0x12, 0x34, 0, 0]) + bytes([2, 5]) + bytes(19) + bytes(21)
+    boost = bytearray([0x11, 6, 6, 6, 2, 2])
+    for w, lo, hi, subs in ((0x00e0, 300, 900, ((4, 90, 900, 900), (1, 92, 900, 900))),
+                            (0x01e0, 300, 2400, ((4, 90, 1000, 2400), (1, 92, 1000, 2400)))):
+        boost += struct.pack("<HHH", w, lo, hi) + b"".join(struct.pack("<BBHH", *x) for x in subs)
+    cstep = bytearray([0x10, 7, 8, 2, 5, 4, 0])
+    cstep += struct.pack("<HBB4x", 0x00e0, 0, 0) + struct.pack("<HBB4x", 0x01e0, 1, 3)
+    for mhz, a, b, v in ((900, 1, 2, 10), (1000, 0, 1, 11), (1100, 0, 1, 12), (0, 0, 0, 0)):
+        cstep += struct.pack("<HBBB", mhz, a, b, v)
+    return {0x0c: bytes(vdt), 0x28: bytes(sens), 0x30: bytes(boost), 0x34: bytes(cstep)}
+
+def pascal_tables():
+    """Clocks table, P-state 5.0, vP-state 2.0, Factory OC, VFE 0x30, Voltage Device 1.0, Voltage Rail 1.0, Power
+    Sensors with an INA3221 entry, Power Policy 3.x (invented values). Returns (Clocks table, {'P' offset: bytes})."""
+    usage = (1, 2, 1, 2, 2, 0, 0, 1, 2)
+    clocks = bytearray([0x10, 7, 9, 9, 2]) + struct.pack("<H", 1000)
+    for i, u in enumerate(usage):
+        e = bytearray(9); e[0] = u
+        if u: e[1], e[2] = i, i + 1
+        if i == 0: struct.pack_into("<hh", e, 3, -300, 2000)
+        if i == 2: struct.pack_into("<hh", e, 3, -900, 900)
+        if u == 2: e[3] = 0
+        clocks += e
+    t = {}
+    ps = bytearray([0x50, 10, 3, 2, 6, 9, 0, 7, 0, 5])
+    for lvl, d0, mclk in ((0x07, (600, 250, 1300), (810, 810, 810)), (0x0f, (1100, 300, 3500), (3500, 3500, 3600))):
+        ps += bytes([lvl, 0, 0])
+        for k in range(9):
+            nom, mn, mx = d0 if k == 0 else mclk if k == 2 else (500, 100, 900)
+            ps += struct.pack("<HI", nom, mx << 14 | mn)
+    t[0x00] = bytes(ps)
+    vp = bytearray([0x20, 16, 1, 4, 4, 10, 0, 2, 1, 0xff, 0xff, 1, 0xff, 0xff, 0xff, 0xff])
+    for lvl, c in ((0x0f, 2800), (0x0f, 2900), (0x0f, 3100), (0x07, 0)):
+        vp += bytes([lvl]) + struct.pack("<I", 0x1234 << 14 | c) + bytes(36)
+    t[0x38] = bytes(vp)
+    t[0x98] = bytes([0x10, 6, 5, 2, 5, 2]) + b"".join(bytes([f]) + struct.pack("<i", v) for f, v in
+                                                       ((1, 200000), (1, 150000), (1, 3000000), (1, 3300000)))
+    vfe = bytearray([0x30, 7, 25, 2, 24, 2, 200]) + bytes([1]) + bytes(24) + bytes([3]) + bytes(24)
+    q0 = bytearray(24); q0[0], q0[1], q0[2], q0[0x17] = 1, 0, 1, 0x12
+    q1 = bytearray(24); q1[0], q1[1], q1[2] = 2, 1, 0xff
+    t[0x20] = bytes(vfe + q0 + q1)
+    vd = bytearray([0x10, 4, 24, 2])
+    for op in (0, 1):
+        vd += struct.pack("<BBHIIIII", 2, 0, 100, 0xff000000 | 500000, 400000 | op << 24, 1250000, 400000, 900000)
+    t[0x6c] = bytes(vd)
+    t[0x68] = bytes([0x10, 5, 11, 1, 0]) + struct.pack("<I", 850000) + bytes([3, 0xff, 4, 0, 0, 1, 2])
+    sens = bytearray([0x20, 8, 0x15, 2, 0, 0, 0, 0])
+    sens += bytes([1, 0, 1, 0, 0]) + struct.pack("<HHHH", 0x0500, 0x0500, 0x0200, 0x7127) + bytes(8)
+    sens += bytes([2, 6]) + bytes(19)
+    t[0x28] = bytes(sens)
+    pp = bytearray([0x30, 31, 46, 3]) + bytes(27); pp[0x0a] = 2; pp[0x0b] = 0xff
+    for cls, lim in ((2, (1, 2, 3)), (3, (4, 5, 6)), (1, (75000, 120000, 150000))):
+        e = bytearray(46); e[0] = cls
+        struct.pack_into("<III", e, 2, *lim); pp += e
+    t[0x2c] = bytes(pp)
+    return bytes(clocks), t
+
+def build(full=False, nvgi=False, ccb41=False, pp30=False, pascal=False, power=False):
     if pascal:     # a Pascal-shaped image: device 10de:1c82, NPDE of 0x14 bytes holding the subsystem, "PMID" at +0x54
         rom = pci_image(IMG0, 0, last=not full, device=0x1c82, npde_sub=PASCAL_SUB)
         rom[0x54:0x58] = b"PMID"
@@ -51,14 +118,19 @@ def build(full=False, nvgi=False, ccb41=False, pp30=False, pascal=False):
         struct.pack_into("<HH", rom, 0x54, 0x1234, 0x5678)
     struct.pack_into("<H", rom, 0x36, DCB)
     rom[0xd0:0xde] = b"12.34.56.78.9A"
-    toks = [("i", 2, 0x34, I), ("P", 2, 104, P), ("B", 2, 33, B_), ("C", 1, 16, C_), ("M", 2, 17, M_), ("U", 1, 5, U_)]
+    pat = P_PASCAL if pascal else P
+    toks = [("i", 2, 0x34, I), ("P", 2, 0x9c if pascal else 104, pat), ("B", 2, 33, B_),
+            ("C", 2, 24, C_) if pascal else ("C", 1, 16, C_), ("M", 2, 17, M_), ("U", 1, 5, U_)]
     rom[BIT:BIT + 12] = b"\xff\xb8BIT\x00" + bytes([0x00, 0x01, 12, 6, len(toks), 0])
     for k, (tid, ver, size, ptr) in enumerate(toks):
         rom[BIT + 12 + 6 * k:BIT + 18 + 6 * k] = bytes([ord(tid), ver]) + struct.pack("<HH", size, ptr)
     rom[BIT + 11] = (-sum(rom[BIT:BIT + 11])) & 0xff                       # header checksum: sum of 12 bytes is 0
     rom[I:I + 5] = bytes([0x78, 0x56, 0x34, 0x12, 0x00]); rom[I + 0x30:I + 0x33] = b"Q9Z"
     rom[B_:B_ + 12] = struct.pack("<IBBHHH", 0x12345678, 0x9a, 0x11, 0x2222, 0x3333, 0x0444)
-    rom[C_:C_ + 16] = struct.pack("<IIHHHH", 0, 0x0101, 0x5150, 0x0102, 0x0103, 0x5160)
+    if pascal:
+        rom[C_:C_ + 24] = struct.pack("<6I", 0x5150, 0, CLOCKS, 0x5160, 0, 0)
+    else:
+        rom[C_:C_ + 16] = struct.pack("<IIHHHH", 0, 0x0101, 0x5150, 0x0102, 0x0103, 0x5160)
     rom[M_:M_ + 17] = bytes([0x07]) + struct.pack("<HHIIHH", 0x5170, 0x5180, 0x10, 0x20, 0x5190, 0)
     rom[U_:U_ + 5] = struct.pack("<HBH", 0x51a0, 0x01, 0x51b0)
     tables = {}
@@ -89,23 +161,38 @@ def build(full=False, nvgi=False, ccb41=False, pp30=False, pascal=False):
         e = bytearray(es); e[0] = cls; e[1] = 0
         struct.pack_into("<III", e, 2, *lim); pp += e
     tables[0x2c] = bytes(pp)
-    at = 0x400
-    for off in (0x20, 0x00, 0x10, 0x38, 0x44, 0x2c):                      # not in pointer order
+    if pascal:
+        clocks, tables = pascal_tables()
+        tables[0x44] = bytes([0x10, 0x0e, 50, 0, 0, 1, 2, 3, 4, 2, 5, 6, 7, 52])
+        rom[CLOCKS:CLOCKS + len(clocks)] = clocks
+        order, at = (0x20, 0x00, 0x38, 0x98, 0x6c, 0x68, 0x28, 0x2c, 0x44), 0xa00
+    else:
+        order, at = (0x20, 0x00, 0x10, 0x38, 0x44, 0x2c), 0x400            # not in pointer order
+        if power:
+            tables.update(maxwell_power_tables()); order += (0x0c, 0x28, 0x30, 0x34)
+    for off in order:
+        if not pascal and off == 0x0c: at = 0xa00                          # the power tables go after the DCB
         rom[at:at + len(tables[off])] = tables[off]
-        struct.pack_into("<I", rom, P + off, at); at += len(tables[off])
+        struct.pack_into("<I", rom, pat + off, at); at += len(tables[off])
     # DCB 4.0: header 27 bytes, three entries (TMDS, DP, end), CCB, connector table
     hdr = bytearray(27); hdr[0:4] = bytes([0x40, 27, 3, 8])
     struct.pack_into("<HIH", hdr, 4, CCB, 0x4edcbdcb, 0); struct.pack_into("<H", hdr, 20, CONN)
     rom[DCB:DCB + 27] = hdr
     for k, path in enumerate((0x01000302, 0x02011316, 0x0000000e)):
         struct.pack_into("<II", rom, DCB + 27 + 8 * k, path, 0x10 if path & 0xf == 6 else 0)
-    if ccb41:
+    if pascal:     # I2C devices table (DCB+0x12) with an INA3221; port table header 6 bytes (primary port 2)
+        struct.pack_into("<H", rom, DCB + 0x12, I2CDEV)
+        rom[I2CDEV:I2CDEV + 9] = bytes([0x40, 5, 1, 4, 0, 0x4e, 0x80, 0, 0])
+    if pascal:
+        rom[CCB:CCB + 6] = bytes([0x41, 6, 3, 4, 2, 0x0f])
+        words = (0x20000000 | 0x1f << 5 | 0, 0x1f | 1 << 5, 0x10000000 | 0x1f << 5 | 2)
+    elif ccb41:
         rom[CCB:CCB + 5] = bytes([0x41, 5, 3, 4, 0])
         words = (0x20000000 | 0x1f << 5 | 0, 0x1f | 1 << 5, 0x3ff)
     else:
         rom[CCB:CCB + 5] = bytes([0x40, 5, 3, 4, 0])
         words = (0x05000020, 0x06000001, 0xff000000)
-    for k, w in enumerate(words): struct.pack_into("<I", rom, CCB + 5 + 4 * k, w)
+    for k, w in enumerate(words): struct.pack_into("<I", rom, CCB + (6 if pascal else 5) + 4 * k, w)
     rom[CONN:CONN + 5] = bytes([0x40, 5, 2, 4, 0])
     struct.pack_into("<II", rom, CONN + 5, 0x1030, 0x2146)
     if not full:
@@ -147,4 +234,4 @@ if __name__ == "__main__":
         print(__doc__); sys.exit(2)
     with open(out[0], "wb") as stream:
         stream.write(build(full="--full" in args, nvgi="--nvgi" in args, ccb41="--ccb41" in args, pp30="--pp30" in args,
-                           pascal="--pascal" in args))
+                           pascal="--pascal" in args, power="--power" in args))

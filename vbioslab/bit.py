@@ -119,7 +119,9 @@ def tok_U(ver, d):
 P_V2 = {0x00: ("perf_table_ptr", "bit-P"), 0x04: ("memory_clock_table_ptr", "bit-P"), 0x0c: ("voltage_table_ptr", "bit-P"),
         0x10: ("thermal_table_ptr", "bit-P"), 0x20: ("voltage_map_table_ptr", "bit-P-vmap"),
         0x28: ("power_sensors_table_ptr", "bit-P-power"), 0x2c: ("power_policy_table_ptr", "bit-P-power"),
+        0x30: ("boost_table_ptr", "bit-P-public"), 0x34: ("cstep_table_ptr", "bit-P-public"),
         0x38: ("virtual_pstate_table_ptr", "bit-P-vpstate"), 0x44: ("perf_test_spec_table_ptr", "bit-P-pts"),
+        0x68: ("voltage_rail_table_ptr", "bit-P-public"), 0x6c: ("voltage_device_table_ptr", "bit-P-public"),
         0x98: ("factory_oc_table_ptr", "foc")}
 P_V1 = {0x00: ("perf_table_ptr", "bit-P"), 0x04: ("memory_clock_table_ptr", "bit-P"), 0x0c: ("thermal_table_ptr", "bit-P"),
         0x10: ("voltage_table_ptr", "bit-P")}

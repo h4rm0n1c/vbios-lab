@@ -46,6 +46,17 @@ layer and their status are defined in `vbioslab/evidence.py`; a profile prints t
 | pp-unit | inference | | power limits in mW |
 | pts | stock-derived | pending | #1415, `reports/perf-test-spec-rea/README.md` |
 | foc | observed | pending | #1451 (one board's table and stock nvidia-smi values) |
+| foc-1451 / foc-reference | observed / inference | pending | #1451 reading; corpus: section 2 [0] - section 1 [0] = reference base |
+| clkdom / clkdom-entry / clkdom-hal2 | stock-derived | merged / pending / pending | master `read_prom_vbios_p0_clocks`; #530, #1451 |
+| pstate50 / pstate50-min | stock-derived | merged / pending | master `read_prom_vbios_p0_clocks` (#636, #786); #530 |
+| vpstate2x / vpstate2x-code | stock-derived | merged | #797 stock REA (+7 TURBO_BOOST), #786; master code comments (+6, +8, +11) |
+| boost, cstep / boost-1361, cstep-1361 | public layout / stock-derived | n/a / pending | envytools power.c; #1361 (GM107) |
+| vdt50 | stock-derived | pending | #1416 (`_nv000251rm`) |
+| vdev10, vrail | stock-derived | pending | #1313, #332 |
+| vfe30 / vfe30-gv100 | stock-derived / observed | pending / merged | #332; master gv100_pmu_tables (one capture) |
+| vmap10 | stock-derived | merged | reports/vbios-voltage-map-rea/parser.md |
+| psens, ina3221 / psens-config | stock-derived / public layout | pending / n/a | #1419; envytools |
+| bit-P-public | public layout | | NVIDIA BIT document slot list (+0x30, +0x34, +0x68, +0x6c) |
 | dcb, dcb-wfd | stock-derived | merged, pending | master `rom_dcb`, `display_outputs`; #1407 |
 | connector | public layout | merged | DCB 4.x specification, master `DcbConnectorEntry` |
 | ccb40, ccb41 | stock-derived | pending, merged | #1455 (`reports/ccb-entry-rea/README.md`), master `decode_v41` |

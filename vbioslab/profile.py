@@ -34,6 +34,7 @@ def build(path, veval=None):
     p = {"identity": {"path": path, "sha256": r["sha256"], "size": r["size"], "device": r["device"],
                       "subsystem_at_0x54": r["subsystem_at_0x54"], "subsystem": r["subsystem"], "family_inferred": r["inferred"]["family"],
                       "generation_inferred": r["inferred"]["generation"], "pci_ids_name": r["inferred"]["pci_ids_name"],
+                      "structure_note": r["inferred"].get("structure_note"),
                       "bios_version": summary(r)["bios_version"], "version_string_observed": r["observed"].get("version_string")},
          "containers": {"file_kind": r["file_kind"], "ifr": r["ifr"], "prefix_bytes": r["prefix_bytes"],
                         "images": [{k: i.get(k) for k in ("rel", "code_type", "length", "last", "complete", "checksum_zero", "device")}
@@ -44,13 +45,16 @@ def build(path, veval=None):
          "bit": {"offset_rel": r["bit"]["offset"] if r["bit"] else None,
                  "checksum_valid": r["bit"]["checksum_valid"] if r["bit"] else None,
                  "tokens": r["observed"].get("tokens"), "decoded": d["bit"]},
-         "operating_points": {"pstate": d["pstate"], "virtual_pstate": d["virtual_pstate"], "factory_oc": d["factory_oc"]},
+         "operating_points": {"clock_domains": d["clock_domains"], "pstate": d["pstate"], "virtual_pstate": d["virtual_pstate"],
+                              "factory_oc": d["factory_oc"], "boost": d["boost"], "cstep": d["cstep"]},
          "memory": d["bit"].get("M"), "power": d["power_policy"], "thermal": d["thermal"], "voltage_map": d["voltage_map"],
+         "voltage": {"table": d["voltage"], "device": d["voltage_device"], "rail": d["voltage_rail"]},
+         "power_sensors": d["power_sensors"],
          "display": d["display"], "inforom": d["inforom"], "perf_test_spec": d["perf_test_spec"],
          "not_decoded": NOT_DECODED}
     if veval:
         vm = d["voltage_map"]
-        p["voltage_map_evaluation"] = (tables.vmap20_evaluate(vm, *veval) if vm.get("status") == "decoded"
+        p["voltage_map_evaluation"] = (tables.vmap20_evaluate(vm, *veval) if vm.get("status") == "decoded" and vm.get("version") == 0x20
                                        else {"refused": "voltage map not decoded"})
         p["voltage_map_evaluation"]["inputs"] = {"fuse_speedo": veval[0], "fuse_version": veval[1], "temperature": veval[2]}
     keys = set()
@@ -78,7 +82,9 @@ def text(p):
           f"device    {i['device']} ({i['pci_ids_name'] or 'not in the catalogue'})  chip {i['family_inferred']} "
           f"{i['generation_inferred'] or ''} (inference: catalogue)",
           f"subsystem {sub(i['subsystem'])}" + ev(i["subsystem"]),
-          f"BIOS      {i['bios_version']} (BIT 'B')  string {i['version_string_observed']} (observed)", ""]
+          f"BIOS      {i['bios_version']} (BIT 'B')  string {i['version_string_observed']} (observed)"]
+    if i.get("structure_note"): L.append(f"note      {i['structure_note']}")
+    L.append("")
     ifr = c["ifr"]
     L.append(f"container {c['file_kind']}, image at file 0x{c['prefix_bytes']:x}"
              + (f", IFR version {ifr.get('version')} {ifr.get('status')}" if ifr.get("present") else "") + ev(c))
@@ -95,20 +101,48 @@ def text(p):
         f = s.get("fields", {})
         L.append(f"  '{t}' {state(s)}: " + ", ".join(f"{k}={v:#x}" if isinstance(v, int) and k.endswith("_ptr") else f"{k}={v}"
                                                      for k, v in f.items()) + ev(s))
-    op = p["operating_points"]; ps, vp = op["pstate"], op["virtual_pstate"]
-    L += ["", f"P-states  {state(ps)}" + ev(ps)]
+    op = p["operating_points"]; ps, vp, cd = op["pstate"], op["virtual_pstate"], op["clock_domains"]
+    L += ["", f"clocks    Clocks table {state(cd)}" + ev(cd)]
+    if cd.get("header"):
+        h = cd["header"]
+        L.append(f"  clocksHAL {h['clocks_hal']}: " + (f"domain 0 {cd['hal']['domain0']} (kHz = MHz x {cd['hal']['domain0_khz_per_mhz']}), "
+                 f"MCLK index {cd['hal']['mclk_index']}" if cd.get("hal") else cd.get("note", "")))
+        for i, e in enumerate(cd.get("entries", [])):
+            L.append(f"  {i}: {e['usage']}" + (f" {e['domain']}" if e.get("domain") else "")
+                     + (f" OC delta {e['oc_delta_min_mhz']}..{e['oc_delta_max_mhz']} MHz" if "oc_delta_min_mhz" in e else ""))
+    L += [f"P-states  {state(ps)}" + ev(ps)]
     for e in ps.get("entries", []):
-        L.append(f"  id 0x{e['pstate_id']:02x}{' (P0)' if e['p0'] else ''}  clock words {e['clock_words']}"
-                 + (f"  memory clock {e['memory_clock_mhz']} MHz" if "memory_clock_mhz" in e else ""))
+        if "clock_words" in e:
+            L.append(f"  id 0x{e['pstate_id']:02x}{' (P0)' if e['p0'] else ''}  clock words {e['clock_words']}"
+                     + (f"  memory clock {e['memory_clock_mhz']} MHz" if "memory_clock_mhz" in e else ""))
+        else:
+            L.append(f"  level 0x{e['level']:02x}{' (P0)' if e['p0'] else ''}  nominal/min/max MHz "
+                     + " ".join(f"{c.get('domain') or k}:{c['nominal_mhz']}/{c['min_mhz']}/{c['max_mhz']}" for k, c in enumerate(e["clocks"])))
+    if ps.get("p0"): L.append(f"  P0: {ps['p0']}")
     if ps.get("note"): L.append(f"  note: {ps['note']}")
     L.append(f"vP-states {state(vp)}" + ev(vp))
-    if vp.get("header"):
+    if vp.get("header") and "byte16_vpstate_0x400_selector" in vp["header"]:
         h = vp["header"]
         L.append(f"  header {h['header_size']} bytes, {h['entry_count']} rows, byte16 (0x400) {h['byte16_vpstate_0x400_selector']}, "
                  f"byte17 (slot 0x10) {h['byte17_slot_0x10_selector']}")
         L.append("  rows: " + ", ".join("-" if e is None else f"0x{e['pstate_id']:02x}:{e['clock_raw']}" for e in vp["entries"]))
-        if vp.get("vpstate_0x400"): L.append(f"  vP-state 0x400: {vp['vpstate_0x400']}")
-        if vp.get("note"): L.append(f"  note: {vp['note']}")
+    elif vp.get("header"):
+        L.append(f"  header {vp['header']['header_size']} bytes, {vp['header']['entry_count']} rows, indices {vp['header']['indices']}")
+        L.append("  rows (level:clock 0 MHz): " + ", ".join(f"0x{e['level']:02x}:{e['clock_mhz'][0] if e['clock_mhz'] else '-'}" for e in vp["entries"]))
+        for k, x in vp.get("semantic", {}).items():
+            if x: L.append(f"  {k}: row {x['row']} {x['domain0_mhz']} MHz" + (f" = {x['khz']} kHz {x['domain0']}" if "khz" in x else "")
+                           + ("" if x["valid"] else " (not valid)") + ev(x))
+    if vp.get("vpstate_0x400"): L.append(f"  vP-state 0x400: {vp['vpstate_0x400']}")
+    if vp.get("note"): L.append(f"  note: {vp['note']}")
+    for name in ("boost", "cstep"):
+        t = op[name]
+        L.append(f"{name:<9} {state(t)}" + ev(t))
+        for r in t.get("rows", []):
+            L.append(f"  level 0x{r['level']:02x} domain {r['domain_index']}: {r['min_mhz']}..{r['max_mhz']} MHz; "
+                     + " ".join(f"d{x['domain']} {x['percent']}% {x['min_mhz']}..{x['max_mhz']}" for x in r["sub_entries"]))
+        if t.get("entries") and name == "cstep":
+            L.append("  index: " + " ".join(f"0x{x['level']:02x}/d{x['domain_index']}:[{x['first_entry']},{x['last_entry']}]" for x in t["index"]))
+            L.append("  entries (MHz:voltage-map entry): " + " ".join(f"{x['mhz']}:{x['voltage_map_entry']}" for x in t["entries"]))
     m = p["memory"]
     L += ["", f"memory    BIT 'M' {state(m)}: " + (", ".join(f"{k}={v:#x}" if k.endswith("_ptr") else f"{k}={v}"
                                                          for k, v in m.get("fields", {}).items()) + ev(m) if m else "")]
@@ -122,12 +156,34 @@ def text(p):
     if th.get("records"): L.append("  records (id:value): " + " ".join(f"{a:02x}:{v:04x}" for a, v in th["records"]))
     vm = p["voltage_map"]
     L += [f"voltage   map {state(vm)}" + ev(vm)]
-    if vm.get("entries") is not None and vm.get("header"):
+    if vm.get("version") == 0x20 and vm.get("entries") is not None and vm.get("header"):
         h = vm["header"]
         modes = {}
         for e in vm["entries"]: modes[e["mode"]] = modes.get(e["mode"], 0) + 1
         L.append(f"  {h['entry_count']} entries of {h['entry_size']} bytes; modes {dict(sorted(modes.items()))}; "
                  f"header byte4&7 {h['byte4'] & 7}, word10 {h.get('word10')}")
+    elif vm.get("version") == 0x30 and vm.get("header"):
+        L.append(f"  VFE: {vm['header']['variable_count']} variables {vm['variable_type_counts']}, "
+                 f"{vm['header']['equation_count']} equations {vm['equation_type_counts']}")
+    elif vm.get("entries"):
+        L.append(f"  {len(vm['entries'])} entries (min, max): " + " ".join(f"{e['min']}..{e['max']}" for e in vm["entries"][:8]))
+    vt = p["voltage"]
+    for name, t in (("table", vt["table"]), ("device", vt["device"]), ("rail", vt["rail"])):
+        if t.get("status") == "absent": continue
+        L.append(f"  {name} {state(t)}" + ev(t))
+        if name == "table" and t.get("fields"): L.append(f"    {t['fields']}")
+        for e in t.get("entries", []) if name != "table" else []:
+            L.append("    " + (f"type 0x{e['type']:02x} rail {e['rail_index']} {e['operation']}: {e['min_uv']}..{e['max_uv']} uV, "
+                               f"base {e['base_uv']} scale {e['offset_scale_uv']}, PWM {e['pwm_frequency_hz']} Hz"
+                               if name == "device" else f"boot {e['boot_uv']} uV"))
+    pss = p["power_sensors"]
+    L += [f"sensors   {state(pss)}" + ev(pss)]
+    for i, e in enumerate(pss.get("entries", [])):
+        if e["class"]:
+            dv = e.get("device")
+            L.append(f"  {i}: class {e['class']} I2C device {e['i2c_device_index']}, shunts {e['shunt_mohm']} mOhm"
+                     + (f"; {dv.get('type_name') or hex(dv['type'])} at 0x{dv['address_7bit']:02x}, port {dv.get('logical_port')}"
+                        if isinstance(dv, dict) else f"; {dv}" if dv else ""))
     if "voltage_map_evaluation" in p:
         e = p["voltage_map_evaluation"]
         L.append(f"  evaluation (caller inputs {e.get('inputs')}; not a physical limit): "
@@ -149,6 +205,9 @@ def text(p):
     L += [f"perf test spec {state(pt)}" + (f": header {pt['header_size']}, fields {pt['fields_positional']}" if pt.get("status") == "decoded" else "") + ev(pt)]
     oc = op["factory_oc"]
     L += [f"factory OC {state(oc)}" + ev(oc)]
+    if oc.get("status") == "decoded":
+        L.append(f"  section 1 {oc['section1']}, section 2 {oc['section2']} ([flag, value])")
+        if oc.get("semantic"): L.append(f"  #1451 reading (pending): {oc['semantic']}")
     L += ["", "not decoded:"] + [f"  {k}: {v}" for k, v in p["not_decoded"].items()]
     L += ["", "citations:"] + [f"  {c['key']}: {c['layer']}, {c['status']}: {c['source']}" for c in p["citations"]]
     return L

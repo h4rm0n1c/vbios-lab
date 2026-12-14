@@ -34,6 +34,9 @@ CITES = {
     "bit-P-pts": ("stock-derived", "pending", "#1415 (dword 17)"),
     "bit-P-vmap": ("stock-derived", "merged", "#1374 (dword 8)"),
     "bit-P-vpstate": ("stock-derived", "merged", "nvdriver master nvml_ctrl prom_perf_tables (dword 14, +0x38)"),
+    "bit-P-public": ("public layout", "n/a", "NVIDIA BIT document, BIT_PERF_PTRS version 2: +0x30 P-State Clock Range "
+                     "(envytools BOOST), +0x34 Voltage Frequency (CSTEP), +0x68 / +0x6c Voltage Rail / Device; the same "
+                     "offsets in pending #1313 and #1361"),
     "bit-P-names": ("public layout", "n/a", "names that envytools nvbios prints for BIT 'P' version 2 pointers"),
     "bit-i": ("public layout", "n/a", "envytools envy_bios_parse_bit_i; SKU at +0x30 as nvdriver master chip_sku_from_bit_i"),
     # tables
@@ -52,6 +55,61 @@ CITES = {
     "pp-unit": ("inference", "n/a", "limits in mW (no scaling in stock; envytools prints mW)"),
     "pts": ("stock-derived", "pending", "#1415, reports/perf-test-spec-rea/README.md (_nv000248rm)"),
     "foc": ("observed", "pending", "#1451: one board's table and stock nvidia-smi values; no stock derivation"),
+    # Pascal / Volta performance and clock tables
+    "clkdom": ("stock-derived", "merged", "nvdriver master nvml_ctrl read_prom_vbios_p0_clocks (#636, #786): Clocks table "
+               "behind 'C' v2 dword 2, version 0x10 or 0x35, header >= 5, +4 clocksHAL: 0-2 domain 0 GPC2CLK (kHz = MHz x 500), "
+               "3-9 GPCCLK (x 1000); MCLK index 3 (HAL 0, 1) or 2; merged code citing _nv013024rm / _nv059905rm, no REA record"),
+    "clkdom-entry": ("stock-derived", "pending", "#530 gp107_clock_domains.rs, #1451 fixtures: entry +2 size, +3 count, "
+                     "+5 sampling period ms; entry +0 & 0x1f usage (0 FIXED, 1 MASTER, 2 SLAVE), +1/+2 clock programming "
+                     "index range, MASTER i16 +3 / +5 factory OC delta range (MHz), SLAVE +3 & 0xf master index"),
+    "clkdom-hal2": ("stock-derived", "pending", "#530: clocksHAL 2 domain list GPC2CLK, XBAR2CLK, MCLK, SYS2CLK, HUB2CLK, "
+                    "0x100000, PWRCLK, 0x40, PCIEGENCLK (API masks; names from master gpu.rs)"),
+    "pstate50": ("stock-derived", "merged", "nvdriver master read_prom_vbios_p0_clocks (#636, #786): P-state 5.0, header >= 10, "
+                 "base >= 2, <= 16 entries, clock entry >= 6, <= 32 clocks; level 0x0f = P0 (first); clock k: u16 & 0x3fff "
+                 "nominal MHz, (u32 @+2 >> 14) & 0x3fff max MHz; P0 MCLK = max(nominal, max). envytools reads the third "
+                 "value at bits 16..29 (disagrees)"),
+    "pstate50-min": ("stock-derived", "pending", "#530 gp107_clock_pstate.rs: u32 @+2 & 0x3fff min MHz; header +7 boot "
+                     "level; P-state number = 0xf - level"),
+    "vpstate2x": ("stock-derived", "merged", "#797 (stock REA _nv058431rm), #786: Virtual P-state 2.0/2.1, header >= 11, "
+                  "base >= 1, <= 32 entries, clock entry >= 4, <= 32 clocks; +7 TURBO_BOOST row = vP-state 0x400; clock "
+                  "u32 bits 0..13 MHz; version 0x20 with clocksHAL 0-2: a row is valid at levels 1..15"),
+    "vpstate2x-code": ("stock-derived", "merged", "nvdriver master read_prom_vbios_p0_clocks comments: +6 RATED_TDP, "
+                       "+8 BOOST, +11 CUDA_MAX (merged code, no stock record; envytools and #530 name +6 / +8 otherwise)"),
+    "foc-1451": ("observed", "pending", "#1451 read_prom_vbios_factory_oc: flag 1 = used; section 2 [0] factory base "
+                 "(RATED_TDP), [1] factory boost (TURBO_BOOST), GPC2CLK kHz under clocksHAL 0-2; section 1 slot k = k-th "
+                 "MASTER clock domain with a non-zero delta range, only the MCLK slot applied; no stock derivation"),
+    "foc-reference": ("inference", "pending", "#1451 comment 7685765756: section 2 [0] - section 1 [0] equals the chip's "
+                      "reference base clock (GPC2 MHz) within 1 MHz in 177 images: section 1 [0] is the GPC delta"),
+    "boost": ("public layout", "n/a", "envytools power.c BOOST 0x11: header +1, row +2, sub-entry +3 x +4, rows +5; row "
+              "u16 min/max MHz at +2/+4; sub-entry domain, percent, min, max"),
+    "boost-1361": ("stock-derived", "pending", "#1361 report section 6 and research comment 7662889196 (GM107): word "
+                   "& 0x1f = clock domain index, (word >> 5) & 0x1f = level (P-state = 0xf - level, 0x10 special)"),
+    "cstep": ("public layout", "n/a", "envytools power.c CSTEP 0x10: header +1, index record +2 x +3, entry +4 x +5; "
+              "entry u16 MHz at +0, valid when not zero"),
+    "cstep-1361": ("stock-derived", "pending", "#1361 (GM107): index record bytes 2..3 = entry range, entry +4 = voltage "
+                   "map entry; the same level / domain word as the boost table"),
+    "vdt50": ("stock-derived", "pending", "#1416 read_prom_vbios_volt_pwm_v50 (_nv000251rm, format 6b5d1b1w): +4 & 0xf "
+              "mode (3 = PWM), +6 & 0xffffff PWM frequency Hz, +10 / +14 & 0x1fffff min / max uV, +18 / +22 base / "
+              "offset scale uV (22-bit signed); refuses min < 400000, max > 1600000, min > max, scale 0"),
+    "vdev10": ("stock-derived", "pending", "#1313 parse_volt_device_at, #332 gp107_voltage.rs: version 0x1X, entry >= 24; "
+               "type 0x02 = PWM, +1 rail, +2 settle us, +4 & 0xffffff PWM Hz, +8 min uV & 0xffffff with operation "
+               "(>> 24) + 1, +12 max uV, bit 24 hi-offset, +16 / +20 base / scale uV"),
+    "vrail": ("stock-derived", "pending", "#1313 volt_rail_header (_nv000915rm): version 0x1X / 0x2X, header >= 5, +4 = 1 "
+              "split rail; entry +0 boot uV; v1 +4 / +5 / +6 VFE indices (0xff none)"),
+    "vfe30": ("stock-derived", "pending", "#332 gp107_clock_vfe.rs ClockVfe::from_rom: +1 header 7, +2 variable entry 25, "
+              "+3 variables, +4 equation entry 24, +5 equations, +6 polling ms; variable +0 type (0 disabled .. 6 sum), "
+              "equation +0 type (1 quadratic, 2 min/max, 3 compare), +1 variable, +2 next (0xff none), +0x17 & 0xf output"),
+    "vfe30-gv100": ("observed", "merged", "nvdriver master gv100_pmu_tables vfe(): the same header read on GV100 (no "
+                    "version check; mapping from one board's capture)"),
+    "vmap10": ("stock-derived", "merged", "reports/vbios-voltage-map-rea/parser.md: the 0x1X branch of _nv000274rm, 5-dword "
+               "entries, limits & 0x1fffff, at most 0x80 entries; header +1 size, +2 entry, +3 count by envytools"),
+    "psens": ("stock-derived", "pending", "#1419 (_nv013039rm, entry 1b5d, comment 7656331912): version >= 0x20, header >= 4, "
+              "entry >= 13, 1..32 entries; +0 & 0xf class (1 = I2C sensor), +1 DCB I2C device index, +2 bit 0 shunts in "
+              "1/256 mOhm (else mOhm), +5 / +7 / +9 shunt per channel (0 = off)"),
+    "psens-config": ("public layout", "n/a", "envytools: u16 at +11 'config' of an INA3221 sensor entry"),
+    "ina3221": ("stock-derived", "pending", "#1419 (_nv060134rm): DCB+0x12 I2C devices table, entry +0 type (0x4e INA3221; "
+                "envytools 0x4c INA219, 0x4d INA209), +1 8-bit address, +2 bit 4 secondary port; DCB+0x04 port table "
+                "header +4 / +5 & 0xf primary / secondary logical port, entry decoded as a CCB entry"),
     # display
     "dcb": ("stock-derived", "merged", "nvdriver master rom_dcb::parse_header and Dcb4xDeviceEntry, display_outputs::enumerate"),
     "dcb-wfd": ("stock-derived", "pending", "#1407: DCB device type 8 (WFD)"),

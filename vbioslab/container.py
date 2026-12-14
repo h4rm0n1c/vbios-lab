@@ -139,6 +139,8 @@ def expansion(b, base):
         if u16(b, base + off) != 0xaa55:
             break
         p = u16(b, base + off + 0x18)
+        if p is None:
+            break
         pc = base + off + p
         if b[pc:pc + 4] != b"PCIR" or u8(b, pc + 0x15) is None:
             break
