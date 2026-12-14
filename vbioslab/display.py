@@ -5,6 +5,7 @@ readers do not move them either).
 """
 from container import u8, u16, u32
 from evidence import section, unsupported
+import dcb43
 
 DCB_SIG = 0x4edcbdcb
 DEV_TYPES = {0: "CRT", 1: "TV", 2: "TMDS", 3: "LVDS", 5: "SDI", 6: "DP", 8: "WFD"}
@@ -63,16 +64,20 @@ def dcb(b, base):
     v, hs = u8(b, a), u8(b, a + 1)
     if v is None or hs is None:
         return section("absent", ["dcb"], reason="DCB pointer outside the file")
-    if not 0x40 <= v <= 0x42:
-        return unsupported(["dcb"], "DCB version 0x%02x (0x40..0x42 decoded)" % v, version=v)
+    if not 0x40 <= v <= 0x43:
+        return unsupported(["dcb"], "DCB version 0x%02x (0x40..0x43 decoded)" % v, version=v)
     if hs < 23 or a + hs > len(b):
         return section("refused", ["dcb"], version=v, reason="header size %d (< 23 or past the file)" % hs)
-    n, es, ccb_ptr, sig, gpio_ptr, conn_ptr = b[a + 2], b[a + 3], u16(b, a + 4), u32(b, a + 6), u16(b, a + 10), u16(b, a + 20)
+    h, why = dcb43.header(b, a)
+    if h is None:
+        return section("refused", ["dcb", "dcb43"] if v == 0x43 else ["dcb"], version=v, reason=why)
+    n, es, ccb_ptr, sig, gpio_ptr, conn_ptr = (h["entry_count"], h["entry_size"], h["ccb_ptr"], h["signature"],
+                                               h["gpio_ptr"], h["connector_ptr"])
     if sig != DCB_SIG:
         return section("refused", ["dcb"], version=v, reason="signature 0x%08x" % sig)
     if n and es != 8:
         return section("refused", ["dcb"], version=v, reason="entry size %d (only 8)" % es)
-    ev = {"dcb"}
+    ev = {"dcb", "dcb43"} if v == 0x43 else {"dcb"}
     conns, conn_note = {}, None
     if conn_ptr:
         t = _table(b, base, conn_ptr, 4)
@@ -116,7 +121,8 @@ def dcb(b, base):
                 if not p.pop("unused", False):
                     ports[i] = p
     out = section(status, sorted(ev), version=v,
-                  header={"header_size": hs, "entry_count": n, "ccb_ptr": ccb_ptr, "gpio_ptr": gpio_ptr, "connector_ptr": conn_ptr},
+                  header={"header_size": hs, "entry_count": n, "ccb_ptr": ccb_ptr, "gpio_ptr": gpio_ptr, "connector_ptr": conn_ptr,
+                          "fields": {k: x for k, x in h.items() if k not in ("version", "signature")}},
                   outputs=outs, connectors={str(k): c for k, c in sorted(conns.items())},
                   ccb={"version": ccb_ver, "ports": {str(k): p for k, p in sorted(ports.items())}})
     if conn_note: out["connector_note"] = conn_note

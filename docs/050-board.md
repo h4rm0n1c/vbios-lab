@@ -1,0 +1,168 @@
+# 0.5.0 board stream: GPIO, thermal, voltage policy, power topology and leakage, DCB 4.3, init scripts
+
+New decoders and their evidence. Every section carries evidence keys (`vbioslab/evidence.py`). Status `read`
+means that the stock 580.178.04 function was read (Ghidra, read-only) for this release. No nvdriver record of
+it exists; this file is the record. Field names come from NVIDIA public documents where those name the field;
+otherwise fields are named by offset (`d8` = the dword at +8). Unknown fields stay raw as `[offset, width, value]`.
+
+## 1. DCB GPIO Assignment Table (`gpio`, module `gpio.py`)
+
+The pointer is DCB header +0x0a (16-bit), or the 32-bit field at +0x0c of a DCB 4.3 header.
+
+| Item | Rule | Evidence |
+|---|---|---|
+| Header | version, header size, entry count, entry size; +4 u16 external GPIO master table pointer (header >= 6) | stock `_nv059910rm` reads `"4b1w"`; DCB 4.x spec |
+| Entries | at pointer + header size + i x entry size; function 0xff = unused (counted, not listed) | `_nv059910rm` |
+| 4.0 (4-byte) | pin bits 0..4; **no pin when bits 16..18 = 1** (stock); input bits 5..7, output bits 16..18, init bit 24, bits 25..26, off data / enable bits 27 / 28, on data / enable 29 / 30, PWM bit 31 | `_nv059910rm` (`"1d"`), envytools gpio.c |
+| 4.1 (5-byte) | pin bits 0..5, **no pin when the I/O type bit 6 is set** (stock); init 7, function 15:8, output HW select 23:16, input HW select 28:24, GSYNC 29, PWM 31; byte 4: lock pin 3:0 (0xf = none), off data / off enable / on data / on enable bits 4..7 | `_nv059910rm` (`"1d1w"`), DCB 4.x spec Table 3 |
+| 3.0 / 3.1 (2-byte) | line 0..4, function 5..10 (0x3f = unused), off / on state 11..12 / 13..14, PWM 15 | public layout only (envytools, nouveau) |
+| Function names | `function_name` = DCB 4.x specification short name; `function_envytools` = envytools `bios.h` name | public layout |
+| `hotplug_pins` | pin of the GPIO functions Hotplug A..G (0x07, 0x08, 0x51, 0x52, 0x5e, 0x5f, 0x60) | spec; nvdriver master `hpd_slot_for_gpio_func` |
+
+Stock reads 6 bytes per 4.1 entry (`"1d1w"`) even when the entry is 5 bytes; byte 5 is not used. Entries of 6
+bytes (TU106) keep byte 5 raw. Version 0x42 (open-gpu-kernel-modules `rom_nvswitch.h`, NVSwitch) is reported as
+unsupported.
+
+Function-name disagreements between the NVIDIA specification and envytools (both kept in the output):
+0x0c "DAC 1 select" / `TVDAC_0`; 0x10 "Thermal and external power detect" / `ATX_POWER_BAD` (nouveau
+`THERM_EXT_POWER_EVENT`); 0x28 "DAC 0 select" / none; 0x2d "RSET HDTV select" / `TVDAC_1`; 0x44 reserved /
+`SLI_SENSE_1_ALT`; 0x47, 0x48 not in the specification / `HD_DONGLE_STRAP_0/1`; 0x4c "Power alert" /
+`ATX_POWER_BAD_ALT` (nouveau `POWER_ALERT`); 0x79 "External power emergency" / `ATX_POWER_LOW`; 0x7a "NVVDD PSI"
+/ `ATX_FORCE_LOW_PWR`; 0x82 reserved / `VID_PWM1`.
+
+nvdriver master `rom_dcb::DcbGpioEntry::decode_v41` reads the same bits as stock but names byte 4 bits 0..3
+`input_hw_enum` (specification: lock pin) and bit 29 `output_hw_enum` (specification: GSYNC); it does not read
+the input HW select (bits 24..28).
+
+## 2. Thermal tables (module `therm.py`)
+
+On Pascal and Volta 'P'+0x10 (the older thermal table, decoded since 0.2.0) is zero. The thermal configuration
+is in five tables that first appear on Kepler (GK110 and a few GK104 / GK107 images) and are on every Maxwell,
+Pascal and Volta image: Thermal Device (+0x14), Thermal Channel (+0x48), Thermal Adjustment (+0x4c), Thermal
+Policy (+0x50; also on most Kepler images) and, from GP102 on, Thermal Monitor (+0x94). The stock
+BIT parser `_nv037435rm` stores these 'P' version 2 dwords (and +0x3c, +0x40, +0x70) and one getter per field
+returns each, with the expansion adjustment (`bit-P-board`).
+
+| Table | Stock parser | Decoded |
+|---|---|---|
+| Thermal Device 0x1X | `_nv000264rm` -> `_nv013051rm` | header > 3; entry <= 3 bytes: `"3b"` (stride 3), else `"3b2d1w1d"` (17 bytes; 4..16 refused). Byte 0 class -> stock type by the byte table at 0x05d693a0 (01..05 -> 1..5, 20, 21 -> 6, 7, 40..46 -> 8..0xe, 60 -> 0xf, 70..73 -> 0x10..0x13, others: entry skipped). Byte 1: I2C device index for stock types 9, 0xb..0xe; stored for 2, 0x10, 0x12; flags (bits 0..2) for type 1 with 17-byte entries. Byte 2 is not used. Stock types 6, 7, 8, 0xa, 0xf fail the whole parse (status refused). |
+| Thermal Device 0x2X | `_nv013052rm` | header >= 10 (`"6b2w"`: byte 4, byte 5 flags bits 0..2, words 6, 8); entry >= 12 (`"2b1w2d"`): class 1, 2, 3, 4, 7 -> stock types 0x14..0x17, 0x1a. Positional only. |
+| Thermal Channel 0x1X | `_nv000263rm` | header >= 4; header < 9: stock reads no channel (refused); header bytes 4..8 raw; entries `"5b"`: class 1 only (others skipped), byte 1 thermal device index (cross-checked: `device_class`), byte 2 provider index, byte 3 low nibble (<= 4) / bit 4 / bits 5..6 / bit 7 (must be 0), byte 4. |
+| Thermal Channel 0x2X | `_nv000263rm` | header >= 9 (`"5b2w"`), entry >= 14 (`"2b3d"`), types 1..4; flag bit 0 = dword 6 used, bit 1 = dword 10 as two s16. |
+| Thermal Adjustment 0x1X | `_nv000261rm` | header >= 4; entries `"1b2w"`: channel index, two words (sign and unit not derived). |
+| Thermal Policy 0x10 | `_nv000267rm` -> `_nv013046rm` | header >= 6, fields by size (byte 4, 5, 6, word 7, byte 9, byte 10 bits 0..1); <= 16 entries; entry >= 0x18 (`"2b3w4d"`, `"5d"` from 0x1c, `"8d"` from 0x28). Class 1 used, 0 and 2 skipped, others fail. Dword 8: bits 28..30 policy type (1..4; 0, 5..7 fail), bit 31, bits 0..15, 16..19, 20..23. Bytes 12, 13 and five s16 at 14..22 (`_nv013096rm`); dword 24 bits 16, 17, 18..25, low 16; dwords 28..36. Units not derived. |
+| Thermal Policy 0x20 / 0x30 | `_nv013047rm` / `_nv013048rm` | located; unsupported (no corpus table). |
+| Thermal Monitor 0x1X | `_nv000265rm` | header >= 4, entry >= 2; `"2b"`: class (< 0xc: stock type class + 1; else skipped), byte 1. |
+
+envytools prints the Thermal Device entries (`class_id`, `i2c_device` = byte 1, `flags` = byte 2) and only the
+header of the other tables. Stock does not use byte 2 of a device entry.
+
+## 3. Voltage Policy (`voltage_policy`, P+0x70, module `pwrtables.py`)
+
+Stock `_nv000276rm`. 0x1X: header >= 4; header byte 4 is read but not used (the parser stores 0 before the
+re-read); entry >= 9: `"1b2d"`, 0x11..0x12 `"1b4d"`, >= 0x13 `"1b4d1w"`. Type = byte 0, 1..5 used, others
+skipped. Type 1: byte 0 of +1. Type 4: byte 0 of +1, low 16 bits of +5, dwords +9, +13. Types 2 and 3: bytes 0, 1
+of +1 as a pair; bytes 2, 3 of +1 as two indices (0xff -> 0xffff), or with entries >= 0x13 extended by the bytes
+of the word at +17 (no 0xff rule); type 2 adds the low 16 bits of +5. Type 3 becomes type 2 when the registry key
+`RMConvertSplitRailSingleStepToMultiStepWAR` is 1. Type 5: +1 is a mask. 0x2X: entry >= 5 `"1b1d"`, types mapped
+by `[7, 5, 8, 1]` (.rodata 0x05d698b0); types >= 4 map to 0xff. Names of the types are only in pending #1313.
+
+## 4. Power Topology (`power_topology`, P+0x3c)
+
+Stock `_nv000257rm` -> `_nv013044rm` (0x1X) / `_nv013045rm` (0x2X). Header byte 4 = **relationship entry size**,
+byte 5 = relationship count; the relationship entries follow the channel entries. Channel entry >= 0x12
+(`"2b4d"`; 0x2X: `"2b5d"` from 0x16, `"2b6d"` from 0x1a); <= 32 channels and relationships; relationship size >= 6
+(`"2b1d"`; 0x2X: `"2b6d1b"` from 0x1b, `"2b11d"` from 0x2e). Channel: type = byte 0 & 0xf (0 skipped), 0x2X
+selector bits 4..5 (0 or 1), byte 1 (0x2X: 0x00..0x37 or 0xa4..0xff), dwords at 2, 6, 10, 14 (18, 22). Types 1 and
+5: sensor index = byte 0 and provider index = byte 1 of d14. Type 4 (0x2X): two indices through `_nv000178rm`
+(x < 0x10 -> 0xf - x, 0x10, 0xff -> 0x81, else 0xff) from d14 / d18, d22 bit 0. Type 6: byte 0 and bits 8..11 of
+d2. Type 7 reads a third table (header byte 14 = entry size >= 9, byte 15 = count) after the relationships
+(`"1b2d"`). Relationship: types 1, 2, 3 (0x1X and 0x2X), 4, 6, 7 (0x2X).
+
+## 5. Power Leakage (`power_leakage`, P+0x40)
+
+Stock `_nv000253rm`. Header >= 5, byte 4 & 7 stored (use not traced), <= 32 entries. 0x1X: entry >= 0x15
+(`"1b2w4d"`, `"5d"` from 0x19, `"6d"` from 0x1d), type = byte 0 & 0xf: 0 skipped; 1: words 1, 3, **dwords 5, 9,
+13 are IEEE-754 floats** (stock converts them to unsigned 20.12 fixed point), dword 17; 2: the same fields raw;
+3, 7: d5, d9, halves of d13 (7: low byte of d17); 5, 8: words, d5..d17, halves of d21 (8: low half of d25); 6: d5.
+Types 4 and 9..15 fail the parse. 0x2X: entry >= 0x19 `"1b6d"`, types 1..3.
+
+## 6. DCB 4.3 header (`display`, module `dcb43.py`)
+
+Stock `_nv000066rm` (and nvdriver master `rom_dcb::parse_header`): version 0x43 reads `"4b8d1b4d"`: version,
+header size (must be > 0x34), entry count, entry size, then 32-bit CCB, signature, GPIO, input devices, personal
+cinema, spread spectrum, I2C devices and connector pointers, the flags byte at +0x24, and 32-bit HDTV, switched
+outputs and two patch pointers (names of the last two from `rom_nvswitch.h` `display_patch` / `connector_patch`).
+Versions 0x40..0x42 keep the 16-bit layout (`"4b1w1d6w1b"` plus `1w` / `2w` / `2w2d` by header size); the header
+fields are now reported under `display.header.fields`. Device entries, connector and CCB tables of a 4.3 DCB are
+read with the 4.x layouts: no image with DCB 4.3 is known, so this is not checked.
+
+`board_xref` lists, per DCB output: connector index and type, CCB index and its I2C / AUX port, the connector's
+hotplug lines (A..G from the connector entry) and the GPIO pin of each line (`gpio.hotplug_pins`).
+
+## 7. Initialization scripts (`init_scripts`, module `initscript.py`, command `initscripts`)
+
+BIT 'I' (16-bit pointers; names from the NVIDIA BIT document and `rom_nvswitch.h` `NVSWITCH_BIT_NVINIT_PTRS`).
+The script table is a list of 16-bit script pointers up to the first zero (nouveau `init_script`; stock
+`_nv000283rm` walks it the same way). Each main script, and every script reached by SUB_DIRECT (0x5b), SUB (0x6b),
+JUMP_DIRECT (0x5c) or JUMP (0x6a), is framed opcode by opcode.
+
+- **Never executed.** The walker reads an opcode byte and its count fields only; it never evaluates conditions,
+  never follows a condition and never reports register addresses or values. Output: script offsets, byte and
+  opcode counts, the end reason, a SHA-256 of the opcode sequence and the names of stop opcodes.
+- **Lengths** come from the stock decoder `_nv013017rm`: the per-opcode reader format table at 0x05d680c0 (opcodes
+  0x31..0xb5, default `"b"`), plus its variable part (for example 0x4c: 3 x byte 3; 0x8f: byte 6 x strap count x 4;
+  0xaf: (byte 1 + 1) x byte 2 x 4; 0xa0: 8 x byte 3). The interpreter `_nv013060rm` advances by the format size
+  plus that extra. Strap count = BIT 'M' memory strap data count (nouveau `nvbios_ramcfg_count`).
+- 0x3a GENERIC_CONDITION: 3 bytes for condition ids 0, 1, 2 and 7; otherwise the interpreter skips byte 2 more
+  bytes (as nouveau does for an unknown condition).
+- Opcodes in the decoder's default format are accepted as one byte only when NVIDIA `devinit.xml` gives them no
+  parameters (0x8b..0x8e, 0x9e, 0xab, 0xad, 0xae). 0xb3 ZM_ALTERNATING16_I2CREG is framed by the public layout
+  (`devinit.xml` and envytools agree: 4 + 3 x byte 3); stock does not frame it.
+- A script ends at INIT_DONE (0x71) or where the interpreter returns (0x6c, 0x66..0x68). Any other opcode
+  without an established length stops the walk; the script and the section are then `partial` and
+  `stop_opcodes` names the opcode. Jumps do not end the linear walk (envytools does the same).
+- `stock_interpreter_rejects` lists framed opcodes for which `_nv013060rm` returns an error (0xffff, or 0x56 for
+  0x34, 0x4a, 0x4b, 0x79). On Pascal and later the scripts run in the PMU devinit firmware, not in this
+  interpreter (inference from the opcodes the interpreter rejects, which Pascal and Volta scripts use).
+
+`python3 -m vbioslab initscripts A [B]` prints the framing of one image, or of two images and their comparison:
+main scripts by index, same sequence or not, difflib change counts, the first differing opcodes (names only) and
+the per-opcode count difference.
+
+Opcode-length disagreements with envytools and nouveau (stock followed):
+
+| Opcode | Stock | envytools / nouveau | devinit.xml |
+|---|---|---|---|
+| 0x59 | IO_RESTRICT_PROG_WM, 15 + 4 x byte 6 | 7 (PLL_INDIRECT) | as stock |
+| 0x34 | 12 + 2 x byte 7 | same (nouveau) | 10 + 2n |
+| 0x3a | 3, or 3 + byte 2 for an unknown condition | 3 + byte 2 always (nouveau) | 3 + block |
+| 0xa0 | 5 + 8 x byte 3 | not known | 5 + 4n |
+| 0xa3 | 8 + 2 x byte 3 | not known | 5 + 2n |
+| 0x66..0x68, 0x6c | end of script | 1 byte, continue | 0x6c ends |
+| 0xb2, 0xb6 | rejected (error) | 22 / 6 (envytools, "TO CONFIRM") | not listed |
+
+## Comparison with envytools nvbios
+
+Where envytools decodes the same structure (GPIO entries; Thermal Device entries; the init-script table and the
+opcode sequence of every script it prints) the fields agree except in these classes, all of which follow stock:
+
+- GPIO pin: stock gives no pin for a 4.1 entry with the I/O type bit set (lock pin) and for a 4.0 entry whose
+  bits 16..18 are 1; envytools prints the line number.
+- GENERIC_CONDITION with a condition id other than 0, 1, 2, 7 (Pascal images use ids 8..17): stock and nouveau skip
+  the condition block (3 + byte 2); envytools reads 3 bytes and walks into the block. `condition_blocks_skipped`
+  counts these per script.
+- 0xb2 (Volta) and 0xb6 (Turing): envytools frames them (22 and 6 bytes, marked "TO CONFIRM" / "related to"); the
+  stock interpreter rejects them and the walk here stops.
+- GPIO 3.0 behind a DCB 3.0 header is read by envytools; vbios-lab does not decode DCB 3.0 (no GPIO section).
+
+## Known limits
+
+- Thermal Device / Channel 0x2X are positional; Thermal Policy 0x20 / 0x30 are not decoded; no corpus image has
+  them.
+- No physical units or type names are derived for any thermal, voltage-policy, topology or leakage field.
+- DCB 4.3: header from stock; sub-tables behind its 32-bit pointers use the 4.x layouts unchecked.
+- Init scripts: framing only. The boot-script segment ('I' +0x18), macros, condition tables and the
+  performance settings script ('P'+0x1c) are not walked. 0xb2 (Volta) and 0xb6 (Turing) stop the walk.
+- Kepler: every rule above is R580's; each Kepler section carries `r470_note`. R580 rejects the Kepler leakage
+  type 4 entries (GK106 / GK107), so those tables are refused.
