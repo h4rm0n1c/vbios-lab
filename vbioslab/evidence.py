@@ -134,6 +134,62 @@ CITES = {
                   "version-family compares (0x10, 0x20, 0x30, 0x40)"),
     "r470-none": ("inference", "n/a", "no R470 reader found with the R580 reader's format strings (power sensors: R580 "
                   "_nv013039rm formats 22b1w2b, 1b3d1w are absent from R470); the R580 rule is applied unchecked"),
+    # 0.5.0 clocks stream: Clock Programming, Clocks table entries, VFE, vP-state selectors (R580 580.178.04 readers)
+    "clkprog10": ("stock-derived", "n/a", "R580 _nv000187rm reads 'C' v2 +0x0c version 0x10 with _nv013018rm or _nv013019rm "
+                  "(chosen by a runtime flag, not derived) and 0x35 with _nv013019rm: header 8b (10b when header >= 10): "
+                  "+1 header >= 8, +2 entry >= 5 (>= 13: format 1b1w2b2d), +3 count, +4 slave entry >= 3, +5 slave count, "
+                  "+6 V/F entry >= 1 (018: >= 2), +7 V/F count < 4, +8 / +9 secondary V/F size / count (019, size >= 2); "
+                  "entry stride entry + slaves x size + V/F count x (V/F size + secondary); +0 & 0xf type (0, 1 masters, "
+                  "2 slave, 0xf skipped by 019), (+0 >> 4) & 7 source 0 / 1 / 2 (others rejected), bit 7 kept for "
+                  "masters, u16 +1 kept, PLL source keeps +3 / +4, source 2 keeps the dwords +5 / +9 when entry >= 13; "
+                  "slave entry 1b1w: type 1 u16 & 0x3fff, type 0 low byte; V/F entry byte 0, byte 1 kept for source 2 (019)"),
+    "clkprog-530": ("stock-derived", "pending", "#530 / #332 gp107_clock_programs.rs: type names MASTER_RATIO / MASTER_TABLE "
+                    "/ SLAVE, source 0 PLL and 2 FLL, +4 V/F step MHz (PLL), V/F byte 0 = VFE equation index (0xff none); "
+                    "#1316 reads type 0 slave ratios as percent of the master (XBAR 95, NVD 90, SYS 93 on GV100)"),
+    "clkprog-1483": ("stock-derived", "pending", "#1483 gp107_clock_programs.rs (95be503e5, _nv013019rm, _nv020765rm): FLL "
+                     "masters carry two dwords at +5 / +9 that stock keeps; #530 requires zeros there"),
+    "clkdom-stock": ("stock-derived", "n/a", "R580 _nv000192rm: Clocks table 0x10 -> _nv013024rm (0x35 _nv013025rm, 0x40 / "
+                     "0x50 others); header 5b1w, entry >= 9 (1b1w1d1w), < 0x20 entries, clocksHAL < 10 indexes the HAL "
+                     "table _nv059905rm (0x184-byte rows: per slot internal id, +4 noise-aware); id -> API mask by "
+                     "_nv021164rm; FIXED keeps u16 +3; MASTER / SLAVE keep +7 & 0xf, and +7 >> 4 and +8 bit 0 on "
+                     "noise-aware slots only; SLAVE +3 & 0xf = 0xf rejected; another usage stops the read"),
+    "clkdom-names": ("observed", "merged", "names of the RM API clock masks as nvdriver master uses them (rmapi/gpu.rs, "
+                     "ctrl_ext2.rs: GPCCLK 0x1 ... PCIEGENCLK 0x200000); masks without a name there stay hex"),
+    "vfe3x": ("stock-derived", "n/a", "R580 _nv000273rm: 'P'+0x20 version & 0xf0 == 0x30 -> _nv013056rm; header 7b / 9b / "
+              "11b / 12b1w by size (+9 bit 0 wide indices, +10 equation count high byte, +11 value entry size, u16 +12 "
+              "value count); variables _nv013100rm (entry 0x11 1b4d, 0x19..0x1c 1b6d, >= 0x1d 1b7d; types 0..12); "
+              "equations 3b5d / 3b5d1b / 3b5d2b (types 0..7, 4 and 5 skipped; output type +0x17 & 0xf, 5 and 15 "
+              "rejected); value table 1b1d after the equations (type 1 u32, 2 u8, 3 u16)"),
+    "vfe-530": ("stock-derived", "pending", "#530 / #332 gp107_clock_vfe.rs: names of variable types 1..6 (frequency, "
+                "voltage, temperature, fuse, product, sum) and equation types 1..3 (quadratic, min/max, compare); "
+                "temperature +9 channel, +10 / +11 hysteresis; fuse +9 / +10 field ids, +12 flags, +13 default, "
+                "+17 / +21 scale and offset"),
+    "vfe-f32": ("inference", "n/a", "VFE output ranges, quadratic coefficients and compare criteria read as IEEE-754 "
+                "single: stock copies the dwords raw; corpus 2026-12-14: 113,330 of 113,330 range dwords are finite "
+                "singles, unbounded ranges are -/+FLT_MAX, temperature 0..105, voltage 450000..1175000; fuse scale is "
+                "not a single (0x1000 / 0x32000, the stock defaults)"),
+    "vpstate10-slots": ("stock-derived", "n/a", "R580 _nv000272rm (vP-state 1.0): header byte -> vP-state slot (6..14 -> "
+                        "0..8, 15 -> 0x11, 16 -> 0x12, 17 -> 0x10, 18..23 -> 9, 10, 0xb, 0xc, 0xd, 0x13; header < 0x12: "
+                        "slot 0x10 from byte 6, 0x12 from byte 15); slot -> API key by _nv058431rm (0x10 -> 0x800, "
+                        "0x12 -> 0x400, ...); entry 1b2w, domain values u16 MHz"),
+    "vpstate10-public": ("public layout", "n/a", "NVIDIA open-gpu-doc virtual-P-state-table (commit 9fdf5c4): header +17 "
+                         "'Index of Rated TDP vP-state (Base Clock)', entry +0 P-state (0xff skip), +1..+4 reserved, "
+                         "domain frequency u16 MHz, 0 = no limit; GF11X..GM20X"),
+    "vpstate20-slots": ("stock-derived", "n/a", "R580 _nv000271rm: vP-state 0x20 -> _nv013055rm (0x21 -> _nv013054rm, not "
+                        "read): header >= 11; bytes 6..10 -> slots 0x11, 0x12, 0x10, 0xe, 0xf; 11 -> 0x13 (header > 11); "
+                        "12..15 -> 5, 6, 0xc, 0xd (> 15); 16, 17 -> 0x14, 0x15 (> 17); 18 -> 0x16 (> 18); 19, 20 -> 0x17, "
+                        "0x18 (> 20); 21, 22 -> 0x19, 0x1a (> 22); value = row index; row valid at levels 1..15"),
+    "vpstate-ratedtdp": ("inference", "contested", "which 2.0 header byte is the rated TDP (base clock): stock puts byte 8 "
+                         "in slot 0x10 (API key 0x800), the slot 1.0 fills from byte 17, which the public document and "
+                         "envytools name Rated TDP; envytools names 2.0 +8 rated tdp and +6 boost; nvdriver master "
+                         "comments name +6 RATED_TDP and +8 BOOST; corpus: the two rows are equal in 354 of 356 2.0 "
+                         "tables, and in the other 2 (mobile GP104, GP107) the byte 6 row is the lower clock"),
+    "vpstate-slot-names": ("public layout", "n/a", "envytools nvbios/power.c (f102b82) lines 902-933 (1.0 +6 d2 .. +0x16 "
+                           "unk16) and 950-956 (2.0 +6 boost, +7 turbo boost, +8 rated tdp, +0xc vrhot, +0xd max batt, "
+                           "+0xe / +0xf unk); checked against the stock slots: each name falls on the same slot in "
+                           "both versions"),
+    "pstate50-pcie": ("stock-derived", "pending", "#530 gp107_clock_pstate.rs: the last GP107 clock entry (PCIEGENCLK slot "
+                      "of HAL 2) holds a PCIe rate code instead of MHz"),
     # display
     "dcb": ("stock-derived", "merged", "nvdriver master rom_dcb::parse_header and Dcb4xDeviceEntry, display_outputs::enumerate"),
     "dcb-wfd": ("stock-derived", "pending", "#1407: DCB device type 8 (WFD)"),
