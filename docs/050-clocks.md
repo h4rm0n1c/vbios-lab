@@ -1,0 +1,226 @@
+# vbios-lab 0.5.0: clock tables (clocks stream)
+
+Module `vbioslab/clocks.py` adds these decoders. It reads tables and nothing else. It does not evaluate a VFE
+equation, read a sensor or compute a clock or a voltage.
+
+| Structure | Where | Versions | Inventory key |
+|---|---|---|---|
+| Clock Programming table | BIT 'C' v2 dword 3 | 0x10, 0x35 | `clock_programming` |
+| Clocks table, stock entry rules and domain identities | BIT 'C' v2 dword 2 | 0x10 | `clock_domains.stock` |
+| Master / slave relationships | Clocks table and Clock Programming | 0x10 | `clock_programming.relationships` |
+| VFE table: header, variables, equations, value table | BIT 'P' v2 +0x20 | 0x30..0x3f | `voltage_map` (replaces `power.vfe30` in `decode.py`) |
+| vP-state header selectors | BIT 'P' v2 +0x38 | 0x10, 0x20 | `virtual_pstate.stock` |
+| P-state 5.0 clock identities | BIT 'P' v2 +0x00 | 0x50 | `pstate.stock` |
+
+The tables exist on Pascal and Volta only. Kepler and Maxwell have no BIT 'C' version 2 Clocks table and no
+Clock Programming table. Their 'P' +0x20 table is the voltage map 0x20, not a VFE table. The vP-state 1.0
+selectors apply to Kepler and Maxwell.
+
+## Evidence
+
+The keys are in `vbioslab/evidence.py`. Stock functions are in 580.178.04 (`nv-kernel.o`). They were read with
+the Ghidra MCP in read-only mode.
+
+| Key | Layer | Source |
+|---|---|---|
+| `clkprog10` | stock-derived | `_nv000187rm` dispatcher; `_nv013018rm` / `_nv013019rm` readers |
+| `clkprog-530`, `clkprog-1483` | stock-derived, pending | nvdriver #530 / #332 and #1483 `gp107_clock_programs.rs` |
+| `clkdom-stock` | stock-derived | `_nv000192rm`, `_nv013024rm`, HAL table `_nv059905rm`, id-to-mask map `_nv021164rm` |
+| `clkdom-names` | observed | names of the RM API clock masks in nvdriver master (`rmapi/gpu.rs`, `ctrl_ext2.rs`) |
+| `vfe3x` | stock-derived | `_nv000273rm`, `_nv013056rm` (header, equations, values), `_nv013100rm` (variables) |
+| `vfe-530` | stock-derived, pending | #530 / #332 `gp107_clock_vfe.rs`: type names and parameter positions |
+| `vfe-f32` | inference | the corpus check that ranges, coefficients and criteria are IEEE-754 singles |
+| `vpstate10-slots`, `vpstate20-slots` | stock-derived | `_nv000272rm` (1.0), `_nv000271rm` / `_nv013055rm` (2.0), key map `_nv058431rm` |
+| `vpstate10-public` | public layout | NVIDIA open-gpu-doc `virtual-P-state-table` (commit 9fdf5c4) |
+| `vpstate-slot-names` | public layout | envytools `nvbios/power.c` (f102b82) lines 902-933 and 950-956 |
+| `vpstate-ratedtdp` | inference, contested | which 2.0 byte is the rated TDP (see below) |
+| `pstate50-pcie` | stock-derived, pending | #530 `gp107_clock_pstate.rs` |
+
+NVIDIA's open-gpu-kernel-modules (621.73.04) has nothing usable here. The clk and vfe control headers are
+empty stubs, and VBIOS perf tables are parsed in firmware that is not in that tree.
+
+## Clock Programming (0x10, 0x35)
+
+The stock dispatcher sends version 0x10 to `_nv013018rm` or `_nv013019rm`, depending on a runtime flag that was
+not derived. It sends version 0x35 to `_nv013019rm`. Both readers use the same header and entry layout.
+
+**Header.**
+
+| Offset | Field | Stock rule |
+|---|---|---|
+| +1 | header size | >= 8 |
+| +2 | entry size | >= 5; at 13 or more the entry has two dwords at +5 and +9 |
+| +3 | entry count | |
+| +4 | slave entry size | >= 3 |
+| +5 | slave entry count | |
+| +6 | V/F entry size | >= 1; `_nv013018rm` needs >= 2 |
+| +7 | V/F entry count | < 4 |
+| +8, +9 | secondary V/F entry size and count | header >= 10, size >= 2; `_nv013019rm` only |
+
+The entry stride is entry + slaves x slave size + V/F count x (V/F size + secondary entries).
+
+**Entry.**
+
+- `+0 & 0xf` is the type. 0 is `MASTER_RATIO`, 1 `MASTER_TABLE` and 2 `SLAVE` (names from #530). 0xf is
+  `DISABLED`: `_nv013019rm` skips it and `_nv013018rm` rejects it. Any other value is rejected.
+- `(+0 >> 4) & 7` is the source. 0 is `PLL` and 2 `FLL` (names from #530); 1 is accepted and has no name.
+- Bit 7 is kept for master entries. Its meaning is not established, so it is `flag_bit7`.
+- u16 at +1 is `max_mhz`.
+- With a PLL source, stock keeps bytes +3 and +4. #530 uses +4 as the V/F step in MHz (`pll_step_mhz`); +3 stays
+  raw.
+- With the FLL source and an entry of 13 bytes or more, stock keeps the dwords at +5 and +9 (`fll_data`, #1483).
+  On other sources these bytes stay raw.
+
+**Sub-entries of master entries.**
+
+- Slave entries are format 1b1w. Byte 0 is the Clocks table index. In a `MASTER_TABLE` entry the rest is
+  `u16 & 0x3fff` MHz. In a `MASTER_RATIO` entry it is one byte, `ratio`. #1316 reads the ratio as a percent of
+  the master clock.
+- In a V/F entry, byte 0 is the VFE equation index (0xff is none, #530). Byte 1 stays raw: `_nv013019rm` keeps it
+  for FLL entries only.
+
+**`layout`.** This section answers the variant that #1483 reports. It lists the FLL entries that carry non-zero
+dwords, and the non-FLL entries with non-zero bytes 5..12. It also says whether #530's check (zeros at 5..13)
+would fail.
+
+**`stock_notes`.** These mark the cases where the two stock readers differ:
+
+- With a V/F count above 1, `_nv013019rm` returns at the first master entry.
+- With a V/F entry of one byte, `_nv013018rm` refuses the table.
+
+## Clocks table (0x10): `clock_domains.stock`
+
+`_nv013024rm` reads the header as 5b1w and each entry (>= 9 bytes) as 1b1w1d1w. A table has fewer than 0x20
+entries, and the clocksHAL is below 10. The clocksHAL selects a row of the stock HAL table, which gives each
+slot an internal domain id and a noise-aware byte. `_nv021164rm` turns the id into the RM API mask.
+
+**HAL rows.** The full table is `clocks.HAL_DOMAINS`. These are the rows that occur in the corpus:
+
+- **HAL 1 (GP100):** GPC2CLK, XBAR2CLK, 0x2000, MCLK, SYS2CLK, HUB2CLK, NVDCLK, PWRCLK, 0x40, PCIEGENCLK.
+- **HAL 2 (GP102..GP108):** GPC2CLK, XBAR2CLK, MCLK, SYS2CLK, HUB2CLK, NVDCLK, PWRCLK, 0x40, PCIEGENCLK.
+- **HAL 3 (GV100):** GPCCLK, XBARCLK, MCLK, SYSCLK, 0x8, NVDCLK, PWRCLK, 0x40, PCIEGENCLK, HOSTCLK.
+
+Masks without a name in nvdriver master stay hex.
+
+**Per-entry fields.**
+
+- A FIXED entry keeps the u16 at +3 (`fixed_u16`).
+- MASTER and SLAVE entries keep `+7 & 0xf` (`byte7_low`).
+- On noise-aware slots only, they also keep `+7 >> 4` (`byte7_high`) and `+8` bit 0 (`byte8_bit0`).
+- A SLAVE whose master index is 0xf is rejected.
+- Any other usage value stops the stock read (`stops_at`).
+
+`fixed_u16` is MHz, except on PCIEGENCLK, where it is a PCIe generation. This is inference from the corpus:
+
+- PWRCLK holds 540 in 356 images, the PWRCLK value nvdriver master records from stock.
+- NVDCLK holds 600, GP100 MCLK holds 715 and HOSTCLK holds 0.
+- PCIEGENCLK holds 3, the value nvdriver master records for "Gen3".
+
+`byte7_low` takes one distinct value per domain: 1 GPC, 2 XBAR, 3 MCLK, 4 SYS, 5 HUB, 6 0x40. On noise-aware
+slots `byte7_high` equals it. The meaning of these bytes is not established.
+
+**Relationships.** `clock_programming.relationships` lists, for each master, its slaves and the programs in its
+programming range, with each program's slave entries by domain name. It flags overlapping ranges and slave
+entries that name domains that are not slaves of that master. No image in the corpus has either flag.
+
+## VFE (0x3X)
+
+**Header.** Stock reads 7b, 9b, 11b or 12b1w, by header size:
+
+- Bit 0 of +9 selects 16-bit equation indices. +10 is then the high byte of the equation count.
+- +11 is the value entry size, and u16 +12 is the value count.
+- Variables follow the header, then equations, then the value table.
+
+**Variables** (`_nv013100rm`). The entry is 0x11, 0x19..0x1c or 0x1d+ bytes. Every variable has a raw out-range
+pair at +1 and +5. Types 0..12 are known; a higher type rejects the table.
+
+| Type | Name (#530) | Fields |
+|---|---|---|
+| 1 | frequency | +10 when bit 0 of +9 is set |
+| 2 | voltage | none |
+| 3 | temperature | +9 channel, +10 / +11 hysteresis (stock stores `<< 5`), +12 bit 0 |
+| 4 | fuse | +9 / +10 fuse ids, +11 expected version, +12 flags, +13 default, +17 / +21 scale and offset |
+| 5, 6 | product, sum | two variable indices at +9 / +10 |
+| 7..12 | not named | raw parameters |
+
+In the fuse flags, bit 2 means the expected version is stored inverted, and bit 1 means signed. With 17-byte
+entries, stock supplies the scale and offset itself: 0x1000, or 0x32000 for fuse ids 9 and 11.
+
+**Equations** (`_nv013056rm`). The entry is 0x17, 0x18 or 0x19+ bytes.
+
+- +0 is the type, +1 the variable, +2 the next equation, +3 / +7 the out range.
+- `+0x17 & 0xf` is the output type. 5 and 15 reject the table.
+
+| Type | Name | Fields |
+|---|---|---|
+| 1 | quadratic | 3 coefficients |
+| 2 | min/max | two equation indices; bit 16 is max |
+| 3 | compare | function `(d1 >> 16) & 0xf` (0..2), true and false indices, criteria at +0x0b (16-bit when `+0x17` bit 4 is set) |
+| 4, 5 | | skipped by stock |
+| 6 | | one equation index |
+| 7 | | a value-table index and a count of 1..3, which gives 3, 6 or 10 coefficients |
+
+A type above 7 rejects the table. With 16-bit indices, each index takes its high byte from the next dword, and
+`next` takes its high byte from +0x18.
+
+**Value table.** Entries are 1b1d. Type 1 is u32, 2 is u8, 3 is u16.
+
+**Number formats** (`vfe-f32`, inference). Stock copies all of these dwords raw, so the number formats are not
+established. The decoder therefore adds `*_f32` views of ranges, quadratic coefficients and criteria:
+
+- All 113,330 range dwords in the corpus are finite IEEE-754 singles. Unbounded ranges are -/+FLT_MAX.
+- Temperature variables have the range 0..105 and voltage variables 450000..1175000.
+- Fuse scales are not singles. They are 0x1000 and 0x32000, the same values stock supplies itself, and they look
+  like fixed point with 12 fraction bits.
+- By range, equation output type 1 looks like MHz and type 2 like uV. This is only an observation; the decoder
+  does not use it.
+
+`flag_332` marks tables that #332 refuses (variable type > 6, equation type > 5). None in the corpus do.
+
+## Virtual P-state selectors
+
+**Version 1.0** (`_nv000272rm`). Header bytes 6..23 fill vP-state slots: 6..14 go to 0..8, 15 to 0x11, 16 to
+0x12, 17 to 0x10, and 18..23 to 9, 10, 0xb, 0xc, 0xd, 0x13. With a header below 0x12, slot 0x10 comes from
+byte 6 and slot 0x12 from byte 15. The value goes through a key lookup, so it is not a row index.
+
+The public document names byte 17 "Rated TDP vP-state (Base Clock)". It calls entry bytes 1..4 reserved; stock
+reads them as two u16 (`words_raw`). The domain values are u16 MHz, all 16 bits (`domain_mhz`).
+
+**Version 2.0** (`_nv013055rm`). Header bytes 6, 7, 8, 9, 10 go to slots 0x11, 0x12, 0x10, 0xe and 0xf. Bytes
+11..22 go to further slots when the header is long enough. The value is the row index. A row is valid at levels
+1..15. Stock takes the clock entry size from +4 and the count from +5, and copies the clock dword's bits 0..13
+and 14..27.
+
+**Slot to API key** (`_nv058431rm`). Slot 0x10 is key 0x800, 0x11 is 0x200 and 0x12 is 0x400. The other keys are
+in `clocks.SLOT_KEY`.
+
+**envytools names.** Each selector gives its envytools name. Every envytools name falls on the same stock slot in
+1.0 and 2.0: vrhot 5, max_batt 6, boost 0x11, turbo_boost 0x12, rated_tdp 0x10, unk15 0xc and unk16 0xd.
+
+**Rated TDP is contested** (`vpstate-ratedtdp`). The sources disagree on which 2.0 byte is the rated TDP:
+
+- Stock, the public 1.0 document and envytools make 2.0 byte 8 the rated-TDP slot (0x10, key 0x800).
+- nvdriver master comments say byte 6 is `RATED_TDP` and byte 8 is `BOOST`.
+- In 354 of 356 tables the two rows hold the same clock. In the other two (GP104 mobile, GP107 mobile) the byte 6
+  row is the lower clock.
+
+`byte6_vs_byte8` reports both rows. vbios-lab does not choose.
+
+## P-state 5.0
+
+`pstate.stock.clock_domains` names each clock entry by the stock HAL identity of the same Clocks table slot. The
+PCIEGENCLK entry holds a PCIe rate code (#530).
+
+## Known limits
+
+- No stock P-state 5.0 reader was identified. Its header +6 / +8..9, base bytes and clock bits 14..15 / 28..31
+  stay raw.
+- vP-state 0x21 goes to `_nv013054rm`, which was not read. Only 0x20 gets selectors.
+- The vP-state 2.0 second clock field (bits 14..27) is a stock-copied position with no meaning.
+- The flag that chooses between the two Clock Programming 0x10 readers is not derived. The decoder reports both
+  readers' rules.
+- These meanings are not established: PLL byte +3, flag bit 7, V/F byte 1, the FLL dwords, `byte7_low` /
+  `byte7_high` / `byte8_bit0`, VFE output types, compare functions, and variable types 7..12.
+- Clocks table 0x35 (Turing, `_nv013025rm`) gets no stock detail.
+- vP-state 1.0 tables that `tables.vpstate10` refuses get no selectors: 25 GK107 and 27 Fermi images, which fail
+  its (5, 2, 1) layout rule. Stock accepts header sizes from 0x10.

@@ -1,5 +1,5 @@
 """All semantic decoders for one image: BIT tokens, tables behind BIT 'P', DCB/CCB, InfoROM location."""
-import bit, display, tables, perf, power, catalogue
+import bit, display, tables, perf, power, catalogue, clocks as clk
 from container import inforom, resolve
 from evidence import section
 
@@ -12,15 +12,17 @@ def _by_version(table):
     return dec
 
 TABLES = (  # name, 'P' field, decoder (b, a, ctx), evidence of the pointer
-    ("pstate", "perf_table_ptr", _by_version({0x50: lambda b, a, c: perf.pstate50(b, a, c["clock_domains"]),
+    ("pstate", "perf_table_ptr", _by_version({0x50: lambda b, a, c: clk.pstate50_detail(perf.pstate50(b, a, c["clock_domains"]),
+                                                                                        c["clock_domains"]),
                                               None: lambda b, a, c: tables.pstate40(b, a, c["family"])}), "bit-P"),
     ("thermal", "thermal_table_ptr", lambda b, a, c: tables.thermal(b, a), "bit-P"),
-    ("voltage_map", "voltage_map_table_ptr", _by_version({0x30: lambda b, a, c: power.vfe30(b, a),
+    ("voltage_map", "voltage_map_table_ptr", _by_version({**{v: lambda b, a, c: clk.vfe(b, a) for v in range(0x30, 0x40)},
                                                           0x10: lambda b, a, c: power.vmap10(b, a),
                                                           None: lambda b, a, c: tables.vmap20(b, a)}), "bit-P-vmap"),
     ("virtual_pstate", "virtual_pstate_table_ptr", _by_version({
-        0x20: lambda b, a, c: perf.vpstate2x(b, a, c["clock_domains"]), 0x21: lambda b, a, c: perf.vpstate2x(b, a, c["clock_domains"]),
-        None: lambda b, a, c: tables.vpstate10(b, a)}), "bit-P-vpstate"),
+        0x20: lambda b, a, c: clk.vpstate20_detail(b, a, perf.vpstate2x(b, a, c["clock_domains"])),
+        0x21: lambda b, a, c: perf.vpstate2x(b, a, c["clock_domains"]),
+        None: lambda b, a, c: clk.vpstate10_detail(b, a, tables.vpstate10(b, a))}), "bit-P-vpstate"),
     ("power_policy", "power_policy_table_ptr", lambda b, a, c: tables.power_policy(b, a), "bit-P-power"),
     ("perf_test_spec", "perf_test_spec_table_ptr", lambda b, a, c: tables.perf_test_spec(b, a), "bit-P-pts"),
     ("factory_oc", "factory_oc_table_ptr", lambda b, a, c: perf.factory_oc_semantics(tables.factory_oc(b, a), c["clock_domains"]), "foc"),
@@ -37,10 +39,12 @@ NOT_DECODED = {
     "Voltage Device 5.0 entries and non-PWM modes": "no layout established (#1416 reads the header only)",
     "P+0x70 voltage policy, P+0x3c power topology, P+0x40 power leakage, P+0x48 thermal channel": "established only "
         "on GV100 from one board's capture (master gv100_pmu_tables) or in #1313; not decoded",
-    "VFE (P+0x20 0x30) variable and equation parameters": "positional in #332; names and units not established",
-    "Clock Programming table ('C' v2 dword 3)": "only the GP107 shape in #530, whose zero check fails on a P40",
-    "P-state 5.0 base bytes, header +6 and +8; vP-state 2.x bytes 9, 10, 12 and on; the second clock field":
-        "not established",
+    "VFE (P+0x20 0x3X) units: output-range, coefficient, criteria and fuse scale encodings": "stock copies the dwords "
+        "raw; no source establishes the number format (clocks.vfe keeps them raw)",
+    "Clock Programming: the meaning of PLL byte +3, flag bit 7, V/F byte 1, the FLL dwords; which of the two stock "
+        "0x10 readers runs": "positions only (clocks.clock_programming)",
+    "P-state 5.0 base bytes, header +6 and +8; vP-state 2.x clock bits 14..27 (copied by stock) and 28..31; vP-state "
+        "0x21": "not established (no stock P-state 5.0 reader read; 0x21 reader _nv013054rm not read)",
     "Boost / CSTEP on Pascal and later, other versions than 0x11 / 0x10": "not established",
     "Power Policy 0x4X": "stock has a separate parser (_nv013041rm), not derived",
     "Power Sensors version 0x10, sensor bytes 13 and on, header bytes 4 and on": "not established",
@@ -58,8 +62,22 @@ def clocks(b, base, exp, toks):
     if not ptr:
         return section("absent", ["bit-C"], reason="no BIT 'C' version 2 clocks table pointer")
     a = base + resolve(ptr, exp)
-    out = perf.clock_domains(b, a)
+    out = clk.clock_domain_detail(b, a, perf.clock_domains(b, a))
     out["rel"], out["evidence"] = a - base, ["bit-C"] + out["evidence"]
+    return out
+
+def clock_programming(b, base, exp, toks, cd):
+    """The Clock Programming table behind BIT 'C' version 2 dword 3, with the master / slave relationships."""
+    C = toks.get("C")
+    ptr = (C or {}).get("fields", {}).get("clock_programming_ptr") if (C or {}).get("version") == 2 else None
+    if not ptr:
+        return section("absent", ["bit-C"], reason="no BIT 'C' version 2 clock programming pointer")
+    a = base + resolve(ptr, exp)
+    out = clk.clock_programming(b, a)
+    out["rel"], out["evidence"] = a - base, ["bit-C"] + out["evidence"]
+    rel = clk.relationships(cd, out)
+    if rel:
+        out["relationships"] = rel
     return out
 
 # Kepler: sections whose R470 reader matches the R580 reader the decoder follows (evidence.py r470-*), by section
@@ -84,6 +102,7 @@ def decode(b, base, exp, bitdir, family):
     toks = bit.decode_tokens(b, base, bitdir) if bitdir else {}
     out["bit"] = toks
     out["clock_domains"] = clocks(b, base, exp, toks)
+    out["clock_programming"] = clock_programming(b, base, exp, toks, out["clock_domains"])
     ctx = {"family": family, "base": base, "clock_domains": out["clock_domains"]}
     P = toks.get("P")
     pf = P["fields"] if P and P["status"] == "decoded" else {}
