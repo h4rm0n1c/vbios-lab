@@ -4,7 +4,7 @@
     vbios-lab coverage INVENTORY.json [--manifest TSV ...] [--out DIR]
 
 Counts are of distinct files (full SHA-256) and of distinct legacy images (SHA-256 of the first image of the
-chain). A board is (PCI device, subsystem); the subsystem is the record's version-aware `subsystem` value.
+chain when its code type is 0; a file that starts with an EFI or continuation image has none). A board is (PCI device, subsystem); the subsystem is the record's version-aware `subsystem` value.
 Sources come from acquisition manifests (TSV with path and sha256 columns, see corpuslib.load_manifests): a
 file's source is the source of the manifest rows that name its path or its SHA-256 ("none" without one).
 With --out, the tables are also written as TSV (coverage.tsv, duplicates.tsv). Output is sorted.
@@ -21,7 +21,10 @@ STRUCTS = ("clock_domains", "pstate", "virtual_pstate", "voltage_map", "thermal"
            "factory_oc", "voltage", "voltage_device", "voltage_rail", "power_sensors", "boost", "cstep", "display")
 
 def first_image(r):
-    return r["images"][0]["sha256"] if r.get("images") else None
+    """SHA-256 of the legacy image (the first image of the chain when its code type is 0), else None: a file whose
+    chain starts with another code type (an EFI or continuation image carved alone) has no legacy image."""
+    im = r["images"][0] if r.get("images") else None
+    return im["sha256"] if im and im.get("code_type") == 0 else None
 
 def sources_of(R, manifests):
     rows, refused = load_manifests(manifests)
@@ -40,7 +43,8 @@ def duplicates(R):
     paths, fam = collections.defaultdict(set), collections.defaultdict(set)
     for r in R:
         if r.get("nvidia"):
-            paths[r["sha256"]].add(r["path"]); fam[first_image(r)].add(r["sha256"])
+            paths[r["sha256"]].add(r["path"])
+            if first_image(r): fam[first_image(r)].add(r["sha256"])
     return ({k: sorted(v) for k, v in paths.items() if len(v) > 1}, {k: sorted(v) for k, v in fam.items() if len(v) > 1})
 
 def tables(R, src):
@@ -50,7 +54,8 @@ def tables(R, src):
         if r.get("nvidia"): nv.setdefault(r["sha256"], r)
     rows = collections.defaultdict(lambda: [set(), set()])
     def add(dim, key, r):
-        rows[(dim, key)][0].add(r["sha256"]); rows[(dim, key)][1].add(first_image(r))
+        rows[(dim, key)][0].add(r["sha256"])
+        if first_image(r): rows[(dim, key)][1].add(first_image(r))
     for r in nv.values():
         inf = r.get("inferred", {})
         gen, chip = inf.get("generation") or "unknown", inf.get("family") or "unknown"

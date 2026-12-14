@@ -516,6 +516,20 @@ class KeplerTables(unittest.TestCase):
         self.assertEqual((v["vid_levels"][0], v["vid_levels"][-1], len(v["vid_levels"])), ([0, 1150000], [12, 850000], 13))
         self.assertIn("vdt50-gpio", v["evidence"])
 
+    def test_vid_gpio_entries_mode_0(self):
+        t = bytearray([0x50, 27, 4, 3, 0x00, 0x03, 0x07]) + bytes(20)
+        for uv, vid in ((900000, 0), (950000, 1), (1000000, 2)):
+            t += struct.pack("<I", uv | (vid << 7) << 16 | 1 << 21)
+        v = power.vdt50(bytes(t), 0)
+        self.assertEqual((v["status"], v["fields"]["gpio_vid_mask"]), ("decoded", 7))
+        self.assertEqual([(e["uv"], e["vid"], e["unknown"][0][2]) for e in v["entries"]], [(900000, 0, 1), (950000, 1, 1), (1000000, 2, 1)])
+        self.assertEqual(power.vdt50(bytes(t[:35]), 0)["status"], "truncated")
+        b = bytearray(self.b); a = self.r["observed"]["P"]["tables"]["0x0c"]["rel"]; b[a:a + len(t)] = t
+        r = inventory.describe_bytes(bytes(b))                                             # summary of a mode-0 table
+        self.assertEqual((r["decoded"]["voltage"]["fields"]["mode"], views.summary(r)["vdt50_min_max_uv"]), (0, None))
+        t[4] = 0x01                                                                        # mode 1: not decoded
+        self.assertEqual(power.vdt50(bytes(t), 0)["status"], "refused")
+
     def test_r470_evidence_and_notes(self):
         ev = {k: s["evidence"] for k, s in self.d.items() if k != "bit" and s.get("status") != "absent"}
         for name, key in (("voltage_map", "r470-vmap20"), ("thermal", "r470-thermal"), ("perf_test_spec", "r470-pts"),

@@ -71,7 +71,8 @@ def summary(r):
     vt = d.get("voltage", {})
     s["vdt50_mode"] = _get(vt, "fields", "mode")
     s["vdt50_pwm_hz"] = _get(vt, "fields", "pwm_frequency_hz")
-    s["vdt50_min_max_uv"] = "%d-%d" % (vt["fields"]["min_uv"], vt["fields"]["max_uv"]) if vt.get("fields") else None
+    vf = vt.get("fields") or {}
+    s["vdt50_min_max_uv"] = "%d-%d" % (vf["min_uv"], vf["max_uv"]) if "min_uv" in vf and "max_uv" in vf else None
     vd = d.get("voltage_device", {}).get("entries") or []
     pwm = [e for e in vd if e["pwm"]]
     s["voltage_devices"] = "+".join("%s:%s" % (e["operation"], e["rail_index"]) for e in pwm) or None

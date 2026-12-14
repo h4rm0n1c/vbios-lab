@@ -10,7 +10,7 @@ def _end(b, a, n):
 
 # ---------------------------------------------------------------- P-state Table 4.0 (P+0x00)
 
-KEPLER_CHIPS = ("GK104", "GK106", "GK107", "GK110", "GK208", "GK210")   # envytools chipsets 0xe4..0x108
+KEPLER_CHIPS = ("GK104", "GK106", "GK107", "GK110", "GK180", "GK208")   # envytools chipsets 0xe4..0x108 (GK210: none)
 
 def pstate40(b, a, family=None):
     v = u8(b, a)

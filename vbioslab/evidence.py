@@ -113,7 +113,8 @@ CITES = {
                 "envytools 0x4c INA219, 0x4d INA209), +1 8-bit address, +2 bit 4 secondary port; DCB+0x04 port table "
                 "header +4 / +5 & 0xf primary / secondary logical port, entry decoded as a CCB entry"),
     "vdt50-gpio": ("public layout", "n/a", "envytools nvbios.c Voltage table 0x50: byte 4 bit 0 PWM, bit 1 GPIO levels from the "
-                   "header; byte 6 VID GPIO mask, +10 / +14 min / max uV, +18 & 0xffffff base uV, s16 +22 step uV"),
+                   "header; byte 6 VID GPIO mask, +10 / +14 min / max uV, +18 & 0xffffff base uV, s16 +22 step uV; mode 0: one "
+                   "entry per VID, uV = entry & 0x1fffff, VID = (u16 at +2 >> 7) & 0xff"),
     # Kepler: R470 (470.256.02 nv-kernel.o_binary) readers compared statically with the R580 readers cited above
     "r470-vmap20": ("stock-derived (R470)", "comparison", "R470 _nv000229rm = R580 _nv000274rm: the same 11 reader format "
                     "strings and the same compare constants (0x9, 0xb, 0xc, 0xe, 0x20, 0x21, 0x25, 0x80, ...)"),
