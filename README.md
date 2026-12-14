@@ -29,6 +29,10 @@ The first study with it (64, later 82, Maxwell images) is nvdriver issue
   base clock within 1 MHz (GPC2; the other four differ by 26 to 76 MHz), which supports the pending #1451
   reading. Pascal and Volta images keep the board subsystem in a 0x14-byte NPDE (307 of 307 agree with the IFR
   header). Seven files with Pascal device ids carry Fermi-era tables.
+- Version 0.4.0 on 1,212 distinct files (1,051 legacy images; Kepler 253, Tesla-era 29) adds Kepler. Each Kepler
+  decode says whether R470's reader of that table matches R580's (evidence `r470-*`) or was not checked
+  (`r470_note`). 44 of the new images are
+  copies that Apple system firmware carries for the GPUs of its Macs.
 - An early version of the tool itself miscounted variants by hashing a fixed 32-byte window; the extent rule
   and a regression test come from that mistake.
 
@@ -279,6 +283,7 @@ sections; only file offsets and the container fields differ.
 
 0.4.0 keeps schema 2 and adds `r470_note`, the `vdt50-gpio` fields of Voltage Device Table modes 2 and 0 and the
 Kepler memory clock of P-state 4.0. `coverage` counts a legacy image only when the chain starts with code type 0.
+The catalogue adds the older devices found in Apple system firmware (G84, G96, GT216, GF108M, C79, MCP7A, MCP89).
 
 0.3.0 keeps schema 2: no field changes its meaning, so there is no migration. It adds fields: `subsystem`
 (version-aware; `subsystem_at_0x54` stays the raw dword), `mtime_ns`, `inferred.generation`, `pci_ids_label`,

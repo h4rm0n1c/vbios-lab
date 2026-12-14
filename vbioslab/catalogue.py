@@ -2,9 +2,11 @@
 
 Source of the device rows: the public PCI ID list (https://pci-ids.ucw.cz), file pci.ids version 2025.06.09,
 vendor 10de: every device whose name starts with a Kepler, Maxwell, Pascal, Volta or Turing chip label
-(GK*, GM*, GP*, GV*, TU*), plus the older devices present in our corpus; audio, USB and UCSI functions are left out. Row format: "device label name", the
-label and name as pci.ids writes them ("GM108GLM", "Quadro K620M / Quadro M500M"). `chip` is the label without
-its variant suffix (M, GL, GLM, BM, B: GK110B -> GK110, GP104BM -> GP104).
+(GK*, GM*, GP*, GV*, TU*), plus the older devices present in our corpus (including the C79/MCP7A and MCP89
+integrated GPUs of Apple system firmware: Tesla family, envytools NVAC and NVAF); audio, USB and UCSI functions
+are left out. Row format: "device label name", the label and name as pci.ids writes them ("GM108GLM",
+"Quadro K620M / Quadro M500M"). `chip` is the label without its variant suffix (M, GL, GLM, BM, B, CM: GK110B ->
+GK110, GP104BM -> GP104, G96CM -> G96).
 
 Generation names and the PMC_BOOT_42 architecture / implementation of each Maxwell..Volta chip are those of
 nvdriver's chip profiles (master src/nvidia/src/gpu/legacy_hal_data.rs, chip_arch.rs). A file has no chip
@@ -16,7 +18,7 @@ import re
 PCI_IDS_VERSION = "2025.06.09"
 GENERATIONS = (("GM107", "Maxwell1"), ("GM108", "Maxwell1"), ("GM2", "Maxwell2"), ("GP", "Pascal"), ("GV", "Volta"),
                ("TU", "Turing"), ("GK", "Kepler"), ("GF", "Fermi"), ("G9", "Tesla"), ("G8", "Tesla"), ("GT2", "Tesla"),
-               ("G7", "Curie"))
+               ("C7", "Tesla"), ("MCP7", "Tesla"), ("MCP8", "Tesla"), ("G7", "Curie"))
 # chip: (PMC_BOOT_42 architecture, implementation) in nvdriver master legacy_hal_data.rs (GV100: chip_arch.rs test)
 BOOT42 = {"GM107": (0x11, 0x7), "GM108": (0x11, 0x8), "GM200": (0x12, 0x0), "GM204": (0x12, 0x4), "GM206": (0x12, 0x6),
           "GP100": (0x13, 0x0), "GP102": (0x13, 0x2), "GP104": (0x13, 0x4), "GP106": (0x13, 0x6), "GP107": (0x13, 0x7),
@@ -30,11 +32,25 @@ BOOT42_KEPLER = {"GK104": "arch 0x0e impl 0x4", "GK106": "arch 0x0e impl 0x6", "
 
 ROWS = """\
 0091 G70 GeForce 7800 GTX
+0407 G84M GeForce 8600M GT
 0604 G92 GeForce 9800 GX2
 0612 G92 GeForce 9800 GTX / 9800 GTX+
+0647 G96CM GeForce 9600M GT
 06c0 GF100 GeForce GTX 480
 06c4 GF100 GeForce GTX 465
 06cd GF100 GeForce GTX 470
+0861 C79 GeForce 9400
+0863 C79 GeForce 9400M
+0866 C79 GeForce 9400M G
+0867 C79 GeForce 9400
+0869 MCP7A GeForce 9400
+0870 C79 GeForce 9400M
+08a0 MCP89 GeForce 320M
+08a2 MCP89 GeForce 320M
+08a3 MCP89 GeForce 320M
+08a4 MCP89 GeForce 320M
+0a29 GT216M GeForce GT 330M
+0df2 GF108M GeForce GT 435M
 0e22 GF104 GeForce GTX 460
 0f00 GF108 GeForce GT 630
 0f01 GF108 GeForce GT 620
@@ -563,7 +579,7 @@ ROWS = """\
 """
 
 def chip_of(label):
-    m = re.match(r"(TU\d{3}|G[A-Z]?\d{2,3})", label)
+    m = re.match(r"(TU\d{3}|G[A-Z]?\d{2,3}|C\d{2}|MCP\d[0-9A-F])", label)
     return m.group(1) if m else None
 
 def generation_of(chip):

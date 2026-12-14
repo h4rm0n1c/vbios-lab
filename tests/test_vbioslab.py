@@ -814,6 +814,14 @@ class Identity(unittest.TestCase):
         self.assertEqual(catalogue.lookup(0x1dba)["label"], "GV100GL")
         self.assertEqual(catalogue.lookup(0x1380)["boot42"], "arch 0x11 impl 0x7")
 
+    def test_catalogue_apple_firmware_ids(self):
+        for dev, chip, gen in ((0x0407, "G84", "Tesla"), (0x0647, "G96", "Tesla"), (0x0863, "C79", "Tesla"),
+                               (0x0869, "MCP7A", "Tesla"), (0x08a0, "MCP89", "Tesla"), (0x0a29, "GT216", "Tesla"),
+                               (0x0df2, "GF108", "Fermi")):
+            e = catalogue.lookup(dev)
+            self.assertEqual((e["chip"], e["generation"]), (chip, gen), hex(dev))
+        self.assertFalse(0x08b1 in catalogue.CATALOGUE)                  # not in pci.ids 2025.06.09: stays unknown
+
     def test_unlisted_ids_are_unknown_not_guessed(self):
         for dev in (0x1383, 0x13b5, 0x1d7f, 0x1db9, 0xffff):         # inside the old numeric ranges, not in pci.ids
             self.assertFalse(dev in catalogue.CATALOGUE, hex(dev))
@@ -822,8 +830,9 @@ class Identity(unittest.TestCase):
 
     def test_catalogue_rows_parse(self):
         self.assertEqual(catalogue.parse("1234 GM999GLM Invented Board / Other\n\n"), {0x1234: ("GM999GLM", "Invented Board / Other")})
-        self.assertEqual([catalogue.chip_of(x) for x in ("GK110B", "GP104BM", "TU117GLM", "G92", "nForce")],
-                         ["GK110", "GP104", "TU117", "G92", None])
+        self.assertEqual([catalogue.chip_of(x) for x in ("GK110B", "GP104BM", "TU117GLM", "G92", "C79", "MCP7A",
+                                                                  "MCP89", "nForce")],
+                         ["GK110", "GP104", "TU117", "G92", "C79", "MCP7A", "MCP89", None])
 
     def test_record_identity(self):
         r = inventory.describe_bytes(synth.build())
