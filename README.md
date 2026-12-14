@@ -52,12 +52,15 @@ There is nothing to install: run it from a checkout.
 ## What it does
 
 ```
-python3 -m vbioslab inventory OUT.json FILE_OR_DIR [...]       one record per file
+python3 -m vbioslab inventory OUT.json FILE_OR_DIR [...] [--files-from LIST] [--update]   one record per file
 python3 -m vbioslab profile FILE [--json OUT] [--voltage-eval SPEEDO:FUSE_VERSION:TEMPERATURE]
 python3 -m vbioslab population INVENTORY.json OUTDIR [--no-figure]
 python3 -m vbioslab pairwise INVENTORY.json SHA_A SHA_B        two images: raw tables and decoded fields
 python3 -m vbioslab envytools INVENTORY.json ENVY_DIR OUT.tsv  board structure from nvbios text output
-python3 -m vbioslab synth OUT.rom [--full] [--nvgi] [--ccb41] [--pp30]
+python3 -m vbioslab synth OUT.rom [--full] [--nvgi] [--ccb41] [--pp30] [--pascal]
+python3 -m vbioslab coverage INVENTORY.json [--manifest TSV ...] [--out DIR]   counts, duplicates, wrapper variants
+python3 -m vbioslab provenance INVENTORY.json --manifest TSV [...] [--all]    manifest consistency
+python3 -m vbioslab select INVENTORY.json CONDITION [...]                      images by decoded fields
 ```
 
 - **inventory** reads each file by content, not by name. It finds the image (at offset 0, behind an IFR
@@ -79,6 +82,24 @@ python3 -m vbioslab synth OUT.rom [--full] [--nvgi] [--ccb41] [--pp30]
   extent. Decoded: for every decoded section, the fields whose values differ. Pointers and offsets are counted
   apart, so a table that only moved is not reported as a different value. Images are selected by full SHA-256
   or by a prefix that matches exactly one image; an ambiguous prefix is an error.
+- **inventory --update** (or `--cache`) reuses the records of an existing OUT.json made by the same tool
+  version: a file whose path, size and mtime are unchanged keeps its record; a file with the full SHA-256 of a
+  cached record gets a copy of it. The output equals a fresh run. `--files-from LIST` reads paths from a file.
+- **coverage** counts distinct files and distinct legacy images (first image of the chain) by generation, chip,
+  board (device and version-aware subsystem), decoded table version and status, and source. The source of a
+  file comes from acquisition manifests (TSV with `path` and `sha256` columns; `source_url`/`url` host, else
+  `source`); a manifest without those columns is refused with the reason. It also counts file duplicates (one
+  SHA-256, several paths) and wrapper variants (one first-image SHA-256, several files); `--out` writes
+  `coverage.tsv` and `duplicates.tsv`.
+- **provenance** checks an inventory against its manifests: NVIDIA files no manifest names (by path or
+  SHA-256), rows whose file is missing or has another SHA-256, rows marked failed, a listed BIOS version that
+  differs from BIT 'B' (OEM system BIOS versions are counted apart as not comparable), and a listed chip (the
+  `chip` column, or a chip named in `listed_model`) that differs from the catalogue chip of the device id.
+- **select** prints the full SHA-256 and path of every image for which all conditions hold, for use with
+  `profile` and `pairwise`. Conditions: `KEY=VALUE`, `!=`, `>`, `>=`, `<`, `<=`, `~` (contains),
+  `KEY in A,B,C`, `has:SECTION`, `version:SECTION=0x10`, and `!` in front of any of them. KEY is a summary
+  field (`chip`, `generation`, `device`, `subsystem`, `bios_version`, `tgp_rated_mw`, ...) or a dotted path
+  into the record (`decoded.pstate.header.entry_count`). Nothing is evaluated as code.
 - **envytools** takes the text output of `nvbios` and extracts DCB outputs, connectors, I2C ports, GPIO tags and
   init-script register targets. The text of an image must be named by the full SHA-256 of the file.
 
@@ -231,6 +252,31 @@ thermal (decoded): identical (11 fields)
 $ python3 -m vbioslab population /tmp/inv.json /tmp/pop --no-figure
 $ grep tgp_rated /tmp/pop/distributions.tsv
 GM107	2	tgp_rated_mw	41000	2
+```
+
+```
+$ python3 -m vbioslab synth /tmp/x/a.rom; cp /tmp/x/a.rom /tmp/x/a-copy.rom
+$ python3 -m vbioslab synth /tmp/x/b.rom --pascal --nvgi; python3 -m vbioslab synth /tmp/x/c.rom --pp30
+$ python3 -m vbioslab inventory /tmp/inv.json /tmp/x
+4 files; 4 with an NVIDIA PCI ROM image; 3 distinct; 0 unreadable
+$ python3 -m vbioslab inventory /tmp/inv.json /tmp/x --update
+4 files; 4 with an NVIDIA PCI ROM image; 3 distinct; 0 unreadable; reused 4 by path/size/mtime, 0 by SHA-256, read 0
+$ python3 -m vbioslab coverage /tmp/inv.json
+total                                 files  legacy images
+  all                                      3      3
+
+board: 2 (device, subsystem) pairs; the 2 with most files (all with --out)
+  10de:1380 1234:5678                      2      2
+  10de:1c82 4321:abcd                      1      1
+
+chip                                  files  legacy images
+  Maxwell1/GM107                           2      2
+  Pascal/GP107                             1      1
+...
+$ python3 -m vbioslab select /tmp/inv.json chip in GM107,GP107 has:voltage_map '!version:power_policy=0x30'
+1cfa4dea7365fb3538f941008ae99bc6208ef462baf73b946a052e58952a792f	/tmp/x/a-copy.rom
+1fc045f2ae148a018ef49c1222a7326e8964bd93c17ef812f22845cdd1929794	/tmp/x/b.rom
+2 images
 ```
 
 ## What is not here

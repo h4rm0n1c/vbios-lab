@@ -447,6 +447,110 @@ class Commands(Tmp):
         noise = put(self.path("noise.bin"), bytes(range(256)))
         self.assertIn("no NVIDIA PCI ROM image", run("profile", noise).stdout)
 
+class CorpusTooling(Tmp):
+    """Incremental inventory, coverage, duplicates, provenance and select (synthetic files and manifests)."""
+    def corpus(self):
+        a = self.rom
+        b = put(self.path("pascal.rom"), synth.build(pascal=True, nvgi=True))
+        c = put(self.path("copy.rom"), synth.build())                       # duplicate of a
+        d = put(self.path("wrapped.rom"), b"\0" * 0x200 + synth.build())    # wrapper variant of a
+        e = put(self.path("pp30.rom"), synth.build(pp30=True))
+        return [a, b, c, d, e]
+
+    def inv(self, out, *args):
+        done = run("inventory", out, *args); self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout
+
+    def test_update_reuses_records_and_matches_a_fresh_run(self):
+        files = self.corpus()
+        lst = self.path("list.txt")
+        with open(lst, "w") as stream:
+            stream.write("\n".join(files[:3]) + "\n" + self.path("gone.rom") + "\n")
+        inc = self.path("inc.json")
+        self.inv(inc, "--files-from", lst)
+        with open(inc) as stream:
+            self.assertEqual(len(json.load(stream)["records"]), 3)            # the missing path is skipped
+        out = self.inv(inc, *files, "--update")
+        self.assertIn("reused 3 by path/size/mtime, 0 by SHA-256, read 2", out)
+        os.utime(files[2], ns=(1, 1))                                        # copy.rom: new mtime, same content
+        out = self.inv(inc, *files, "--update")
+        self.assertIn("reused 4 by path/size/mtime, 1 by SHA-256, read 0", out)
+        fresh = self.path("fresh.json"); self.inv(fresh, *files)
+        with open(inc, "rb") as x, open(fresh, "rb") as y:
+            self.assertEqual(x.read(), y.read())                             # same output as a fresh run
+        body = bytearray(synth.build()); body[0x700] ^= 1                    # a changed file is read again
+        put(files[0], bytes(body)); os.utime(files[0], ns=(2, 2))
+        self.assertIn("read 1", self.inv(inc, *files, "--update"))
+        with open(inc) as stream:
+            data = json.load(stream)
+        data["tool"] = "vbios-lab 0.0.0"
+        with open(inc, "w") as stream:
+            json.dump(data, stream)
+        self.assertIn("read 5", self.inv(inc, *files, "--update"))          # another tool version: no reuse
+
+    def manifest(self, files):
+        m = self.path("collection.tsv")
+        h = [inventory.describe(p)["sha256"] for p in files]
+        rows = ["path\tsha256\tsource_url\tlisted_model\tlisted_bios_version\tchip\tstatus",
+                f"{os.path.basename(files[0])}\t{h[0]}\thttps://example.invalid/a\tGTX 750 Ti\t12.34.56.78.9A\tGM107",
+                f"{files[1]}\t{h[1]}\thttps://example.invalid/b\tGTX 1050 Ti\t12.34.56.78.9B\tGP104",
+                f"{self.path('gone.rom')}\t{'0' * 64}\thttps://other.invalid/c\tx\t-\t",
+                f"{files[4]}\t{'1' * 64}\t-\tGP102 board\t\t",
+                f"{files[1]}\t{h[1]}\t-\tlaptop\t1.23\t",
+                f"never.rom\t-\thttps://example.invalid/d\tx\t\t\tfailed"]
+        with open(m, "w") as stream:
+            stream.write("\n".join(rows) + "\n")
+        bad = put(self.path("noheader.tsv"), b"N551JK\tok\thttps://example.invalid\n")
+        return m, bad
+
+    def test_coverage_duplicates_and_sources(self):
+        files = self.corpus(); inv = self.path("inv.json"); self.inv(inv, *files)
+        m, bad = self.manifest(files)
+        out = self.path("cov")
+        done = run("coverage", inv, "--manifest", m, "--manifest", bad, "--out", out)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("manifest refused", done.stdout)
+        with open(os.path.join(out, "coverage.tsv")) as stream:
+            rows = {(r[0], r[1]): (int(r[2]), int(r[3])) for r in (l.split("\t") for l in stream.read().splitlines()[1:])}
+        self.assertEqual(rows[("total", "all")], (4, 3))                     # 4 distinct files, 3 first images
+        self.assertEqual(rows[("generation", "Pascal")], (1, 1))
+        self.assertEqual(rows[("board", "10de:1c82 4321:abcd")], (1, 1))
+        self.assertEqual(rows[("source", "example.invalid")], (2, 2))       # a (and its copy, by SHA-256) and b
+        self.assertEqual(rows[("table", "Maxwell1/power_policy 0x30 decoded")], (1, 1))
+        with open(os.path.join(out, "duplicates.tsv")) as stream:
+            kinds = [l.split("\t")[0] for l in stream.read().splitlines()[1:]]
+        self.assertEqual((kinds.count("duplicate"), kinds.count("wrapper-variant")), (2, 2))
+
+    def test_provenance(self):
+        files = self.corpus(); inv = self.path("inv.json"); self.inv(inv, *files)
+        m, _ = self.manifest(files)
+        done = run("provenance", inv, "--manifest", m); self.assertEqual(done.returncode, 0, done.stderr)
+        got = {l.split(":")[0]: int(l.split(":")[1]) for l in done.stdout.splitlines() if not l.startswith(" ") and ":" in l
+               and l.split(":")[1].strip().isdigit()}
+        self.assertEqual(got, {"no-provenance": 1, "missing": 1, "failed-rows": 1, "sha256-mismatch": 1, "bios-version": 1,
+                               "bios-version-not-comparable": 1, "chip": 2})
+        self.assertIn("listed GP104, catalogue GP107", done.stdout)
+        self.assertIn("listed GP102, catalogue GM107", done.stdout)          # the model names a chip
+
+    def test_select(self):
+        files = self.corpus(); inv = self.path("inv.json"); self.inv(inv, *files)
+        def sel(*conds):
+            done = run("select", inv, *conds); self.assertEqual(done.returncode, 0, done.stderr)
+            return [l.split("\t")[1] for l in done.stdout.splitlines()]
+        self.assertEqual([os.path.basename(p) for p in sel("chip=GP107")], ["pascal.rom"])
+        self.assertEqual(len(sel("chip", "in", "GM107,GP107")), 4)
+        self.assertEqual(len(sel("generation=Maxwell1", "power_policy_version>=0x30")), 1)
+        self.assertEqual(len(sel("version:power_policy=0x20", "has:voltage_map")), 3)
+        self.assertEqual(len(sel("!has:factory_oc", "subsystem.location=npde+0x10")), 1)
+        self.assertEqual(len(sel("decoded.pstate.header.entry_count=2", "file_kind~prefix")), 1)
+        self.assertEqual(sel("tgp_rated_mw>99999999"), [])
+        self.assertEqual(sel("no_such_field=1"), [])
+        self.assertEqual(sorted(sel("chip=GM107")), sorted(sel("chip~gm1")))
+        self.assertEqual(run("select", inv, "(chip").returncode, 1)
+        import selection
+        with self.assertRaises(SystemExit):
+            selection.parse(["__import__('os')"])
+
 class Identity(unittest.TestCase):
     """Chip from the device catalogue (no numeric ranges); version-aware subsystem location."""
     def test_catalogue_ids_fixed_in_0_3_0(self):

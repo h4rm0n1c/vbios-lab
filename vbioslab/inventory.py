@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
 """Structural inventory of NVIDIA VBIOS images (offline, read-only, standard library only).
 
-    vbios-lab inventory OUT.json FILE_OR_DIR [...]
+    vbios-lab inventory OUT.json FILE_OR_DIR [...] [--files-from LIST] [--update]
+
+--files-from LIST adds the paths listed in LIST (one per line; missing paths are skipped). --update (or
+--cache) reuses the records of an existing OUT.json made by the same tool version: a file whose path, size and
+mtime are unchanged keeps its record, a file whose full SHA-256 equals a cached record's gets a copy of it. The
+output is the same as a fresh run (records in path order; each record has the file's size and mtime_ns).
 
 Layer 1 (observed): bytes found in the file: container prefix (IFR), PCI ROM image chain, BIT header and
 tokens, table first bytes and declared dimensions, hashes. "decoded": fields of structures whose layout
 nvdriver has established, each section with its evidence keys (evidence.py). "inferred": GPU family from the
 PCI device id. Nothing here is a claim about what a driver does with a value.
 """
-import hashlib, json, os, re, stat, sys
+import copy, hashlib, json, os, re, stat, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # -I drops the script directory
 import container, bit, decode, catalogue
 from container import u8, u16, u32, resolve
@@ -136,7 +141,8 @@ def safe_describe(path):
     try:
         return describe(path)
     except Exception as error:   # malformed input is an observation, not a crash
-        return {"path": path, "nvidia": False, "images": [], "error": f"{type(error).__name__}: {error}"}
+        return {"path": path, "nvidia": False, "images": [], "error": f"{type(error).__name__}: {error}",
+                "sha256": None, "size": None}
 
 def files(args):
     """Regular files under `args`. A file named as an argument may be a symbolic link; a link found while
@@ -151,17 +157,73 @@ def files(args):
             out.append(a)
     return [p for p in sorted(out) if stat.S_ISREG(os.stat(p).st_mode) and os.path.getsize(p) <= MAX_FILE]
 
+def read_list(path):
+    """Paths of a list file, one per line (blank lines skipped)."""
+    with open(path) as stream:
+        return [line.rstrip("\n") for line in stream if line.strip()]
+
+def load_cache(path):
+    """{path: record} of an earlier inventory made by this tool version, or ({}, reason)."""
+    try:
+        with open(path) as stream:
+            data = json.load(stream)
+    except (OSError, ValueError) as error:
+        return {}, f"no usable earlier inventory ({type(error).__name__})"
+    if not isinstance(data, dict) or data.get("schema") != SCHEMA or data.get("tool") != TOOL:
+        return {}, f"earlier inventory is {data.get('schema') if isinstance(data, dict) else '?'} / " \
+                   f"{data.get('tool') if isinstance(data, dict) else '?'}; all files are read again"
+    return {r["path"]: r for r in data.get("records", []) if "error" not in r and "mtime_ns" in r}, None
+
+def build(paths, cache=None):
+    """Records of `paths`. With a cache ({path: record} of the same tool version): a file whose (path, size,
+    mtime) is unchanged keeps its record; a file whose full SHA-256 equals a cached record's gets a copy of that
+    record under its own path. Returns (records, counts)."""
+    cache = cache or {}
+    by_sha = {}
+    for r in cache.values():
+        by_sha.setdefault(r["sha256"], r)
+    out, n = [], {"reused_stat": 0, "reused_sha256": 0, "read": 0}
+    for p in paths:
+        st = os.stat(p)
+        c = cache.get(p)
+        if c and c.get("size") == st.st_size and c.get("mtime_ns") == st.st_mtime_ns:
+            out.append(c); n["reused_stat"] += 1; continue
+        if by_sha:
+            with open(p, "rb") as stream:
+                h = sha(stream.read(MAX_FILE + 1))
+            if h in by_sha:
+                r = copy.deepcopy(by_sha[h]); r.update(path=p, mtime_ns=st.st_mtime_ns)
+                out.append(r); n["reused_sha256"] += 1; continue
+        r = safe_describe(p); r["mtime_ns"] = st.st_mtime_ns
+        out.append(r); n["read"] += 1
+    return out, n
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    if len(argv) < 2:
+    opts, pos, it = {}, [], iter(argv)
+    for a in it:
+        if a == "--files-from":
+            opts.setdefault(a, []).append(next(it, None))
+        elif a in ("--update", "--cache"):
+            opts["--update"] = True
+        else:
+            pos.append(a)
+    if len(pos) < 1 or None in opts.get("--files-from", []) or (len(pos) < 2 and "--files-from" not in opts):
         print(__doc__); return 2
-    recs = [safe_describe(p) for p in files(argv[1:])]
-    with open(argv[0], "w") as stream:
+    out, args = pos[0], pos[1:]
+    for lst in opts.get("--files-from", []):
+        args += [p for p in read_list(lst) if os.path.isfile(p)]
+    cache, note = load_cache(out) if "--update" in opts else ({}, None)
+    if note:
+        print(note)
+    recs, n = build(files(args), cache)
+    with open(out, "w") as stream:
         json.dump({"schema": SCHEMA, "tool": TOOL, "layers": {
             "observed": "bytes read from the file", "decoded": "fields by established layouts; see each section's evidence",
             "inferred": "chip and generation from the device catalogue (catalogue.py)"}, "records": recs}, stream, indent=1)
     print(len(recs), "files;", sum(r["nvidia"] for r in recs), "with an NVIDIA PCI ROM image;",
-          len({r["sha256"] for r in recs if r.get("nvidia")}), "distinct;", sum("error" in r for r in recs), "unreadable")
+          len({r["sha256"] for r in recs if r.get("nvidia")}), "distinct;", sum("error" in r for r in recs), "unreadable"
+          + ("; reused %(reused_stat)d by path/size/mtime, %(reused_sha256)d by SHA-256, read %(read)d" % n if "--update" in opts else ""))
     return 0
 
 if __name__ == "__main__":

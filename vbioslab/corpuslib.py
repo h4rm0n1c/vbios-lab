@@ -55,3 +55,45 @@ def select(records, key):
         raise SystemExit(f"{key}: {'no image' if not hits else '%d images' % len(hits)} with this SHA-256"
                          f"{'' if not hits else ' prefix; give more digits'}")
     return next(iter(hits.values()))
+
+# ---------------------------------------------------------------- acquisition manifests (collection.tsv)
+
+def _source(row, manifest):
+    """Source label of a manifest row: the host of its URL, else its `source` text, else the manifest's directory."""
+    import os, urllib.parse
+    for k in ("source_url", "url"):
+        v = (row.get(k) or "").strip()
+        if "://" in v:
+            return urllib.parse.urlsplit(v.split()[0]).netloc or v
+    v = (row.get("source") or "").strip()
+    if v and v != "-":
+        m = __import__("re").search(r"https?://([^/)\s]+)", v)
+        return m.group(1) if m else v[:40]
+    return os.path.basename(os.path.dirname(os.path.abspath(manifest)))
+
+def load_manifests(paths):
+    """(rows, refused) of acquisition manifests: TSV files with a header that has `path` and `sha256` columns.
+    Each row gets `abs_path` (absolute, or relative to the manifest's directory; None for "-"), `source`
+    and `manifest`. A file without such a header is refused with the reason."""
+    import csv, os
+    rows, refused = [], []
+    for m in paths:
+        try:
+            with open(m, newline="") as stream:
+                data = list(csv.DictReader(stream, delimiter="\t"))
+        except (OSError, UnicodeDecodeError, csv.Error) as error:
+            refused.append((m, f"{type(error).__name__}")); continue
+        if not data or "path" not in data[0] or "sha256" not in data[0]:
+            refused.append((m, "no header with path and sha256 columns")); continue
+        base = os.path.dirname(os.path.abspath(m))
+        for row in data:
+            p = (row.get("path") or "").strip()
+            row["abs_path"] = None if p in ("", "-") else os.path.normpath(p if os.path.isabs(p) else os.path.join(base, p))
+            row["sha256"] = (row.get("sha256") or "").strip().lower()
+            row["source"], row["manifest"] = _source(row, m), m
+            rows.append(row)
+    return rows, refused
+
+def records(path):
+    """All records of an inventory (schema checked)."""
+    return _records(path)
