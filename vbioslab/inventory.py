@@ -3,17 +3,21 @@
 
     vbios-lab inventory OUT.json FILE_OR_DIR [...]
 
-Layer 1 (observed): bytes found in the file: PCI ROM image chain, PCIR/NPDE fields, BIT header and
-tokens, table first bytes and declared dimensions, hashes. Layer 2 (inferred, kept apart under
-"inferred"): GPU family from the PCI device id, table names from the public layout.
-Nothing here is a claim about what the 580 driver does.
+Layer 1 (observed): bytes found in the file: container prefix (IFR), PCI ROM image chain, BIT header and
+tokens, table first bytes and declared dimensions, hashes. "decoded": fields of structures whose layout
+nvdriver has established, each section with its evidence keys (evidence.py). "inferred": GPU family from the
+PCI device id. Nothing here is a claim about what a driver does with a value.
 """
-import hashlib, json, os, struct, sys
+import hashlib, json, os, re, stat, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # -I drops the script directory
+import container, bit, decode
+from container import u8, u16, u32, resolve
 
-def u8(b, o):  return b[o] if 0 <= o < len(b) else None
-def u16(b, o): return struct.unpack_from("<H", b, o)[0] if 0 <= o and o + 2 <= len(b) else None
-def u32(b, o): return struct.unpack_from("<I", b, o)[0] if 0 <= o and o + 4 <= len(b) else None
-def sha(b):    return hashlib.sha256(b).hexdigest()
+SCHEMA = "vbios-lab/inventory/2"
+TOOL = "vbios-lab 0.2.0"
+MAX_FILE = 64 << 20
+
+def sha(b): return hashlib.sha256(b).hexdigest()
 
 FAMILIES = [  # (low, high, family) by PCI device id; public id lists; INFERRED
     (0x0090, 0x009f, "G70"), (0x0290, 0x029f, "G71"), (0x0400, 0x042f, "G84/G86"),
@@ -28,126 +32,83 @@ FAMILIES = [  # (low, high, family) by PCI device id; public id lists; INFERRED
     (0x15f0, 0x15ff, "GP100"), (0x1db0, 0x1dbf, "GV100"), (0x1e00, 0x1fff, "TU10x/TU11x"),
     (0x2180, 0x21ff, "TU116/TU117"), (0x2200, 0x25ff, "GA10x"), (0x2680, 0x28ff, "AD10x"),
 ]
-P2_NAMES = {  # BIT 'P' version 2 data offset -> public-layout name; INFERRED
-    0x00: "pstate", 0x04: "memory_clock/timing_map", 0x08: "memory_tweak", 0x0c: "voltage",
-    0x10: "thermal", 0x14: "p_0x14", 0x20: "voltage_map", 0x24: "p_0x24", 0x28: "p_0x28",
-    0x2c: "p_0x2c", 0x30: "boost/step", 0x34: "cstep/quantiser", 0x38: "virtual_pstate",
-    0x3c: "p_0x3c", 0x40: "p_0x40", 0x44: "p_0x44", 0x48: "p_0x48", 0x4c: "p_0x4c",
-    0x50: "thermal_policy", 0x54: "p_0x54", 0x58: "fan_cooler", 0x5c: "fan_mgmt",
-    0x60: "p_0x60", 0x64: "p_0x64",
-}
+SIZE_RULES = {  # 'P' offset: (rule, version predicate) -> known extent (see README)
+    0x00: ("pstate40", lambda v: v == 0x40), 0x0c: ("h1_e2_n3", lambda v: True), 0x10: ("h1_e2_n3", lambda v: v >= 0x20),
+    0x20: ("h1_e2_n3", lambda v: v == 0x20), 0x38: ("vpstate10", lambda v: v == 0x10)}
 
-def images(b):
-    """PCI ROM images found in the file: the chain from each 55AA+PCIR hit not inside an earlier one."""
-    out, covered, o = [], 0, 0
-    while True:
-        o = b.find(b"\x55\xaa", o)
-        if o < 0: break
-        p = u16(b, o + 0x18)
-        if o < covered or p is None or b[o + p:o + p + 4] != b"PCIR":
-            o += 1; continue
-        pc = o + p
-        img = {"offset": o, "vendor": u16(b, pc + 4), "device": u16(b, pc + 6), "pcir_len": u16(b, pc + 10),
-               "class": (u8(b, pc + 0xd), u8(b, pc + 0xe), u8(b, pc + 0xf)),
-               "len_pcir": (u16(b, pc + 0x10) or 0) * 512, "code_type": u8(b, pc + 0x14),
-               "last_pcir": bool((u8(b, pc + 0x15) or 0) & 0x80)}
-        npde = pc + ((img["pcir_len"] or 0x18) + 15 & ~15)
-        length = img["len_pcir"]
-        if b[npde:npde + 4] == b"NPDE":
-            img["npde"] = {"rev": u16(b, npde + 4), "len": u16(b, npde + 6),
-                           "sublen": (u16(b, npde + 8) or 0) * 512, "last": bool((u8(b, npde + 10) or 0) & 0x80)}
-            length = img["npde"]["sublen"] or length
-        img["length"] = length
-        img["complete"] = length > 0 and o + length <= len(b)
-        body = b[o:o + length] if img["complete"] else b[o:]
-        img["checksum_zero"] = (sum(body) & 0xff) == 0 if img["complete"] else None
-        img["sha256"] = sha(body)
-        out.append(img)
-        covered = o + max(length, 512)
-        o = covered if img["complete"] else o + 2
-    return out
-
-def bit(b, base):
-    """BIT header and tokens of the image at `base` (pointers are relative to the first image)."""
-    o = b.find(b"\xff\xb8BIT\x00", base)
-    if o < 0: return None
-    hs, ts, n = u8(b, o + 8), u8(b, o + 9), u8(b, o + 10)
-    toks = []
-    for i in range(n or 0):
-        t = o + hs + i * ts
-        if t + 6 > len(b): break
-        toks.append({"id": chr(b[t]) if 32 <= b[t] < 127 else "0x%02x" % b[t], "version": b[t + 1],
-                     "size": u16(b, t + 2), "ptr": u16(b, t + 4)})
-    return {"offset": o, "header_size": hs, "token_size": ts, "tokens": toks}
-
-def table_head(b, base, ptr):
-    a = base + ptr
-    if ptr in (0, None) or a + 4 > len(b): return None
-    return {"ptr": ptr, "head": b[a:a + 8].hex(), "version": b[a]}
+def family(dev):
+    return next((f for lo, hi, f in FAMILIES if lo <= dev <= hi), "unknown")
 
 def sized(b, a, kind):
-    """Bytes of a table when its header gives the size the public layout expects; else None."""
-    try:
-        if kind == "h1_e2_n3":       # version, header, entry, count
-            n = b[a + 1] + b[a + 2] * b[a + 3]
-        elif kind == "pstate40":     # version, header, base, clock entry, clock count, count
-            n = b[a + 1] + (b[a + 2] + b[a + 3] * b[a + 4]) * b[a + 5]
-        elif kind == "vpstate10":    # version, header, base, sub, subcount, count
-            n = b[a + 1] + (b[a + 2] + b[a + 3] * b[a + 4]) * b[a + 5]
-        else: return None
-        return b[a:a + n] if 0 < n and a + n <= len(b) else None
-    except IndexError:
+    """Bytes of a table when its header gives the size by the rule; else None (never past the file)."""
+    if a + 6 > len(b):
         return None
+    if kind == "h1_e2_n3":
+        n = b[a + 1] + b[a + 2] * b[a + 3]
+    else:                      # pstate40 / vpstate10: header, (base + sub * subcount) * count
+        n = b[a + 1] + (b[a + 2] + b[a + 3] * b[a + 4]) * b[a + 5]
+    return b[a:a + n] if 0 < n and a + n <= len(b) else None
 
-def describe(path):
-    with open(path, "rb") as stream:
-        b = stream.read()
-    rec = {"path": path, "size": len(b), "sha256": sha(b), "images": images(b)}
-    nv = [i for i in rec["images"] if i["vendor"] == 0x10de]
-    rec["nvidia"] = bool(nv)
-    if not nv:
+def describe_bytes(b, path=None):
+    rec = {"path": path, "size": len(b), "sha256": sha(b)}
+    base, kind, f = container.locate_base(b)
+    rec.update(file_kind=kind, ifr=f, nvidia=False, images=[])
+    if base is None:
         return rec
-    first = nv[0]; base = first["offset"]
-    rec["prefix_bytes"] = base
+    imgs, notes = container.chain(b, base)
+    rec.update(prefix_bytes=base, images=imgs, chain_notes=notes)
+    if not imgs or imgs[0]["vendor"] != 0x10de:
+        return rec
+    rec["nvidia"] = True
+    last = imgs[-1]
+    rec["chain"] = [{"type": i["code_type"], "len": i["length"], "complete": i["complete"], "last": i["last"]} for i in imgs]
+    rec["chain_complete"] = all(i["complete"] for i in imgs) and last["last"]
+    rec["chain_end_rel"] = last["rel"] + last["length"] if last["complete"] else None
+    rec["trailing_bytes"] = len(b) - (base + rec["chain_end_rel"]) if rec["chain_end_rel"] is not None else None
+    rec["chain_evidence"] = ["chain", "chain-end", "ifr"]
+    first = imgs[0]
     rec["device"] = "%04x:%04x" % (first["vendor"], first["device"])
     ssv, ssd = u16(b, base + 0x54), u16(b, base + 0x56)
-    rec["subsystem_at_0x54"] = "%04x:%04x" % (ssv, ssd) if ssv is not None else None
-    rec["chain"] = [{"type": i["code_type"], "len": i["length"], "complete": i["complete"], "last": i.get("npde", {}).get("last", i["last_pcir"])} for i in nv]
-    rec["chain_complete"] = all(i["complete"] for i in nv) and rec["chain"][-1]["last"]
-    rec["trailing_bytes"] = len(b) - (nv[-1]["offset"] + nv[-1]["length"]) if nv[-1]["complete"] else None
-    B = bit(b, base); rec["bit"] = B
+    rec["subsystem_at_0x54"] = "%04x:%04x" % (ssv, ssd) if ssd is not None else None
+    exp = container.expansion(b, base)
+    rec["expansion"] = {"image0_end": exp[0], "delta": exp[1], "evidence": ["expansion"]}
+    end = base + max(first["length"], (first["pcir_blocks"] or 0) * 512) if first["length"] else len(b)
+    B = bit.directory(b, base, exp, min(end, len(b)))
+    rec["bit"] = B
     obs = {}
     if B:
         tok = {t["id"]: t for t in B["tokens"]}
-        if "i" in tok and tok["i"]["size"] >= 5:
-            d = base + tok["i"]["ptr"]; v = b[d:d + 5]
-            obs["bit_i_version"] = "%02X.%02X.%02X.%02X" % (v[3], v[2], v[1], v[0])
+        if "i" in tok and (tok["i"]["size"] or 0) >= 5:
+            d = base + tok["i"]["rel"]; v = b[d:d + 5]
+            if len(v) == 5: obs["bit_i_version"] = "%02X.%02X.%02X.%02X" % (v[3], v[2], v[1], v[0])
         if "P" in tok:
-            p = tok["P"]; d = base + p["ptr"]; obs["P"] = {"version": p["version"], "size": p["size"], "tables": {}}
-            for off in range(0, p["size"] - 3, 4):
+            p = tok["P"]; d = base + p["rel"]
+            obs["P"] = {"version": p["version"], "size": p["size"], "tables": {}}
+            for off in range(0, (p["size"] or 0) - 3, 4):
                 ptr = u32(b, d + off)
-                h = table_head(b, base, ptr) if ptr and ptr < len(b) else None
-                if h: obs["P"]["tables"]["0x%02x" % off] = h
-            if p["version"] == 2:
-                T = obs["P"]["tables"]
-                def tb(off, kind):
-                    h = T.get("0x%02x" % off)
-                    return sized(b, base + h["ptr"], kind) if h else None
-                for off, kind, name in ((0x00, "pstate40", "pstate"), (0x0c, "h1_e2_n3", "voltage"),
-                                        (0x10, "h1_e2_n3", "thermal"), (0x20, "h1_e2_n3", "voltage_map"),
-                                        (0x38, "vpstate10", "virtual_pstate")):
-                    t = tb(off, kind)
-                    if t is not None: T["0x%02x" % off].update({"bytes": len(t), "sha256": sha(t), "raw": t.hex() if len(t) <= 8192 else None})
-        import re
+                if not ptr:
+                    continue
+                rel = resolve(ptr, exp); a = base + rel
+                if a + 4 > len(b):
+                    continue
+                t = {"ptr": ptr, "rel": rel, "head": b[a:a + 4].hex(), "version": b[a]}
+                rule = SIZE_RULES.get(off) if p["version"] == 2 else None
+                if rule and rule[1](b[a]):
+                    s = sized(b, a, rule[0])
+                    if s is not None: t.update(bytes=len(s), sha256=sha(s))
+                obs["P"]["tables"]["0x%02x" % off] = t
         m = re.search(rb"[0-9A-F]{2}\.[0-9A-F]{2}\.[0-9A-F]{2}\.[0-9A-F]{2}\.[0-9A-F]{2}", b[base:base + 0x400])
         if m: obs["version_string"] = m.group().decode()
-        obs["tokens"] = "".join("%s%d" % (t["id"] if len(t["id"]) == 1 else "?", t["version"]) + " " for t in B["tokens"]).strip()
+        obs["tokens"] = " ".join("%s%d" % (t["id"] if len(t["id"]) == 1 else "?", t["version"]) for t in B["tokens"])
     rec["observed"] = obs
-    dev = first["device"]
-    rec["inferred"] = {"family": next((f for lo, hi, f in FAMILIES if lo <= dev <= hi), "unknown")}
+    fam = family(first["device"])
+    rec["inferred"] = {"family": fam, "evidence": ["family"]}
+    rec["decoded"] = decode.with_inforom(decode.decode(b, base, exp, B, fam), b, base, imgs)
     return rec
 
-SCHEMA = "vbios-lab/inventory/1"
+def describe(path):
+    with open(path, "rb") as stream:
+        return describe_bytes(stream.read(MAX_FILE + 1), path)
 
 def safe_describe(path):
     """describe(), but a file that cannot be read or parsed becomes a record with an "error" field."""
@@ -156,22 +117,30 @@ def safe_describe(path):
     except Exception as error:   # malformed input is an observation, not a crash
         return {"path": path, "nvidia": False, "images": [], "error": f"{type(error).__name__}: {error}"}
 
+def files(args):
+    """Regular files under `args`. A file named as an argument may be a symbolic link; a link found while
+    walking a directory is not followed."""
+    out = []
+    for a in args:
+        if os.path.isdir(a):
+            for root, dirs, names in os.walk(a):
+                dirs.sort()
+                out += [os.path.join(root, n) for n in sorted(names) if not os.path.islink(os.path.join(root, n))]
+        else:
+            out.append(a)
+    return [p for p in sorted(out) if stat.S_ISREG(os.stat(p).st_mode) and os.path.getsize(p) <= MAX_FILE]
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if len(argv) < 2:
         print(__doc__); return 2
-    out, paths = argv[0], []
-    for a in argv[1:]:
-        if os.path.isdir(a):
-            for root, _, files in os.walk(a):
-                paths += [os.path.join(root, f) for f in sorted(files)]
-        else: paths.append(a)
-    recs = [safe_describe(p) for p in sorted(paths) if os.path.getsize(p) <= 64 << 20]
-    json.dump({"schema": SCHEMA, "tool": "vbios-lab 0.1.0", "layers": {
-        "observed": "bytes read from the file", "inferred": "names from the PCI id list and the public layout"},
-        "records": recs}, open(out, "w"), indent=1)
+    recs = [safe_describe(p) for p in files(argv[1:])]
+    with open(argv[0], "w") as stream:
+        json.dump({"schema": SCHEMA, "tool": TOOL, "layers": {
+            "observed": "bytes read from the file", "decoded": "fields by established layouts; see each section's evidence",
+            "inferred": "names from the PCI id list"}, "records": recs}, stream, indent=1)
     print(len(recs), "files;", sum(r["nvidia"] for r in recs), "with an NVIDIA PCI ROM image;",
-          sum("error" in r for r in recs), "unreadable")
+          len({r["sha256"] for r in recs if r.get("nvidia")}), "distinct;", sum("error" in r for r in recs), "unreadable")
     return 0
 
 if __name__ == "__main__":

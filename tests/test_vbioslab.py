@@ -1,78 +1,93 @@
 """Regression tests on synthetic input only. Run: python3 -m unittest discover -s tests"""
-import json, os, subprocess, sys, tempfile, unittest
+import json, os, struct, subprocess, sys, tempfile, unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "vbioslab"))
-import synth, inventory, pairwise   # noqa: E402
+import synth, inventory, container, bit, tables, display, corpuslib, views   # noqa: E402
 
 def run(*args):
     return subprocess.run([sys.executable, "-m", "vbioslab", *args], cwd=ROOT, capture_output=True, text=True)
 
-class SyntheticImage(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(); self.rom = os.path.join(self.tmp.name, "synthetic.rom")
-        self.put(self.rom, synth.build())
-    @staticmethod
-    def put(path, data):
-        with open(path, "wb") as stream:
-            stream.write(data)
+def put(path, data):
+    with open(path, "wb") as stream:
+        stream.write(data)
+    return path
 
+def checksum(body, start=0, end=None):
+    end = len(body) if end is None else end
+    body[end - 1] = 0; body[end - 1] = (-sum(body[start:end])) & 0xff
+
+class Tmp(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.rom = put(os.path.join(self.tmp.name, "synthetic.rom"), synth.build())
     def tearDown(self):
         self.tmp.cleanup()
+    def path(self, name):
+        return os.path.join(self.tmp.name, name)
 
+class SyntheticImage(Tmp):
     def test_inventory_record(self):
         r = inventory.describe(self.rom)
-        self.assertEqual((r["device"], r["subsystem_at_0x54"], r["prefix_bytes"]), ("10de:1380", "1234:5678", 0))
+        self.assertEqual((r["device"], r["subsystem_at_0x54"], r["prefix_bytes"], r["file_kind"]), ("10de:1380", "1234:5678", 0, "image-at-0"))
         self.assertEqual(r["chain"], [{"type": 0, "len": 0x2000, "complete": True, "last": True}])
         self.assertTrue(r["chain_complete"]); self.assertTrue(r["images"][0]["checksum_zero"])
+        self.assertEqual((r["chain_end_rel"], r["trailing_bytes"]), (0x2000, 0))
         self.assertEqual(r["observed"]["version_string"], "12.34.56.78.9A")
         self.assertEqual(r["observed"]["bit_i_version"], "12.34.56.78")
-        tables = r["observed"]["P"]["tables"]
-        self.assertEqual(sorted(tables), ["0x00", "0x10", "0x20", "0x38", "0x44"])
-        self.assertEqual((tables["0x00"]["bytes"], tables["0x10"]["bytes"], tables["0x20"]["bytes"], tables["0x38"]["bytes"]), (30, 16, 167, 45))
-        self.assertNotIn("bytes", tables["0x44"])           # no size rule for this table: upper bound only
+        self.assertTrue(r["bit"]["checksum_valid"])
+        t = r["observed"]["P"]["tables"]
+        self.assertEqual(sorted(t), ["0x00", "0x10", "0x20", "0x2c", "0x38", "0x44"])
+        self.assertEqual([t[k]["bytes"] for k in ("0x00", "0x10", "0x20", "0x38")], [46, 16, 167, 45])
+        self.assertNotIn("bytes", t["0x44"])                         # no size rule: upper bound only
         self.assertEqual(r["inferred"]["family"], "GM107")
+        self.assertNotIn("raw", json.dumps(r["observed"]))           # no table bytes in the output, only hashes and heads
+        self.assertEqual(len(t["0x20"]["head"]), 8)                  # 4 header bytes
 
     def test_prefix_and_truncation(self):
         body = synth.build()
-        prefixed = os.path.join(self.tmp.name, "prefixed.rom"); self.put(prefixed, b"\x00" * 1536 + body)
-        r = inventory.describe(prefixed)
-        self.assertEqual((r["prefix_bytes"], r["chain_complete"]), (1536, True))
+        r = inventory.describe(put(self.path("prefixed.rom"), b"\x00" * 1536 + body))
+        self.assertEqual((r["prefix_bytes"], r["chain_complete"], r["file_kind"]), (1536, True, "other-prefix"))
+        plain = inventory.describe(self.rom)
         self.assertEqual(r["observed"]["P"]["tables"]["0x20"]["bytes"], 167)
-        cut = os.path.join(self.tmp.name, "cut.rom"); self.put(cut, body[:0x1800])
-        r = inventory.describe(cut)
+        self.assertEqual(views.flatten(r["decoded"]), views.flatten(plain["decoded"]))   # image-relative: the prefix changes nothing
+        r = inventory.describe(put(self.path("cut.rom"), body[:0x1800]))
         self.assertFalse(r["chain_complete"]); self.assertFalse(r["chain"][0]["complete"])
         self.assertIsNone(r["images"][0]["checksum_zero"])
+        self.assertIsNone(r["chain_end_rel"])
+
+    def test_truncated_tables_are_not_read_past_the_file(self):
+        r = inventory.describe(put(self.path("cut.rom"), synth.build()[:0x420]))    # inside the voltage map
+        d = r["decoded"]
+        self.assertEqual(d["voltage_map"]["status"], "truncated")
+        self.assertEqual(d["pstate"]["status"], "absent")                        # pointer past the end
+        self.assertEqual(d["display"]["status"], "absent")
 
     @staticmethod
     def efi_image(last):
-        """A minimal 512-byte EFI image (code type 3), invented bytes, checksum zero."""
-        import struct
         img = bytearray(512); img[0:2] = b"\x55\xaa"; img[2] = 1
         struct.pack_into("<H", img, 0x18, 0x1c)
         img[0x1c:0x34] = b"PCIR" + struct.pack("<HHHHB3sHHBBH", 0x10de, 0x1380, 0, 0x18, 0, b"\x00\x00\x03", 1, 1, 3,
                                                 0x80 if last else 0, 0)
-        img[-1] = (-sum(img[:-1])) & 0xff
+        checksum(img)
         return bytes(img)
 
     def test_structure_does_not_depend_on_version_identifiers(self):
-        """Community-edited images can carry arbitrary version bytes (one reported pair: de.ad.00.be.ef
-        and 41.6b.32.37.01), which stop envytools from recognising the chipset. The structural decode
-        here keys on the PCI ROM chain, the BIT header and the device id, never on those bytes."""
+        """Community-edited images can carry arbitrary version bytes, which stop envytools from recognising the
+        chipset. The decode here keys on the image chain, the BIT header and the device id."""
         plain = inventory.describe(self.rom)
         body = bytearray(synth.build())
-        body[0xd0:0xde] = b"de.ad.00.be.ef"                   # edited version string (not upper-case hex)
-        body[0x1c0:0x1c5] = bytes([0xef, 0xbe, 0x00, 0xad, 0xde])   # edited BIT 'i' version bytes
-        body[0x8a] = 0x00                                      # first image no longer the last: EFI images follow
-        body[-1] = 0; body[-1] = (-sum(body)) & 0xff
+        body[0xd0:0xde] = b"de.ad.00.be.ef"
+        body[0x1c0:0x1c5] = bytes([0xef, 0xbe, 0x00, 0xad, 0xde])
+        body[0x8a] = 0x00                       # NPDE indicator: not the last image although the PCIR says so
+        checksum(body)
         rom = b"\x00" * 1536 + bytes(body) + self.efi_image(False) + self.efi_image(False) + self.efi_image(True)
-        p = os.path.join(self.tmp.name, "edited.rom"); self.put(p, rom)
-        r = inventory.describe(p)
+        r = inventory.describe(put(self.path("edited.rom"), rom))
         self.assertEqual((r["device"], r["prefix_bytes"], r["inferred"]["family"]), ("10de:1380", 1536, "GM107"))
         self.assertEqual([c["type"] for c in r["chain"]], [0, 3, 3, 3])
         self.assertEqual([c["last"] for c in r["chain"]], [False, False, False, True])
+        self.assertTrue(r["images"][0]["pcir_last"])
         self.assertTrue(r["chain_complete"])
         self.assertEqual(r["observed"]["bit_i_version"], "AD.00.BE.EF")
-        self.assertNotIn("version_string", r["observed"])     # only upper-case hex is taken as a version string
+        self.assertNotIn("version_string", r["observed"])
         for off, table in plain["observed"]["P"]["tables"].items():
             edited = r["observed"]["P"]["tables"][off]
             self.assertEqual((edited["head"], edited.get("sha256")), (table["head"], table.get("sha256")), off)
@@ -80,54 +95,344 @@ class SyntheticImage(unittest.TestCase):
     def test_inputs_that_are_not_roms(self):
         for name, data in (("empty.rom", b""), ("noise.rom", bytes(range(256)) * 8), ("sig-only.rom", b"\x55\xaa" + b"\x00" * 100),
                            ("bad-pointer.rom", b"\x55\xaa" + b"\x00" * 0x16 + b"\xf0\xff" + b"\x00" * 64)):
-            p = os.path.join(self.tmp.name, name); self.put(p, data)
-            r = inventory.safe_describe(p)
+            r = inventory.safe_describe(put(self.path(name), data))
             self.assertFalse(r["nvidia"], name); self.assertNotIn("error", r, name)
-        # a 'P' token that points outside the image is recorded without tables, not a crash
-        body = bytearray(synth.build()); body[0x116:0x118] = b"\xf0\xff"
-        p = os.path.join(self.tmp.name, "wild-P.rom"); self.put(p, body)
-        r = inventory.safe_describe(p)
+        body = bytearray(synth.build()); body[0x116:0x118] = b"\xf0\xff"     # 'P' token data pointer outside the file
+        r = inventory.safe_describe(put(self.path("wild-P.rom"), body))
         self.assertNotIn("error", r); self.assertEqual(r["observed"]["P"]["tables"], {})
+        self.assertIn("truncated", r["decoded"]["bit"]["P"])
+        self.assertEqual(r["decoded"]["pstate"]["status"], "absent")
 
     def test_cli_and_schema(self):
-        out = os.path.join(self.tmp.name, "inv.json")
+        out = self.path("inv.json")
         done = run("inventory", out, self.tmp.name); self.assertEqual(done.returncode, 0, done.stderr)
-        data = json.load(open(out)); self.assertEqual(data["schema"], "vbios-lab/inventory/1")
+        with open(out) as stream:
+            self.assertEqual(json.load(stream)["schema"], "vbios-lab/inventory/2")
         self.assertEqual(run().returncode, 2); self.assertEqual(run("nonsense").returncode, 2)
+        old = put(self.path("old.json"), json.dumps({"schema": "vbios-lab/inventory/1", "records": []}).encode())
+        done = run("population", old, self.path("pop"))
+        self.assertNotEqual(done.returncode, 0); self.assertIn("inventory/2", done.stderr)
+
+class Chain(Tmp):
+    """The PCI ROM image chain as stock walks it (nvdriver master rom_validate::npde, #1470 lessons)."""
+    def test_npde_at_the_aligned_absolute_position(self):
+        body = bytearray(synth.build())
+        body[0x60:0x78] = b"\x00" * 0x18
+        body[0x64:0x7c] = synth.pci_image(0x2000, 0, True)[0x60:0x78]        # PCIR at 0x64: 0x64 + 0x18 = 0x7c
+        struct.pack_into("<H", body, 0x18, 0x64)
+        struct.pack_into("<H", body, 0x64 + 0x10, 8)                         # PCIR: 4 KiB; NPDE (at 0x80): 8 KiB
+        checksum(body, 0, 0x1000)
+        imgs, _ = container.chain(bytes(body), 0)
+        self.assertEqual(imgs[0]["npde"]["offset"], 0x80)                    # (0x64 + 0x18 + 0xf) & ~0xf, not 0x64 + 0x20
+        self.assertEqual((imgs[0]["pcir_blocks"], imgs[0]["length"]), (8, 0x2000))
+        self.assertTrue(imgs[0]["checksum_zero"])                            # checksum over the PCIR length
+
+    def test_npde_alignment_is_counted_from_the_image(self):
+        r = inventory.describe_bytes(b"\0" * 8 + synth.build())            # a prefix that is not 16-byte aligned
+        self.assertEqual((r["prefix_bytes"], r["images"][0]["npde"]["offset"], r["chain_complete"]), (8, 0x88, True))
+
+    def two_images(self, npde_len, npde_blocks, indicator, rev=0x0101):
+        body = bytearray(synth.build())
+        struct.pack_into("<HHHB", body, 0x84, rev, npde_len, npde_blocks, indicator)
+        checksum(body)
+        return bytes(body) + SyntheticImage.efi_image(True)
+
+    def test_npde_length_is_a_16_bit_word(self):
+        imgs, _ = container.chain(self.two_images(0x0100, 16, 0x00), 0)     # low byte 0 would be a short NPDE
+        self.assertEqual([i["code_type"] for i in imgs], [0, 3])
+
+    def test_short_npde_rule(self):
+        imgs, notes = container.chain(self.two_images(0x0a, 15, 0x80), 0)   # fewer blocks than the PCIR: the chain goes on
+        self.assertEqual((imgs[0]["last"], imgs[0]["length"]), (False, 15 * 512))
+        self.assertEqual(notes, ["no image signature at file 0x1e00"])
+        imgs, _ = container.chain(self.two_images(0x0a, 16, 0x00), 0)       # same blocks: the PCIR last bit holds
+        self.assertEqual(len(imgs), 1)
+
+    def test_npde_revision_is_checked(self):
+        imgs, _ = container.chain(self.two_images(0x0c, 16, 0x00, rev=0x0200), 0)
+        self.assertIsNone(imgs[0]["npde"]); self.assertEqual(len(imgs), 1)
+
+    def test_multi_image_chain_expansion_and_inforom(self):
+        r = inventory.describe(put(self.path("full.rom"), synth.build(full=True)))
+        self.assertEqual([c["type"] for c in r["chain"]], [0, 3, 0xe0, 0x70, 0x70])
+        self.assertEqual((r["expansion"]["image0_end"], r["expansion"]["delta"]), (0x2000, 0x200))
+        self.assertTrue(r["chain_complete"])
+        pts = r["decoded"]["perf_test_spec"]
+        self.assertEqual((pts["rel"], pts["fields_positional"][0]), (0x2300, [2, 1, 60]))   # stored 0x2100, moved by 0x200
+        io = r["decoded"]["inforom"]
+        self.assertEqual(io["status"], "located")
+        self.assertEqual(io["seen"], ["ISBN BV", "ISBN RI"])                 # a BV record does not end the walk
+        self.assertEqual((io["isbn_rel"], io["size"]), (0x2800 + 0x100, 0x400))
+        self.assertTrue(io["jffs_at_area_file"])
+
+    def test_ifr_prefix_image_relative_coordinates(self):
+        plain = inventory.describe(put(self.path("full.rom"), synth.build(full=True)))
+        r = inventory.describe(put(self.path("nvgi.rom"), synth.build(full=True, nvgi=True)))
+        self.assertEqual((r["file_kind"], r["prefix_bytes"], r["ifr"]["version"], r["ifr"]["status"]), ("raw-ifr", 0x600, 1, "ok"))
+        self.assertEqual(views.flatten({k: v for k, v in r["decoded"].items() if k != "inforom"}),
+                         views.flatten({k: v for k, v in plain["decoded"].items() if k != "inforom"}))
+        a, b = r["decoded"]["inforom"], plain["decoded"]["inforom"]
+        self.assertEqual(a["area_rel"], b["area_rel"]); self.assertEqual(a["area_file"], b["area_file"] + 0x600)
+        self.assertTrue(a["jffs_at_area_file"])
+
+    def test_ifr_versions(self):
+        p = bytearray(synth.ifr_prefix())
+        self.assertEqual(container.ifr(bytes(p))["base"], 0x600)
+        q = bytearray(p); struct.pack_into("<I", q, 0x14, 0x602)
+        self.assertEqual(container.ifr(bytes(q))["status"], "misaligned base (stock 0x1e)")
+        for ver in (0, 4):
+            q = bytearray(p); q[5] = ver
+            self.assertEqual(container.ifr(bytes(q))["status"], "unsupported version (stock 0x56)")
+        v3 = bytearray(0x3000); v3[0:8] = b"NVGI" + struct.pack("<I", 3 << 8); struct.pack_into("<II", v3, 8, 0x100, 0)
+        struct.pack_into("<I", v3, 0x100, 0x800)                             # directory at 0x800
+        self.assertEqual(container.ifr(bytes(v3))["status"], "no RFRD (stock 0x25)")
+        v3[0x1800:0x1804] = b"RFRD"; struct.pack_into("<I", v3, 0x1808, 0x2000)
+        self.assertEqual(container.ifr(bytes(v3))["base"], 0x2000)
+        self.assertEqual(container.ifr(b"NVGI")["status"], "truncated")
+
+class BitTokens(Tmp):
+    def test_checksum_valid_header_is_preferred(self):
+        body = bytearray(synth.build())
+        decoy = 0x30                                                         # an earlier header with a bad checksum
+        body[decoy:decoy + 12] = b"\xff\xb8BIT\x00" + bytes([0, 1, 12, 6, 0, 0x55])
+        r = inventory.describe_bytes(bytes(body))
+        self.assertEqual((r["bit"]["offset"], r["bit"]["checksum_valid"]), (0x100, True))
+        body[0x10b] ^= 1                                                     # the real one is now bad as well
+        r = inventory.describe_bytes(bytes(body))
+        self.assertEqual((r["bit"]["offset"], r["bit"]["checksum_valid"]), (decoy, False))
+
+    def test_token_size_8_has_32_bit_pointers(self):
+        b = bytearray(0x200)
+        b[0x10:0x1c] = b"\xff\xb8BIT\x00" + bytes([0, 1, 12, 8, 1, 0]); b[0x1b] = (-sum(b[0x10:0x1b])) & 0xff
+        b[0x1c:0x24] = bytes([ord("U"), 1]) + struct.pack("<HI", 3, 0x100)
+        d = bit.directory(bytes(b), 0, (0, 0), len(b))
+        self.assertEqual(d["tokens"][0]["ptr"], 0x100)
+
+    def test_bios_data_versions(self):
+        v2 = struct.pack("<IBBHHH", 0x82073200, 0x50, 0, 1, 2, 0x07a8) + bytes(21)
+        s = bit.tok_B(2, v2)
+        self.assertEqual((s["fields"]["frame_count"], s["fields"]["bios_version_string"]), (0x07a8, "82.07.32.00.50"))
+        self.assertNotIn("board_id", s["fields"])
+        v1 = struct.pack("<IBBHHHH", 0x60001000, 1, 0, 0, 0, 0x1234, 0x0555) + bytes(8)
+        s = bit.tok_B(1, v1)
+        self.assertEqual((s["fields"]["board_id"], s["fields"]["frame_count"]), (0x1234, 0x0555))
+        self.assertEqual(bit.tok_B(2, v2[:20])["status"], "unsupported")
+        self.assertEqual(bit.tok_B(3, v2)["status"], "unsupported")
+
+    def test_clock_memory_display_tokens(self):
+        c1 = bit.tok_C(1, struct.pack("<IIHHHH", 0, 0, 0x514e, 0, 0, 0x913d))
+        self.assertEqual((c1["fields"]["pll_info_ptr"], c1["fields"]["fifo_table_ptr"]), (0x514e, 0x913d))
+        self.assertNotIn("fifo_table_ptr", bit.tok_C(1, bytes(14))["fields"])
+        c2 = bit.tok_C(2, struct.pack("<7I", 0x100, 0x200, 0x300, 0x400, 5, 6, 7))
+        self.assertEqual((c2["fields"]["pll_info_ptr"], c2["fields"]["clocks_table_ptr"]), (0x100, 0x300))
+        self.assertEqual(bit.tok_C(2, bytes(23))["status"], "unsupported")
+        m = bit.tok_M(2, bytes([0x10]) + struct.pack("<HHIIH", 0x4ef3, 0x4fa9, 0, 0, 0x5e) + b"\0\0")
+        self.assertEqual((m["fields"]["strap_xlat_table_ptr"], m["fields"]["mem_info_table_ptr"]), (0x4ef3, 0x4fa9))
+        self.assertEqual(m["unknown"][-1], [13, 2, 0x5e])                     # 15..28 bytes: a word at 13
+        self.assertEqual(bit.tok_M(2, bytes(29))["unknown"][-1][:2], [25, 4])
+        self.assertEqual(bit.tok_M(1, bytes(13))["status"], "unsupported")
+        u = bit.tok_U(1, bytes([0x9f, 0x50, 0x00]))
+        self.assertEqual(u["fields"], {"display_scripting_table_ptr": 0x509f, "display_control_flags": 0})
+
+    def test_perf_pointers_by_version_and_size(self):
+        d = b"".join(struct.pack("<I", 0x1000 + 4 * k) for k in range(11))   # 44 bytes: dword 11 is past the token
+        p2 = bit.tok_P(2, d)["fields"]
+        self.assertEqual((p2["voltage_table_ptr"], p2["thermal_table_ptr"], p2["power_sensors_table_ptr"]), (0x100c, 0x1010, 0x1028))
+        self.assertNotIn("power_policy_table_ptr", p2)
+        p1 = bit.tok_P(1, d)["fields"]
+        self.assertEqual((p1["thermal_table_ptr"], p1["voltage_table_ptr"]), (0x100c, 0x1010))   # exchanged in version 1
+        self.assertEqual(bit.tok_P(3, d)["status"], "unsupported")
+
+class Tables(unittest.TestCase):
+    def setUp(self):
+        self.b = synth.build(); self.r = inventory.describe_bytes(self.b); self.d = self.r["decoded"]
+
+    def at(self, key):
+        return self.r["observed"]["P"]["tables"][key]["rel"]
+
+    def test_pstate40(self):
+        ps = self.d["pstate"]
+        self.assertEqual((ps["status"], ps["p0_memory_clock_mhz"]), ("decoded", 1234))
+        self.assertEqual([e["pstate_id"] for e in ps["entries"]], [0x07, 0x0f])
+        other = tables.pstate40(self.b, self.at("0x00"), family="GK104")
+        self.assertNotIn("p0_memory_clock_mhz", other); self.assertIn("note", other)
+        self.assertIn("pstate40-gm20x", tables.pstate40(self.b, self.at("0x00"), family="GM204")["evidence"])
+        self.assertEqual(tables.pstate40(self.b[:self.at("0x00") + 20], self.at("0x00"), "GM107")["status"], "truncated")
+        self.assertEqual(tables.pstate40(bytes([0x50, 6]), 0)["status"], "unsupported")
+
+    def test_vpstate10(self):
+        vp = self.d["virtual_pstate"]
+        self.assertEqual((vp["vpstate_0x400"]["row"], vp["vpstate_0x400"]["clock_raw"]), (0, 2000))
+        self.assertEqual(vp["vpstate_0x400"]["evidence"], ["vpstate10"])
+        self.assertIn("note", vp)                                            # 0x18-byte header
+        b = bytearray(self.b); a = self.at("0x38"); b[a + 16] = 2
+        vp = tables.vpstate10(bytes(b), a)
+        self.assertEqual((vp["vpstate_0x400"]["row"], vp["vpstate_0x400"]["evidence"]), (2, ["vpstate10-row"]))
+        b[a + 2] = 6
+        self.assertEqual(tables.vpstate10(bytes(b), a)["status"], "refused")
+        self.assertEqual(tables.vpstate10(bytes([0x20, 0x18]), 0)["status"], "unsupported")
+
+    def test_voltage_map(self):
+        vm = self.d["voltage_map"]
+        self.assertEqual([(e["mode"], e["min"], e["max"]) for e in vm["entries"]], [(0, 100, 200), (1, -5, 5), (2, 0, 0), (3, 7, 9)])
+        self.assertEqual(vm["entries"][0]["coefficients"], [1, -2, 3])       # mode byte 0xe0: bits 4:0 are the mode
+        self.assertEqual(vm["entries"][3]["coefficients"], [0x0100])
+        self.assertEqual((vm["header"]["word10"], vm["header"]["word13"]), (5, 7))
+        a = self.at("0x20"); b = bytearray(self.b)
+        b[a + 15] = 0xe4
+        self.assertEqual(tables.vmap20(bytes(b), a)["status"], "refused")    # mode 4 rejects the table
+        b = bytearray(self.b); b[a + 2] = 0x21
+        self.assertEqual(tables.vmap20(bytes(b), a)["status"], "refused")
+        self.assertEqual(tables.vmap20(self.b[:a + 15 + 0x26 + 10], a)["status"], "truncated")
+        self.assertEqual(tables.vmap20(bytes([0x10, 9]), 0)["status"], "unsupported")
+
+    def test_voltage_map_evaluation_is_pure_arithmetic_on_caller_inputs(self):
+        vm = {"header": {"entry_count": 3, "byte4": 1, "word10": 0},
+              "entries": [{"mode": 0, "link": 1, "min": 0, "max": 2000000, "coefficients": [100000, 200, 3]},
+                          {"mode": 0, "link": 0xff, "min": 0, "max": 2000000, "coefficients": [5000, 0, 0]},
+                          {"mode": 3, "link": 0xff, "min": 0, "max": 2000000, "coefficients": [0x0001]}]}
+        e = tables.vmap20_evaluate(vm, 1000, 1, ("none",))
+        # (c1*S + (c2*S*S + 5000)/10000 + c0 + 5)/10 = (200000 + 300 + 100000 + 5)/10
+        self.assertEqual(e["entries"][:2], [30030, 500])
+        self.assertEqual(e["chains"][0], 30530)                                # entry 0 + linked entry 1
+        self.assertEqual(e["entries"][2], 30530)                               # mode 3: the larger of chains 1 and 0
+        mid = tables.vmap20_evaluate(vm, 1000, 2, ("none",))                   # fuse version differs: midpoints
+        self.assertEqual((mid["evaluates"], mid["entries"][0]), (False, 1000000))
+        vm["entries"][1]["link"] = 0
+        self.assertIn("refused", tables.vmap20_evaluate(vm, 1000, 1, ("none",)))   # a cycle
+
+    def test_thermal(self):
+        th = self.d["thermal"]
+        self.assertEqual((th["records"], th["end"]), ([[0x11, 0x1234], [0x22, 0x5678]], "end id 0xfe"))
+        a = self.at("0x10")
+        self.assertEqual(tables.thermal(self.b[:a + 9], a)["status"], "truncated")
+        self.assertEqual(tables.thermal(bytes([0x1f, 4, 3, 1, 1, 0, 0]), 0)["status"], "refused")
+        self.assertEqual(tables.thermal(bytes([0x24, 4, 3, 81]), 0)["status"], "refused")
+
+    def test_power_policy(self):
+        pp = self.d["power_policy"]
+        self.assertEqual(pp["tgp_mw"], {"min": 25000, "rated": 41000, "max": 41000, "class": 1})
+        self.assertEqual([e["class"] for e in pp["entries"]], [2, 3, 1])
+        a = self.at("0x2c")
+        for patch, why in (((9, 0xff), "no TGP"), ((1, 6), "refused"), ((2, 21), "refused"), ((31, 0x0a), "refused")):
+            b = bytearray(self.b); b[a + patch[0]] = patch[1]
+            s = tables.power_policy(bytes(b), a)
+            if why == "no TGP":
+                self.assertIsNone(s["tgp_mw"]); self.assertIn("note", s)
+            else:
+                self.assertEqual(s["status"], "refused", patch)
+        b30 = synth.build(pp30=True)
+        r = inventory.describe_bytes(b30)
+        self.assertEqual((r["decoded"]["power_policy"]["version"], r["decoded"]["power_policy"]["tgp_mw"]["rated"]), (0x30, 41000))
+        self.assertEqual(tables.power_policy(bytes([0x10, 0, 0, 0]), 0)["status"], "unsupported")
+        self.assertEqual(tables.power_policy(self.b[:a + 31 + 40], a)["status"], "truncated")
+
+    def test_perf_test_spec_and_factory_oc(self):
+        self.assertEqual(self.d["perf_test_spec"]["fields_positional"][-1], [13, 1, 52])
+        a = self.at("0x44"); b = bytearray(self.b)
+        b[a + 1] = 13; self.assertEqual(len(tables.perf_test_spec(bytes(b), a)["fields_positional"]), 7)
+        b[a + 1] = 12; self.assertEqual(tables.perf_test_spec(bytes(b), a)["status"], "refused")
+        foc = bytes([0x10, 6, 5, 1, 5, 2]) + bytes([1]) + struct.pack("<i", -100000) + bytes([1]) + struct.pack("<I", 3000000) + bytes(5)
+        s = tables.factory_oc(foc, 0)
+        self.assertEqual((s["section1"], s["section2"]), ([[1, -100000]], [[1, 3000000], [0, 0]]))
+        self.assertEqual(tables.factory_oc(bytes([0x20]) + foc[1:], 0)["status"], "unsupported")
+        self.assertEqual(self.d["factory_oc"]["status"], "absent")            # 'P' of 104 bytes has no +0x98
+
+class Display(unittest.TestCase):
+    def test_dcb_ccb40_connectors(self):
+        d = display.dcb(synth.build(), 0)
+        self.assertEqual([(o["type_name"], o["i2c"], o["connector"], o["or_mask"]) for o in d["outputs"]],
+                         [("TMDS", 0, 0, 1), ("DP", 1, 1, 2)])
+        self.assertEqual(d["ccb"]["ports"], {"0": {"i2c": 0, "aux": None, "speed_code": 2, "speed_khz": 200, "access": 5},
+                                             "1": {"i2c": None, "aux": 1, "access": 6}})
+        self.assertEqual([o["connector_type"] for o in d["outputs"]], [0x30, 0x46])
+        self.assertEqual(d["outputs"][1]["hotplug_mask"], 2)
+        self.assertEqual(d["output_ports"], [{"index": 0, "type_name": "TMDS", "i2c": 0, "aux": None},
+                                             {"index": 1, "type_name": "DP", "i2c": None, "aux": 1}])
+        self.assertIn("ccb40", d["evidence"])
+
+    def test_ccb_entry_rules(self):
+        self.assertEqual(display.ccb_entry(0x40, 0x05000588)["i2c"], 8)        # port 3:0, speed 7:4, bit 8 ignored
+        self.assertEqual(display.ccb_entry(0x30, 0x05000080)["speed_code"], 8)
+        self.assertEqual(display.ccb_entry(0x40, 0x80000003), {"i2c": None, "aux": None, "access": 0x80, "unused": False})
+        self.assertTrue(display.ccb_entry(0x41, 0x3ff)["unused"])
+        self.assertEqual(display.ccb_entry(0x41, 0x2 | 0x3 << 5 | 4 << 28), {"i2c": 2, "aux": 3, "speed_code": 4, "speed_khz": 800, "unused": False})
+        d = display.dcb(synth.build(ccb41=True), 0)
+        self.assertEqual((d["ccb"]["version"], d["ccb"]["ports"]["1"]), (0x41, {"i2c": None, "aux": 1}))
+        self.assertIn("ccb41", d["evidence"])
+
+    def test_dcb_refusals(self):
+        base = bytearray(synth.build())
+        for patch, status in (((0x800, 0x30), "unsupported"), ((0x806, 0), "refused"), ((0x803, 6), "refused"), ((0x801, 22), "refused")):
+            b = bytearray(base); b[patch[0]] = patch[1]
+            self.assertEqual(display.dcb(bytes(b), 0)["status"], status, patch)
+        b = bytearray(base); struct.pack_into("<I", b, 0x800 + 27, 0x01000308)  # type 8
+        d = display.dcb(bytes(b), 0)
+        self.assertEqual(d["outputs"][0]["type_name"], "WFD"); self.assertIn("dcb-wfd", d["evidence"])
+        self.assertEqual(display.dcb(bytes(base[:0x800 + 27 + 4]), 0)["status"], "truncated")
+
+class Commands(Tmp):
+    def inventory(self, *paths):
+        inv = self.path("inv.json")
+        done = run("inventory", inv, *paths); self.assertEqual(done.returncode, 0, done.stderr)
+        with open(inv) as stream:
+            return inv, json.load(stream)["records"]
 
     def test_population_and_pairwise_commands(self):
-        body = bytearray(synth.build()); other = os.path.join(self.tmp.name, "other.rom")
-        body[0x404] ^= 0x01; body[-1] = (-sum(body[:-1])) & 0xff      # one byte of the voltage-map header differs
-        self.put(other, bytes(body))
-        inv = os.path.join(self.tmp.name, "inv.json"); out = os.path.join(self.tmp.name, "pop")
-        self.assertEqual(run("inventory", inv, self.rom, other).returncode, 0)
-        done = run("population", inv, out); self.assertEqual(done.returncode, 0, done.stderr)
-        rows = open(os.path.join(out, "tables.tsv")).read().splitlines()
-        self.assertEqual(len(rows), 1 + 2 * 5)
+        body = bytearray(synth.build()); body[0x404] ^= 0x01; checksum(body)      # voltage-map header byte 4
+        other = put(self.path("other.rom"), bytes(body))
+        inv, recs = self.inventory(self.rom, other)
+        out = self.path("pop")
+        done = run("population", inv, out, "--no-figure"); self.assertEqual(done.returncode, 0, done.stderr)
+        with open(os.path.join(out, "tables.tsv")) as stream:
+            rows = stream.read().splitlines()
+        self.assertEqual(len(rows), 1 + 2 * 6)
         head = rows[0].split("\t"); vm = [dict(zip(head, r.split("\t"))) for r in rows[1:] if "\t0x20\t" in r]
-        self.assertEqual({r["sized_bytes"] for r in vm}, {"167"})          # known extent
-        self.assertEqual({r["extent_bytes"] for r in vm}, {"167"})         # upper bound: here the next table follows at once
+        self.assertEqual({r["sized_bytes"] for r in vm}, {"167"})
+        self.assertEqual({r["extent_bytes"] for r in vm}, {"167"})
         self.assertEqual(len({r["sized_sha256"] for r in vm}), 2)
         pts = [dict(zip(head, r.split("\t"))) for r in rows[1:] if "\t0x44\t" in r]
-        self.assertEqual({r["sized_bytes"] for r in pts}, {""})            # no size rule: upper bound only
-        recs = json.load(open(inv))["records"]
-        done = run("pairwise", inv, recs[0]["sha256"][:12], recs[1]["sha256"][:12]); self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual({r["sized_bytes"] for r in pts}, {""})
+        with open(os.path.join(out, "distributions.tsv")) as stream:
+            dist = [l.split("\t") for l in stream.read().splitlines()[1:]]
+        self.assertIn(["GM107", "2", "tgp_rated_mw", "41000", "2"], dist)
+        self.assertIn(["GM107", "2", "ccb_ports", "0:i2c0 1:aux1", "2"], dist)
+        done = run("pairwise", inv, recs[0]["sha256"], recs[1]["sha256"]); self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("P+0x20 VOLT MAPPING: 1 of 167 bytes differ", done.stdout)
         self.assertIn("P+0x10 THERMAL: identical", done.stdout)
-        self.assertIn("fields: 1 of 5 differ", done.stdout)
+        self.assertRegex(done.stdout, r"voltage_map \(decoded\): 1 of \d+ fields differ\n    header.byte4: [01] \| [01]")
+        self.assertRegex(done.stdout, r"thermal \(decoded\): identical")
 
-    def test_field_models(self):
-        b = synth.build(); r = inventory.describe(self.rom); t = r["observed"]["P"]["tables"]
-        vm = pairwise.vmap(b[t["0x20"]["ptr"]:t["0x20"]["ptr"] + 167])
-        self.assertEqual(vm["entry 0"][:4], (0, 0x55, 100, 200))       # mode byte 0xe0: only bits 4:0 are the mode
-        self.assertEqual(vm["entry 1"][:4], (1, 0x55, -5, 5))          # 22-bit sign extension
-        self.assertEqual(vm["entry 3"][0], 3)
-        th = pairwise.thermal(b[t["0x10"]["ptr"]:t["0x10"]["ptr"] + 16])
-        self.assertEqual((th["record 0"], th["record 2"]), ((0x11, 0x1234), (0xfe, 0)))
-        vp = pairwise.vpstate(b[t["0x38"]["ptr"]:t["0x38"]["ptr"] + 45])
-        self.assertEqual((vp["row 0"], vp["row 2"]), ((0x0f, 2000), (0x0f, 1000)))   # rows start after the 0x18-byte header
+    def test_a_moved_table_is_a_position_difference(self):
+        body = bytearray(synth.build())
+        a = struct.unpack_from("<I", body, synth.P + 0x44)[0]
+        body[0x700:0x70e] = body[a:a + 14]; struct.pack_into("<I", body, synth.P + 0x44, 0x700); checksum(body)
+        inv, recs = self.inventory(self.rom, put(self.path("moved.rom"), bytes(body)))
+        done = run("pairwise", inv, recs[0]["sha256"], recs[1]["sha256"])
+        self.assertIn("perf_test_spec (decoded): 0 of", done.stdout)
+        self.assertIn("1 position fields differ", done.stdout)
 
-ENVY_TEXT = """Subsystem id: 0x1234:0x5678
+    def test_identity_is_the_full_hash(self):
+        """Two files that differ in one byte are two images; a key that matches both is refused."""
+        body = bytearray(synth.build()); body[0x700] ^= 1
+        twin = put(self.path("twin.rom"), bytes(body))
+        copy = put(self.path("copy.rom"), synth.build())
+        inv, recs = self.inventory(self.rom, twin, copy)
+        self.assertEqual(len({r["sha256"] for r in recs}), 2)
+        self.assertEqual(len(corpuslib.unique(recs)), 2)                       # copies count once
+        h = sorted({r["sha256"] for r in recs})
+        common = os.path.commonprefix(h)
+        done = run("pairwise", inv, common, h[1])
+        self.assertNotEqual(done.returncode, 0); self.assertIn("2 images", done.stderr)
+        self.assertEqual(run("pairwise", inv, h[0], h[1]).returncode, 0)
+        with open(self.rom, "ab") as stream:                                   # the file changed after the inventory
+            stream.write(b"\0")
+        rec = next(r for r in recs if r["path"] == self.rom)
+        with self.assertRaises(ValueError):
+            corpuslib._cache.clear(); corpuslib.file_bytes(rec)
+
+ENVY_TEXT = """BIOS size 0x2000 [orig: 0x{orig:x}]
+Subsystem id: 0x1234:0x5678
 DCB table at 0x5000 version 4.0 unk16 0x01
 DCB 0: type 2 [TMDS] I2C 0 heads 0 1 CONN 0 [0x30] conntag 0 LOCAL OR 0 links 0 1 HDMI
 DCB 1: type 6 [DP] I2C 3 heads 0 1 CONN 1 [0x46] conntag 1 LOCAL OR 1 links 0
@@ -153,63 +458,72 @@ Init script 0 at 0x9000:
 0x0000901f: 71                                             DONE
 """
 
-class EnvytoolsAdapter(unittest.TestCase):
+class EnvytoolsAdapter(Tmp):
     """The adapter reads nvbios text. The text here is written by hand in that format; no real decode."""
-    def test_board_structure_row(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            rom = os.path.join(tmp, "synthetic.rom"); SyntheticImage.put(rom, synth.build())
-            inv = os.path.join(tmp, "inv.json"); self.assertEqual(run("inventory", inv, rom).returncode, 0)
-            with open(inv) as stream:
-                sha = json.load(stream)["records"][0]["sha256"]
-            envy = os.path.join(tmp, "envy"); os.mkdir(envy)
-            with open(os.path.join(envy, sha[:16] + ".txt"), "w") as stream:
-                stream.write(ENVY_TEXT)
-            out = os.path.join(tmp, "board.tsv")
-            done = run("envytools", inv, envy, out); self.assertEqual(done.returncode, 0, done.stderr)
-            with open(out) as stream:
-                head, row = (line.rstrip("\n").split("\t") for line in stream.read().splitlines()[:2])
-            r = dict(zip(head, row))
-            self.assertEqual((r["dcb_version"], r["dcb_outputs"], r["connectors"]), ("4.0", "TMDS+DP", "DVI_D+DP"))
-            self.assertEqual((r["i2c_ports"], r["gpio_tags"]), ("2", "FAN_PWM+VID_PWM0"))      # tags are a set
-            self.assertEqual((r["init_main_scripts"], r["init_reg_targets"]), ("1", "2"))        # 0x000200 twice counts once
-            # An image with no nvbios output is left out of the table, not reported with empty fields.
-            os.remove(os.path.join(envy, sha[:16] + ".txt"))
-            done = run("envytools", inv, envy, out)
-            self.assertNotEqual(done.returncode, 0)
+    def row(self, rom, orig):
+        inv = self.path("inv.json"); self.assertEqual(run("inventory", inv, rom).returncode, 0)
+        with open(inv) as stream:
+            sha = json.load(stream)["records"][0]["sha256"]
+        envy = self.path("envy"); os.makedirs(envy, exist_ok=True)
+        with open(os.path.join(envy, sha + ".txt"), "w") as stream:
+            stream.write(ENVY_TEXT.format(orig=orig))
+        out = self.path("board.tsv")
+        done = run("envytools", inv, envy, out); self.assertEqual(done.returncode, 0, done.stderr)
+        with open(out) as stream:
+            head, row = (line.split("\t") for line in stream.read().splitlines()[:2])
+        os.remove(os.path.join(envy, sha + ".txt"))
+        return dict(zip(head, row))
 
-class TableExtent(unittest.TestCase):
-    """Regression: an early version hashed a fixed 32-byte window at each pointer. For a table shorter than
-    32 bytes that window runs into the next table, so two images that differ only in the NEXT table were
-    reported as differing in this one."""
+    def test_board_structure_row(self):
+        r = self.row(self.rom, 0x2000)
+        self.assertEqual((r["envytools_frame"], r["dcb_version"], r["dcb_outputs"], r["connectors"]), ("image", "4.0", "TMDS+DP", "DVI_D+DP"))
+        self.assertEqual((r["i2c_ports"], r["gpio_tags"]), ("2", "FAN_PWM+VID_PWM0"))
+        self.assertEqual((r["init_main_scripts"], r["init_reg_targets"]), ("1", "2"))
+        self.assertEqual(len(r["init_reg_set_sha256"]), 64)
+        inv = self.path("inv.json")
+        self.assertNotEqual(run("envytools", inv, self.path("envy"), self.path("x.tsv")).returncode, 0)   # no text: no row
+
+    def test_text_made_on_a_prefixed_file_is_not_used_for_dcb(self):
+        pre = put(self.path("pre.rom"), b"\0" * 0x200 + synth.build())
+        os.remove(self.rom)
+        r = self.row(pre, 0x2200)
+        self.assertEqual((r["envytools_frame"], r["dcb_outputs"]), ("file", ""))
+
+class TableExtent(Tmp):
+    """Regression: an early version hashed a fixed 32-byte window at each pointer, so two images that differ
+    only in the NEXT table were reported as differing in this one."""
     def test_a_small_table_is_not_compared_through_its_neighbour(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            a = bytearray(synth.build()); b = bytearray(a)
-            inv_a = inventory.describe(SyntheticImage.put(os.path.join(tmp, "a.rom"), bytes(a)) or os.path.join(tmp, "a.rom"))
-            thermal = inv_a["observed"]["P"]["tables"]["0x10"]["ptr"]; vp = inv_a["observed"]["P"]["tables"]["0x38"]["ptr"]
-            self.assertEqual(vp - thermal, 16)                       # the 16-byte thermal table is followed at once
-            b[vp + 0x18 + 5] ^= 0x01; b[-1] = (-sum(b[:-1])) & 0xff  # change a clock in the NEXT table only
-            SyntheticImage.put(os.path.join(tmp, "b.rom"), bytes(b))
-            inv = os.path.join(tmp, "inv.json"); out = os.path.join(tmp, "pop")
-            self.assertEqual(run("inventory", inv, os.path.join(tmp, "a.rom"), os.path.join(tmp, "b.rom")).returncode, 0)
-            self.assertEqual(run("population", inv, out).returncode, 0)
-            with open(os.path.join(out, "tables.tsv")) as stream:
-                lines = stream.read().splitlines()
-            head = lines[0].split("\t"); rows = [dict(zip(head, l.split("\t"))) for l in lines[1:]]
-            thermal_rows = [r for r in rows if r["p_offset"] == "0x10"]; vp_rows = [r for r in rows if r["p_offset"] == "0x38"]
-            self.assertEqual({r["extent_bytes"] for r in thermal_rows}, {"16"})
-            self.assertEqual(len({r["extent_sha256"] for r in thermal_rows}), 1)     # same thermal table in both
-            self.assertEqual(len({r["extent_sha256"] for r in vp_rows}), 2)          # the difference is where it is
+        a = bytearray(synth.build()); b = bytearray(a)
+        t = inventory.describe(self.rom)["observed"]["P"]["tables"]
+        thermal, vp = t["0x10"]["rel"], t["0x38"]["rel"]
+        self.assertEqual(vp - thermal, 16)
+        b[vp + 0x18 + 5] ^= 0x01; checksum(b)
+        os.remove(self.rom)
+        pa, pb = put(self.path("a.rom"), bytes(a)), put(self.path("b.rom"), bytes(b))
+        inv, out = self.path("inv.json"), self.path("pop")
+        self.assertEqual(run("inventory", inv, pa, pb).returncode, 0)
+        self.assertEqual(run("population", inv, out, "--no-figure").returncode, 0)
+        with open(os.path.join(out, "tables.tsv")) as stream:
+            lines = stream.read().splitlines()
+        head = lines[0].split("\t"); rows = [dict(zip(head, l.split("\t"))) for l in lines[1:]]
+        th = [r for r in rows if r["p_offset"] == "0x10"]; vr = [r for r in rows if r["p_offset"] == "0x38"]
+        self.assertEqual({r["extent_bytes"] for r in th}, {"16"})
+        self.assertEqual(len({r["extent_sha256"] for r in th}), 1)
+        self.assertEqual(len({r["extent_sha256"] for r in vr}), 2)
 
     def test_population_output_is_deterministic(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            rom = os.path.join(tmp, "a.rom"); SyntheticImage.put(rom, synth.build())
-            inv = os.path.join(tmp, "inv.json"); self.assertEqual(run("inventory", inv, rom).returncode, 0)
-            outs = []
-            for name in ("one", "two"):
-                out = os.path.join(tmp, name); self.assertEqual(run("population", inv, out).returncode, 0)
-                with open(os.path.join(out, "tables.tsv"), "rb") as t, open(os.path.join(out, "roms.tsv"), "rb") as r:
-                    outs.append((t.read(), r.read()))
-            self.assertEqual(outs[0], outs[1])
+        other = bytearray(synth.build(pp30=True))
+        inv = self.path("inv.json"); self.assertEqual(run("inventory", inv, self.rom, put(self.path("b.rom"), bytes(other))).returncode, 0)
+        rev = self.path("rev.json"); self.assertEqual(run("inventory", rev, self.path("b.rom"), self.rom).returncode, 0)
+        outs = []
+        for name, src in (("one", inv), ("two", inv), ("three", rev)):
+            out = self.path(name); self.assertEqual(run("population", src, out, "--no-figure").returncode, 0)
+            got = []
+            for f in ("tables.tsv", "roms.tsv", "decoded.tsv", "distributions.tsv"):
+                with open(os.path.join(out, f), "rb") as stream:
+                    got.append(stream.read())
+            outs.append(got)
+        self.assertEqual(outs[0], outs[1]); self.assertEqual(outs[0], outs[2])
 
 if __name__ == "__main__":
     unittest.main()
