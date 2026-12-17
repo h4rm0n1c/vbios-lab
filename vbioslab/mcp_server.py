@@ -210,11 +210,45 @@ def t_read(image, offset, length=64, space="image"):
     return {"file_offset": loc["file_offset"], "image_offset": loc["image_offset"], "length": len(data), "hex": data.hex()}
 
 
+def _conditions(where):
+    """Parse select conditions given as MCP strings. "KEY in A,B" may arrive as one string; a malformed
+    condition raises ValueError (selection.parse exits for the CLI, which would end this server)."""
+    import shlex
+    args = []
+    for item in where or []:
+        args += shlex.split(item) if " in " in item else [item]
+    try:
+        return selection.parse(args)
+    except SystemExit as e:
+        raise ValueError(str(e))
+
+
+def _unknown_fields(names, recs):
+    """Field paths (from conditions or group_by) that resolve on no record at all, with close known names."""
+    import difflib
+    names = [n for n in names if n]
+    seen = {n: False for n in names}
+    known = set()
+    for r in recs:
+        s = summary(r)
+        known.update(s)
+        for n in names:
+            if not seen[n]:
+                v = selection.lookup(r, n, s)
+                if v is selection.MISSING and n.endswith(".version"):
+                    v = (selection.section(r, n[:-8]) or {}).get("version", selection.MISSING)
+                seen[n] = v is not selection.MISSING
+        if all(seen.values()):
+            return []
+    return [{"field": n, "resolves_on_no_image": True, "close_names": difflib.get_close_matches(n, sorted(known), 3)}
+            for n, ok in seen.items() if not ok]
+
+
 def t_census(where=None, group_by=None, limit=40):
     """Count distinct corpus images matching `where` (vbioslab select conditions, e.g.
     ["generation=Pascal", "has:memory", "version:bit.P=2"]), grouped by fields (e.g. ["chip",
     "file_kind", "bit.P.version"])."""
-    conds = selection.parse(list(where or []))
+    conds = _conditions(where)
     groups, total = {}, 0
     for r in unique(records()):
         s = summary(r)
@@ -229,14 +263,24 @@ def t_census(where=None, group_by=None, limit=40):
             key.append("(missing)" if v is selection.MISSING or v is None else str(_hex(v)))
         groups[" | ".join(key) or "all"] = groups.get(" | ".join(key) or "all", 0) + 1
     rows = sorted(groups.items(), key=lambda kv: -kv[1])
-    return {"matched": total, "group_by": group_by or [], "groups": [{"key": k, "count": n} for k, n in rows[:int(limit)]],
-            "more_groups": max(0, len(rows) - int(limit))}
+    out = {"matched": total, "group_by": group_by or [], "groups": [{"key": k, "count": n} for k, n in rows[:int(limit)]],
+           "more_groups": max(0, len(rows) - int(limit))}
+    warn = _unknown_fields([c[2] for c in conds if c[1] in ("field", "in")] + list(group_by or []), unique(records()))
+    if warn:
+        out["warnings"] = warn
+    return out
 
 
 def t_select(where, limit=50):
     """Distinct corpus images matching vbioslab select conditions."""
-    hits = selection.choose(records(), list(where))
-    return {"count": len(hits), "images": [{"sha256": r["sha256"], "path": r["path"]} for r in hits[:int(limit)]]}
+    conds = _conditions(where)
+    recs = unique(records())
+    hits = [r for r in recs if (lambda s: all(selection.holds(r, s, c) for c in conds))(summary(r))]
+    out = {"count": len(hits), "images": [{"sha256": r["sha256"], "path": r["path"]} for r in hits[:int(limit)]]}
+    warn = _unknown_fields([c[2] for c in conds if c[1] in ("field", "in")], recs)
+    if warn:
+        out["warnings"] = warn
+    return out
 
 
 def t_cite(keys=None):

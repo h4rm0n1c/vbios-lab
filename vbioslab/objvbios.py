@@ -80,10 +80,16 @@ def values(path, rows=None):
                "field_index": r["field_index"], "vbioslab_name": r.get("vbioslab_name"), "consumers": r.get("consumers"),
                "expansion_adjusted": r.get("expansion_adjusted")}
         size = (t or {}).get("size") or 0
-        present = t is not None and r["payload_offset"] + r["width"] <= size
-        if present and r["token"] == "P" and r["version"] == 2:
-            present = r["field_index"] < p2_field_count(size)
+        present, reason = True, None
+        if t is None:
+            present, reason = False, "token %s v%d not in this image" % (r["token"], r["version"])
+        elif r["payload_offset"] + r["width"] > size:
+            present, reason = False, "payload is %d bytes; the field needs %d" % (size, r["payload_offset"] + r["width"])
+        elif r["token"] == "P" and r["version"] == 2 and r["field_index"] >= p2_field_count(size):
+            present, reason = False, "stock ladder unpacks %d dwords at payload size %d" % (p2_field_count(size), size)
         row["present"] = present
+        if reason:
+            row["absent_reason"] = reason
         if (r["token"], r["version"]) in dups:
             row["duplicate_token"] = True
         if present:
@@ -91,6 +97,7 @@ def values(path, rows=None):
             raw = b[at:at + r["width"]]
             v = int.from_bytes(raw, "little") if len(raw) == r["width"] else None
             row["stored"] = None if v is None else "0x%x" % v
+            row["stored_zero"] = v == 0
             if v is not None and r.get("expansion_adjusted") is not None:
                 got = container.stock_getter(v, fields) if r["expansion_adjusted"] else v
                 row["getter_returns"] = "0x%x" % got

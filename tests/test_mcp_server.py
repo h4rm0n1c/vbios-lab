@@ -79,6 +79,22 @@ class ServerTests(unittest.TestCase):
         self.assertTrue(objvbios.lookup("memory_clock_table_ptr"))
         self.assertEqual(objvbios.p2_field_count(0x9c), 39)
 
+    def test_census_accepts_in_as_one_string_and_never_exits(self):
+        one = mcp_server.t_census(where=["file_kind in raw-ifr,image-at-0"])
+        self.assertEqual(one["matched"], 2)  # the index holds plain + wrapped
+        with self.assertRaises(ValueError):
+            mcp_server.t_census(where=["not a condition!!"])
+        warn = mcp_server.t_census(where=["file_knd=raw-ifr"])["warnings"]
+        self.assertEqual(warn[0]["field"], "file_knd")
+        self.assertIn("file_kind", warn[0]["close_names"])
+
+    def test_objvbios_says_why_a_field_is_absent(self):
+        import objvbios
+        rows = [r for r in objvbios.MAP if r["token"] == "P" and r["version"] == 2 and r["field_index"] == 80]
+        (v,) = objvbios.values(self.plain, rows)["fields"]
+        self.assertFalse(v["present"])
+        self.assertTrue(v["absent_reason"])
+
     def test_wrapped_image_reports_its_ifr_base(self):
         loc = mcp_server.t_locate(self.wrapped, 0, "image")
         self.assertEqual(loc["file_kind"], "raw-ifr")
