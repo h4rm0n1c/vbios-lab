@@ -109,9 +109,16 @@ The script table is a list of 16-bit script pointers up to the first zero (nouve
 `_nv000283rm` walks it the same way). Each main script, and every script reached by SUB_DIRECT (0x5b), SUB (0x6b),
 JUMP_DIRECT (0x5c) or JUMP (0x6a), is framed opcode by opcode.
 
-- **Never executed.** The walker reads an opcode byte and its count fields only; it never evaluates conditions,
-  never follows a condition and never reports register addresses or values. Output: script offsets, byte and
-  opcode counts, the end reason, a SHA-256 of the opcode sequence and the names of stop opcodes.
+- **Never executed.** The walker reads an opcode byte and its count fields only; it never evaluates conditions or
+  follows a condition. `initscripts` reports script offsets, byte and opcode counts, the end reason, a SHA-256 of
+  the opcode sequence and the names of stop opcodes. `initregs` separately lists static privileged-register
+  operands named in scripts, including opcode offset, role, register address, static mask/data and whether an
+  earlier condition opcode could skip it. It does not evaluate that condition. Strap-indexed operands retain all
+  inline strap values. The generated `devinit_layouts.py` table records operand meanings and is regenerated from
+  NVIDIA's `devinit.xml` with `tools/gen_devinit_operands.py`; the XML is not read at runtime. Fields for VGA I/O,
+  indexed CRTC/SR, I2C, TMDS, DP AUX and PLL IDs are excluded and counted separately as `other_operands`.
+  `layout_mismatch` names any relevant opcode whose fixed-part size disagrees with STOCK_FMT; no operands are
+  emitted for that opcode.
 - **Lengths** come from the stock decoder `_nv013017rm`: the per-opcode reader format table at 0x05d680c0 (opcodes
   0x31..0xb5, default `"b"`), plus its variable part (for example 0x4c: 3 x byte 3; 0x8f: byte 6 x strap count x 4;
   0xaf: (byte 1 + 1) x byte 2 x 4; 0xa0: 8 x byte 3). The interpreter `_nv013060rm` advances by the format size
@@ -135,6 +142,9 @@ JUMP_DIRECT (0x5c) or JUMP (0x6a), is framed opcode by opcode.
 `python3 -m vbioslab initscripts A [B]` prints the framing of one image, or of two images and their comparison:
 main scripts by index, same sequence or not, difflib change counts, the first differing opcodes (names only) and
 the per-opcode count difference.
+
+`python3 -m vbioslab initregs FILE` prints JSON records and a summary (write count, distinct registers, 4 KiB
+blocks, role counts, excluded-operand count and layout mismatches). Add `--tsv` for one row per operand.
 
 Opcode-length disagreements with envytools and nouveau (stock followed):
 

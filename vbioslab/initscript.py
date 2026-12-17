@@ -3,9 +3,9 @@
 
     vbios-lab initscripts FILE_A [FILE_B]
 
-This module only frames scripts: it reads an opcode byte, works out the opcode's length and moves to the next
-opcode. It never executes, simulates or evaluates a script and never reports register addresses or values; the
-output holds opcode names, counts, script lengths, offsets of scripts and hashes of opcode sequences.
+The framing walker reads an opcode byte, gets its length from the stock format and moves to the next opcode. It
+never executes, simulates or evaluates a script. `scripts()` reports opcode framing; `registers()` adds a static
+view of privileged register operands from the framed bytes without evaluating conditions.
 
 Opcode lengths: the stock 580.178.04 devinit decoder _nv013017rm (read for this release): a per-opcode reader format
 (table at 0x05d680c0, opcodes 0x31..0xb5) gives the fixed part, a switch gives the variable part from decoded
@@ -22,6 +22,7 @@ import collections, hashlib, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from container import u8, u16, resolve
 from evidence import section
+from devinit_layouts import LAYOUTS
 
 STOCK_FMT = {0x31: "1b2d2bd", 0x32: "1b1w4bd", 0x33: "2b", 0x34: "1b1w5b1d", 0x35: "2b", 0x36: "1b", 0x37: "1b1d2b1w2b",
     0x38: "1b", 0x39: "2b", 0x3a: "3b", 0x3b: "2b", 0x3c: "2b", 0x47: "1b2d", 0x48: "1b2d", 0x49: "1b4d1b", 0x4a: "1b1w4bd",
@@ -295,9 +296,12 @@ def compare(sa, sb):
     return rows
 
 def load(path):
+    b, base, exp, B = _read_image(path)
+    return scripts(b, base, exp, B, keep_ops=True)
+
+def _read_image(path):
     import container, bit
-    with open(path, "rb") as f:
-        b = f.read()
+    with open(path, "rb") as f: b = f.read()
     base, kind, _ = container.locate_base(b)
     if base is None:
         sys.exit("%s: no PCI ROM image" % path)
@@ -306,11 +310,146 @@ def load(path):
     first = imgs[0]
     end = base + max(first["length"], (first["pcir_blocks"] or 0) * 512) if first["length"] else len(b)
     B = bit.directory(b, base, exp, min(end, len(b)))
-    return scripts(b, base, exp, B, keep_ops=True)
+    return b, base, exp, B
+
+
+# Register metadata is deliberately limited to fields that devinit.xml describes as
+# privileged GPU register addresses. The generated layout table supplies their offsets.
+OPERANDS = {
+    0x31: (("condAddr", "read for condition", "mask", None), ("addr", "write", None, "data")),
+    0x32: (("addr", "write", None, "data"),),
+    0x37: (("reg", "read", "smask", None),),
+    0x47: (("addr", "masked write", "data", "resetbits"),),
+    0x48: (("addr", "masked write", "data", "setbits"),),
+    0x58: (("startreg", "sequence write", None, "data"),),
+    0x59: (("addr", "masked write", "andmask", "data"),),
+    0x5f: (("addr", "read", None, None), ("destaddr", "masked write", "destandmask", None)),
+    0x65: (("addr", "write", None, "value1"), ("addr", "write", None, "value2")),
+    0x6e: (("addr", "masked write", "mask", "data"),),
+    0x7a: (("addr", "write", None, "data"),),
+    0x85: (("addr", "strap-indexed write", None, "data"),),
+    0x86: (("addr", "strap-indexed write", "mask", "data"),),
+    0x8f: (("addr", "strap-indexed write", None, "data"),),
+    0x90: (("addr", "read", None, None), ("destaddr", "write", None, None)),
+    0x91: (("addr", "write", None, "data"),),
+    0x96: (("addr", "read", "andmask", None), ("destaddr", "masked write", "destandmask", None)),
+    0x97: (("addr", "masked write", "mask", "add"),),
+    0xa1: (("reg", "masked write", "mask", "data"),),
+    0xa2: (("reg", "masked write", "mask", "data"),),
+    0xac: (("addr", "read for condition", "mask", "data"),),
+}
+CONDITION_OPS = {0x39, 0x3a, 0x5d, 0x5e, 0x75, 0x76, 0x9a, 0xa7, 0xac, 0xb4}
+OTHER_OPERAND_OPS = {0x34, 0x4a, 0x4b, 0x4c, 0x4d, 0x4e, 0x4f, 0x50, 0x51, 0x52, 0x53,
+                     0x54, 0x59, 0x5a, 0x5e, 0x62, 0x64, 0x78, 0x79, 0x98, 0x99, 0x9a,
+                     0xa6, 0xa7, 0xb3, 0xb4}
+
+def _layout(op):
+    """Field name -> (byte offset, byte width), from the checked-in devinit.xml table."""
+    row = LAYOUTS.get(op)
+    if not row: return {}, None
+    return {name: (off, width) for name, off, width, _array in row[2]}, row[1]
+
+def _u(b, at, width):
+    return int.from_bytes(b[at:at + width], "little")
+
+def _field_value(b, op_at, fields, field):
+    if field is None or field not in fields: return None
+    off, width = fields[field]
+    return _u(b, op_at + off, width)
+
+def _walk_offsets(b, base, script, strap):
+    """Yield (offset, opcode, length) using walk()'s sole framing authority."""
+    at, end = base + script["rel"], base + script["rel"] + script["bytes"]
+    while at < end:
+        n, why = length(b, at, strap)
+        if n is None or at + n > end: break
+        yield at, b[at], n
+        at += n
+
+def registers(path):
+    """Return static privileged register operands named by the framed init scripts."""
+    b, base, exp, bd = _read_image(path)
+    sec = scripts(b, base, exp, bd)
+    strap = sec.get("strap_data_count")
+    records, mismatches, other_operands = [], [], 0
+    for kind in ("main_scripts", "called_scripts"):
+        for index, script in enumerate(sec.get(kind, [])):
+            conditional = False
+            for at, op, n in _walk_offsets(b, base, script, strap):
+                if op in OTHER_OPERAND_OPS: other_operands += 1
+                plans = OPERANDS.get(op, ())
+                fields, xml_fixed = _layout(op)
+                stock_fixed = FIELDS[op][-1][0] + FIELDS[op][-1][1] if op in FIELDS else None
+                mismatch = xml_fixed is not None and stock_fixed is not None and xml_fixed != stock_fixed
+                if mismatch:
+                    mismatches.append({"kind": "main" if kind == "main_scripts" else "called",
+                                       "index": index, "offset": at, "opcode": "0x%02x" % op,
+                                       "name": name(op), "devinit_fixed": xml_fixed, "stock_fixed": stock_fixed})
+                elif plans:
+                    if xml_fixed is None:
+                        continue
+                    else:
+                        count = _field_value(b, at, fields, "count") or 0
+                        stride = _field_value(b, at, fields, "stride")
+                        for field, role, mask_field, data_field in plans:
+                            addr = _field_value(b, at, fields, field)
+                            if addr is None: continue
+                            repeat = count if op in (0x58, 0x8f, 0x91, 0x31, 0x32, 0x59, 0xa1, 0xa2) and data_field else 1
+                            for i in range(repeat):
+                                a = addr + (i * (stride if stride is not None else 4) if op == 0x8f else i * 4 if op == 0x58 else 0)
+                                mask = _field_value(b, at, fields, mask_field)
+                                data = None
+                                if data_field:
+                                    data_off, data_width = fields[data_field]
+                                    if op in (0x58, 0x91, 0x31, 0x32, 0x59, 0xa1, 0xa2): data_off += i * data_width
+                                    if op == 0x8f:
+                                        # One data word per strap and register; retain every strap value.
+                                        data = [_u(b, at + data_off + (i * (strap or 0) + s) * 4, 4)
+                                                for s in range(strap or 0)
+                                                if at + data_off + (i * (strap or 0) + s + 1) * 4 <= at + n]
+                                    elif at + data_off + data_width <= at + n:
+                                        data = _u(b, at + data_off, data_width)
+                                if role == "masked write" and op == 0x47:
+                                    mask, data = (~(data or 0)) & 0xffffffff, 0
+                                elif role == "masked write" and op == 0x48:
+                                    mask, data = (~(data or 0)) & 0xffffffff, data
+                                records.append({"kind": "main" if kind == "main_scripts" else "called",
+                                                "index": index, "offset": at, "opcode": "0x%02x" % op,
+                                                "name": name(op), "role": role, "register": a,
+                                                "mask": mask, "data": data, "conditional": conditional})
+                if op in CONDITION_OPS: conditional = True
+                elif op == 0x72: conditional = False
+    by_block = collections.Counter("0x%06x" % (r["register"] & ~0xfff) for r in records)
+    roles = collections.Counter(r["role"] for r in records)
+    summary = {"writes": sum(1 for r in records if "write" in r["role"]),
+               "distinct_registers": len({r["register"] for r in records}),
+               "by_block": dict(sorted(by_block.items())), "layout_mismatch": mismatches,
+               "other_operands": other_operands,
+               "by_role": dict(sorted(roles.items()))}
+    return {"image": os.path.abspath(path), "records": records, "summary": summary}
+
+def _initregs_cli(path, tsv=False):
+    import json
+    out = registers(path)
+    if not tsv:
+        json.dump(out, sys.stdout, indent=1); print(); return 0
+    cols = ("kind", "index", "offset", "opcode", "name", "role", "register", "mask", "data", "conditional")
+    print("\t".join(cols))
+    for row in out["records"]:
+        vals = [row.get(k) for k in cols]
+        print("\t".join("" if v is None else ("0x%x" % v if isinstance(v, int) and k in ("offset", "register", "mask", "data") else str(v)) for k, v in zip(cols, vals)))
+    return 0
 
 def main(argv=None):
     import json
     argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "initregs":
+        import argparse
+        parser = argparse.ArgumentParser(prog="python3 -m vbioslab initregs")
+        parser.add_argument("file")
+        parser.add_argument("--tsv", action="store_true")
+        args = parser.parse_args(argv[1:])
+        return _initregs_cli(args.file, args.tsv)
     if len(argv) not in (1, 2):
         print(__doc__); return 2
     secs = [load(p) for p in argv]

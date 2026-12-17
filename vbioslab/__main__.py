@@ -21,13 +21,14 @@ import os, runpy, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 COMMANDS = {"inventory": "inventory.py", "population": "population.py", "pairwise": "pairwise.py", "profile": "profile.py",
             "envytools": "envytools_adapter.py", "synth": "synth.py", "coverage": "coverage.py", "provenance": "provenance.py",
-            "select": "selection.py", "initscripts": "initscript.py", "register": "registers.py", "objvbios": "objvbios.py"}
+            "select": "selection.py", "initscripts": "initscript.py", "initregs": "initscript.py", "register": "registers.py",
+            "objvbios": "objvbios.py"}
 
 def main():
     if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
         print(__doc__); return 2
     script = os.path.join(HERE, COMMANDS[sys.argv[1]])
-    sys.argv = [script] + sys.argv[2:]
+    sys.argv = [script] + (["initregs"] if sys.argv[1] == "initregs" else []) + sys.argv[2:]
     sys.path.insert(0, HERE)
     runpy.run_path(script, run_name="__main__")
     return 0

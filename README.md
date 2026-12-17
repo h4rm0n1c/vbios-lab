@@ -20,7 +20,8 @@ matplotlib 3.10.
   docs/kepler.md.
 - **Board tables:** the DCB GPIO table, five thermal tables (device, channel, adjustment, policy, monitor), voltage
   policy, power topology and power leakage, the DCB 4.3 header, a cross-reference of DCB outputs, connectors, CCB
-  ports and hotplug GPIO pins, and init-script framing (`initscripts`). See docs/board.md.
+  ports and hotplug GPIO pins, and init-script framing (`initscripts`) with static register-operand reporting
+  (`initregs`). See docs/board.md.
 - **Population studies:** `population INVENTORY.json --out DIR [--study 1..5|all]` writes the tables of nvdriver
   #1530 to #1534 (see "Population studies").
 - New evidence statuses for stock functions read for this release (see "Layers").
@@ -85,7 +86,7 @@ vbioslab/dcb43.py              DCB 4.3 header; outputs, connectors, CCB ports an
 vbioslab/gpio.py               DCB GPIO Assignment Table
 vbioslab/therm.py              Thermal Device, Channel, Adjustment, Policy and Monitor tables
 vbioslab/pwrtables.py          Voltage Policy, Power Topology, Power Leakage
-vbioslab/initscript.py         BIT 'I' script table; init-script framing (opcode lengths only) and comparison
+vbioslab/initscript.py         BIT 'I' script framing/comparison and static privileged-register operands
 vbioslab/decode.py             all decoders for one image; the list of what is not decoded
 vbioslab/evidence.py           evidence layers and the citation of every decoded section
 vbioslab/catalogue.py          PCI device id -> chip and generation (public PCI ID list; nvdriver chip profiles)
@@ -147,6 +148,7 @@ python3 -m vbioslab coverage INVENTORY.json [--manifest TSV ...] [--out DIR]   c
 python3 -m vbioslab provenance INVENTORY.json --manifest TSV [...] [--all]    manifest consistency
 python3 -m vbioslab select INVENTORY.json CONDITION [...]                      images by decoded fields
 python3 -m vbioslab initscripts FILE_A [FILE_B]                                init-script framing; two files: comparison
+python3 -m vbioslab initregs FILE [--tsv]                                     static register operands; JSON or TSV
 ```
 
 - **inventory** reads each file by content, not by name. It finds the image (at offset 0, behind an IFR
@@ -197,8 +199,9 @@ python3 -m vbioslab initscripts FILE_A [FILE_B]                                i
 - **initscripts** frames the init scripts of one file (BIT 'I' script table, the main scripts and the scripts
   they call): script offsets, byte and opcode counts, end reason, a hash of the opcode sequence. With two files it
   compares the main scripts by index: same sequence or not, change counts, the first differing opcodes (names
-  only) and the per-opcode count difference. It never executes a script and never reports register addresses or
-  values. See docs/board.md.
+  only) and the per-opcode count difference. **initregs** lists static privileged-register operands, roles,
+  masks/data, and whether an earlier condition can skip the opcode. Neither command executes a script or evaluates
+  a condition; framing remains governed by the stock opcode lengths. See docs/board.md.
 
 ## Decoded structures and their evidence
 
@@ -289,7 +292,7 @@ give the full rules of the 0.5.0 rows.
 | Power Leakage ('P'+0x40) | 0x1X, 0x2X | stock `_nv000253rm` | read |
 | DCB 4.3 header | 0x43 (32-bit pointers); fields of 0x40 to 0x42 headers | stock `_nv000066rm`, master `rom_dcb::parse_header` | merged |
 | Board cross-reference (`board_xref`) | per DCB output: connector, CCB port, hotplug lines and their GPIO pins | the DCB, connector and GPIO rows above; DCB 4.x specification (hotplug lines) | merged; public layout |
-| Init-script framing | opcode lengths only, never operands | stock `_nv013017rm`, `_nv013060rm`; `devinit.xml` and envytools for 0xb3 | read; public layout |
+| Init-script framing | stock-framed opcode stream; static privileged-register operands available separately | stock `_nv013017rm`, `_nv013060rm`; generated operand meanings from `devinit.xml` | read; public layout |
 
 Not decoded (the reason is in `decode.NOT_DECODED` and in every profile):
 
