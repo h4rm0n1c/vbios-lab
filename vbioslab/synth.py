@@ -30,9 +30,10 @@ def fix_checksum(img, at=None):
     at = len(img) - 1 if at is None else at
     img[at] = 0; img[at] = (-sum(img)) & 0xff
 
-def pci_image(size, code_type, last, device=0x1380, npde=True, extra_pcir=0, npde_sub=None):
+def pci_image(size, code_type, last, device=0x1380, npde=True, extra_pcir=0, npde_sub=None, npde_blocks=None):
     """A bare PCI image: 55AA, PCIR at 0x1c (or 0x60), optional NPDE (0x0c bytes, or 0x14 bytes with the
-    subsystem dword `npde_sub` at +0x10). No checksum yet."""
+    subsystem dword `npde_sub` at +0x10). npde_blocks overrides the NPDE's next-image block count so the
+    NPDE-corrected length can differ from the PCIR length. No checksum yet."""
     img = bytearray(size)
     img[0:2] = b"\x55\xaa"; img[2] = size // 512
     pc = 0x60 if npde else 0x1c
@@ -42,7 +43,8 @@ def pci_image(size, code_type, last, device=0x1380, npde=True, extra_pcir=0, npd
     if npde:
         e = (pc + 0x18 + extra_pcir + 0xf) & ~0xf
         ln = 0x0c if npde_sub is None else 0x14
-        img[e:e + 12] = b"NPDE" + struct.pack("<HHHBB", 0x0101, ln, size // 512, 0x80 if last else 0, 0)
+        blocks = size // 512 if npde_blocks is None else npde_blocks
+        img[e:e + 12] = b"NPDE" + struct.pack("<HHHBB", 0x0101, ln, blocks, 0x80 if last else 0, 0)
         if npde_sub is not None:
             struct.pack_into("<I", img, e + 0x10, npde_sub)
     return img
