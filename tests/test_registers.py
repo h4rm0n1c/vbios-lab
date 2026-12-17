@@ -77,7 +77,8 @@ class TraceTests(unittest.TestCase):
             self.assertNotIn("tools", run.call_args.args[0])
         registers._nvref_cache.clear()
         with patch.object(registers, "NVDRIVER", "/nvdriver"), patch.object(registers.subprocess, "run", return_value=fake) as run:
-            batch = registers.registers("GV100", ["0x100c80", "0x200"], sources=("nvdriver",), include_tools_tests=True)
+            with patch("semantic.references", return_value={"count": 0, "references": []}):
+                batch = registers.registers("GV100", ["0x100c80", "0x200"], sources=("nvdriver",), include_tools_tests=True)
             self.assertEqual(run.call_count, 1)
             cmd = run.call_args.args[0]
             self.assertIn("tools", cmd); self.assertIn("tests", cmd)

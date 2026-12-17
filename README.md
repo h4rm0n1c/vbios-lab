@@ -157,6 +157,11 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
   names, nvdriver master references (hex literals in `src` and `kernel-open` by default; `include_tools_tests`
   opts into tools/tests) and accesses in the stock BAR0 traces (`registers.py`). Lost events are grouped into
   contiguous spans. Names need an envytools build; see "Local sources".
+  `nvdriver_semantic` (also `python3 -m vbioslab regrefs ADDRESS...`) adds the references that a literal search
+  misses: constants whose value is the address (`FBPA_CONFIG3 = FBPA_BROADCAST_BASE + 0x029c`), `BASE + OFFSET`
+  with constant or literal offsets, and elements of constant address arrays (`NAFLLS[i] + NAFLL_OFF_SW_FREQ_REQ`).
+  It is text analysis at one nvdriver revision (cached per commit): a constant equal to an address is not proof
+  of register use, and computed addresses are not found.
 - `vbios_initregs`: static devinit operands with pagination (`offset` / `next_offset`, default page size 200), TSV,
   script completeness, read/write summaries, call-path conditions and strap indices. Optional `public_lengths`
   marks the unconfirmed envytools 0xb2 frame as inference; it is off by default.
