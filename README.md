@@ -178,6 +178,7 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
   image. Each result carries its nvdriver commit and evidence note, separately from vbios-lab's decoders.
 - `nvrs_diff`: compare shared decoded fields over the corpus; returns per-field and family agreement counts plus
   every disagreement, with image SHA-12 and both values.
+- `fw_list`, `fw_info`, `fw_disasm`, `fw_vbios_ucodes`: inspect stock 580.178.04 packed firmware and VBIOS BIT 'p' Falcon tables. Replies contain metadata and hashes; disassembly is bounded to 512 bytes. See [docs/firmware.md](docs/firmware.md).
 
 ### Local sources
 
@@ -185,7 +186,7 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
 variables or in `~/.config/vbios-lab/config.json` (`VBIOSLAB_CONFIG` names another file):
 
 ```json
-{"envytools": "~/src/envytools", "nvdriver": "~/src/nvdriver", "nvdriver_src": "~/src/nvdriver", "swref": "~/src/open-gpu-kernel-modules/src/common/inc/swref/published"}
+{"envytools": "~/src/envytools", "nvdriver": "~/src/nvdriver", "nvdriver_src": "~/src/nvdriver", "stock_object": "~/path/to/580.178.04/nv-kernel.o_binary", "swref": "~/src/open-gpu-kernel-modules/src/common/inc/swref/published"}
 ```
 
 - `envytools` (`VBIOSLAB_ENVYTOOLS`): an envytools source tree built with `cmake` (`build/rnn/lookup` and
@@ -195,6 +196,7 @@ variables or in `~/.config/vbios-lab/config.json` (`VBIOSLAB_CONFIG` names anoth
   its segment map).
 - `nvdriver_src` (`VBIOSLAB_NVDRIVER_SRC`): source checkout containing `src/nvidia/Cargo.toml`; the Rust bridge
   builds from this tree and records its HEAD in each response. See [docs/nvrs-bridge.md](docs/nvrs-bridge.md).
+- `stock_object` (`VBIOSLAB_STOCK_OBJECT`): 580.178.04 `nv-kernel.o_binary`; the firmware extractor verifies its SHA-256 before reading descriptors. See [docs/firmware.md](docs/firmware.md).
 - `swref` (`VBIOSLAB_SWREF`): NVIDIA's published register headers.
 - `traces` (`VBIOSLAB_TRACES`): more traces, `[{"name", "chip", "path"}]` or `{"git": "REV:PATH"}` in nvdriver.
 

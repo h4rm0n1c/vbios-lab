@@ -1,0 +1,539 @@
+"""Read-only stock firmware and VBIOS Falcon ucode inspection helpers.
+
+Stock descriptors are extracted by nvdriver's extract_gv100_firmware.py. VBIOS
+BIT 'p' v2 records follow the public envytools layout; GV100 Devinit selection
+and image bounds are additionally checked by nvdriver's Rust vbios_devinit parser.
+"""
+import hashlib
+import os
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import tempfile
+import zlib
+
+ROOT = Path(__file__).resolve().parent
+MAX_DISASM = 512
+APP_IDS = {1: "PRE_OS", 4: "DEVINIT", 5: "FWSEC"}
+TARGET_IDS = {1: "PMU"}
+DESCRIPTOR_FIELDS = ("stored_size", "uncompressed_size", "virtual_entry", "interface_offset",
+                     "imem_phys_base", "imem_load_size", "imem_virt_base", "imem_sec_base",
+                     "imem_sec_size", "dmem_offset", "dmem_phys_base", "dmem_load_size")
+
+
+def _config():
+    from registers import CONFIG_FILE, _CFG
+    return _CFG, CONFIG_FILE
+
+
+def _cfg_path(env, key):
+    cfg, config_file = _config()
+    value = os.environ.get(env) or cfg.get(key)
+    if not value:
+        raise RuntimeError(f"{key} is not configured (set {env} or {key} in {config_file})")
+    return Path(os.path.expanduser(value)).resolve()
+
+
+def _stock_records(chip):
+    """Return metadata and private payload buffers from the existing nvdriver extractor."""
+    chip = chip.upper()
+    if chip in ("TU102", "TU116", "GA100", "GA102"):
+        return _gsp_records(chip)
+    choices = {"GV100": ("gv100", "gv100.fw"), "GP104": ("gp104-runtime", "gp104-runtime.fw")}
+    if chip not in choices:
+        raise ValueError("stock extraction supports GV100/GP104; checked-in GSP payloads support TU102/TU116/GA100/GA102")
+    family, outname = choices[chip]
+    obj = _cfg_path("VBIOSLAB_STOCK_OBJECT", "stock_object")
+    script = _cfg_path("VBIOSLAB_NVDRIVER_SRC", "nvdriver_src") / "tools/extract_gv100_firmware.py"
+    if not obj.is_file() or not script.is_file():
+        raise RuntimeError(f"stock object or nvdriver extraction tool missing: {obj}, {script}")
+    cache = Path(tempfile.gettempdir()) / "vbios-lab-firmware" / hashlib.sha256(obj.read_bytes()).hexdigest() / chip
+    out = cache / outname
+    manifest = cache / "gv100-manifest.json"
+    if not out.is_file() or (chip == "GV100" and not manifest.is_file()):
+        cache.mkdir(parents=True, exist_ok=True)
+        cmd = ["python3", str(script), "--rm-object", str(obj), "--family", family,
+               "--out", str(cache / "gv100.fw"), "--manifest", str(manifest)]
+        subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=300)
+    blob = out.read_bytes()
+    if blob[:8] != b"NVRSFW01" or len(blob) < 48:
+        raise RuntimeError("nvdriver extractor returned an invalid NVRSFW01 container")
+    version, count = struct.unpack_from("<II", blob, 8)
+    if version != 1 or 48 + 64 * count > len(blob):
+        raise RuntimeError("unsupported or truncated NVRSFW01 container")
+    rows = []
+    for i in range(count):
+        off = 48 + i * 64
+        descriptor, bundle, tag, decoded_size, stored_size, flags, payload_off, _ = struct.unpack_from("<8I", blob, off)
+        stored_sha = blob[off + 32:off + 64].hex()
+        payload = blob[payload_off:payload_off + stored_size]
+        if len(payload) != stored_size or hashlib.sha256(payload).hexdigest() != stored_sha:
+            raise RuntimeError(f"firmware record {i} failed stored-payload hash/bounds check")
+        try:
+            decoded = zlib.decompress(payload, -15) if flags & 1 else payload
+        except zlib.error as e:
+            raise RuntimeError(f"firmware descriptor 0x{descriptor:x} failed raw-DEFLATE decode: {e}") from e
+        if len(decoded) < decoded_size:
+            raise RuntimeError(f"firmware descriptor 0x{descriptor:x} decoded short")
+        decoded = decoded[:decoded_size]
+        rows.append({"id": f"{descriptor:x}", "name": _stock_name(chip, descriptor, bundle, tag),
+                     "chip": chip, "descriptor": f"0x{descriptor:x}", "bundle": f"0x{bundle:x}" if bundle else None,
+                     "tag": f"0x{tag:x}" if bundle else None, "decoded_size": decoded_size,
+                     "stored_size": stored_size, "flags": f"0x{flags:x}", "stored_sha256": stored_sha,
+                     "sha256": hashlib.sha256(decoded).hexdigest(), "_data": decoded,
+                     "evidence": "stock-derived: nvdriver/tools/extract_gv100_firmware.py (580.178.04 object hash gate; descriptor()/pack_container())"})
+    return rows
+
+
+def _gsp_records(chip):
+    """Read the checked-in 580.178.04 GSP boot payloads and expose their public headers."""
+    src = _cfg_path("VBIOSLAB_NVDRIVER_SRC", "nvdriver_src")
+    ucode = src / "src/nvidia/src/gpu/ucode"
+    family = {"TU102": ("tu10x", "tu102", 4, 0, 0, 0),
+              "TU116": ("tu10x", "tu116", 4, 0, 0, 0),
+              "GA100": ("ga100", "ga100", 4, 0, 0, 0),
+              "GA102": ("ga102", "ga102", 5, 0x1800, 0x800, 0)}[chip]
+    bootname, booter, version, codeoff, dataoff, manifestoff = family
+    files = [(f"gsp_rm_boot_{bootname}.bin", "GSP-RM RISC-V bootloader", "riscv", "riscv_bootloader"),
+             (f"booter_load_{booter}.bin", "SEC2 Booter Load", "fuc6", "hs_booter"),
+             (f"booter_unload_{booter}.bin", "SEC2 Booter Unload", "fuc6", "hs_booter")]
+    if chip in ("TU102", "TU116"):
+        files.append(("falcon_bl_tu102.bin", "GSP Falcon generic bootloader", "fuc6", "falcon_bl"))
+    rows = []
+    for filename, name, isa, kind in files:
+        path = ucode / filename
+        if not path.is_file():
+            continue
+        data = path.read_bytes()
+        row = {"id": filename, "name": name, "chip": chip, "file": str(path), "decoded_size": len(data),
+               "stored_size": len(data), "sha256": hashlib.sha256(data).hexdigest(), "isa": isa,
+               "source_version": "580.178.04", "_data": data,
+               "evidence": "nvdriver/src/nvidia/src/gpu/gsp_ucode.rs constants and comments; source payload checked into configured nvdriver_src"}
+        if kind == "riscv_bootloader":
+            row["descriptor_fields"] = {"descriptor_version": version, "monitor_code_offset": codeoff,
+                                         "monitor_data_offset": dataoff, "manifest_offset": manifestoff}
+        elif kind == "hs_booter" and len(data) >= 0x3c:
+            header = struct.unpack_from("<6I", data, 0)
+            hs = struct.unpack_from("<9I", data, header[3])
+            row["descriptor_fields"] = {"header_size": header[2], "header_offset": header[3],
+                                         "image_offset": header[4], "image_size": header[5],
+                                         "signature_offset": hs[0], "signature_size": hs[1],
+                                         "patch_location_offset": hs[2], "patch_signature_offset": hs[3],
+                                         "patch_metadata_offset": hs[4], "patch_metadata_size": hs[5],
+                                         "load_header_offset": hs[7], "load_header_size": hs[8]}
+        elif kind == "falcon_bl" and len(data) >= 24:
+            vals = struct.unpack_from("<6I", data, 0)
+            row["descriptor_fields"] = {"bl_start_tag": vals[0], "dmem_desc_load_offset": vals[1],
+                                         "code_size": 0x200, "image_offset": 24}
+        rows.append(row)
+    if not rows:
+        raise RuntimeError(f"no 580.178.04 GSP ucode payloads found in {ucode} for {chip}")
+    return rows
+
+
+def _stock_name(chip, descriptor, bundle, tag):
+    known = {
+        ("GV100", 0x1143718, 0x23): "PMU LS image",
+        ("GV100", 0x1140490, 0x23): "SEC2 LS image",
+        ("GV100", 0x1146eb0, 0x23): "NVDEC HS image",
+        ("GV100", 0x1146be8, 0x23): "NVDEC HS fallback image",
+        ("GV100", 0x1143718, 0x12): "PMU LS layout",
+        ("GV100", 0x1140490, 0x12): "SEC2 LS layout",
+        ("GV100", 0x1140490, 0x27): "SEC2 LS signature",
+        ("GV100", 0x1147220, 0x23): "NVDEC LS image",
+        ("GV100", 0x114acd0, 0): "NVENC Falcon image",
+        ("GV100", 0x114f3e0, 0x23): "MINION Falcon image",
+        ("GP104", 0x1143150, 0x23): "ACR HS image",
+        ("GP104", 0x1143150, 0x18): "ACR HS layout",
+        ("GP104", 0x11401d8, 0x23): "SEC2 bootloader",
+        ("GP104", 0x114f698, 0): "PMU LS image",
+        ("GP104", 0x1153af0, 0): "SEC2 WPR image",
+        ("GP104", 0x11492f0, 0): "FECS bootloader",
+        ("GP104", 0x114a478, 0): "GPCCS image",
+        ("GP104", 0x1147148, 0): "NVDEC image",
+        ("GV100", 0x114b138, 0): "PMU LS signature",
+        ("GV100", 0x1147610, 0): "NVDEC LS signature",
+    }
+    return known.get((chip, bundle, tag), known.get((chip, descriptor, 0),
+                       f"descriptor 0x{descriptor:x} (bundle 0x{bundle:x}, tag 0x{tag:x})" if bundle else f"descriptor 0x{descriptor:x}"))
+
+
+def stock_list(chip):
+    rows = _stock_records(chip)
+    return {"source": "stock", "chip": chip.upper(), "count": len(rows),
+            "images": [{k: v for k, v in r.items() if not k.startswith("_")} for r in rows]}
+
+
+def stock_info(chip, image):
+    rows = _stock_records(chip)
+    hits = [r for r in rows if image.lower() in (r.get("id", "").lower(), r.get("name", "").lower(), r.get("descriptor", "").lower())]
+    if len(hits) != 1:
+        raise ValueError(f"image selector {image!r} matched {len(hits)} stock descriptors; use an id/descriptor or unique name")
+    out = {k: v for k, v in hits[0].items() if not k.startswith("_")}
+    if not out.get("descriptor_fields"):
+        out["descriptor_fields"] = {k: hits[0].get(k) for k in ("decoded_size", "stored_size", "flags", "bundle", "tag")}
+    related = [r for r in rows if r.get("bundle") and r["bundle"] == hits[0].get("bundle") and r["id"] != hits[0]["id"]]
+    if hits[0]["name"] == "PMU LS image":
+        related += [r for r in rows if r["name"] == "PMU LS signature"]
+    out["related_records"] = [{k: r[k] for k in ("name", "descriptor", "bundle", "tag", "decoded_size", "stored_size", "sha256", "evidence")} for r in related]
+    out["falcon_layout"] = ("see descriptor_fields for the GSP boot/booter layout" if "descriptor_fields" in out else
+                             "IMEM/DMEM segments, app version and boot vectors are not fields of this stock packed descriptor; VBIOS Falcon descriptors are decoded by fw_vbios_ucodes")
+    return out
+
+
+def _base_and_rom(path):
+    import container
+    raw = Path(path).read_bytes()
+    base, kind, ifr = container.locate_base(raw)
+    if base is None:
+        raise ValueError("file has no located PCI ROM image")
+    return raw, base, kind, ifr
+
+
+def _falcon_table(path, rust_devinit=True):
+    import bit
+    import catalogue
+    import container
+    raw, base, kind, ifr = _base_and_rom(path)
+    imgs, _notes = container.chain(raw, base)
+    exp = container.expansion(raw, base)
+    family = catalogue.lookup(imgs[0]["device"]).get("chip") if imgs else "unknown"
+    directory = bit.directory(raw, base, exp, len(raw))
+    if directory is None:
+        return {"path": str(path), "status": "no_bit_header", "images": [], "_raw": raw, "_base": base}
+    tok = next((x for x in (directory or {}).get("tokens", []) if x["id"] == "p"), None)
+    if not tok or not tok.get("rel"):
+        return {"path": str(path), "status": "bit_without_p", "images": [], "_raw": raw, "_base": base}
+    # envytools nvbios/p.c: BIT 'p' v2 dword 0 points at Falcon table; table v1 fields follow its public layout.
+    p_table = base + tok["rel"]
+    pver = tok["version"]
+    if pver != 2 or p_table + 4 > len(raw):
+        return {"path": str(path), "status": "p_v1_without_falcon_table" if pver == 1 else f"unsupported_p_version_{pver}",
+                "p_version": pver, "images": [], "_raw": raw, "_base": base}
+    ucode_ptr = struct.unpack_from("<I", raw, p_table)[0]
+    table_off = container.resolve(ucode_ptr, exp) + base
+    if table_off + 6 > len(raw):
+        raise ValueError("BIT 'p' Falcon table header outside file")
+    version, hlen, rlen, count, dver, dsize = raw[table_off:table_off + 6]
+    if version != 1 or hlen < 6 or rlen < 6 or count > 128 or dsize < 0x30:
+        raise ValueError(f"unsupported/malformed Falcon table: version={version}, header={hlen}, row={rlen}, count={count}, descriptor={dsize}")
+    rows = []
+    for i in range(count):
+        ent = table_off + hlen + i * rlen
+        if ent + 6 > len(raw):
+            raise ValueError(f"Falcon table record {i} outside file")
+        app, target = raw[ent], raw[ent + 1]
+        desc_ptr = struct.unpack_from("<I", raw, ent + 2)[0]
+        desc_off = base + container.resolve(desc_ptr, exp) if desc_ptr else 0
+        rec = {"index": i, "application_id": app, "application": APP_IDS.get(app, f"UNKNOWN_{app}"),
+               "application_name_evidence": ("envytools public enum" if app in (1, 4) else
+                                               "nvdriver ga10x_gsp.rs FWSEC consumer" if app in (5, 0x85) else
+                                               "numeric ID retained; name unknown"),
+               "target_id": target, "target": TARGET_IDS.get(target, f"UNKNOWN_{target}"),
+               "descriptor_pointer": f"0x{desc_ptr:x}", "descriptor_offset": f"0x{desc_off:x}" if desc_ptr else None,
+               "descriptor_version": dver, "descriptor_size": dsize}
+        if desc_ptr:
+            if desc_off + 0x30 > len(raw):
+                rec["payload_status"] = "descriptor outside file"
+                rows.append(rec)
+                continue
+            first = struct.unpack_from("<I", raw, desc_off)[0]
+            fwsec_version = (first >> 8) & 0xff if first & 1 else 1
+            if first & 1 and fwsec_version == 2 and first >> 16 >= 60:
+                desc_size = first >> 16
+                fields = struct.unpack_from("<13I", raw, desc_off)
+                interface, imem_phys, imem_load, imem_virt = fields[4:8]
+                imem_sec_base, imem_sec_size, dmem_off, dmem_phys, dmem_load = fields[8:13]
+                code_off = desc_off + desc_size
+                data_off = code_off + dmem_off
+                if (desc_size > 64 * 1024 or code_off + imem_load > len(raw) or
+                        data_off + dmem_load > len(raw) or interface >= dmem_load or imem_sec_size > imem_load):
+                    rec["descriptor_version"] = 2
+                    rec["descriptor_size"] = desc_size
+                    rec["payload_status"] = "V2 descriptor or IMEM/DMEM bounds rejected"
+                    rows.append(rec)
+                    continue
+                code = raw[code_off:code_off + imem_load]
+                data = raw[data_off:data_off + dmem_load]
+                rec["descriptor_version"] = 2
+                rec["descriptor_size"] = desc_size
+                rec["descriptor_evidence"] = "stock-derived: nvdriver/src/nvidia/src/gpu/ga10x_gsp.rs parse_fwsec_v2"
+                rec["descriptor_fields"] = {"header": f"0x{first:08x}", "flags": first & 0xff,
+                                             "interface_offset": interface, "imem_phys_base": imem_phys,
+                                             "imem_load_size": imem_load, "imem_virt_base": imem_virt,
+                                             "imem_sec_base": imem_sec_base, "imem_sec_size": imem_sec_size,
+                                             "dmem_offset": dmem_off, "dmem_phys_base": dmem_phys,
+                                             "dmem_load_size": dmem_load,
+                                             "signatures_embedded_in_image": True}
+                rec["payload_file_offset"] = f"0x{code_off:x}"
+                rec["data_file_offset"] = f"0x{data_off:x}"
+                rec["payload_size"] = imem_load + dmem_load
+                rec["payload_sha256"] = hashlib.sha256(code + data).hexdigest()
+                rec["_data"] = code
+                rec["_dmem"] = data
+            elif first & 1 and fwsec_version == 3 and first >> 16 >= 44:
+                desc_size = first >> 16
+                if desc_off + 44 > len(raw):
+                    rec["descriptor_version"] = 3
+                    rec["descriptor_size"] = desc_size
+                    rec["payload_status"] = "V3 descriptor header outside file"
+                    rows.append(rec)
+                    continue
+                fields = struct.unpack_from("<11I", raw, desc_off)
+                interface, imem_phys, imem_load, imem_virt = fields[3:7]
+                dmem_phys, dmem_load = fields[7:9]
+                engine_id = struct.unpack_from("<H", raw, desc_off + 0x24)[0]
+                ucode_id, sig_count = raw[desc_off + 0x26], raw[desc_off + 0x27]
+                fuse_version = struct.unpack_from("<H", raw, desc_off + 0x28)[0]
+                sig_off = desc_off + 0x2c
+                sig_size = sig_count * 384
+                code_off = desc_off + desc_size
+                data_off = code_off + imem_load
+                if (desc_size > 64 * 1024 or sig_off + sig_size > len(raw) or
+                        code_off + imem_load > len(raw) or data_off + dmem_load > len(raw) or interface >= dmem_load):
+                    rec["descriptor_version"] = 3
+                    rec["descriptor_size"] = desc_size
+                    rec["payload_status"] = "V3 signature/image/interface bounds rejected"
+                    rows.append(rec)
+                    continue
+                code = raw[code_off:code_off + imem_load]
+                data = raw[data_off:data_off + dmem_load]
+                rec["descriptor_version"] = 3
+                rec["descriptor_size"] = desc_size
+                rec["descriptor_evidence"] = "stock-derived: nvdriver/src/nvidia/src/gpu/ga10x_gsp.rs parse_fwsec"
+                rec["descriptor_fields"] = {"header": f"0x{first:08x}", "flags": first & 0xff,
+                                             "interface_offset": interface, "imem_phys_base": imem_phys,
+                                             "imem_load_size": imem_load, "imem_virt_base": imem_virt,
+                                             "dmem_phys_base": dmem_phys, "dmem_load_size": dmem_load,
+                                             "engine_id": engine_id, "ucode_id": ucode_id,
+                                             "signature_count": sig_count, "signature_size": 384,
+                                             "fuse_version": fuse_version,
+                                             "signatures_file_offset": f"0x{sig_off:x}"}
+                rec["signature_file_offset"] = f"0x{sig_off:x}"
+                rec["signature_size"] = sig_size
+                rec["payload_file_offset"] = f"0x{code_off:x}"
+                rec["data_file_offset"] = f"0x{data_off:x}"
+                rec["payload_size"] = imem_load + dmem_load
+                rec["payload_sha256"] = hashlib.sha256(code + data).hexdigest()
+                rec["_data"] = code
+                rec["_dmem"] = data
+            else:
+                vals = struct.unpack_from("<12I", raw, desc_off)
+                rec["descriptor_version"] = 1
+                rec["descriptor_size"] = 48
+                rec["descriptor_evidence"] = "public-layout: envytools nvbios/p.c V1; GV100 Devinit also checked by nvdriver vbios_devinit.rs"
+                rec["descriptor_fields"] = dict(zip(DESCRIPTOR_FIELDS, vals))
+                payload_off = desc_off + 0x30
+                stored_size = vals[0]
+                if payload_off + stored_size > len(raw):
+                    rec["payload_status"] = f"V1 stored_size 0x{stored_size:x} exceeds file bounds"
+                    rows.append(rec)
+                    continue
+                payload = raw[payload_off:payload_off + stored_size]
+                rec["payload_sha256"] = hashlib.sha256(payload).hexdigest()
+                rec["payload_file_offset"] = f"0x{payload_off:x}"
+                rec["payload_size"] = stored_size
+                rec["_data"] = payload
+        rows.append(rec)
+    # The Rust parser is authoritative for stock GV100 Devinit selection and range checks.
+    try:
+        if not rust_devinit:
+            raise LookupError("Rust stock parser not requested for corpus census")
+        import nvrs
+        bridge_cache = Path(tempfile.gettempdir()) / "vbios-lab-nvrs-bridge"
+        nv = nvrs.run_command(path, "devinit", cache_dir=bridge_cache)["result"]
+        for row in rows:
+            if row["application_id"] == 4 and row["target_id"] == 1:
+                row["nvdriver_devinit"] = nv
+    except Exception as e:
+        for row in rows:
+            if row["application_id"] == 4 and row["target_id"] == 1:
+                row["nvdriver_devinit_note"] = str(e)
+    try:
+        if not rust_devinit:
+            raise LookupError("Rust stock parser not requested for corpus census")
+        import nvrs
+        bridge_cache = Path(tempfile.gettempdir()) / "vbios-lab-nvrs-bridge"
+        fwsec = nvrs.run_command(path, "fwsec", cache_dir=bridge_cache)
+        for row in rows:
+            if row["application_id"] in (5, 0x85) and row.get("descriptor_version") in (2, 3):
+                row["nvdriver_fwsec"] = fwsec
+    except Exception as e:
+        for row in rows:
+            if row["application_id"] in (5, 0x85) and row.get("descriptor_version") in (2, 3):
+                row["nvdriver_fwsec_note"] = str(e)
+    return {"path": str(path), "status": "decoded", "chip": family,
+            "table": {"file_offset": f"0x{table_off:x}", "stored_pointer": f"0x{ucode_ptr:x}",
+                      "expansion_adjusted": bool(exp[1] and ucode_ptr > exp[0]),
+                      "version": version, "header_size": hlen, "record_size": rlen, "count": count,
+                      "descriptor_version": dver, "descriptor_size": dsize},
+            "evidence": {"layout": "public-layout: envytools nvbios/p.c Falcon ucode table v1 and BIT 'p' v2",
+                         "container": "vbios-lab container.py / bit.py (IFR and expansion pointer resolution)",
+                         "stock_fields": "nvdriver/src/nvidia/src/gpu/vbios_devinit.rs for Devinit V1; ga10x_gsp.rs parse_fwsec_v2 for FWSEC V2"},
+            "images": rows, "_raw": raw, "_base": base, "_isa": "fuc6" if str(family).startswith(("GP", "GV", "TU")) else "fuc5"}
+
+
+def vbios_ucodes(image):
+    from mcp_server import image_path
+    path = image_path(image)
+    table = _falcon_table(path)
+    out = {k: v for k, v in table.items() if not k.startswith("_")}
+    for row in out.get("images", []):
+        row.pop("_data", None)
+    return out
+
+
+def census_ucodes():
+    from corpuslib import _records, unique
+    from mcp_server import INDEX
+    groups = {}
+    errors = []
+    corpus = unique(_records(INDEX))
+    statuses = {"no_bit_header": 0, "bit_without_p": 0, "p_v1_without_falcon_table": 0}
+    shapes = {}
+    populated = empty = table_count = expansion_adjusted = 0
+    for rec in corpus:
+        try:
+            table = _falcon_table(rec["path"], rust_devinit=False)
+        except Exception as e:
+            errors.append({"sha256": rec.get("sha256"), "error": str(e)[:240]})
+            continue
+        chip = table.get("chip") or "unknown"
+        status = table.get("status")
+        if status in statuses:
+            statuses[status] += 1
+            continue
+        if table.get("status") != "decoded":
+            continue
+        table_count += 1
+        t = table["table"]
+        expansion_adjusted += bool(t["expansion_adjusted"])
+        shape = (t["version"], t["header_size"], t["record_size"], t["count"],
+                 t["descriptor_version"], t["descriptor_size"])
+        shapes[shape] = shapes.get(shape, 0) + 1
+        for row in table["images"]:
+            if not row.get("descriptor_pointer") or row["descriptor_pointer"] == "0x0":
+                empty += 1
+                continue
+            populated += 1
+            key = (chip, row["application_id"], row["target_id"], row["descriptor_version"], row["descriptor_size"])
+            entry = groups.setdefault(key, {"family": chip, "application_id": key[1], "application": row["application"],
+                                            "target_id": key[2], "target": row["target"],
+                                            "descriptor_version": key[3], "descriptor_size": key[4],
+                                            "images": 0, "distinct_payloads": set(),
+                                            "payloads_unavailable": 0})
+            entry["images"] += 1
+            if row.get("payload_sha256"):
+                entry["distinct_payloads"].add(row["payload_sha256"])
+            else:
+                entry["payloads_unavailable"] += 1
+    out = [{**x, "distinct_payloads": len(x["distinct_payloads"])} for _, x in sorted(groups.items())]
+    table_shapes = [{"table_version": k[0], "header_size": k[1], "record_size": k[2], "entries": k[3],
+                     "descriptor_version": k[4], "descriptor_size": k[5], "tables": n}
+                    for k, n in sorted(shapes.items())]
+    return {"corpus_images": len(corpus), "bit_status_counts": statuses, "falcon_tables": table_count,
+            "table_shapes": table_shapes, "populated_descriptors": populated, "empty_descriptor_slots": empty,
+            "p_table_expansion_adjusted": expansion_adjusted, "families_app_ids": out,
+            "errors": errors[:100], "error_count": len(errors),
+            "evidence": "envytools nvbios/p.c table/V1 layout; nvdriver ga10x_gsp.rs parse_fwsec_v2 for FWSEC V2; corpus files and hashes from configured vbios-lab inventory"}
+
+
+def _envydis(isa, code, offset, length):
+    env = _cfg_path("VBIOSLAB_ENVYTOOLS", "envytools")
+    exe = env / "build/envydis/envydis"
+    if not exe.exists():
+        subprocess.run(["cmake", "--build", "build", "--target", "envydis"], cwd=env, check=True, timeout=600)
+    variant = isa if isa.startswith("fuc") else "fuc6"
+    p = subprocess.run([str(exe), "-n", "-i", "-m", "falcon", "-V", variant, "-l", str(length), "-b", str(offset)],
+                       input=code, capture_output=True, timeout=30)
+    if p.returncode:
+        raise RuntimeError(p.stderr.decode(errors="replace")[-1500:])
+    return p.stdout.decode(errors="replace")
+
+
+def _llvm_tool(key, env, versioned, unversioned):
+    cfg, _config_file = _config()
+    configured = os.environ.get(env) or cfg.get(key)
+    if configured:
+        exe = os.path.expanduser(configured)
+        if not os.path.isfile(exe) or not os.access(exe, os.X_OK):
+            raise RuntimeError(f"configured {key} executable is missing or not executable: {exe}")
+        return exe
+    return shutil.which(versioned) or shutil.which(unversioned)
+
+
+def _riscv_disasm(code, offset):
+    """Wrap a bounded RISC-V byte range in ELF and disassemble with LLVM."""
+    objcopy = _llvm_tool("llvm_objcopy", "VBIOSLAB_LLVM_OBJCOPY", "llvm-objcopy-19", "llvm-objcopy")
+    objdump = _llvm_tool("llvm_objdump", "VBIOSLAB_LLVM_OBJDUMP", "llvm-objdump-19", "llvm-objdump")
+    if not objcopy or not objdump:
+        raise RuntimeError("RISC-V disassembly requires llvm-objcopy-19 and llvm-objdump-19 on PATH, or llvm_objcopy/llvm_objdump config paths")
+    with tempfile.TemporaryDirectory(prefix="vbios-lab-riscv-") as td:
+        binary = Path(td) / "range.bin"
+        elf = Path(td) / "range.elf"
+        binary.write_bytes(code)
+        cmd = [objcopy, "-I", "binary", "-O", "elf64-littleriscv",
+               "--rename-section=.data=.text,code", str(binary), str(elf)]
+        converted = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        if converted.returncode:
+            raise RuntimeError(f"llvm-objcopy failed: {converted.stderr[-1500:]}")
+        p = subprocess.run([objdump, "-d", "--triple=riscv64", str(elf)],
+                           capture_output=True, text=True, timeout=30)
+        if p.returncode:
+            raise RuntimeError(f"llvm-objdump failed: {p.stderr[-1500:]}")
+        return p.stdout
+
+
+def disasm_vbios(image, offset, length):
+    from mcp_server import image_path
+    path = image_path(image)
+    table = _falcon_table(path)
+    hit = next((r for r in table.get("images", []) if r["application_id"] == 4 and r["target_id"] == 1), None)
+    if not hit or not hit.get("_data"):
+        raise ValueError("no uncompressed Devinit Falcon image is available in BIT 'p'")
+    code = hit["_data"]
+    if hit["descriptor_fields"]["stored_size"] != hit["descriptor_fields"]["uncompressed_size"]:
+        expected = hit["descriptor_fields"]["uncompressed_size"]
+        if expected < 1 or expected > 64 * 1024 * 1024:
+            raise ValueError(f"uncompressed Devinit size {expected} exceeds the 64 MiB safety bound")
+        decoder = zlib.decompressobj()
+        code = decoder.decompress(code, expected + 1)
+        if len(code) != expected or not decoder.eof:
+            raise ValueError("compressed Devinit payload did not produce its declared size")
+    # `offset` is relative to the Falcon payload; range is bounded before any bytes are returned.
+    start = int(offset, 0) if isinstance(offset, str) else int(offset)
+    n = min(int(length), MAX_DISASM)
+    if start < 0 or n < 1 or start + n > len(code):
+        raise ValueError(f"offset/length exceeds Devinit payload ({len(code)} bytes)")
+    return {"image": image, "name": hit["application"] + "/" + hit["target"], "offset": f"0x{start:x}",
+            "length": n, "isa": table.get("_isa", "fuc6"), "disassembly": _envydis(table.get("_isa", "fuc6"), code[start:start+n], start, n),
+            "evidence": hit.get("nvdriver_devinit", "public-layout BIT 'p' descriptor")}
+
+
+def stock_disasm(chip, image, offset, length):
+    rows = _stock_records(chip)
+    hits = [r for r in rows if image.lower() in (r.get("id", "").lower(), r.get("name", "").lower(), r.get("descriptor", "").lower())]
+    if len(hits) != 1:
+        raise ValueError(f"image selector {image!r} matched {len(hits)} stock descriptors")
+    if hits[0].get("tag") and hits[0]["tag"] != "0x23":
+        raise ValueError("selected stock record is bundle metadata/signature, not a Falcon code image")
+    if hits[0].get("tag") is None and not any(word in hits[0]["name"].lower() for word in ("image", "bootloader", "falcon")):
+        raise ValueError("selected stock record is not identified as a code image")
+    code = hits[0]["_data"]
+    is_riscv = hits[0].get("isa") == "riscv"
+    fields = hits[0].get("descriptor_fields", {})
+    if "image_offset" in fields and "image_size" in fields:
+        code = code[fields["image_offset"]:fields["image_offset"] + fields["image_size"]]
+    elif "image_offset" in fields:
+        code = code[fields["image_offset"]:fields["image_offset"] + fields.get("code_size", len(code))]
+    start = int(offset, 0) if isinstance(offset, str) else int(offset)
+    n = min(int(length), MAX_DISASM)
+    if start < 0 or n < 1 or start + n > len(code):
+        raise ValueError(f"offset/length exceeds decoded image ({len(code)} bytes)")
+    isa = "riscv64" if is_riscv else "fuc6" if chip.upper() in ("GP104", "GV100") else "fuc5"
+    disassembly = (_riscv_disasm(code[start:start+n], start) if is_riscv else
+                   _envydis(isa, code[start:start+n], start, n))
+    return {"source": "stock", "chip": chip.upper(), "image": hits[0]["name"], "offset": f"0x{start:x}", "length": n,
+            "isa": isa, "disassembly": disassembly, "sha256": hits[0]["sha256"],
+            "evidence": hits[0]["evidence"]}
