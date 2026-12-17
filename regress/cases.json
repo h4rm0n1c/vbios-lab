@@ -133,10 +133,9 @@
       "NAFLLS[0] + NAFLL_OFF_SW_FREQ_REQ"
      ]
     },
-    "computed_reference_rows_resolving": 0,
     "computed_fixture": "computed-register-refs.tsv",
     "computed_rows": 161,
-    "computed_resolving_min": 0
+    "computed_resolving_min": 161
    }
   },
   {

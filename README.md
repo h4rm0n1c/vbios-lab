@@ -109,6 +109,14 @@ runtime. A missing configured source produces `SKIP` with the configuration
 reason. Any `FAIL` makes the command exit 1. Select cases with
 `--only CASE [CASE ...]`; list the ids with `--list`.
 
+The cases keep real instrument failures from coming back: the IFR-prefixed
+image fed to the Rust bridge, image bases taken from the IFR header only,
+initregs counted against envytools, and the 161 GV100 trace writes that nvdriver
+programs only through computed addresses (`regress/computed-register-refs.tsv`;
+all must resolve through `regrefs`). The `.tsv` fixtures hold register addresses,
+nvdriver table values and code locations only, never image bytes. Caches use the
+normal locations; set `VBIOSLAB_REGRESS_CACHE=DIR` when those are read-only.
+
 ## How it is built
 
 ```

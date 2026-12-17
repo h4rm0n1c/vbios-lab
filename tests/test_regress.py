@@ -18,6 +18,22 @@ class RegressRunnerTests(unittest.TestCase):
         selected = run_cases(cases, only=["good"], handlers={"good": lambda _c: {"value": 7}})
         self.assertEqual([r["id"] for r in selected], ["good"])
 
+    def test_fixtures_are_facts_only_and_match_cases(self):
+        import re
+        from vbioslab import regress
+        cases = {c["id"]: c for c in regress.load_cases()}
+        sem = cases["semantic-refs"]["expected"]
+        rows = regress._fixture_rows(sem["computed_fixture"])
+        self.assertEqual(len(rows), sem["computed_rows"])
+        self.assertLessEqual(sem["computed_resolving_min"], len(rows))
+        self.assertTrue(all(re.fullmatch(r"0x[0-9a-f]+", r["addr"]) for r in rows))
+        gate = cases["gating-trace"]["expected"]
+        self.assertEqual(len(regress._fixture_rows(gate["fixture"])), gate["table_rows"])
+        for f in (regress.ROOT / "regress").iterdir():
+            text = f.read_text(encoding="utf-8")
+            self.assertNotIn("/home/", text, f.name)
+            self.assertIsNone(re.search(r"[0-9a-fA-F]{64,}", text), f.name)  # no image bytes
+
 
 if __name__ == "__main__":
     unittest.main()
