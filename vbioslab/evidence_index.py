@@ -553,8 +553,10 @@ def _read_index_context(refs, metadata):
                 if ref["kind"] == "nvdriver" and ref["path"] == path and ref["line"] <= len(file_lines):
                     cached_lines[("nvdriver", path, ref["line"])] = file_lines[ref["line"] - 1]
         for ref in refs:
+            if ref["kind"] != "nvdriver":
+                continue  # GitHub refs have no path; they are resolved below
             key = ("nvdriver", ref["path"], ref["line"])
-            if ref["kind"] == "nvdriver" and key in cached_lines:
+            if key in cached_lines:
                 lines[key] = cached_lines[key]
     global _GH_DATA
     gh_repo = metadata.get("github_repo")
@@ -664,6 +666,8 @@ def lookup(query, limit=20):
                                                    "symbols": sorted(terms["symbols"]), "issue": terms["issue"],
                                                    "symbol_map": terms["symbol_map"]},
             "sources": groups, "counts": counts,
+            # A zero count from an unconfigured source is not "no evidence"; say so at the top level.
+            "warnings": [f"{k}: {g['error']}" for k, g in groups.items() if g.get("configured") is False],
             "index": {"cache_hit": cache_hit, "build_seconds": round(build_seconds, 3),
                       "cache_size_bytes": cache_size, "lookup_seconds": round(time.monotonic() - started, 3)}}
 

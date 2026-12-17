@@ -110,9 +110,32 @@ class LookupTests(unittest.TestCase):
         self.assertEqual(github_hits[0]["author"], "bob")
         self.assertEqual(github_hits[0]["evidence_tag"], "O")
         self.assertFalse(result["sources"]["nvdriver"]["configured"])
+        self.assertTrue(any(w.startswith("nvdriver:") for w in result["warnings"]))
         self.assertTrue(cached["index"]["cache_hit"])
         self.assertEqual(cached["counts"], result["counts"])
         self.assertGreaterEqual(table_name["counts"]["research"], 1)
+
+    def test_nvdriver_and_github_hits_together(self):
+        """Regression: with nvdriver and GitHub both configured, GitHub refs (no path) crashed context reading."""
+        import subprocess
+        repo = self.root / "nvd"
+        repo.mkdir()
+        (repo / "src").mkdir()
+        (repo / "src" / "a.rs").write_text("// _nv000255rm stock parser\n")
+        env = dict(os.environ, GIT_AUTHOR_NAME="T", GIT_AUTHOR_EMAIL="t@e.invalid",
+                   GIT_COMMITTER_NAME="T", GIT_COMMITTER_EMAIL="t@e.invalid")
+        for args in (["init", "-q", "-b", "master"], ["add", "-A"], ["commit", "-qm", "x"]):
+            subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, env=env)
+        (self.root / "cache.json").write_text(json.dumps({"repo": "acme/test", "items": [{
+            "number": 8, "title": "t", "body": "_nv000255rm [O]", "html_url": "https://github/8", "author": "a",
+            "updated_at": "2026-01-01", "comments": []}]}))
+        with patch.object(ei, "_nvdriver", return_value=str(repo)), patch.object(ei, "_revision", return_value="master"), \
+             patch.object(ei, "_research_dirs", return_value=[]), patch.object(ei, "CFG", {"github_repo": "acme/test"}), \
+             patch.object(ei, "_github_cache_path", return_value=self.root / "cache.json"), \
+             patch.object(ei, "_index_cache_root", return_value=self.root / "index-cache"):
+            result = ei.lookup("_nv000255rm")
+        self.assertGreaterEqual(result["counts"]["nvdriver"], 1)
+        self.assertGreaterEqual(result["counts"]["github"], 1)
 
     def test_address_query_finds_underscored_literal(self):
         (self.root / "vbioslab").mkdir(exist_ok=True)
