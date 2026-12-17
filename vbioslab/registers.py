@@ -11,9 +11,8 @@
 - nvidia_names: the NVIDIA-published names at the address in open-gpu-kernel-modules
   src/common/inc/swref/published (any chip; each with its header path, so the chip is visible). Sparse before
   Turing.
-- nvdriver: `git grep` of the nvdriver tree at a fixed revision (default origin/master) for the address as a hex
-  literal in any spelling (0x100c80, 0x0010_0c80, 0x10_0C80). Hits are text matches: a constant that happens to
-  equal the address (a size, a mask) is listed too.
+- nvdriver: one cached literal index from `git grep` of src and kernel-open at a fixed revision (default
+  origin/master); tools/tests are opt-in. Hits are text matches, so a constant that equals the address may appear.
 - traces: per stock BAR0 trace (format `R|W <bar0 offset> <value> <time>` plus `MARK <time> <text>`), the reads and
   writes of the address, first and last values, the distinct written values and the MARK in force at the first
   access, and the attributed trace segments (stage, stock symbols, confidence, nvdriver status) from nvdriver's
@@ -23,7 +22,7 @@ Configuration (environment): VBIOSLAB_ENVYTOOLS (envytools source tree with buil
 checkout), VBIOSLAB_NVDRIVER_REV, VBIOSLAB_TRACES (JSON list of {"name", "chip", "path"} or {"name", "chip",
 "git": "REV:PATH"} added to the built-in list).
 """
-import json, os, re, subprocess, sys
+import collections, json, os, re, subprocess, sys
 
 HOME = os.path.expanduser("~")
 ENVY = os.environ.get("VBIOSLAB_ENVYTOOLS", os.path.join(HOME, "macbook-air-debian/nvdriver-re/reference/envytools"))
@@ -80,17 +79,41 @@ def literal_pattern(address):
     body = "_?".join(digits)
     return r"(?i)\b0x[0_]*" + body + r"\b"
 
-def nvdriver_refs(address, rev=None, limit=MAX_REFS):
+_nvref_cache = {}
+
+def _nvdriver_index(rev, include_tools_tests=False):
+    key = (rev, include_tools_tests)
+    if key in _nvref_cache: return _nvref_cache[key]
+    paths = ["src", "kernel-open"] + (["tools", "tests"] if include_tools_tests else [])
+    pat = r"(?i)\b0x[0-9a-f]+(?:_[0-9a-f]+)*\b"
+    out = subprocess.run(["git", "-C", NVDRIVER, "grep", "-n", "-i", "-P", "-I", "-e", pat,
+                          rev, "--", *paths], capture_output=True, text=True, timeout=120)
+    idx = {}
+    for line in out.stdout.splitlines():
+        parts = line[len(rev) + 1:].split(":", 2)
+        if len(parts) != 3: continue
+        path, lineno, source_line = parts
+        kind = "src" if path.startswith("src/") else "kernel" if path.startswith("kernel-open/") else "tool" if path.startswith("tools/") else "test"
+        for match in re.finditer(r"(?i)\b0x[0-9a-f]+(?:_[0-9a-f]+)*\b", source_line):
+            lit = match.group(0)
+            try: value = int(lit.replace("_", ""), 16)
+            except ValueError: continue
+            idx.setdefault(value, []).append({"kind": kind, "path": path, "line": int(lineno), "literal": lit,
+                                              "text": source_line[:220]})
+    _nvref_cache[key] = idx
+    return idx
+
+def nvdriver_refs(address, rev=None, limit=MAX_REFS, include_tools_tests=False, literal_index=None):
     rev = rev or NVDRIVER_REV
-    out = subprocess.run(["git", "-C", NVDRIVER, "grep", "-n", "-i", "-P", "-I", "-e", literal_pattern(address), rev, "--",
-                          "src", "kernel-open", "tools", "tests"], capture_output=True, text=True, timeout=120)
-    lines = [l[len(rev) + 1:] for l in out.stdout.splitlines()]
+    hits = (literal_index if literal_index is not None else _nvdriver_index(rev, include_tools_tests)).get(address, [])
+    lines = ["%s:%d:%s" % (h["path"], h["line"], h["text"]) for h in hits]
     files = {}
     for l in lines:
         f = l.split(":", 1)[0]
         files[f] = files.get(f, 0) + 1
     return {"rev": rev, "count": len(lines), "files": dict(sorted(files.items(), key=lambda kv: -kv[1])),
-            "lines": [l[:220] for l in lines[:limit]], "truncated": len(lines) > limit}
+            "lines": [dict(h, text=("%s:%d:%s" % (h["path"], h["line"], h["text"]))[:220]) for h in hits[:limit]],
+            "truncated": len(lines) > limit}
 
 _trace_cache = {}
 
@@ -108,8 +131,8 @@ MAX_WRITES = 64
 def _trace_index(t):
     """(index, meta). index: {offset: {"reads", "writes", "first", "last", "writes_list"}}, where first/last are
     {kind, value, line, mark} and writes_list the first MAX_WRITES writes in order. meta: line count, accesses and
-    every "Lost N events" mark with its line, so a gap can be placed against an address's accesses."""
-    key = t["name"]
+    contiguous spans of "Lost N events" marks."""
+    key = (t["name"], t.get("path"), t.get("git"))
     if key in _trace_cache:
         return _trace_cache[key]
     idx, mark, lost, accesses, n = {}, None, [], 0, 0
@@ -135,7 +158,17 @@ def _trace_index(t):
         e["last"] = ev
         if p[0] == "W" and len(e["writes_list"]) < MAX_WRITES:
             e["writes_list"].append({"line": n, "value": ev["value"], "mark": mark})
-    meta = {"lines": n, "accesses": accesses, "segments_attributed": len(_segments(t)), "lost_events": sum(x["lost"] for x in lost), "lost_marks": lost}
+    spans = []
+    for item in lost:
+        if spans and item["line"] == spans[-1]["last_line"] + 1:
+            spans[-1]["last_line"] = item["line"]
+            spans[-1]["lost"] += item["lost"]
+            spans[-1]["marks"].append({"line": item["line"], "mark": item["mark"], "lost": item["lost"]})
+        else:
+            spans.append({"first_line": item["line"], "last_line": item["line"],
+                          "marks": [{"line": item["line"], "mark": item["mark"], "lost": item["lost"]}],
+                          "lost": item["lost"]})
+    meta = {"lines": n, "accesses": accesses, "segments_attributed": len(_segments(t)), "lost_events": sum(x["lost"] for x in lost), "lost_marks": spans}
     _trace_cache[key] = (idx, meta)
     return _trace_cache[key]
 
@@ -143,7 +176,7 @@ _segment_cache = {}
 
 def _segments(t):
     """Attributed line ranges of a trace (nvdriver tools/map_trace_segments.py output), or []."""
-    key = t["name"]
+    key = (t["name"], t.get("path"), t.get("segments_git"))
     if key not in _segment_cache:
         segs = []
         if t.get("segments_git"):
@@ -165,7 +198,7 @@ def segment_at(t, line):
     return None
 
 def traces_meta(chip=None):
-    """Per trace (once, not per register): line and access counts and the lost-event marks with their lines."""
+    """Per trace (once, not per register): line/access counts and contiguous lost-event spans."""
     out = []
     for t in TRACES:
         if chip and t.get("chip") and t["chip"].upper() != chip.upper():
@@ -175,6 +208,98 @@ def traces_meta(chip=None):
         except (OSError, FileNotFoundError) as e:
             out.append({"trace": t["name"], "error": str(e)})
     return out
+
+def _matches(record, value):
+    role, data = record.get("role"), record.get("data")
+    if role == "masked write":
+        mask = record.get("mask")
+        if mask is None or data is None: return False
+        controlled = (~mask | data) & 0xffffffff
+        return (value & controlled) == (data & controlled)
+    if role == "strap-indexed write":
+        for item in record.get("strap_values", []):
+            if value == item["value"]: return item["strap_index"]
+        vals = data if isinstance(data, list) else []
+        return next((i for i, v in enumerate(vals) if value == v), None)
+    if role in ("write", "sequence write"):
+        vals = data if isinstance(data, list) else [data]
+        return True if value in vals else False
+    return False
+
+def compare_initregs(records, chip, trace=None):
+    """Compare static firmware write operands with observed trace writes; never executes firmware semantics."""
+    traces = [t for t in TRACES if not chip or not t.get("chip") or t["chip"].upper() == chip.upper()]
+    if trace:
+        traces = [t for t in traces if t["name"] == trace or t.get("path") == trace]
+        if not traces and os.path.isfile(os.path.expanduser(trace)):
+            traces = [{"name": os.path.basename(trace), "chip": chip, "path": os.path.expanduser(trace)}]
+        if not traces: raise ValueError("trace %r is not configured for chip %s" % (trace, chip))
+    rows = []
+    for rec in records:
+        if not ("write" in rec.get("role", "") or rec.get("role") == "copy") or rec.get("register") is None: continue
+        for t in traces:
+            idx, meta = _trace_index(t)
+            hit = idx.get(rec["register"], {"reads": 0, "writes": 0, "writes_list": []})
+            written = hit["writes_list"]
+            matched = []
+            for ev in written:
+                m = _matches(rec, int(ev["value"], 16))
+                if m is True or (isinstance(m, int) and not isinstance(m, bool)): matched.append((ev, m))
+            if rec.get("role") == "copy" and written:
+                src = idx.get(rec.get("source_register"), {})
+                srcvals = {v["value"] for v in src.get("writes_list", [])}
+                matched = [(ev, "copy_source_trace_value") for ev in written if ev["value"] in srcvals]
+            unconstrained = (rec.get("role") == "masked write" and rec.get("mask") is not None
+                             and rec.get("data") is not None and ((~rec["mask"] | rec["data"]) & 0xffffffff) == 0)
+            if matched and unconstrained:
+                # R = (R & 0xffffffff) | 0 constrains no bit: every observed value agrees, which says nothing.
+                status = "written_unconstrained"
+                ev, strap_match = matched[0]
+            elif matched:
+                status = "written_match"
+                ev, strap_match = matched[0]
+            elif hit["writes"]:
+                status = "written_diff"; ev = None; strap_match = None
+            elif hit["reads"]:
+                status = "read_only"; ev = None; strap_match = None
+            else:
+                status = "not_seen"; ev = None; strap_match = None
+            first_observed = written[0] if written else None
+            seg = segment_at(t, ev["line"]) if ev else None
+            observed_seg = segment_at(t, first_observed["line"]) if first_observed else None
+            loss_spans = meta["lost_marks"] if status == "not_seen" else []
+            basis = ("identity masked operation; any observed value is consistent" if rec.get("role") == "masked write"
+                     and rec.get("mask") == 0xffffffff and rec.get("data") == 0 else None)
+            row = {"static_firmware_evidence": {k: rec.get(k) for k in ("kind", "index", "offset", "opcode", "role", "register", "mask", "data", "source_register", "strap_values") if k in rec},
+                   "observed_trace": {"trace": t["name"], "status": status, "reads": hit["reads"], "writes": hit["writes"],
+                                      "first_matching_write": ev, "segment": seg, "first_observed_write": first_observed,
+                                      "first_observed_segment": observed_seg,
+                                      "trace_lost_events": meta["lost_events"],
+                                      "lost_event_spans_before_possible_use": loss_spans,
+                                      **({"comparison_basis": basis} if basis else {})},
+                   "inference": "static write expectation compared with observed BAR0 trace"}
+            if strap_match is not None: row["observed_trace"]["matched_strap_index"] = strap_match
+            rows.append(row)
+    grouped = collections.defaultdict(list)
+    for row in rows:
+        grouped[(row["observed_trace"]["trace"], row["static_firmware_evidence"]["register"])].append(
+            (row["observed_trace"]["status"], row["observed_trace"].get("comparison_basis")))
+    by_trace_block = collections.defaultdict(collections.Counter)
+    trace_counts = collections.defaultdict(collections.Counter)
+    for (trace_name, reg), statuses in grouped.items():
+        substantive = [s for s, basis in statuses if basis is None]
+        if not substantive: substantive = [s for s, _basis in statuses]
+        status = next(st for st in ("written_match", "written_diff", "written_unconstrained", "read_only", "not_seen")
+                      if st in substantive or st == "not_seen")
+        block_name = "0x%06x" % (reg & ~0xfff)
+        by_trace_block[(trace_name, block_name)][status] += 1
+        trace_counts[trace_name][status] += 1
+    summary = {trace_name: {block_name: dict(sorted(counts.items())) for (tr, block_name), counts in by_trace_block.items()
+                            if tr == trace_name} for trace_name in trace_counts}
+    return {"chip": chip, "evidence_layers": {"static_firmware_evidence": "script operands only; not execution",
+            "observed_trace": "stock BAR0 trace events", "inference": "comparison rule per opcode role"},
+            "rows": rows, "register_counts": {t: dict(sorted(c.items())) for t, c in trace_counts.items()},
+            "by_block": summary}
 
 def trace_hits(address, chip=None):
     """Per trace: the same keys whether or not the address was accessed (zeros and nulls when it was not)."""
@@ -190,7 +315,7 @@ def trace_hits(address, chip=None):
         e = idx.get(address) or {"reads": 0, "writes": 0, "first": None, "last": None, "writes_list": []}
         lost_between = None
         if e["first"]:
-            lost_between = sum(x["lost"] for x in meta["lost_marks"] if e["first"]["line"] < x["line"] < e["last"]["line"])
+            lost_between = sum(x["lost"] for x in meta["lost_marks"] if e["first"]["line"] < x["first_line"] <= e["last"]["line"])
         seg_ids = []
         for ev in [e["first"], *e["writes_list"], e["last"]]:
             g = ev and segment_at(t, ev["line"])
@@ -208,7 +333,7 @@ def block(text):
         return None
     return re.split(r"[.+\[ ]", text, maxsplit=1)[0] or None
 
-def register(chip, address, value=None, sources=("name", "nvdriver", "traces")):
+def register(chip, address, value=None, sources=("name", "nvdriver", "traces"), include_tools_tests=False, literal_index=None):
     a = _addr(address)
     r = {"chip": chip, "address": "0x%x" % a}
     if "name" in sources:
@@ -223,20 +348,21 @@ def register(chip, address, value=None, sources=("name", "nvdriver", "traces")):
                 r["block_on_other_chips"] = block(next(iter(r["name_on_other_chips"].values())))
         r["nvidia_names"] = nvidia_names(a)
     if "nvdriver" in sources:
-        r["nvdriver"] = nvdriver_refs(a)
+        r["nvdriver"] = nvdriver_refs(a, include_tools_tests=include_tools_tests, literal_index=literal_index)
     if "traces" in sources:
         r["traces"] = trace_hits(a, chip)
     return r
 
-def registers(chip, addresses, sources=("name", "traces")):
+def registers(chip, addresses, sources=("name", "traces"), include_tools_tests=False):
     """Many addresses at once, with the layer note and the trace metadata given once."""
+    literal_index = _nvdriver_index(NVDRIVER_REV, include_tools_tests) if "nvdriver" in sources else None
     out = {"chip": chip, "name_layer": "envytools rnndb (community reverse engineering)",
-           "registers": [register(chip, a, None, sources) for a in addresses]}
+           "registers": [register(chip, a, None, sources, include_tools_tests, literal_index) for a in addresses]}
     if "traces" in sources:
         out["traces"] = traces_meta(chip)
     return out
 
-TSV_COLUMNS = ("address", "name", "block", "name_on_other_chips", "trace", "reads", "writes", "first_line", "first_value",
+TSV_COLUMNS = ("address", "name", "block", "block_on_other_chips", "name_on_other_chips", "trace", "reads", "writes", "first_line", "first_value",
                "first_mark", "last_line", "last_value", "last_mark", "written_values_in_order", "segments", "stock_symbols")
 
 def rows(result):
@@ -244,7 +370,8 @@ def rows(result):
     for r in result["registers"]:
         for t in r.get("traces") or [{}]:
             f, l = t.get("first") or {}, t.get("last") or {}
-            yield {"address": r["address"], "name": r.get("name"), "block": r.get("block") or r.get("block_on_other_chips"),
+            yield {"address": r["address"], "name": r.get("name"), "block": r.get("block"),
+                   "block_on_other_chips": r.get("block_on_other_chips"),
                    "name_on_other_chips": json.dumps(r.get("name_on_other_chips")) if r.get("name_on_other_chips") else "",
                    "trace": t.get("trace", ""), "reads": t.get("reads", ""), "writes": t.get("writes", ""),
                    "first_line": f.get("line", ""), "first_value": f.get("value", ""), "first_mark": f.get("mark", ""),

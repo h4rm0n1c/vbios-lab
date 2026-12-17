@@ -37,6 +37,9 @@ class InitRegisterTests(unittest.TestCase):
         self.assertEqual(out["records"][1]["mask"], 0xff00)
         self.assertEqual(out["records"][1]["data"], 0x1200)
         self.assertEqual(out["summary"]["writes"], 2)
+        self.assertEqual(out["summary"]["write_only"]["distinct_registers"], 2)
+        self.assertEqual(out["summary"]["write_only"]["by_block"], {"0x001000": 1, "0x002000": 1})
+        self.assertEqual(out["summary"]["read_only"]["distinct_registers"], 0)
 
     def test_sequence_write(self):
         code = b"\x58" + struct.pack("<IBII", 0x4000, 2, 0x11, 0x22) + b"\x71"
@@ -52,6 +55,8 @@ class InitRegisterTests(unittest.TestCase):
         self.assertEqual([r["register"] for r in rows], [0x5000, 0x5008])
         self.assertEqual([r["data"] for r in rows], [values[:strap_count], values[strap_count:]])
         self.assertTrue(all(r["role"] == "strap-indexed write" for r in rows))
+        self.assertTrue(rows[0]["strap_dependent"])
+        self.assertEqual(rows[0]["strap_values"], [{"strap_index": i, "value": v} for i, v in enumerate(values[:strap_count])])
 
     def test_register_array_reiterate(self):
         # Two target addresses followed by two two-value data groups.
@@ -91,8 +96,53 @@ class InitRegisterTests(unittest.TestCase):
     def test_register_copy_read_role(self):
         code = b"\x90" + struct.pack("<II", 0x2000, 0x3000) + b"\x71"
         rows = self.parse(code)["records"]
-        self.assertEqual([r["role"] for r in rows], ["read", "write"])
+        self.assertEqual([r["role"] for r in rows], ["read", "copy"])
         self.assertEqual([r["register"] for r in rows], [0x2000, 0x3000])
+        self.assertEqual(rows[1]["source_register"], 0x2000)
+
+    def test_index_byte_array_copy_fields(self):
+        code = b"\x96" + struct.pack("<IBBBIIB", 0x1000, 2, 0xf0, 3, 0x2000, 0xff00, 4) + b"\x71"
+        rows = self.parse(code)["records"]
+        dest = next(r for r in rows if r["register"] == 0x2000)
+        self.assertEqual(dest["role"], "copy")
+        self.assertEqual((dest["source_register"], dest["source_shift"], dest["source_mask"],
+                          dest["destination_mask"], dest["destination_shift"]), (0x1000, 2, 0xf0, 0xff00, 4))
+
+    def test_script_completeness_public_b2_and_summary_splits(self):
+        code = b"\xb2" + bytes(21) + b"\x7a" + struct.pack("<II", 0x2000, 9) + b"\x71"
+        with tempfile.NamedTemporaryFile(suffix=".rom") as f:
+            f.write(image_with(code)); f.flush()
+            stock = initscript.registers(f.name)
+            inferred = initscript.registers(f.name, public_lengths=True)
+            b, base, exp, bd, _end = initscript._read_image(f.name)
+            sec = initscript.scripts(b, base, exp, bd, public_lengths=True)
+        self.assertFalse(stock["complete"])
+        self.assertEqual(stock["scripts"][0]["stop_opcode"], "0xb2")
+        self.assertEqual(stock["scripts"][0]["stop_offset"], SCRIPT)
+        self.assertTrue(inferred["complete"])
+        self.assertIn("framed_by_inference", sec["main_scripts"][0])
+        inferred_write = next(r for r in inferred["records"] if r.get("register") == 0x2000)
+        self.assertEqual(inferred_write["framing_layer"], "inference (envytools, unconfirmed)")
+        self.assertEqual(stock["summary"]["write_only"]["distinct_registers"], 0)
+
+    def test_call_path_conditions_include_negation_and_row(self):
+        main = b"\x75\x00\x38\x5b" + struct.pack("<H", 0x1d00) + b"\x71"
+        rom = bytearray(image_with(main, 0x1e00, [(0x1000, 0xff, 1)]))
+        rom[0x1d00:0x1d0a] = b"\x7a" + struct.pack("<II", 0x2000, 7) + b"\x71"
+        with tempfile.NamedTemporaryFile(suffix=".rom") as f:
+            f.write(rom); f.flush(); out = initscript.registers(f.name)
+        row = next(r for r in out["records"] if r.get("register") == 0x2000)
+        step = row["call_path_conditions"][0][0]
+        gate = step["conditions"][0]
+        self.assertEqual((step["opcode"], step["name"]), ("0x5b", "SUB_DIRECT"))
+        self.assertEqual((gate["condition_id"], gate["register"], gate["mask"], gate["value"], gate["negated"]),
+                         (0, 0x1000, 0xff, 1, True))
+
+    def test_condition_register_outside_bar0_is_suspect(self):
+        out = self.parse(b"\x75\x00\x71", 0x1d00, [(0x4061c030, 0xff, 1)])
+        row = next(r for r in out["records"] if r["kind"] == "condition_table")
+        self.assertTrue(row["suspect_register"])
+        self.assertEqual(out["summary"]["condition_table_bound"]["rows"], 1)
 
     def test_layout_mismatch_emits_no_operands(self):
         # INIT_COPY has a stock fixed part that differs from its XML layout.

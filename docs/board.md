@@ -119,6 +119,14 @@ JUMP_DIRECT (0x5c) or JUMP (0x6a), is framed opcode by opcode.
   indexed CRTC/SR, I2C, TMDS, DP AUX and PLL IDs are excluded and counted separately as `other_operands`.
   `layout_mismatch` names any framed opcode whose fixed-part size disagrees with STOCK_FMT; no operands are
   emitted for that opcode. `offset` is relative to the PCI image; `file_offset` includes any prefix such as NVGI.
+- The MCP `vbios_initregs` tool paginates records with `offset` / `next_offset`, defaults to `limit=200`, and accepts
+  `format="tsv"`. Replies include per-script completeness and stop locations, a top-level `complete`, and separate
+  read-only and write-only counts and 4 KiB block counts alongside combined counts. `call_path_conditions` records
+  condition-table rows along SUB/SUB_DIRECT/JUMP paths (including INIT_NOT negation); in-script conditions remain
+  separate. No condition is evaluated. Strap-indexed values include their strap indices. Condition-table rows at or
+  above 16 MiB BAR0 are flagged `suspect_register`; `condition_table_bound` reports the bounded range used.
+- Copy writes (0x90 and 0x96) use role `copy` and retain source-register and devinit.xml shift/mask operands. They do
+  not claim a value observed in hardware.
 - **Condition table.** BIT 'I' word 3 points to 12-byte `{register, mask, value}` rows. `INIT_CONDITION` (0x75),
   `INIT_POLL_NV` (0x56) and `INIT_POLL_NV_COND` (0xb1) reference rows by condition id; each reference emits a
   `read for condition` operand, and `kind: condition_table` emits every row from zero through the highest id
@@ -137,6 +145,12 @@ JUMP_DIRECT (0x5c) or JUMP (0x6a), is framed opcode by opcode.
 - Opcodes in the decoder's default format are accepted as one byte only when NVIDIA `devinit.xml` gives them no
   parameters (0x8b..0x8e, 0x9e, 0xab, 0xad, 0xae). 0xb3 ZM_ALTERNATING16_I2CREG is framed by the public layout
   (`devinit.xml` and envytools agree: 4 + 3 x byte 3); stock does not frame it.
+- 0xb2 is not framed by R580's decoder. With `public_lengths=True` (also available on `vbios_initregs`), vbios-lab
+  optionally uses envytools' 22-byte frame from `nvdriver-re/reference/envytools/nvbios/nvbios.c`. Volta scripts run
+  in the devinit Falcon, so RM framing does not establish this opcode's length. The script region after it is marked
+  `inference (envytools, unconfirmed)`; the option is off by default. All 9 indexed Volta images have one script
+  stopped at 0xb2; the inferred frame lets all 9 affected scripts and all scripts in those images reach clean ends.
+  No TU10x-or-later images are present in this corpus index, so that generation has no corpus result.
 - A script ends at INIT_DONE (0x71) or where the interpreter returns (0x6c, 0x66..0x68). Any other opcode
   without an established length stops the walk; the script and the section are then `partial` and
   `stop_opcodes` names the opcode. Jumps do not end the linear walk (envytools does the same).
@@ -155,6 +169,12 @@ the per-opcode count difference.
 `python3 -m vbioslab initregs FILE` prints JSON records and a summary (write count, distinct registers, 4 KiB
 blocks, role counts, excluded-operand count, condition-table status and layout mismatches). Add `--tsv` for one
 row per operand; both formats include image-relative `offset` and absolute `file_offset`.
+
+MCP `vbios_initregs_vs_trace(image, chip, trace?)` compares every static write record with observed stock BAR0
+events. It reports written-match, written-diff, read-only and not-seen rows, the first matching write's trace
+segment, lost-event context for not-seen registers, and per-block distinct-register summaries. JSON separates
+static firmware evidence, observed trace programming and inference. Masked writes compare bits controlled by
+`R=(R&mask)|data`; strap-indexed rows identify the matching strap value when one appears in the trace.
 
 Stock framing intentionally skips the bytes inside an unknown `GENERIC_CONDITION`. This can differ from envytools
 `nvbios`, which continues decoding opcodes there: on the Dell Tesla P40, its linear decode shows a
@@ -201,10 +221,10 @@ opcode sequence of every script it prints) the fields agree except in these clas
   them.
 - No physical units or type names are derived for any thermal, voltage-policy, topology or leakage field.
 - DCB 4.3: header from stock; sub-tables behind its 32-bit pointers use the 4.x layouts unchecked.
-- Init scripts: the walker still only frames stock opcodes and does not execute/evaluate scripts; `initregs` adds
+- Init scripts: the walker frames opcodes and does not execute/evaluate scripts; `initregs` adds
   static privileged-register operands and the referenced condition-table range. The boot-script segment
   ('I' +0x18), macros, and the performance settings script ('P'+0x1c) are not walked. Condition-table length is
-  inferred from the highest condition id in framed scripts. 0xb2 (Volta) and 0xb6 (Turing) stop the walk.
+  inferred from the highest condition id in framed scripts. 0xb2 requires the unconfirmed opt-in frame above; 0xb6 remains unknown.
 - Kepler: every rule above is R580's; each Kepler section carries `r470_note` (not `board_xref`, which is an
   inference cross-reference). R580 rejects the Kepler leakage
   type 4 entries (GK106 / GK107), so those tables are refused.

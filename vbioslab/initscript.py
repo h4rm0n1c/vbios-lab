@@ -43,6 +43,7 @@ NO_OPERANDS = {0x8b, 0x8c, 0x8d, 0x8e, 0x9e, 0xab, 0xad, 0xae}     # stock defau
 # Opcodes the stock decoder does not frame, framed by the public layout where NVIDIA's devinit specification and
 # envytools agree (evidence "init-len-public"); the stock interpreter rejects them (error 0xffff).
 PUBLIC = {0xb3: (3, 3, 4)}                    # ZM_ALTERNATING16_I2CREG: 4 + 3 x byte 3
+PUBLIC_UNCONFIRMED = {0xb2: 22}               # envytools nvbios.c; Volta: TO CONFIRM
 END = {0x71, 0x6c, 0x66, 0x67, 0x68}          # stock _nv013060rm returns 0 (end of the current script)
 # The stock interpreter returns an error (0xffff, or 0x56 for 0x34 0x4a 0x4b 0x79) for these framed opcodes.
 STOCK_REJECTS = ({0x34, 0x4a, 0x4b, 0x4f, 0x50, 0x6d, 0x79, 0x8b, 0xa0, 0xa3, 0xab, 0xad, 0xae, 0xb3}
@@ -96,7 +97,7 @@ def _fields(fmt):
 
 FIELDS = {op: _fields(f) for op, f in STOCK_FMT.items()}
 
-def length(b, o, strap):
+def length(b, o, strap, public_lengths=False):
     """(length, None) of the opcode at file offset o, or (None, reason). Reads only the opcode's count fields."""
     op = b[o]
     if op in NO_OPERANDS:
@@ -106,6 +107,10 @@ def length(b, o, strap):
         if o + fixed > len(b):
             return None, "truncated"
         return fixed + b[o + k] * m, None
+    if public_lengths and op in PUBLIC_UNCONFIRMED:
+        n = PUBLIC_UNCONFIRMED[op]
+        if o + n > len(b): return None, "truncated"
+        return n, None
     if op == 0x3a:            # stock: condition ids 0, 1, 2, 7 are evaluated (3 bytes); others skip byte 2 more
         if o + 3 > len(b):
             return None, "truncated"
@@ -135,7 +140,7 @@ def length(b, o, strap):
         extra = 0
     return fixed + max(extra, 0), None
 
-def walk(b, base, rel, strap, limit_end=None, budget=None):
+def walk(b, base, rel, strap, limit_end=None, budget=None, public_lengths=False):
     """Frame one script from image offset rel: {"ops": [opcode], "bytes", "end", "targets"}. end = "done" at
     INIT_DONE, else the reason the walk stopped. budget: the opcodes left for the image (None: no image limit)."""
     o, ops, targets, skipped = base + rel, [], [], 0
@@ -149,9 +154,10 @@ def walk(b, base, rel, strap, limit_end=None, budget=None):
             return {"ops": ops, "bytes": o - base - rel, "end": "image opcode budget (%d) used up" % MAX_IMAGE_OPS,
                     "targets": targets}
         op = b[o]
-        n, why = length(b, o, strap)
+        n, why = length(b, o, strap, public_lengths)
         if n is None or o + n > end_at:
-            return {"ops": ops, "bytes": o - base - rel, "end": why or "truncated", "stop_opcode": op, "targets": targets}
+            return {"ops": ops, "bytes": o - base - rel, "end": why or "truncated", "stop_opcode": op,
+                    "stop_offset": o - base, "targets": targets}
         ops.append(op)
         if op == 0x3a and n > 3:
             skipped += 1
@@ -161,7 +167,8 @@ def walk(b, base, rel, strap, limit_end=None, budget=None):
         o += n
         if op in END:
             return {"ops": ops, "bytes": o - base - rel, "end": "done" if op == 0x71 else "end (%s)" % name(op),
-                    "targets": targets, "condition_blocks_skipped": skipped}
+                    "stop_opcode": op, "stop_offset": o - base - n, "targets": targets,
+                    "condition_blocks_skipped": skipped}
 
 def seqhash(ops):
     return hashlib.sha256(bytes(ops)).hexdigest()
@@ -192,7 +199,7 @@ def strap_count(b, base, bitdir):
         return u8(b, a)
     return None
 
-def scripts(b, base, exp, bitdir, keep_ops=False):
+def scripts(b, base, exp, bitdir, keep_ops=False, public_lengths=False):
     """Section: BIT 'I' pointers, the main scripts of the script table and the subroutines they call."""
     tok = token_I(b, base, bitdir)
     if tok is None:
@@ -216,7 +223,7 @@ def scripts(b, base, exp, bitdir, keep_ops=False):
     def rec(r, kind, idx=None):
         rr = resolve(r, exp)
         if rr not in cache:              # each distinct start is walked once; the image budget bounds the total
-            w = walk(b, base, rr, strap, budget=max(0, MAX_IMAGE_OPS - used[0]))
+            w = walk(b, base, rr, strap, budget=max(0, MAX_IMAGE_OPS - used[0]), public_lengths=public_lengths)
             used[0] += len(w["ops"])
             one = {"rel": rr, "bytes": w["bytes"], "opcodes": len(w["ops"]), "end": w["end"],
                    "complete": w["end"] == "done" or w["end"].startswith("end ("), "sequence_sha256": seqhash(w["ops"])}
@@ -225,8 +232,11 @@ def scripts(b, base, exp, bitdir, keep_ops=False):
             pub = sorted({name(x) for x in set(w["ops"]) if x in PUBLIC})
             rej = sorted({name(x) for x in set(w["ops"]) if x in STOCK_REJECTS})
             if pub: one["framed_by_public_layout"] = pub
+            inferred = sorted({name(x) for x in set(w["ops"]) if x in PUBLIC_UNCONFIRMED})
+            if inferred: one["framed_by_inference"] = [{"opcode": x, "layer": "inference (envytools, unconfirmed)"} for x in inferred]
             if rej: one["stock_interpreter_rejects"] = rej
             if "stop_opcode" in w: one["stop_opcode"] = name(w["stop_opcode"])
+            one["stop_offset"] = w.get("stop_offset", rr + w["bytes"])
             cache[rr] = (w, one)
         w, one = cache[rr]
         out = dict({"kind": kind}, **one)
@@ -252,6 +262,7 @@ def scripts(b, base, exp, bitdir, keep_ops=False):
     allw = walked + subs
     status = "decoded" if all(s["complete"] for s in allw) else "partial"
     keys = ["init-I", "init-len", "init-names"] + (["init-len-public"] if any("framed_by_public_layout" in s for s in allw) else [])
+    if any("framed_by_inference" in s for s in allw): keys.append("init-len-inference-envytools-unconfirmed")
     out = section(status, keys, version=ver, size=size, pointers=ptrs,
                   strap_data_count=strap, main_scripts=walked, called_scripts=subs,
                   complete=sum(s["complete"] for s in allw), partial=sum(not s["complete"] for s in allw))
@@ -359,25 +370,27 @@ def _field_value(b, op_at, fields, field):
     off, width = fields[field]
     return _u(b, op_at + off, width)
 
-def _walk_offsets(b, base, script, strap):
+def _walk_offsets(b, base, script, strap, public_lengths=False):
     """Yield (offset, opcode, length) using walk()'s sole framing authority."""
     at, end = base + script["rel"], base + script["rel"] + script["bytes"]
     while at < end:
-        n, why = length(b, at, strap)
+        n, why = length(b, at, strap, public_lengths)
         if n is None or at + n > end: break
         yield at, b[at], n
         at += n
 
-def registers(path):
+def registers(path, public_lengths=False):
     """Return static privileged register operands named by the framed init scripts."""
     b, base, exp, bd, image_end = _read_image(path)
-    sec = scripts(b, base, exp, bd)
+    sec = scripts(b, base, exp, bd, public_lengths=public_lengths)
     strap = sec.get("strap_data_count")
-    records, mismatches, other_operands, condition_refs = [], [], 0, []
+    records, mismatches, other_operands, condition_refs, call_edges = [], [], 0, [], []
     for kind in ("main_scripts", "called_scripts"):
         for index, script in enumerate(sec.get(kind, [])):
             conditional = False
-            for at, op, n in _walk_offsets(b, base, script, strap):
+            active_conditions = []
+            pending_not = False
+            for at, op, n in _walk_offsets(b, base, script, strap, public_lengths):
                 if op in OTHER_OPERAND_OPS: other_operands += 1
                 if op in CONDITION_TABLE_OPS:
                     fields, _fixed = _layout(op)
@@ -385,7 +398,21 @@ def registers(path):
                     if cid is not None and cid != 0xff:
                         condition_refs.append({"kind": "main" if kind == "main_scripts" else "called",
                                                "index": index, "file_offset": at, "opcode": op,
-                                               "condition_id": cid, "conditional": conditional})
+                                               "condition_id": cid, "negated": pending_not, "conditional": conditional})
+                        active_conditions.append({"condition_id": cid, "negated": pending_not})
+                        pending_not = False
+                if op in CALLS:
+                    target_arg = u16(b, at + 1) if CALLS[op] == "direct" else b[at + 1]
+                    target_rel = (target_arg if CALLS[op] == "direct" else
+                                  (u16(b, base + resolve(sec.get("pointers", {}).get("script_table_ptr", 0), exp) + 2 * target_arg)
+                                   if target_arg < len(sec.get("main_scripts", [])) else 0))
+                    if target_rel:
+                        call_edges.append({"source_rel": script["rel"], "target_rel": resolve(target_rel, exp),
+                                           "conditions": list(active_conditions), "opcode": "0x%02x" % op,
+                                           "file_offset": at})
+                if op == 0x38:
+                    if active_conditions: active_conditions[-1]["negated"] = not active_conditions[-1]["negated"]
+                    else: pending_not = not pending_not
                 plans = OPERANDS.get(op, ())
                 fields, xml_fixed = _layout(op)
                 stock_fixed = FIELDS[op][-1][0] + FIELDS[op][-1][1] if op in FIELDS else None
@@ -416,7 +443,8 @@ def registers(path):
                                             "index": index, "offset": at - base, "file_offset": at,
                                             "opcode": "0x%02x" % op, "name": name(op), "role": "write",
                                             "register": address, "mask": None, "data": values,
-                                            "conditional": conditional})
+                                            "conditional": conditional,
+                                            "in_script_conditions": list(active_conditions)})
                     else:
                         count = _field_value(b, at, fields, "count") or 0
                         stride = _field_value(b, at, fields, "stride")
@@ -438,17 +466,35 @@ def registers(path):
                                                 if at + data_off + (i * (strap or 0) + s + 1) * 4 <= at + n]
                                     elif at + data_off + data_width <= at + n:
                                         data = _u(b, at + data_off, data_width)
+                                extra = {}
+                                if op == 0x90 and field == "destaddr":
+                                    role = "copy"; extra = {"source_register": _field_value(b, at, fields, "addr")}
+                                if op == 0x96 and field == "destaddr":
+                                    role = "copy"
+                                    extra = {"source_register": _field_value(b, at, fields, "addr"),
+                                             "source_shift": _field_value(b, at, fields, "shift"),
+                                             "source_mask": _field_value(b, at, fields, "andmask"),
+                                             "destination_shift": _field_value(b, at, fields, "destshift"),
+                                             "destination_mask": _field_value(b, at, fields, "destandmask")}
                                 if role == "masked write" and op == 0x47:
                                     mask, data = (~(data or 0)) & 0xffffffff, 0
                                 elif role == "masked write" and op == 0x48:
                                     mask, data = (~(data or 0)) & 0xffffffff, data
-                                records.append({"kind": "main" if kind == "main_scripts" else "called",
+                                row = {"kind": "main" if kind == "main_scripts" else "called",
                                                 "index": index, "offset": at - base, "file_offset": at,
                                                 "opcode": "0x%02x" % op,
                                                 "name": name(op), "role": role, "register": a,
-                                                "mask": mask, "data": data, "conditional": conditional})
+                                                "mask": mask, "data": data, "conditional": conditional,
+                                                "in_script_conditions": list(active_conditions), **extra}
+                                if role == "strap-indexed write":
+                                    row["strap_dependent"] = True
+                                    if isinstance(data, list):
+                                        row["strap_values"] = [{"strap_index": s, "value": v} for s, v in enumerate(data)]
+                                records.append(row)
                 if op in CONDITION_OPS: conditional = True
-                elif op == 0x72: conditional = False
+                elif op == 0x72:
+                    conditional = False
+                    active_conditions = []
     # BIT 'I' word 3 is the image-relative condition-table pointer. NVIDIA's
     # stock interpreter helper _nv037447rm (R580 Ghidra 0x063d6040), called by
     # _nv013060rm (0x063d64c0) for 0x56/0x75/0xb1, indexes 12-byte {reg,mask,value}
@@ -473,7 +519,8 @@ def registers(path):
                 records.append({"kind": "condition_table", "index": cid, "offset": row_at - base,
                                 "file_offset": row_at, "opcode": None, "name": "CONDITION_TABLE",
                                 "role": "read for condition", "register": register, "mask": mask,
-                                "data": data, "condition_id": cid, "conditional": False})
+                                "data": data, "condition_id": cid, "conditional": False,
+                                **({"suspect_register": True} if register >= 0x1000000 else {})})
             for ref in condition_refs:
                 row = condition_rows.get(ref["condition_id"])
                 if row is None: continue
@@ -483,17 +530,81 @@ def registers(path):
                                 "opcode": "0x%02x" % ref["opcode"], "name": name(ref["opcode"]),
                                 "role": "read for condition", "register": register, "mask": mask,
                                 "data": data, "condition_id": ref["condition_id"],
-                                "conditional": ref["conditional"]})
+                                "conditional": ref["conditional"], "negated": ref["negated"],
+                                **({"suspect_register": True} if register >= 0x1000000 else {})})
         else:
             condition_table_status = "unbounded_without_references"
-    by_block = collections.Counter("0x%06x" % (r["register"] & ~0xfff) for r in records)
+    edges_by_rel = collections.defaultdict(list)
+    for e in call_edges: edges_by_rel[e["source_rel"]].append(e)
+    def condition_info(c):
+        row = condition_rows.get(c["condition_id"])
+        out = dict(c)
+        if row: out.update(register=row[0], mask=row[1], value=row[2], evidence_layer="static firmware evidence")
+        return out
+    call_paths = collections.defaultdict(list)
+    todo = collections.deque((s["rel"], []) for s in sec.get("main_scripts", []))
+    visited_paths = set()
+    while todo:
+        rel, call_path = todo.popleft()
+        key = (rel, tuple((step["opcode"], step["offset"],
+                           tuple((c["condition_id"], c["negated"]) for c in step["conditions"]))
+                          for step in call_path))
+        if key in visited_paths: continue
+        visited_paths.add(key)
+        call_paths[rel].append(call_path)
+        for edge in edges_by_rel.get(rel, []):
+            step = {"opcode": edge["opcode"], "name": name(int(edge["opcode"], 16)),
+                    "offset": edge["file_offset"] - base,
+                    "conditions": [condition_info(c) for c in edge["conditions"]]}
+            todo.append((edge["target_rel"], call_path + [step]))
+    for row in records: row["evidence_layer"] = "static firmware evidence"
+    for row in records:
+        if row.get("kind") in ("main", "called"):
+            script = sec.get("main_scripts" if row["kind"] == "main" else "called_scripts", [])[row["index"]]
+            row["call_path_conditions"] = call_paths.get(script["rel"], [[]]) if row["kind"] == "called" else [[]]
+    inferred_start = {}
+    if public_lengths:
+        for part in ("main_scripts", "called_scripts"):
+            kind = "main" if part == "main_scripts" else "called"
+            for i, script in enumerate(sec.get(part, [])):
+                if "framed_by_inference" not in script: continue
+                first = next((at for at, op, _n in _walk_offsets(b, base, script, strap, public_lengths) if op in PUBLIC_UNCONFIRMED), None)
+                if first is not None: inferred_start[(kind, i)] = first
+        for row in records:
+            key = (row.get("kind"), row.get("index"))
+            if key in inferred_start and row.get("file_offset", 0) > inferred_start[key]:
+                row["framing_layer"] = "inference (envytools, unconfirmed)"
+    by_block = collections.Counter("0x%06x" % (r["register"] & ~0xfff) for r in records if r.get("register") is not None)
     roles = collections.Counter(r["role"] for r in records)
-    summary = {"writes": sum(1 for r in records if "write" in r["role"]),
+    write_records = [r for r in records if "write" in r["role"] or r["role"] == "copy"]
+    read_records = [r for r in records if r["role"] in ("read", "read for condition")]
+    distinct = lambda rows: len({r["register"] for r in rows if r.get("register") is not None})
+    by_block_for = lambda rows: dict(sorted(collections.Counter("0x%06x" % (r["register"] & ~0xfff)
+                                             for r in rows if r.get("register") is not None).items()))
+    distinct_blocks_for = lambda rows: {b: len({r["register"] for r in rows if r.get("register") is not None
+                                                 and "0x%06x" % (r["register"] & ~0xfff) == b})
+                                        for b in by_block_for(rows)}
+    summary = {"writes": len(write_records),
                "distinct_registers": len({r["register"] for r in records}),
-               "by_block": dict(sorted(by_block.items())), "layout_mismatch": mismatches,
+               "by_block": dict(sorted(by_block.items())), "distinct_by_block": distinct_blocks_for(records),
+               "write_only": {"records": len(write_records), "distinct_registers": distinct(write_records),
+                              "by_block": by_block_for(write_records), "distinct_by_block": distinct_blocks_for(write_records)},
+               "read_only": {"records": len(read_records), "distinct_registers": distinct(read_records),
+                             "by_block": by_block_for(read_records), "distinct_by_block": distinct_blocks_for(read_records)},
+               "layout_mismatch": mismatches,
                "other_operands": other_operands, "condition_table_status": condition_table_status,
+               "condition_table_bound": ({"first_id": 0, "last_id": max(condition_rows), "rows": len(condition_rows),
+                                          "bytes": len(condition_rows) * 12, "upper_bound_file_offset":
+                                          (table_at + len(condition_rows) * 12) if condition_ptr and condition_refs else None}
+                                         if condition_rows else None),
                "by_role": dict(sorted(roles.items()))}
-    return {"image": os.path.abspath(path), "records": records, "summary": summary}
+    per_script = [{**{k: script.get(k) for k in ("kind", "rel", "complete", "end", "stop_opcode", "stop_offset", "framed_by_inference")},
+                   "index": i} for part in ("main_scripts", "called_scripts")
+                  for i, script in enumerate(sec.get(part, []))]
+    return {"image": os.path.abspath(path), "records": records, "scripts": per_script,
+            "complete": all(s["complete"] for s in per_script),
+            "evidence_layers": {"records": "static firmware evidence; never executed", "public_lengths": "inference (envytools, unconfirmed) when opted in"},
+            "summary": summary}
 
 def _initregs_cli(path, tsv=False):
     import json

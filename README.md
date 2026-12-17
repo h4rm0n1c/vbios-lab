@@ -127,9 +127,16 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
   the BIT decode in all 52,897 comparable fields.
 - `nv_register`: register addresses (chip given, or taken from an image) to the envytools rnndb name (with a
   field decode when a value is given; names on older chips when rnndb has none for this one), NVIDIA's swref
-  names, nvdriver master references (the hex literal in any spelling) and accesses in the stock BAR0 traces
-  (`registers.py`; the trace list is extendable with `VBIOSLAB_TRACES`). Needs an envytools build
+  names, nvdriver master references (hex literals in `src` and `kernel-open` by default; `include_tools_tests`
+  opts into tools/tests) and accesses in the stock BAR0 traces (`registers.py`; the trace list is extendable with
+  `VBIOSLAB_TRACES`). Lost events are grouped into contiguous spans. Needs an envytools build
   (`VBIOSLAB_ENVYTOOLS`, default `~/macbook-air-debian/nvdriver-re/reference/envytools`) for names.
+- `vbios_initregs`: static devinit operands with pagination (`offset` / `next_offset`, default page size 200), TSV,
+  script completeness, read/write summaries, call-path conditions and strap indices. Optional `public_lengths`
+  marks the unconfirmed envytools 0xb2 frame as inference; it is off by default.
+- `vbios_initregs_vs_trace`: compares static write records with observed stock BAR0 events, reporting per-record
+  status and trace segments, lost-event context, and distinct-register summaries by block. Static operands, trace
+  observations and comparison inference are separate response fields.
 
 The corpus index is an inventory JSON (`inventory OUT.json DIR...`, about a minute for 1,200 files), read from
 `VBIOSLAB_INDEX` (default `~/.cache/vbios-lab/corpus-inventory.json`).
@@ -200,8 +207,8 @@ python3 -m vbioslab initregs FILE [--tsv]                                     st
   they call): script offsets, byte and opcode counts, end reason, a hash of the opcode sequence. With two files it
   compares the main scripts by index: same sequence or not, change counts, the first differing opcodes (names
   only) and the per-opcode count difference. **initregs** lists static privileged-register operands, roles,
-  masks/data, and whether an earlier condition can skip the opcode. Neither command executes a script or evaluates
-  a condition; framing remains governed by the stock opcode lengths. See docs/board.md.
+  masks/data, per-script completeness and gating conditions. Neither command executes a script or evaluates
+  conditions; framing follows stock by default, with optional unconfirmed public 0xb2 framing. See docs/board.md.
 
 ## Decoded structures and their evidence
 

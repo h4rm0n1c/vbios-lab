@@ -1,5 +1,6 @@
 """vbioslab.registers: hex-literal matching, trace indexing, and the envytools name layer when it is built."""
 import os, re, sys, tempfile, unittest
+from unittest.mock import patch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "vbioslab"))
@@ -18,7 +19,7 @@ class LiteralTests(unittest.TestCase):
 class TraceTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False)
-        self.tmp.write("MARK 1.0 bind\nR 101000 0x8 1.1\nMARK 0.0 Lost 7 events.\nMARK 2.0 workload\n"
+        self.tmp.write("MARK 1.0 bind\nR 101000 0x8 1.1\nMARK 0.0 Lost 7 events.\nMARK 0.0 Lost 3 events.\nMARK 2.0 workload\n"
                        "W 101000 0x9 2.1\nW 101000 0x9 2.2\nR 101000 0x9 2.3\n")
         self.tmp.close()
         self.saved = registers.TRACES
@@ -32,13 +33,16 @@ class TraceTests(unittest.TestCase):
 
     def test_counts_values_phase_and_lost_events(self):
         (row,) = registers.trace_hits(0x101000, "GP104")
-        self.assertEqual((row["reads"], row["writes"], row["lost_events_between_first_and_last"]), (2, 2, 7))
+        self.assertEqual((row["reads"], row["writes"], row["lost_events_between_first_and_last"]), (2, 2, 10))
         self.assertEqual(row["first"], {"kind": "R", "value": "0x8", "line": 2, "mark": "bind"})
-        self.assertEqual(row["last"], {"kind": "R", "value": "0x9", "line": 7, "mark": "workload"})
-        self.assertEqual(row["writes_in_order"], [{"line": 5, "value": "0x9", "mark": "workload"},
-                                                  {"line": 6, "value": "0x9", "mark": "workload"}])
+        self.assertEqual(row["last"], {"kind": "R", "value": "0x9", "line": 8, "mark": "workload"})
+        self.assertEqual(row["writes_in_order"], [{"line": 6, "value": "0x9", "mark": "workload"},
+                                                  {"line": 7, "value": "0x9", "mark": "workload"}])
         (meta,) = registers.traces_meta("GP104")
-        self.assertEqual(meta["lost_marks"], [{"line": 3, "lost": 7, "mark": "bind"}])
+        self.assertEqual(meta["lost_marks"], [{"first_line": 3, "last_line": 4,
+                                               "marks": [{"line": 3, "lost": 7, "mark": "bind"},
+                                                         {"line": 4, "lost": 3, "mark": "bind"}],
+                                               "lost": 10}])
 
     def test_absent_address_has_the_same_keys_and_other_chips_are_skipped(self):
         (row,) = registers.trace_hits(0x100c80, "GP104")
@@ -52,11 +56,77 @@ class TraceTests(unittest.TestCase):
         self.assertEqual([r["address"] for r in rows], ["0x101000", "0x100c80"])
         self.assertEqual(rows[0]["written_values_in_order"], "0x9,0x9")
         self.assertEqual(set(rows[0]), set(registers.TSV_COLUMNS))
+        self.assertIsNone(rows[0]["block"])
+        self.assertIsNone(rows[0]["block_on_other_chips"])
+
+    def test_rows_keep_fallback_block_separate(self):
+        result = {"registers": [{"address": "0x118000", "block": None, "block_on_other_chips": "PBFB", "traces": []}]}
+        row = next(registers.rows(result))
+        self.assertIsNone(row["block"])
+        self.assertEqual(row["block_on_other_chips"], "PBFB")
+
+    def test_nvdriver_index_scans_once_and_filters_optional_paths(self):
+        out = "origin/master:src/a.c:1:0x100c80\norigin/master:kernel-open/b.h:2:0x0010_0C80\norigin/master:tools/a.py:3:0x100c80\norigin/master:tests/a.py:4:0x100c80\n"
+        fake = type("P", (), {"stdout": out, "returncode": 0})()
+        registers._nvref_cache.clear()
+        with patch.object(registers.subprocess, "run", return_value=fake) as run:
+            idx = registers._nvdriver_index("origin/master")
+            self.assertEqual(len(idx[0x100c80]), 4)  # mock output ignores path filters; command paths below are authoritative
+            self.assertEqual(run.call_count, 1)
+            self.assertIn("src", run.call_args.args[0])
+            self.assertNotIn("tools", run.call_args.args[0])
+        registers._nvref_cache.clear()
+        with patch.object(registers.subprocess, "run", return_value=fake) as run:
+            batch = registers.registers("GV100", ["0x100c80", "0x200"], sources=("nvdriver",), include_tools_tests=True)
+            self.assertEqual(run.call_count, 1)
+            cmd = run.call_args.args[0]
+            self.assertIn("tools", cmd); self.assertIn("tests", cmd)
+            self.assertTrue(all("nvdriver" in r for r in batch["registers"]))
+            self.assertEqual(batch["registers"][0]["nvdriver"]["lines"][0]["kind"], "src")
+            self.assertEqual({h["kind"] for h in batch["registers"][0]["nvdriver"]["lines"]},
+                             {"src", "kernel", "tool", "test"})
+        registers._nvref_cache.clear()
 
     def test_block(self):
         self.assertEqual(registers.block("PGRAPH.GPC_BROADCAST.X"), "PGRAPH")
         self.assertEqual(registers.block("PCOPY[0]+0x200"), "PCOPY")
         self.assertIsNone(registers.block(None))
+
+    def test_devinit_trace_comparison_and_loss_context(self):
+        with open(self.tmp.name, "w") as f:
+            f.write("MARK 0 bind\nMARK 0 Lost 5 events.\nMARK 1 work\n"
+                    "W 101000 0x9 2\nW 101004 0x5 3\nW 101008 0x9 4\nW 10100c 0x5 5\n"
+                    "W 101014 0x2 6\nR 101010 0x3 7\n")
+        registers._trace_cache.clear()
+        records = [{"kind": "called", "index": 0, "opcode": "0x7a", "role": "write", "register": 0x101000, "data": 9},
+                   {"kind": "called", "index": 0, "opcode": "0x6e", "role": "masked write", "register": 0x101004, "mask": 0xfffffffc, "data": 1},
+                   {"kind": "called", "index": 0, "opcode": "0x58", "role": "sequence write", "register": 0x101008, "data": [8, 9]},
+                   {"kind": "called", "index": 0, "opcode": "0x8f", "role": "strap-indexed write", "register": 0x10100c,
+                    "data": [4, 5], "strap_values": [{"strap_index": 0, "value": 4}, {"strap_index": 1, "value": 5}]},
+                   {"kind": "called", "index": 0, "opcode": "0x7a", "role": "write", "register": 0x101014, "data": 3},
+                   {"kind": "called", "index": 0, "opcode": "0x7a", "role": "write", "register": 0x101010, "data": 3},
+                   {"kind": "called", "index": 0, "opcode": "0x7a", "role": "write", "register": 0x100c80, "data": 1}]
+        segment = {"id": 4, "first_line": 1, "last_line": 9, "stage": "synthetic"}
+        with patch.object(registers, "segment_at", return_value=segment):
+            result = registers.compare_initregs(records, "GP104")
+        match, masked, sequence, strap, diff, read_only, absent = result["rows"]
+        self.assertEqual(match["observed_trace"]["status"], "written_match")
+        self.assertEqual(match["observed_trace"]["segment"], segment)
+        self.assertEqual(masked["observed_trace"]["status"], "written_match")
+        self.assertEqual(sequence["observed_trace"]["status"], "written_match")
+        self.assertEqual((strap["observed_trace"]["status"], strap["observed_trace"]["matched_strap_index"]), ("written_match", 1))
+        self.assertEqual(diff["observed_trace"]["status"], "written_diff")
+        self.assertEqual(read_only["observed_trace"]["status"], "read_only")
+        self.assertEqual(absent["observed_trace"]["status"], "not_seen")
+        self.assertEqual(absent["observed_trace"]["trace_lost_events"], registers.traces_meta("GP104")[0]["lost_events"])
+        self.assertGreater(absent["observed_trace"]["trace_lost_events"], 0)
+        # R = (R & 0xffffffff) | 0 constrains no bit, so agreement with the trace says nothing.
+        identity = [{"kind": "called", "index": 0, "opcode": "0x6e", "role": "masked write", "register": 0x101000,
+                     "mask": 0xffffffff, "data": 0}]
+        with patch.object(registers, "segment_at", return_value=segment):
+            (row,) = registers.compare_initregs(identity, "GP104")["rows"]
+        self.assertEqual(row["observed_trace"]["status"], "written_unconstrained")
+        self.assertEqual(result["register_counts"]["synthetic"], {"not_seen": 1, "read_only": 1, "written_diff": 1, "written_match": 4})
 
 
 @unittest.skipUnless(os.path.exists(os.path.join(registers.ENVY, "build", "rnn", "lookup")), "envytools lookup not built")

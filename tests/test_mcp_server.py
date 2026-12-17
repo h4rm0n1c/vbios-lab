@@ -100,6 +100,36 @@ class ServerTests(unittest.TestCase):
         sec = mcp_server.t_profile(self.plain, sections=["memory_tables"])
         self.assertEqual(set(sec), {"identity", "memory_tables"})
 
+    def test_initregs_paging_tsv_and_default_limit(self):
+        rom = bytearray(synth.build(pascal=True, board=True))
+        code = b"\x7a" + __import__("struct").pack("<II", 0x1000, 1) + b"\x7a" + __import__("struct").pack("<II", 0x1004, 2) + b"\x7a" + __import__("struct").pack("<II", 0x1008, 3) + b"\x71"
+        rom[synth.ITOK + 0x40:synth.ITOK + 0x40 + len(code)] = code
+        path = os.path.join(self.tmp.name, "initregs.rom")
+        with open(path, "wb") as f: f.write(rom)
+        default = mcp_server.t_initregs(path)
+        first = mcp_server.t_initregs(path, limit=2)
+        second = mcp_server.t_initregs(path, offset=first["next_offset"], limit=2, format="tsv")
+        self.assertEqual(default["limit"], 200)
+        self.assertEqual(first["limit"], 2)
+        self.assertEqual(first["next_offset"], 2)
+        self.assertEqual([r["register"] for r in first["records"]], ["0x1000", "0x1004"])
+        self.assertIn("register", second["tsv"])
+        trace_path = os.path.join(self.tmp.name, "join.trace")
+        with open(trace_path, "w") as f:
+            f.write("MARK 0 bind\nW 1000 0x1 1\nW 1004 0x99 2\nMARK 0 Lost 5 events.\nMARK 1 work\n")
+        saved = mcp_server.registers.TRACES
+        mcp_server.registers.TRACES = [{"name": "synthetic-join", "chip": "GP104", "path": trace_path}]
+        mcp_server.registers._trace_cache.clear()
+        try:
+            joined = mcp_server.t_initregs_vs_trace(path, "GP104", format="tsv")
+            self.assertEqual(joined["register_counts"]["synthetic-join"],
+                             {"not_seen": 1, "written_diff": 1, "written_match": 1})
+            self.assertIn("static_firmware_evidence", joined["evidence_layers"])
+            self.assertIn("status", joined["tsv"])
+        finally:
+            mcp_server.registers.TRACES = saved
+            mcp_server.registers._trace_cache.clear()
+
     def test_path_returns_one_subtree_and_lists_keys_on_a_bad_step(self):
         whole = mcp_server.vprofile.build(self.plain)
         self.assertEqual(mcp_server.t_profile(self.plain, path="memory_tables.token")["value"], whole["memory_tables"]["token"])

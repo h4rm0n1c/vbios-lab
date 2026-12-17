@@ -247,7 +247,7 @@ def t_cite(keys=None):
     return {k: {"layer": CITES[k][0], "status": CITES[k][1], "source": CITES[k][2]} if k in CITES else None for k in keys}
 
 
-def t_register(address=None, addresses=None, chip=None, image=None, value=None, sources=None, format="json"):
+def t_register(address=None, addresses=None, chip=None, image=None, value=None, sources=None, format="json", include_tools_tests=False):
     """Name, nvdriver references and stock-trace accesses of one or more register addresses (at most 256)."""
     if not chip and image:
         chip = vprofile.build(image_path(image))["identity"].get("family_inferred")
@@ -257,16 +257,35 @@ def t_register(address=None, addresses=None, chip=None, image=None, value=None, 
     if not addrs or len(addrs) > 256:
         raise ValueError("give 1..256 addresses")
     if len(addrs) == 1 and format == "json":
-        r = registers.register(chip, addrs[0], value, tuple(sources or ("name", "nvdriver", "traces")))
+        r = registers.register(chip, addrs[0], value, tuple(sources or ("name", "nvdriver", "traces")), include_tools_tests)
         if "traces" in r:
             r["trace_meta"] = registers.traces_meta(chip)
         return r
-    res = registers.registers(chip, addrs, tuple(sources or ("name", "traces")))
+    res = registers.registers(chip, addrs, tuple(sources or ("name", "traces")), include_tools_tests)
     if format == "tsv":
         lines = ["\t".join(registers.TSV_COLUMNS)]
         lines += ["\t".join(str(row[c]) for c in registers.TSV_COLUMNS) for row in registers.rows(res)]
         return {"chip": chip, "traces": res.get("traces"), "tsv": "\n".join(lines)}
     return res
+
+def t_initregs_vs_trace(image, chip, trace=None, format="json"):
+    static = initscript.registers(image_path(image))
+    out = registers.compare_initregs(static["records"], chip, trace)
+    out.update(image=static["image"], static_complete=static["complete"], scripts=static["scripts"])
+    if format == "tsv":
+        import csv, io
+        cols = ("block", "trace", "status", "register", "role", "data", "matched_strap_index", "first_matching_write", "segment", "trace_lost_events", "inference")
+        stream = io.StringIO(); w = csv.DictWriter(stream, fieldnames=cols, delimiter="\t", lineterminator="")
+        w.writeheader()
+        for row in out["rows"]:
+            s, o = row["static_firmware_evidence"], row["observed_trace"]
+            w.writerow({"block": "0x%06x" % (s["register"] & ~0xfff), "trace": o["trace"], "status": o["status"],
+                        "register": "0x%x" % s["register"], "role": s["role"], "data": json.dumps(s.get("data")),
+                        "matched_strap_index": o.get("matched_strap_index"), "first_matching_write": json.dumps(o.get("first_matching_write")),
+                        "segment": json.dumps(o.get("segment")), "trace_lost_events": o["trace_lost_events"],
+                        "inference": row["inference"]})
+        out["tsv"] = stream.getvalue()
+    return out
 
 def t_objvbios(query, image=None):
     """Stock OBJVBIOS rows for an offset, getter function or field name; with an image, their values there."""
@@ -278,19 +297,36 @@ def t_objvbios(query, image=None):
     return {"query": query, "rows": rows}
 
 
-def t_initregs(image, role=None, register=None, block=None, kind=None, limit=200):
+def t_initregs(image, role=None, register=None, block=None, kind=None, offset=0, limit=200, format="json", public_lengths=False):
     """Static init-script register operands of one image, filtered; numbers in hex."""
-    r = initscript.registers(image_path(image))
+    r = initscript.registers(image_path(image), public_lengths=public_lengths)
     want_reg = int(register, 0) if isinstance(register, str) else register
     want_blk = int(block, 0) & ~0xfff if isinstance(block, str) else (block & ~0xfff if block is not None else None)
     recs = [x for x in r["records"]
             if (role is None or x.get("role") == role) and (kind is None or x.get("kind") == kind)
             and (want_reg is None or x.get("register") == want_reg)
             and (want_blk is None or (x.get("register") is not None and x["register"] & ~0xfff == want_blk))]
-    hexed = [{k: (_hex(v) if k in ("offset", "file_offset", "register", "mask", "data") and isinstance(v, int) else v)
-              for k, v in x.items()} for x in recs[:limit]]
-    return {"image": r["image"], "summary": r["summary"], "matched": len(recs), "truncated": len(recs) > limit,
-            "records": hexed}
+    if offset < 0 or limit < 1: raise ValueError("offset must be >= 0 and limit >= 1")
+    page = recs[offset:offset + limit]
+    numeric = {"offset", "file_offset", "register", "mask", "data", "stop_offset", "source_register",
+               "source_shift", "source_mask", "destination_shift", "destination_mask", "value"}
+    def convert(v, key=None):
+        if isinstance(v, int) and not isinstance(v, bool) and key in numeric: return _hex(v)
+        if isinstance(v, list): return [convert(x, key) for x in v]
+        if isinstance(v, dict): return {k: convert(x, k) for k, x in v.items()}
+        return v
+    hexed = [convert(x) for x in page]
+    out = {"image": r["image"], "summary": r["summary"], "matched": len(recs), "offset": offset,
+           "limit": limit, "truncated": offset + limit < len(recs),
+           "next_offset": offset + limit if offset + limit < len(recs) else None,
+           "complete": r["complete"], "scripts": r["scripts"], "evidence_layers": r["evidence_layers"], "records": hexed}
+    if format == "tsv":
+        cols = tuple(dict.fromkeys(k for row in hexed for k in row))
+        import csv, io
+        stream = io.StringIO(); writer = csv.DictWriter(stream, fieldnames=cols, delimiter="\t", lineterminator="")
+        writer.writeheader(); writer.writerows({k: json.dumps(v, sort_keys=True) if isinstance(v, (dict, list)) else v for k, v in row.items()} for row in hexed)
+        out["tsv"] = stream.getvalue()
+    return out
 
 
 S = {"type": "string"}
@@ -299,9 +335,11 @@ TOOLS = {
     "vbios_initregs": (t_initregs, "Static register operands of an image's init scripts (devinit), never executed: role (write, masked "
                        "write, sequence write, strap-indexed write, read for condition), register, mask, data, whether an earlier "
                        "condition could skip it, plus the BIT 'I' condition table (kind=condition_table). Framing follows stock "
-                       "_nv013017rm, so blocks stock skips are absent. Filter by role, register, block (any address in the 4 KiB "
-                       "block) or kind; summary has counts by block. Feed registers to nv_register for names and stock trace accesses.",
-                       {"image": S, "role": S, "register": I, "block": I, "kind": S, "limit": {"type": "integer"}}, ["image"]),
+                       "_nv013017rm; offset/next_offset paginate records (default limit 200). format=tsv returns a TSV page. "
+                       "public_lengths opts into explicitly labeled, unconfirmed public opcode lengths. Filter by role, register, block or kind.",
+                       {"image": S, "role": S, "register": I, "block": I, "kind": S, "limit": {"type": "integer"},
+                        "offset": {"type": "integer"}, "format": {"type": "string", "enum": ["json", "tsv"]},
+                        "public_lengths": {"type": "boolean"}}, ["image"]),
     "vbios_objvbios": (t_objvbios, "Stock 580.178.04 OBJVBIOS fields: query an OBJVBIOS offset (e.g. 0x3f4, as seen in a decompile), "
                        "a stock getter (_nv060038rm) or a vbios-lab field name. Returns the BIT token/version/field the parser "
                        "_nv037435rm stores there, payload offset and width, the getters that read it and whether they apply the "
@@ -309,15 +347,18 @@ TOOLS = {
                        "image/file offsets (map read from Ghidra, cross-checked against vbios-lab's BIT decode on 1210 images).",
                        {"query": S, "image": S}, ["query"]),
     "nv_register": (t_register, "Register address(es) -> envytools rnndb name and block (field decode when `value` is given; names "
-                    "on older chips when rnndb has none), NVIDIA swref names, nvdriver master references (one address; hex literal in "
-                    "any spelling) and stock BAR0 trace accesses: reads, writes, first/last {line, value, MARK phase}, writes in order, "
-                    "lost events between first and last; trace metadata (lost-event marks with lines) once per reply. Up to 256 "
+                    "on older chips when rnndb has none), NVIDIA swref names, nvdriver master references (src/kernel-open by default; "
+                    "tools/tests opt-in) and stock BAR0 trace accesses: reads, writes, first/last {line, value, MARK phase}, writes in order, "
+                    "lost events between first and last; trace metadata (contiguous lost-event spans) once per reply. Up to 256 "
                     "addresses; format=tsv returns one flat row per register and trace. The same from python3: "
                     "sys.path.insert(0, '<vbios-lab>/vbioslab'); import registers; registers.registers(chip, addrs) / registers.rows(). "
                     "chip e.g. GP104, or `image` to take it from a VBIOS. `sources` subset of name, nvdriver, traces.",
-                    {"address": I, "addresses": {"type": "array", "items": I}, "chip": S, "image": S, "value": I,
+                     {"address": I, "addresses": {"type": "array", "items": I}, "chip": S, "image": S, "value": I,
                      "sources": {"type": "array", "items": {"type": "string", "enum": ["name", "nvdriver", "traces"]}},
+                     "include_tools_tests": {"type": "boolean"},
                      "format": {"type": "string", "enum": ["json", "tsv"]}}, []),
+    "vbios_initregs_vs_trace": (t_initregs_vs_trace, "Compare static VBIOS devinit write records with observed stock BAR0 trace events. Rows preserve static firmware evidence, observed trace, and inference as separate layers; no script is evaluated.",
+                                  {"image": S, "chip": S, "trace": S, "format": {"type": "string", "enum": ["json", "tsv"]}}, ["image", "chip"]),
     "vbios_find": (t_find, "Find corpus VBIOS images by text (path/board), device id, chip (e.g. GP102), generation or BIOS version.",
                    {"text": S, "device": S, "chip": S, "generation": S, "bios_version": S, "limit": {"type": "integer"}}, []),
     "vbios_profile": (t_profile, "Decode one image (path or SHA-256 prefix). Default: identity, containers (IFR base, expansion delta), "
