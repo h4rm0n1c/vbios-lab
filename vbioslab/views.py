@@ -93,6 +93,14 @@ def summary(r):
     bo, cs = d.get("boost", {}), d.get("cstep", {})
     s["boost_p0_max_mhz"] = next((r["max_mhz"] for r in bo.get("rows", []) if r["level"] == 0x0f), None)
     s["cstep_entries"] = len(cs["entries"]) if cs.get("status") == "decoded" else None
+    pll = d.get("pll_info", {})
+    def pll_limits(ident):
+        e = next((e for e in pll.get("entries", []) if e.get("id") == ident and e.get("record_status") == "decoded"), None)
+        if not e: return None
+        r = e["record"]
+        return "%d,%d,%d,%d" % (r["vco_min_mhz"], r["vco_max_mhz"], r["input_min_mhz"], r["input_max_mhz"])
+    s["pll_memory_limits"] = pll_limits(4)
+    s["pll_reference_limits"] = pll_limits(12)
     pt = d.get("perf_test_spec", {})
     s["perf_test_spec_header"] = pt.get("header_size")
     ds = d.get("display", {})

@@ -315,11 +315,9 @@
     "field_index": 1,
     "payload_offset": 4,
     "width": 4,
-    "objvbios_offset": "0x36c",
+    "objvbios_offset": "0x370",
     "vbioslab_name": "clock_script_ptr",
-    "consumers": [
-      "_nv060074rm"
-    ],
+    "consumers": [],
     "evidence": "D",
     "expansion_adjusted": false
   },
@@ -331,10 +329,10 @@
     "field_index": 2,
     "payload_offset": 8,
     "width": 2,
-    "objvbios_offset": "0x370",
+    "objvbios_offset": "0x36c",
     "vbioslab_name": "pll_info_ptr",
     "consumers": [
-      "_nv060051rm"
+      "_nv060074rm"
     ],
     "evidence": "D",
     "expansion_adjusted": false

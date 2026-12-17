@@ -3,7 +3,7 @@ import bit, display, tables, perf, power, catalogue, clocks as clk
 import kepler as k470
 import memory
 import gpio, therm, pwrtables, initscript, dcb43
-from container import inforom, resolve
+from container import inforom, resolve, u16, u32
 from evidence import section
 
 def _by_version(table):
@@ -98,6 +98,38 @@ def clock_programming(b, base, exp, toks, cd):
         out["relationships"] = rel
     return out
 
+def pll_info(b, base, exp, toks):
+    """BIT 'C' v1 PLL limits; only the stock 0x40 layout is decoded."""
+    C = toks.get("C")
+    ptr = (C or {}).get("fields", {}).get("pll_info_ptr") if (C or {}).get("version") == 1 else None
+    if not ptr:
+        return section("absent", ["bit-C"], reason="no BIT 'C' version 1 PLL-info pointer")
+    a = base + resolve(ptr, exp)
+    ev = ["bit-C", "pll-info"]
+    if a < 0 or a + 5 > len(b):
+        return section("truncated", ev, reason="PLL-info header ends past file", rel=a-base)
+    version, hs, es, count, raw4 = b[a:a+5]
+    if version != 0x40:
+        return section("unsupported", ev, reason="PLL-info version 0x%02x" % version, version=version, rel=a-base)
+    if hs < 5 or es < 16:
+        return section("refused", ev, reason="header size < 5 or entry size < 16", version=version, rel=a-base)
+    end = a + hs + es * count
+    if end > len(b):
+        return section("truncated", ev, reason="PLL-info entries end past file", version=version, rel=a-base,
+                       header={"header_size":hs,"entry_size":es,"entry_count":count,"raw_byte4":raw4})
+    entries=[]
+    for i in range(count):
+        e=a+hs+i*es; ident=b[e]; p=u16(b,e+1); r=base+resolve(p,exp)
+        row={"id":ident,"raw_3_4":[3,2,u16(b,e+3)],"raw_5_8":[5,4,u32(b,e+5)],
+             "raw_9":[9,1,b[e+9]],"raw_10_13":[10,4,u32(b,e+10)],"record_ptr":p,"record_rel":r-base}
+        if r < 0 or r+16 > len(b): row["record_status"]="truncated"
+        else:
+            v=[u16(b,r+j*2) for j in range(4)]; m=list(b[r+8:r+14]); tail=u16(b,r+14)
+            row.update(record_status="decoded",record={"vco_min_mhz":v[0],"vco_max_mhz":v[1],"input_min_mhz":v[2],"input_max_mhz":v[3],
+                         "m_min":m[0],"m_max":m[1],"n_min":m[2],"n_max":m[3],"p_min":m[4],"p_max":m[5],"raw_word_14":tail})
+        entries.append(row)
+    return section("decoded",ev,version=version,rel=a-base,header={"header_size":hs,"entry_size":es,"entry_count":count,"raw_byte4":raw4},entries=entries)
+
 # Kepler: sections whose R470 reader matches the R580 reader the decoder follows (evidence.py r470-*), by section
 # and version; every other decoded Kepler section gets a note that its rule is R580's and unchecked against R470.
 R470 = {("voltage_map", 0x20): "r470-vmap20", ("thermal", None): "r470-thermal", ("perf_test_spec", None): "r470-pts",
@@ -137,6 +169,7 @@ def decode(b, base, exp, bitdir, family):
     out["bit"] = toks
     out["clock_domains"] = clocks(b, base, exp, toks)
     out["clock_programming"] = clock_programming(b, base, exp, toks, out["clock_domains"])
+    out["pll_info"] = pll_info(b, base, exp, toks)
     ctx = {"family": family, "base": base, "clock_domains": out["clock_domains"], "out": out}
     P = toks.get("P")
     pf = P["fields"] if P and P["status"] == "decoded" else {}

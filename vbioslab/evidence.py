@@ -38,6 +38,7 @@ CITES = {
     "bios-version": ("stock-derived", "merged", "nvdriver master read_prom_bios_version: 'B' dword 0 and OEM byte "
                      "(test: 0x88008000, 0x01 = 88.00.80.00.01)"),
     "bit-C": ("stock-derived", "merged", "#1379, reports/bit-clock-token-rea/versions.md"),
+    "pll-info": ("stock-derived", "read", "R580 _nv000280rm dispatch in _nv037435rm: version 0x40, 5-byte header, 0x10-byte entries; record format 4w6b1w"),
     "bit-M": ("stock-derived", "merged", "#1377, reports/bit-memory-display-tokens-rea/tokens.md"),
     "bit-U": ("public layout", "merged", "#1377: NVIDIA BIT document; stock's BIT parser has no case for 'U'"),
     "bit-P": ("stock-derived", "merged", "#1369, reports/bit-perf-token-rea/voltage-thermal-pointers.md"),

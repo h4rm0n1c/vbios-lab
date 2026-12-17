@@ -246,6 +246,28 @@
      "GV100": "0x01"
     }
    }
+  },
+  {
+   "id": "gm200-pll-census",
+   "sources": [
+    "corpus_index"
+   ],
+   "evidence": "Coordinator raw-byte census 2026-12-17 (77 unique GM200 images); BIT C / stock _nv000280rm, _nv037435rm.",
+   "expected": {
+    "images": 77,
+    "memory": [
+     2000,
+     4000,
+     150,
+     250
+    ],
+    "reference": [
+     600,
+     1200,
+     25,
+     75
+    ]
+   }
   }
  ]
 }

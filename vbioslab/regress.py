@@ -411,6 +411,25 @@ def stock_clock_domain(case):
     return actual
 
 
+def gm200_pll_census(case):
+    c=_ctx(); rows=[r for r in _records(c) if r.get("inferred",{}).get("family")=="GM200"]
+    counts={"memory":{},"reference":{}}
+    for rec in rows:
+        pll=_profile(c,rec)["pll_info"]
+        if pll.get("status")!="decoded": continue
+        for ident,name in ((4,"memory"),(12,"reference")):
+            e=next((e for e in pll["entries"] if e["id"]==ident and e.get("record_status")=="decoded"),None)
+            if e:
+                r=e["record"]; key=tuple(r[k] for k in ("vco_min_mhz","vco_max_mhz","input_min_mhz","input_max_mhz"))
+                counts[name][key]=counts[name].get(key,0)+1
+    exp=case["expected"]
+    actual={k:{"%s,%s,%s,%s"%key:n for key,n in v.items()} for k,v in counts.items()}
+    return {"ok":len(rows)==exp["images"] and len(counts["memory"])==len(counts["reference"])==1 and
+            next(iter(counts["memory"]))==tuple(exp["memory"]) and next(iter(counts["reference"]))==tuple(exp["reference"]) and
+            next(iter(counts["memory"].values()))==exp["images"] and next(iter(counts["reference"].values()))==exp["images"],
+            "images":len(rows),"memory":actual["memory"],"reference":actual["reference"]}
+
+
 HANDLERS = {
     "p40-memory-clock-pointer": p40_memory_clock,
     "prefix-without-ifr": prefix_without_ifr,
@@ -425,6 +444,7 @@ HANDLERS = {
     "stock-hal-clockmanager": stock_hal_clockmanager,
     "nvoc-children": nvoc_children,
     "stock-hal-memsys-form": stock_hal_memsys_form,
+    "gm200-pll-census": gm200_pll_census,
     "stock-clock-domain-traversal": stock_clock_domain,
 }
 

@@ -26,6 +26,16 @@ class Tmp(unittest.TestCase):
         return os.path.join(self.tmp.name, name)
 
 class SyntheticImage(Tmp):
+    def test_pll_info_v40_synthetic(self):
+        from decode import pll_info
+        b=bytearray(0x80); b[0x10:0x15]=bytes([0x40,5,16,1,0x99])
+        b[0x15:0x25]=bytes([4])+struct.pack('<H',0x40)+b'\x00'*13
+        b[0x40:0x50]=struct.pack('<4H6BH',2000,4000,150,250,1,255,8,255,1,63,0x1234)
+        d=pll_info(bytes(b),0,(0,0),{'C':{'version':1,'fields':{'pll_info_ptr':0x10}}})
+        self.assertEqual((d['status'],d['header']['raw_byte4'],d['entries'][0]['id']),("decoded",0x99,4))
+        self.assertEqual(d['entries'][0]['record']['vco_min_mhz'],2000)
+        self.assertEqual(d['entries'][0]['record']['raw_word_14'],0x1234)
+
     def test_inventory_record(self):
         r = inventory.describe(self.rom)
         self.assertEqual((r["device"], r["subsystem_at_0x54"], r["prefix_bytes"], r["file_kind"]), ("10de:1380", "1234:5678", 0, "image-at-0"))

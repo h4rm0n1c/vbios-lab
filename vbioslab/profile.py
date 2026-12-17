@@ -54,6 +54,7 @@ def build(path, veval=None, strap=None):
          "memory": d["bit"].get("M"), "power": d["power_policy"], "thermal": d["thermal"], "voltage_map": d["voltage_map"],
          "voltage": {"table": d["voltage"], "device": d["voltage_device"], "rail": d["voltage_rail"]},
          "power_sensors": d["power_sensors"],
+         "pll_info": d["pll_info"],
          "display": d["display"], "inforom": d["inforom"], "perf_test_spec": d["perf_test_spec"],
          "not_decoded": NOT_DECODED}
     p["memory_tables"] = d.get("memory")
