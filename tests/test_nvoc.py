@@ -31,6 +31,12 @@ class NvOcStaticTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             nvoc.decode_child_table(raw, 3)
 
+    def test_children_carry_gpu_offset_and_binders(self):
+        record = {"children": [{"class_id": "0x6c1e56", "instances": 1}, {"class_id": "0x1", "instances": 1}]}
+        out = nvoc._with_gpu_fields(record)["children"]
+        self.assertEqual((out[0]["gpu_offset"], out[0]["hal_binders"]), ("0x2078", ["_nv006048rm"]))
+        self.assertNotIn("gpu_offset", out[1])
+
     def test_unknown_class_id_is_explicit(self):
         self.assertFalse(nvoc.class_info("0xdeadbeef")["known"])
 

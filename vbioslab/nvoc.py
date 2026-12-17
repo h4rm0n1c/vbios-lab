@@ -13,7 +13,7 @@ import pathlib
 import struct
 import sys
 
-from stockhal import ALL_TAGS, TAGS, Runner, configured
+from stockhal import ALL_TAGS, TAGS, Runner, configured, tag_name
 
 _DATA = pathlib.Path(__file__).with_name("nvoc_classes.json")
 _CLASS_ROWS = json.loads(_DATA.read_text())
@@ -122,7 +122,7 @@ def _run_gpu(tag):
 
 def gpu_children(tags=None):
     """Execute GPU HAL slot +0x2e0 and return each chip's stock child list."""
-    selected = [str(tag).upper() for tag in (tags or ALL_TAGS)]
+    selected = [tag_name(tag) for tag in (tags or ALL_TAGS)]
     unknown = sorted(set(selected) - set(TAGS))
     if unknown:
         raise ValueError("unknown chip tag(s): " + ", ".join(unknown))
@@ -150,8 +150,20 @@ def gpu_children(tags=None):
             except OSError:
                 # Like stockhal's own cache, this is an optimization only.
                 pass
-        result[tag] = copy.deepcopy(cache[tag])
+        result[tag] = _with_gpu_fields(copy.deepcopy(cache[tag]))
     return {"object_sha256": object_hash, "tags": result}
+
+
+def _with_gpu_fields(record):
+    """Add where each child lives in OBJGPU and its HAL binders, so a receiver read as gpu+OFFSET in a
+    decompile maps to an object (and to stock_hal binder=...) without a second lookup. Applied on read,
+    so cached results gain the fields too."""
+    for child in record.get("children", []):
+        known = _BY_ID.get(_parse_id(child.get("class_id")))
+        if known:
+            child["gpu_offset"] = f"0x{int(known['gpu_offset']):x}"
+            child["hal_binders"] = list(known.get("hal_binders") or [])
+    return record
 
 
 def gpu_hal_slot(slot, tags=None):
@@ -159,7 +171,7 @@ def gpu_hal_slot(slot, tags=None):
     off = int(slot, 0) if isinstance(slot, str) else int(slot)
     if off < 0 or off % 8:
         raise ValueError("slot must be a non-negative 8-byte-aligned offset")
-    selected = [str(tag).upper() for tag in (tags or ALL_TAGS)]
+    selected = [tag_name(tag) for tag in (tags or ALL_TAGS)]
     unknown = sorted(set(selected) - set(TAGS))
     if unknown:
         raise ValueError("unknown chip tag(s): " + ", ".join(unknown))
