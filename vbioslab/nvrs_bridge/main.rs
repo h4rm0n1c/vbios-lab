@@ -83,7 +83,7 @@ fn thermal_table(rom: &[u8], offset: u32) -> String {
 fn main() {
     let a: Vec<String> = env::args().skip(1).collect();
     if a.len() < 2 {
-        eprintln!("usage: nvrs-bridge devinit|rom|pmu-groups|volt-devices FILE [args]");
+        eprintln!("usage: nvrs-bridge devinit|rom|pmu-groups|volt-devices|thermal-table FILE [args]");
         std::process::exit(2);
     }
     let rom = fs::read(&a[1]).unwrap_or_else(|e| {

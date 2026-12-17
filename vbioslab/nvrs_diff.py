@@ -260,7 +260,7 @@ def _assessment(row):
                     f"[I] category (a): this is an out-of-scope family comparison for {fam}, not evidence that either decoder is wrong.")
         return (f"[O] supported policy row counts differ: nvdriver={nv}, vbios-lab={lab}. "
                 "[D] stock 580.178.04 _nv000255rm (0x0640d5b0) dispatches 3.x to _nv013040rm (0x06402c90), which derives class from the low nibble; raw 0x2a is class 0x0a. nvdriver pwr_policy matches only raw bytes exactly equal to 0x0a or 0x04. "
-                "[I] nvdriver master drops a stock-supported row carrying flag bits. This defect is fixed by upstream PR #1807 (gpu/gv100-pwr-policy-type). The module is used in production by kernel/pmu_bringup.rs (Vbios::new, pwr_policy_tgp_limits, extract_vbios_vf_profile; the group requests on the v100_pmu_power=1 path).")
+                "[I] if nvdriver counts fewer rows, this is consistent with nvdriver dropping stock-supported rows that carry flag bits (the defect addressed by upstream PR #1807, gpu/gv100-pwr-policy-type); otherwise it needs row-level review. The module is used in production by kernel/pmu_bringup.rs (Vbios::new, pwr_policy_tgp_limits, extract_vbios_vf_profile; the group requests on the v100_pmu_power=1 path).")
     if f == "pmu.pstates":
         if fam != "GV100":
             return (f"[O] active P-state counts differ: nvdriver={nv}, vbios-lab={lab}. "
@@ -277,7 +277,10 @@ def _classification(row):
     field, family = row["field"], row["family"]
     if field.startswith("pmu.") and family != "GV100":
         return "convention difference"
-    if field == "pmu.power_policies" and family == "GV100":
+    if (field == "pmu.power_policies" and family == "GV100"
+            and isinstance(row["vbioslab"], int) and isinstance(row["nvdriver"], int)
+            and row["nvdriver"] < row["vbioslab"]):
+        # The stock-confirmed defect (exact raw-type match) can only drop rows.
         return "nvdriver bug candidate"
     return "undetermined"
 
