@@ -125,8 +125,8 @@ def _containers(c):
 
 
 def _stock_resolve_check(p, cont):
-    """Whether stock's +0x1250/+0x124c rule and vbioslab's expansion rule move every stored pointer alike
-    (they do on all 1210 profiled corpus images; the deltas themselves differ on 76 where no pointer is past image 0)."""
+    """Whether the profile's expansion pair agrees with stock's OBJVBIOS +0x1250/+0x124c pair from the image chain:
+    every stored pointer must resolve alike under both."""
     so = cont["stock_objvbios"]
     f1250, f124c = int(so["0x1250"], 16), int(so["0x124c"], 16)
     e = p["containers"].get("expansion") or {}
@@ -196,7 +196,7 @@ def t_locate(image, offset, space="pointer"):
     images = [i for i in c.get("images", []) if i.get("rel") is not None and i["rel"] <= img < i["rel"] + (i.get("length") or 0)]
     return {"file_kind": c.get("file_kind"), "image_base": _hex(base),
             "expansion": {"image0_end": _hex(end0), "delta": _hex(delta),
-                          "rule": "a stored pointer past image0_end (strictly greater) moves by delta (_nv060038rm, _nv060069rm)"},
+                          "rule": "stored pointer > +0x1250 (image0_end) -> +0x124c (delta), strictly (_nv060038rm, _nv060069rm)"},
             "input": {"value": _hex(value), "space": space},
             "image_offset": _hex(img), "file_offset": _hex(img + base),
             "in_file": 0 <= img + base < (p["identity"].get("size") or 0),
@@ -364,11 +364,11 @@ def t_stock_hal(object=None, binder=None, tags=None, slot=None, function=None, d
     else:
         raise ValueError("unknown seeded object/binder %r; known objects: %s" %
                          (target, ", ".join(stockhal.SEEDS)))
-    selected = [str(t).upper() for t in (tags or stockhal.ALL_TAGS)]
+    selected = [stockhal.tag_name(t) for t in (tags or stockhal.ALL_TAGS)]
     if diff:
         if len(diff) != 2:
             raise ValueError("diff must contain exactly [tagA, tagB]")
-        selected = [str(t).upper() for t in diff]
+        selected = [stockhal.tag_name(t) for t in diff]
     paths = stockhal.configured()
     python = paths["unicorn_python"]
     if not python or not os.path.isfile(python):
@@ -522,7 +522,7 @@ TOOLS = {
                        "expansion adjustment. With `image`: the value stock would store for that VBIOS, the getter's result and its "
                        "image/file offsets (map read from Ghidra, cross-checked against vbios-lab's BIT decode on 1210 images).",
                        {"query": S, "image": S}, ["query"]),
-    "stock_hal": (t_stock_hal, "Query per-chip HAL function bindings written by stock 580.178.04 binders executed in Unicorn. `object` selects a seeded object (ClockManager, OBJVOLT, Pmgr, OBJGPIO, Pmu); `binder` selects a known binder. `slot` returns that slot per tag; `function` finds its object/slot/tag bindings; `diff` compares [tagA, tagB]. Default tags: all supported tags. Non-pointer bytes written by each binder are returned as properties. Requires stock_object and unicorn_python config paths.",
+    "stock_hal": (t_stock_hal, "Query per-chip HAL function bindings written by stock 580.178.04 binders executed in Unicorn. `object` selects a seeded object (ClockManager, OBJVOLT, Pmgr, OBJGPIO, Pmu); `binder` selects a known binder. `slot` returns that slot per tag; `function` finds its object/slot/tag bindings; `diff` compares [tagA, tagB]. Tags are chip names (GP104) or 0x-prefixed tags (0x1f); default: all supported tags. Non-pointer bytes written by each binder are returned as properties. Requires stock_object and unicorn_python config paths.",
                    {"object": S, "binder": S, "tags": {"type": "array", "items": S}, "slot": I,
                     "function": S, "diff": {"type": "array", "items": S}}, []),
     "nv_register": (t_register, "Register address(es) -> envytools rnndb name and block (field decode when `value` is given; names "

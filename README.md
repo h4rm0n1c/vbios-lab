@@ -1,5 +1,8 @@
 # vbios-lab
 
+Stock NVOC class, GPU child-presence, and GPU HAL slot queries are documented
+in [docs/nvoc.md](docs/nvoc.md).
+
 Tools for **comparing** NVIDIA VBIOS images: what structures a set of images has, which of them differ, and how,
 and what the structures whose layout is established say about each board.
 It is a research instrument. It does not replace [envytools](https://github.com/envytools/envytools), which
@@ -97,6 +100,23 @@ The first study with it (64, later 82, Maxwell images) is nvdriver issue
 - An early version of the tool itself miscounted variants by hashing a fixed 32-byte window; the extent rule
   and a regression test come from that mistake.
 
+## Known-answer regressions
+
+`python3 -m vbioslab regress` runs the checked-in, facts-only cases in
+`regress/cases.json`. Each result reports `PASS`, `FAIL` or `SKIP`, expected
+and actual values, the research record that supports the expectation, and
+runtime. A missing configured source produces `SKIP` with the configuration
+reason. Any `FAIL` makes the command exit 1. Select cases with
+`--only CASE [CASE ...]`; list the ids with `--list`.
+
+The cases keep real instrument failures from coming back: the IFR-prefixed
+image fed to the Rust bridge, image bases taken from the IFR header only,
+initregs counted against envytools, and the 161 GV100 trace writes that nvdriver
+programs only through computed addresses (`regress/computed-register-refs.tsv`;
+all must resolve through `regrefs`). The `.tsv` fixtures hold register addresses,
+nvdriver table values and code locations only, never image bytes. Caches use the
+normal locations; set `VBIOSLAB_REGRESS_CACHE=DIR` when those are read-only.
+
 ## How it is built
 
 ```
@@ -169,9 +189,17 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
   contiguous spans. Names need an envytools build; see "Local sources".
   `nvdriver_semantic` (also `python3 -m vbioslab regrefs ADDRESS...`) adds the references that a literal search
   misses: constants whose value is the address (`FBPA_CONFIG3 = FBPA_BROADCAST_BASE + 0x029c`), `BASE + OFFSET`
-  with constant or literal offsets, and elements of constant address arrays (`NAFLLS[i] + NAFLL_OFF_SW_FREQ_REQ`).
-  It is text analysis at one nvdriver revision (cached per commit): a constant equal to an address is not proof
-  of register use, and computed addresses are not found.
+  with constant or literal offsets, elements of constant address arrays (`NAFLLS[i] + NAFLL_OFF_SW_FREQ_REQ`), and
+  mechanically detected stride families: `BASE + EXPR * STRIDE` / `BASE + STRIDE * EXPR` with an optional further
+  `+ OFFSET`, local aliases assigned inside a function, and small helper functions returning such an expression
+  (`port_reg(port, off)`). A family matches when `(A - BASE - OFFSET)` is a non-negative multiple of `STRIDE`, `k=N`,
+  within 64 instances by default or a nearby literal/evaluable loop range or literal array length; hits are labelled
+  `BASE + k*STRIDE + OFF, k=N` and calls carry the helper name. On the 175 GV100 stock-written rows adjudicated as
+  code-referenced, 164 now resolve; 11 stay out because their base needs a runtime value (NVDEC/SEC2 falcon bases from
+  a struct field or function parameter). 155 of the other 1,753 zero-reference rows also newly match, as text-analysis
+  hits with some false positives (output-buffer arithmetic, runtime bounds such as function arguments, pushbuffer
+  method encoding). It is text analysis at one nvdriver revision (cached per commit): a constant equal to an address
+  is not proof of register use, and computed addresses needing runtime values are not found.
 - `vbios_initregs`: static devinit operands with pagination (`offset` / `next_offset`, default page size 200), TSV,
   script completeness, read/write summaries, call-path conditions and strap indices. Optional `public_lengths`
   marks the unconfirmed envytools 0xb2 frame as inference; it is off by default.
@@ -182,6 +210,7 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
   image. Each result carries its nvdriver commit and evidence note, separately from vbios-lab's decoders.
 - `nvrs_diff`: compare shared decoded fields over the corpus; returns per-field and family agreement counts plus
   every disagreement, with image SHA-12 and both values.
+- `fw_list`, `fw_info`, `fw_disasm`, `fw_vbios_ucodes`: inspect stock 580.178.04 packed firmware and VBIOS BIT 'p' Falcon tables. Replies contain metadata and hashes; disassembly is bounded to 512 bytes. See [docs/firmware.md](docs/firmware.md).
 
 ### Local sources
 
@@ -189,7 +218,7 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
 variables or in `~/.config/vbios-lab/config.json` (`VBIOSLAB_CONFIG` names another file):
 
 ```json
-{"envytools": "~/src/envytools", "nvdriver": "~/src/nvdriver", "nvdriver_src": "~/src/nvdriver", "swref": "~/src/open-gpu-kernel-modules/src/common/inc/swref/published"}
+{"envytools": "~/src/envytools", "nvdriver": "~/src/nvdriver", "nvdriver_src": "~/src/nvdriver", "stock_object": "~/path/to/580.178.04/nv-kernel.o_binary", "swref": "~/src/open-gpu-kernel-modules/src/common/inc/swref/published"}
 ```
 
 - `envytools` (`VBIOSLAB_ENVYTOOLS`): an envytools source tree built with `cmake` (`build/rnn/lookup` and
@@ -199,6 +228,7 @@ variables or in `~/.config/vbios-lab/config.json` (`VBIOSLAB_CONFIG` names anoth
   its segment map).
 - `nvdriver_src` (`VBIOSLAB_NVDRIVER_SRC`): source checkout containing `src/nvidia/Cargo.toml`; the Rust bridge
   builds from this tree and records its HEAD in each response. See [docs/nvrs-bridge.md](docs/nvrs-bridge.md).
+- `stock_object` (`VBIOSLAB_STOCK_OBJECT`): 580.178.04 `nv-kernel.o_binary`; the firmware extractor verifies its SHA-256 before reading descriptors. See [docs/firmware.md](docs/firmware.md).
 - `swref` (`VBIOSLAB_SWREF`): NVIDIA's published register headers.
 - `traces` (`VBIOSLAB_TRACES`): more traces, `[{"name", "chip", "path"}]` or `{"git": "REV:PATH"}` in nvdriver.
 

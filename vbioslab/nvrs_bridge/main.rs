@@ -1,5 +1,5 @@
 use std::{env, fs};
-use nv_rs_core::gpu::{gv100_pmu_tables as pmu, pmu_volt, rom_descriptors, rom_validate, rom_bit, vbios_devinit};
+use nv_rs_core::gpu::{ga10x_gsp as gsp, gv100_pmu_tables as pmu, pmu_volt, rom_descriptors, rom_validate, rom_bit, vbios_devinit};
 
 fn u16le(b: &[u8], a: usize) -> Option<u16> { Some(u16::from_le_bytes([*b.get(a)?, *b.get(a+1)?])) }
 fn u32le(b: &[u8], a: usize) -> Option<u32> { Some(u32::from_le_bytes([*b.get(a)?, *b.get(a+1)?, *b.get(a+2)?, *b.get(a+3)?])) }
@@ -24,12 +24,36 @@ fn devinit(rom: &[u8]) -> String {
         Err(e) => format!("{{\"status\":\"error\",\"error\":\"{e:?}\"}}"),
     }
 }
+fn fwsec(rom: &[u8]) -> String {
+    if let Ok(v) = gsp::find_fwsec_for_arch(rom, true) {
+        if let Ok(d) = gsp::parse_fwsec_v2(rom, &v) {
+            return format!(
+                "{{\"status\":\"parsed\",\"descriptor_version\":2,\"descriptor_offset\":\"0x{:x}\",\"descriptor_size\":60,\"rom_code\":\"0x{:x}\",\"rom_data\":\"0x{:x}\",\"imem_size\":\"0x{:x}\",\"imem_phys_base\":\"0x{:x}\",\"imem_nonsecure_size\":\"0x{:x}\",\"imem_secure_base\":\"0x{:x}\",\"imem_secure_size\":\"0x{:x}\",\"dmem_phys_base\":\"0x{:x}\",\"dmem_size\":\"0x{:x}\",\"interface_offset\":\"0x{:x}\"}}",
+                v.desc, d.rom_code, d.rom_data, d.imem_size, d.imem_ns_pa,
+                d.imem_ns_size, d.imem_sec_pa, d.imem_sec_size, d.dmem_pa,
+                d.dmem_size, d.interface
+            );
+        }
+    }
+    if let Ok(v) = gsp::find_fwsec_for_arch(rom, false) {
+        if let Ok(d) = gsp::parse_fwsec(rom, &v) {
+            return format!(
+                "{{\"status\":\"parsed\",\"descriptor_version\":3,\"descriptor_offset\":\"0x{:x}\",\"descriptor_size\":\"0x{:x}\",\"rom_image\":\"0x{:x}\",\"rom_image_size\":\"0x{:x}\",\"signature_offset\":\"0x{:x}\",\"signature_count\":{},\"signature_size\":384,\"imem_base\":\"0x{:x}\",\"imem_size\":\"0x{:x}\",\"dmem_base\":\"0x{:x}\",\"dmem_size\":\"0x{:x}\",\"interface_offset\":\"0x{:x}\",\"boot_addr\":\"0x{:x}\"}}",
+                v.desc, d.rom_image - v.desc, d.rom_image, d.rom_image_len,
+                d.rom_sigs, d.ucode.sig_count, d.ucode.imem_base, d.ucode.imem_size,
+                d.ucode.dmem_base, d.ucode.dmem_size, d.interface, d.ucode.boot_addr
+            );
+        }
+    }
+    "{\"status\":\"unavailable\",\"reason\":\"no supported VBIOS FWSEC V2/V3 descriptor parsed\"}".into()
+}
 fn main() {
     let a: Vec<String> = env::args().skip(1).collect();
     if a.len() < 2 { eprintln!("usage: nvrs-bridge devinit|rom|pmu-groups|volt-devices FILE [args]"); std::process::exit(2); }
     let rom = fs::read(&a[1]).unwrap_or_else(|e| { eprintln!("read {}: {e}",a[1]); std::process::exit(2) });
     let out = match a[0].as_str() {
         "devinit" => devinit(&rom),
+        "fwsec" => fwsec(&rom),
         "pmu-groups" if a.len()==5 => {
             let bit=u32::from_str_radix(a[2].trim_start_matches("0x"),16).unwrap_or(0);
             let base=u32::from_str_radix(a[3].trim_start_matches("0x"),16).unwrap_or(0);

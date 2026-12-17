@@ -19,15 +19,19 @@
     python3 -m vbioslab regrefs ADDRESS...                       nvdriver references through constants and BASE + OFFSET
     python3 -m vbioslab objvbios OFFSET|FUNCTION|NAME [FILE]    stock OBJVBIOS field map; with FILE, the values stock holds
     python3 -m vbioslab nvrs-diff [--chip CHIP] [--out DIR]    compare nvdriver Rust transforms with vbios-lab decoders
-    python3 -m vbioslab evidence QUERY... [--limit N]          search accumulated evidence (GitHub cache only)
+    python3 -m vbioslab evidence QUERY... [--limit N]          nvdriver, research notes, vbios-lab, cached GitHub
     python3 -m vbioslab evidence-refresh [--repo OWNER/REPO]    refresh issues, PRs and comments via authenticated gh
+    python3 -m vbioslab nvoc class ID|NAME | children [--tags CHIP ...] | slot OFFSET [--tags CHIP ...]
+                                                                stock NVOC classes, GPU children and GPU HAL slots
+    python3 -m vbioslab nvoc vtable CLASS_ID SLOT                  recorded class stage method from the GV100 spine
 """
 import os, runpy, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 COMMANDS = {"inventory": "inventory.py", "population": "population.py", "pairwise": "pairwise.py", "profile": "profile.py",
             "envytools": "envytools_adapter.py", "synth": "synth.py", "coverage": "coverage.py", "provenance": "provenance.py",
             "select": "selection.py", "initscripts": "initscript.py", "initregs": "initscript.py", "register": "registers.py",
-            "objvbios": "objvbios.py", "regrefs": "semantic.py", "nvrs-diff": "nvrs_diff.py"}
+            "objvbios": "objvbios.py", "regrefs": "semantic.py", "nvrs-diff": "nvrs_diff.py",
+    "nvoc": "nvoc.py", "regress": "regress.py"}
 
 def main():
     if len(sys.argv) >= 2 and sys.argv[1] in ("evidence", "evidence-refresh"):

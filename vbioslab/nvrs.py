@@ -25,31 +25,32 @@ def nvdriver_source():
     return path
 
 
-def build():
+def build(cache_dir=None):
     src = nvdriver_source()
     rev = subprocess.run(["git", "-C", str(src), "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
-    CACHE.mkdir(parents=True, exist_ok=True)
+    cache = pathlib.Path(cache_dir) if cache_dir is not None else CACHE
+    cache.mkdir(parents=True, exist_ok=True)
     main = TEMPLATE / "main.rs"
     cargo_template = TEMPLATE / "Cargo.toml.template"
     cargo = cargo_template.read_text().replace("__NVDRIVER_SRC__", str(src))
     fingerprint = hashlib.sha256((cargo + main.read_text() + rev).encode()).hexdigest()
-    stamp = CACHE / "build.json"
-    binary = CACHE / "target/release/nvrs-bridge"
+    stamp = cache / "build.json"
+    binary = cache / "target/release/nvrs-bridge"
     current = None
     try: current = json.loads(stamp.read_text())
     except (OSError, ValueError): pass
     if not binary.is_file() or current != {"fingerprint": fingerprint, "nvdriver_commit": rev}:
-        (CACHE / "src").mkdir(parents=True, exist_ok=True)
-        (CACHE / "Cargo.toml").write_text(cargo)
-        (CACHE / "src/main.rs").write_text(main.read_text())
+        (cache / "src").mkdir(parents=True, exist_ok=True)
+        (cache / "Cargo.toml").write_text(cargo)
+        (cache / "src/main.rs").write_text(main.read_text())
         # Run from the nvdriver checkout so rustup honors its pinned rust-toolchain.toml.
-        subprocess.run(["cargo", "build", "--release", "--manifest-path", str(CACHE / "Cargo.toml")], check=True, cwd=src)
+        subprocess.run(["cargo", "build", "--release", "--manifest-path", str(cache / "Cargo.toml")], check=True, cwd=src)
         stamp.write_text(json.dumps({"fingerprint": fingerprint, "nvdriver_commit": rev}, sort_keys=True) + "\n")
     return str(binary), rev
 
 
-def _run(command, image, args=()):
-    binary, rev = build()
+def _run(command, image, args=(), cache_dir=None):
+    binary, rev = build(cache_dir)
     proc = subprocess.run([binary, command, str(image), *map(str, args)], capture_output=True, text=True)
     if proc.returncode:
         raise RuntimeError(proc.stderr.strip() or f"nvrs bridge exited {proc.returncode}")
@@ -66,16 +67,18 @@ def _pmu_context(image):
     if not c:
         raise ValueError("image has no vbios-lab container profile")
     with open(image, "rb") as stream:
-        base, _kind, _ifr = container.locate_base(stream.read())
+        data = stream.read()
+    base, _kind, _ifr = container.locate_base(data)
     if base is None or not c.get("images"):
         raise ValueError("image has no located ROM image")
     first = c["images"][0]
     if p["bit"].get("offset_rel") is None or first.get("length") is None:
         raise ValueError("PMU groups require a BIT directory and a declared legacy image length")
-    return base, int(p["bit"]["offset_rel"]), int(first["length"]), int(c["expansion"]["delta"])
+    # nvdriver's nvml/pmu model uses the UEFI-skip expansion, a separate stock path from OBJVBIOS.
+    return base, int(p["bit"]["offset_rel"]), int(first["length"]), int(container.uefi_skip_expansion(data, base)[1])
 
 
-def run_command(image, command):
+def run_command(image, command, cache_dir=None):
     image = os.path.abspath(image)
     if command == "pmu-groups":
         prefix, bit, base, expansion = _pmu_context(image)
@@ -84,12 +87,12 @@ def run_command(image, command):
         fd, path = tempfile.mkstemp(prefix="nvrs-", suffix=".rom")
         try:
             with os.fdopen(fd, "wb") as f: f.write(data[prefix:])
-            return _run(command, path, (f"0x{bit:x}", f"0x{base:x}", f"0x{expansion:x}"))
+            return _run(command, path, (f"0x{bit:x}", f"0x{base:x}", f"0x{expansion:x}"), cache_dir=cache_dir)
         finally:
             try: os.unlink(path)
             except OSError: pass
-    if command == "devinit":
-        # parse_devinit_from_rom reads the PCI image at offset 0, as the driver reads the PROM; drop any file prefix.
+    if command in ("devinit", "fwsec"):
+        # Both ROM parsers read image 0 at offset 0, as the driver reads the PROM; drop any file prefix.
         import container
         with open(image, "rb") as f: data = f.read()
         prefix, _kind, _ifr = container.locate_base(data)
@@ -97,11 +100,11 @@ def run_command(image, command):
             fd, path = tempfile.mkstemp(prefix="nvrs-", suffix=".rom")
             try:
                 with os.fdopen(fd, "wb") as f: f.write(data[prefix:])
-                return _run(command, path)
+                return _run(command, path, cache_dir=cache_dir)
             finally:
                 try: os.unlink(path)
                 except OSError: pass
-    return _run(command, image)
+    return _run(command, image, cache_dir=cache_dir)
 
 
 def nvrs_vbios(image, commands=None):
