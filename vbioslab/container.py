@@ -157,9 +157,13 @@ def expansion(b, base):
     return end0, delta
 
 def resolve(ptr, exp):
-    """Image-relative offset of a pointer stored in the ROM, after the expansion adjustment."""
+    """Image-relative offset of a pointer stored in the ROM, after the expansion adjustment. Stock getters
+    (_nv060038rm, _nv060069rm) shift only a pointer strictly past image 0: `if (+0x1250 < ptr) ptr += +0x124c`.
+    Stock's +0x124c (_nv059989rm) is the code-type 0xe0 image offset less the legacy length; `expansion` sums the
+    code-type 3 lengths instead. The two agree on every corpus layout: with [0, 3, 0xe0] the 0xe0 offset less the
+    legacy length is the UEFI length, and in the 38 [0, 0xe0, 0x70, 3] images no pointer is past image 0."""
     end0, delta = exp
-    return ptr + delta if end0 and ptr >= end0 else ptr
+    return ptr + delta if end0 and ptr > end0 else ptr
 
 def inforom(b, base, images):
     """The InfoROM area of the first code-type 0x70 image whose ISBN record is of type RI. A BV record

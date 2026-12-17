@@ -139,7 +139,7 @@ def t_locate(image, offset, space="pointer"):
     images = [i for i in c.get("images", []) if i.get("rel") is not None and i["rel"] <= img < i["rel"] + (i.get("length") or 0)]
     return {"file_kind": c.get("file_kind"), "ifr_base": _hex(base),
             "expansion": {"image0_end": _hex(end0), "delta": _hex(delta),
-                          "rule": "a stored pointer at or past image0_end moves by delta (_nv060069rm)"},
+                          "rule": "a stored pointer past image0_end (strictly greater) moves by delta (_nv060038rm, _nv060069rm)"},
             "input": {"value": _hex(value), "space": space},
             "image_offset": _hex(img), "file_offset": _hex(img + base),
             "in_file": 0 <= img + base < (p["identity"].get("size") or 0),

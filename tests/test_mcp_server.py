@@ -45,6 +45,11 @@ class ServerTests(unittest.TestCase):
                 self.assertEqual(mcp_server.t_locate(path, loc["file_offset"], "file")["image_offset"], loc["image_offset"])
                 self.assertEqual(mcp_server.t_locate(path, loc["image_offset"], "image")["file_offset"], loc["file_offset"])
 
+    def test_expansion_shift_is_strict_like_stock(self):
+        # _nv060038rm: `if (+0x1250 < ptr) ptr += +0x124c`; a pointer equal to image0_end does not move.
+        self.assertEqual(container.resolve(0x2000, (0x2000, 0x200)), 0x2000)
+        self.assertEqual(container.resolve(0x2001, (0x2000, 0x200)), 0x2201)
+
     def test_wrapped_image_reports_its_ifr_base(self):
         loc = mcp_server.t_locate(self.wrapped, 0, "image")
         self.assertEqual(loc["file_kind"], "raw-ifr")
