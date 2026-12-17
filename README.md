@@ -1,8 +1,5 @@
 # vbios-lab
 
-Stock NVOC class, GPU child-presence, and GPU HAL slot queries are documented
-in [docs/nvoc.md](docs/nvoc.md).
-
 Tools for **comparing** NVIDIA VBIOS images: what structures a set of images has, which of them differ, and how,
 and what the structures whose layout is established say about each board.
 It is a research instrument. It does not replace [envytools](https://github.com/envytools/envytools), which
@@ -117,6 +114,12 @@ all must resolve through `regrefs`). The `.tsv` fixtures hold register addresses
 nvdriver table values and code locations only, never image bytes. Caches use the
 normal locations; set `VBIOSLAB_REGRESS_CACHE=DIR` when those are read-only.
 
+Current cases: `p40-memory-clock-pointer`, `prefix-without-ifr`,
+`objvbios-vs-bit`, `initregs-vs-nvbios-p40`, `nvrs-devinit-gv100`,
+`fw-census`, `stock-expansion-agreement`, `semantic-refs`, `gating-trace`,
+`power-policy-0x2a`, `stock-hal-clockmanager`, `nvoc-children`, and
+`stock-hal-memsys-form`.
+
 ## How it is built
 
 ```
@@ -148,9 +151,22 @@ vbioslab/provenance.py         inventory against acquisition manifests
 vbioslab/selection.py          the select command (condition language, no eval)
 vbioslab/envytools_adapter.py  nvbios text -> board-structure table
 vbioslab/corpuslib.py          public table names; the extent rule; inventory loading and identity
-vbioslab/synth.py              synthetic test images (invented values)
 vbioslab/nvrs.py               cached bridge to nvdriver's nv-rs-core Rust VBIOS transforms
 vbioslab/nvrs_diff.py          corpus differential report (docs/nvrs-bridge.md)
+vbioslab/__main__.py           CLI command dispatch and usage
+vbioslab/devinit_layouts.py    static devinit opcode operand layouts
+vbioslab/evidence_index.py     local evidence search and explicit GitHub refresh (docs/evidence-lookup.md)
+vbioslab/firmware.py           stock firmware and VBIOS Falcon inspection (docs/firmware.md)
+vbioslab/nvoc.py               stock NVOC class, child and HAL slot queries (docs/nvoc.md)
+vbioslab/objvbios.py           stock OBJVBIOS field map (docs/objvbios-map.md)
+vbioslab/registers.py          register names, nvdriver references and BAR0 traces
+vbioslab/semantic.py           computed nvdriver register references
+vbioslab/regress.py            known-answer regression runner
+vbioslab/stockhal.py           bounded stock object execution and HAL binding cache (docs/stock-hal.md)
+vbioslab/synth.py              synthetic test ROM writer
+vbioslab/tools_evidence.py     evidence lookup and refresh MCP tools
+vbioslab/tools_firmware.py     firmware inspection MCP tools
+vbioslab/tools_nvoc.py         NVOC inspection MCP tools
 ```
 
 There is nothing to install: run it from a checkout.
@@ -169,6 +185,10 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
 - `vbios_read`: up to 256 bytes at an address, in the same coordinates.
 - `vbios_census`, `vbios_select`: distinct corpus images by `select` conditions, counted by any fields.
 - `vbios_cite`: the evidence behind a decode (layer, nvdriver status, stock function or PR).
+- `stock_nvoc_class`: stock NVOC class metadata, including descriptor, constructor, parents, stage and GPU child offset.
+- `stock_gpu_children`: stock GPU child-presence list for selected chip tags.
+- `stock_gpu_hal_slot`: per-chip function bound at a GPU HAL byte offset.
+- `stock_nvoc_vtable_slot`: recorded engine-stage method for a class and byte offset in the GV100 spine.
 - `evidence_lookup`: reverse-search configured nvdriver/research/vbios-lab sources and cached GitHub issues,
   pull requests, comments and reviews by stock function, normalized hex value, offset, or issue/PR number.
 - `evidence_refresh`: explicitly paginate the configured GitHub repository through authenticated `gh` and update
@@ -187,7 +207,7 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
   names, nvdriver master references (hex literals in `src` and `kernel-open` by default; `include_tools_tests`
   opts into tools/tests) and accesses in the stock BAR0 traces (`registers.py`). Lost events are grouped into
   contiguous spans. Names need an envytools build; see "Local sources".
-  `nvdriver_semantic` (also `python3 -m vbioslab regrefs ADDRESS...`) adds the references that a literal search
+  `python3 -m vbioslab regrefs ADDRESS...` adds the references that a literal search
   misses: constants whose value is the address (`FBPA_CONFIG3 = FBPA_BROADCAST_BASE + 0x029c`), `BASE + OFFSET`
   with constant or literal offsets, elements of constant address arrays (`NAFLLS[i] + NAFLL_OFF_SW_FREQ_REQ`), and
   mechanically detected stride families: `BASE + EXPR * STRIDE` / `BASE + STRIDE * EXPR` with an optional further
@@ -238,6 +258,13 @@ A source that is not configured is reported in the reply (`name_error`, `error`)
 `nvdriver` (`VBIOSLAB_NVDRIVER`). Unlike the stdlib-only MCP server itself, the binder child process uses the
 configured Unicorn Python. Its cached tables are stored under `~/.cache/vbios-lab/stockhal/`.
 
+Other configuration keys and environment overrides used by the tools:
+
+- `VBIOSLAB_CONFIG` selects the JSON config file. `VBIOSLAB_INDEX` selects the corpus index.
+- Evidence lookup uses `nvdriver_rev`, `research_dirs` and `github_repo` config keys, with `VBIOSLAB_NVDRIVER_REV` and `VBIOSLAB_GITHUB_REPO` overrides. Its caches can be moved with `VBIOSLAB_GITHUB_CACHE`, `VBIOSLAB_EVIDENCE_INDEX_CACHE` and `VBIOSLAB_SYMBOL_CACHE`.
+- The firmware helper can use `llvm_objcopy` and `llvm_objdump` config keys or `VBIOSLAB_LLVM_OBJCOPY` and `VBIOSLAB_LLVM_OBJDUMP`. It also uses `VBIOSLAB_NVDRIVER_SRC` / `nvdriver_src` and `VBIOSLAB_STOCK_OBJECT` / `stock_object`.
+- `VBIOSLAB_STOCKHAL_CACHE` selects the stock HAL cache directory. `VBIOSLAB_REGRESS_CACHE` redirects regression caches for read-only home caches.
+
 The corpus index is an inventory JSON (`inventory OUT.json DIR...`, about a minute for 1,200 files), read from
 `VBIOSLAB_INDEX` (default `~/.cache/vbios-lab/corpus-inventory.json`).
 
@@ -265,6 +292,15 @@ python3 -m vbioslab provenance INVENTORY.json --manifest TSV [...] [--all]    ma
 python3 -m vbioslab select INVENTORY.json CONDITION [...]                      images by decoded fields
 python3 -m vbioslab initscripts FILE_A [FILE_B]                                init-script framing; two files: comparison
 python3 -m vbioslab initregs FILE [--tsv]                                     static register operands; JSON or TSV
+python3 -m vbioslab register CHIP ADDRESS [VALUE]                             register names and stock trace references
+python3 -m vbioslab regrefs ADDRESS...                                        computed nvdriver register references
+python3 -m vbioslab objvbios OFFSET|FUNCTION|NAME [FILE]                      stock OBJVBIOS field map
+python3 -m vbioslab nvrs-diff [--chip CHIP] [--out DIR]                       compare Rust transforms over the corpus
+python3 -m vbioslab nvoc class ID|NAME | children [--tags CHIP ...] | slot OFFSET [--tags CHIP ...]
+python3 -m vbioslab nvoc vtable CLASS_ID SLOT                                 recorded class stage method
+python3 -m vbioslab regress [--only CASE ...] [--list]                        checked-in known-answer cases
+python3 -m vbioslab evidence QUERY... [--limit N]                             local evidence search
+python3 -m vbioslab evidence-refresh [--repo OWNER/REPO]                      explicit authenticated GitHub refresh
 ```
 
 - **inventory** reads each file by content, not by name. It finds the image (at offset 0, behind an IFR
