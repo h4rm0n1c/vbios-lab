@@ -80,18 +80,75 @@ def t_find(text="", device="", chip="", bios_version="", generation="", limit=25
     return {"count": len(out), "images": out[:max(1, int(limit))]}
 
 
-def t_profile(image, sections=None, strap=None):
+def t_profile(image, sections=None, strap=None, path=None):
     """Decoded sections of one image (vbioslab profile). Without `sections`: identity, containers, BIT
     tokens and the list of available section names with their status."""
     p = vprofile.build(image_path(image), strap=strap)
     if not p.get("identity"):
         return p
+    if path:
+        return {"identity": p["identity"], "path": path, "value": _subtree(p, path)}
     if sections:
         return {k: p.get(k) for k in ["identity", *sections]}
     avail = {k: (v.get("status") if isinstance(v, dict) and "status" in v else "present")
              for k, v in p.items() if k not in ("identity", "containers", "bit", "citations")}
-    return {"identity": p["identity"], "containers": p["containers"],
+    cont = _containers(p["containers"])
+    cont["stock_objvbios"].update(_stock_resolve_check(p, cont))
+    return {"identity": p["identity"], "containers": cont,
             "bit_tokens": p["bit"].get("tokens"), "bit_pointers": _pointers(p), "sections": avail}
+
+
+CODE_TYPES = {0: "legacy x86 (image 0)", 3: "UEFI", 0xe0: "NVIDIA 0xe0", 0x70: "NVIDIA 0x70 (InfoROM/data)"}
+
+
+def _containers(c):
+    """Containers with the image chain in hex and stock's OBJVBIOS expansion fields derived from it:
+    +0x1250 = length of the first code-type-0 image; +0x124c (_nv059989rm, gr_level.rs) = offset of the
+    code-type 0xe0 image less the legacy length, from the first point the walk has seen both; getters add
+    +0x124c to a stored pointer strictly greater than +0x1250 (_nv060038rm)."""
+    out = dict(c)
+    imgs = c.get("images") or []
+    out["images"] = [{"offset": _hex(i["rel"]), "length": _hex(i["length"]), "code_type": _hex(i["code_type"]),
+                      "kind": CODE_TYPES.get(i["code_type"], "other"), "last": i.get("last"),
+                      "complete": i.get("complete")} for i in imgs]
+    legacy = extended = f1250 = f124c = None
+    for i in imgs:
+        if i["code_type"] == 0xe0:
+            extended = i["rel"]
+        elif i["code_type"] == 0:
+            legacy = i["length"]
+            f1250 = i["length"] if f1250 is None else f1250
+        if f124c is None and extended is not None and legacy is not None:
+            f124c = (extended - legacy) & 0xffffffff
+    out["stock_objvbios"] = {"0x1250": _hex(f1250 or 0), "0x124c": _hex(f124c or 0),
+                             "rule": "stored pointer > +0x1250 -> pointer + +0x124c (_nv060038rm, _nv060069rm)"}
+    return out
+
+
+def _stock_resolve_check(p, cont):
+    """Whether stock's +0x1250/+0x124c rule and vbioslab's expansion rule move every stored pointer alike
+    (they do on all 1210 profiled corpus images; the deltas themselves differ on 76 where no pointer is past image 0)."""
+    so = cont["stock_objvbios"]
+    f1250, f124c = int(so["0x1250"], 16), int(so["0x124c"], 16)
+    e = p["containers"].get("expansion") or {}
+    exp = (e.get("image0_end", 0), e.get("delta", 0))
+    differ = [k for k, v in _pointers(p).items()
+              if container.resolve(int(v["stored"], 16), exp) != (lambda st: st + f124c if st > f1250 else st)(int(v["stored"], 16))]
+    return {"pointers_resolve_alike": not differ, "differing_pointers": differ}
+
+
+def _subtree(obj, path):
+    """obj at a dotted path with [n] indexes, e.g. memory_tables.clock.rows[3]."""
+    import re
+    for part in re.findall(r"[^.\[\]]+|\[\d+\]", path):
+        if part.startswith("["):
+            obj = obj[int(part[1:-1])]
+        elif isinstance(obj, dict) and part in obj:
+            obj = obj[part]
+        else:
+            keys = sorted(obj) if isinstance(obj, dict) else None
+            raise KeyError("no %r at this level; keys: %s" % (part, keys))
+    return obj
 
 
 def _pointers(p):
@@ -224,8 +281,10 @@ TOOLS = {
                    {"text": S, "device": S, "chip": S, "generation": S, "bios_version": S, "limit": {"type": "integer"}}, []),
     "vbios_profile": (t_profile, "Decode one image (path or SHA-256 prefix). Default: identity, containers (IFR base, expansion delta), "
                       "BIT tokens, every table pointer in stored/image/file coordinates, section list. `sections` returns those sections "
-                      "in full (e.g. memory_tables, operating_points, power_sensors, display, voltage_map). `strap` selects memory configs.",
-                      {"image": S, "sections": {"type": "array", "items": S}, "strap": {"type": "integer"}}, ["image"]),
+                      "in full (e.g. memory_tables, operating_points, power_sensors, display, voltage_map). `strap` selects memory configs. "
+                      "`path` returns one subtree instead (e.g. memory_tables.clock, containers.images[2]); a bad step lists the keys. "
+                      "containers.stock_objvbios gives stock's +0x1250/+0x124c expansion fields for this image.",
+                      {"image": S, "sections": {"type": "array", "items": S}, "strap": {"type": "integer"}, "path": S}, ["image"]),
     "vbios_locate": (t_locate, "Translate an address between space=pointer (value stored in the ROM), image and file coordinates, "
                      "applying the IFR prefix and the expansion-ROM delta as stock does, and name the decoded table at or below it.",
                      {"image": S, "offset": I, "space": {"type": "string", "enum": ["pointer", "image", "file"]}}, ["image", "offset"]),

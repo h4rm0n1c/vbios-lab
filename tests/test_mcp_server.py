@@ -71,6 +71,20 @@ class ServerTests(unittest.TestCase):
         sec = mcp_server.t_profile(self.plain, sections=["memory_tables"])
         self.assertEqual(set(sec), {"identity", "memory_tables"})
 
+    def test_path_returns_one_subtree_and_lists_keys_on_a_bad_step(self):
+        whole = mcp_server.vprofile.build(self.plain)
+        self.assertEqual(mcp_server.t_profile(self.plain, path="memory_tables.token")["value"], whole["memory_tables"]["token"])
+        with self.assertRaises(KeyError) as cm:
+            mcp_server.t_profile(self.plain, path="memory_tables.nope")
+        self.assertIn("token", str(cm.exception))
+
+    def test_containers_give_hex_images_and_stock_expansion_fields(self):
+        for path in (self.plain, self.wrapped):
+            c = mcp_server.t_profile(path)["containers"]
+            self.assertTrue(all(i["offset"].startswith("0x") for i in c["images"]))
+            self.assertEqual(c["images"][0]["kind"], "legacy x86 (image 0)")
+            self.assertTrue(c["stock_objvbios"]["pointers_resolve_alike"], c["stock_objvbios"])
+
     def test_find_census_select_cite(self):
         self.assertEqual(mcp_server.t_find(text="wrapped")["count"], 1)
         census = mcp_server.t_census(group_by=["file_kind"])
