@@ -13,16 +13,21 @@ import synth
 SCRIPT = synth.ITOK + 0x40
 
 
-def image_with(code):
+def image_with(code, condition_ptr=0, conditions=()):
     rom = bytearray(synth.build(pascal=True, board=True))
     rom[SCRIPT:SCRIPT + len(code)] = code
+    if condition_ptr:
+        struct.pack_into("<H", rom, synth.ITOK + 6, condition_ptr)
+        for i, row in enumerate(conditions):
+            at = condition_ptr + i * 12
+            if at + 12 <= len(rom): struct.pack_into("<III", rom, at, *row)
     return bytes(rom)
 
 
 class InitRegisterTests(unittest.TestCase):
-    def parse(self, code):
+    def parse(self, code, condition_ptr=0, conditions=()):
         with tempfile.NamedTemporaryFile(suffix=".rom") as f:
-            f.write(image_with(code)); f.flush()
+            f.write(image_with(code, condition_ptr, conditions)); f.flush()
             return initscript.registers(f.name)
 
     def test_direct_write_and_masked_write(self):
@@ -48,12 +53,40 @@ class InitRegisterTests(unittest.TestCase):
         self.assertEqual([r["data"] for r in rows], [values[:strap_count], values[strap_count:]])
         self.assertTrue(all(r["role"] == "strap-indexed write" for r in rows))
 
+    def test_register_array_reiterate(self):
+        # Two target addresses followed by two two-value data groups.
+        code = b"\xaf\x02\x02" + struct.pack("<6I", 0x6000, 0x6004, 0x11, 0x22, 0x33, 0x44) + b"\x71"
+        rows = self.parse(code)["records"]
+        self.assertEqual([(r["register"], r["data"]) for r in rows],
+                         [(0x6000, [0x11, 0x33]), (0x6004, [0x22, 0x44])])
+        self.assertTrue(all(r["role"] == "write" for r in rows))
+
     def test_condition_read_and_conditional_write(self):
         code = b"\x75\x01\xac" + struct.pack("<III", 0x1000, 0xff, 0x05) + \
                b"\x7a" + struct.pack("<II", 0x1004, 2) + b"\x72\x7a" + struct.pack("<II", 0x1008, 3) + b"\x71"
         rows = self.parse(code)["records"]
         self.assertEqual([r["role"] for r in rows], ["read for condition", "write", "write"])
         self.assertEqual([r["conditional"] for r in rows], [True, True, False])
+
+    def test_condition_table_references_and_unreferenced_rows(self):
+        rows = [(0xe8d0, 0x10, 0x10), (0x1234, 0xff, 0x11), (0x5678, 0x0f, 0x03)]
+        code = b"\x75\x00\x56\x02\x01\xb1\x01\x01\x71"
+        out = self.parse(code, 0x1d00, rows)
+        records = out["records"]
+        table = [r for r in records if r["kind"] == "condition_table"]
+        refs = [r for r in records if r.get("condition_id") is not None and r["kind"] != "condition_table"]
+        self.assertEqual([r["index"] for r in table], [0, 1, 2])
+        self.assertEqual([r["register"] for r in table], [0xe8d0, 0x1234, 0x5678])
+        self.assertEqual([(r["opcode"], r["condition_id"], r["register"]) for r in refs],
+                         [("0x75", 0, 0xe8d0), ("0x56", 2, 0x5678), ("0xb1", 1, 0x1234)])
+        self.assertEqual(out["summary"]["condition_table_status"], "decoded")
+
+    def test_condition_table_bounds(self):
+        code = b"\x75\x01\x71"
+        out = self.parse(code, 0x1ff8, [(0x1000, 0xff, 0)])
+        self.assertEqual(out["summary"]["condition_table_status"], "truncated")
+        self.assertFalse(any(r["kind"] == "condition_table" for r in out["records"]))
+        self.assertFalse(any(r.get("condition_id") == 1 for r in out["records"]))
 
     def test_register_copy_read_role(self):
         code = b"\x90" + struct.pack("<II", 0x2000, 0x3000) + b"\x71"
@@ -74,7 +107,7 @@ class InitRegisterTests(unittest.TestCase):
         rom = image_with(code)
         with tempfile.NamedTemporaryFile(suffix=".rom") as f:
             f.write(rom); f.flush()
-            b, base, exp, bd = initscript._read_image(f.name)
+            b, base, exp, bd, _end = initscript._read_image(f.name)
             sec = initscript.scripts(b, base, exp, bd)
             script = sec["main_scripts"][0]
             walked = initscript.walk(b, base, script["rel"], sec["strap_data_count"])
@@ -84,8 +117,19 @@ class InitRegisterTests(unittest.TestCase):
                 n, why = initscript.length(b, at, sec["strap_data_count"])
                 self.assertIsNone(why); at += n
             rows = initscript.registers(f.name)["records"]
-            self.assertEqual([r["offset"] for r in rows], [starts[0], starts[1]])
-            self.assertEqual([b[r["offset"]] for r in rows], [0x7a, 0x6e])
+            self.assertEqual([r["offset"] for r in rows], [starts[0] - base, starts[1] - base])
+            self.assertEqual([r["file_offset"] for r in rows], starts[:2])
+            self.assertEqual([b[r["file_offset"]] for r in rows], [0x7a, 0x6e])
+
+    def test_image_and_file_offsets_differ_for_prefixed_rom(self):
+        code = b"\x7a" + struct.pack("<II", 0x1234, 1) + b"\x71"
+        rom = image_with(code)
+        with tempfile.NamedTemporaryFile(suffix=".rom") as f:
+            prefix = b"prefix-rom!"
+            f.write(prefix + rom); f.flush()
+            row = initscript.registers(f.name)["records"][0]
+            self.assertEqual(row["offset"], SCRIPT)
+            self.assertEqual(row["file_offset"], len(prefix) + SCRIPT)
 
 
 if __name__ == "__main__":

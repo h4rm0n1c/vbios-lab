@@ -117,8 +117,17 @@ JUMP_DIRECT (0x5c) or JUMP (0x6a), is framed opcode by opcode.
   inline strap values. The generated `devinit_layouts.py` table records operand meanings and is regenerated from
   NVIDIA's `devinit.xml` with `tools/gen_devinit_operands.py`; the XML is not read at runtime. Fields for VGA I/O,
   indexed CRTC/SR, I2C, TMDS, DP AUX and PLL IDs are excluded and counted separately as `other_operands`.
-  `layout_mismatch` names any relevant opcode whose fixed-part size disagrees with STOCK_FMT; no operands are
-  emitted for that opcode.
+  `layout_mismatch` names any framed opcode whose fixed-part size disagrees with STOCK_FMT; no operands are
+  emitted for that opcode. `offset` is relative to the PCI image; `file_offset` includes any prefix such as NVGI.
+- **Condition table.** BIT 'I' word 3 points to 12-byte `{register, mask, value}` rows. `INIT_CONDITION` (0x75),
+  `INIT_POLL_NV` (0x56) and `INIT_POLL_NV_COND` (0xb1) reference rows by condition id; each reference emits a
+  `read for condition` operand, and `kind: condition_table` emits every row from zero through the highest id
+  referenced by a stock-framed script, including gaps. The range follows the highest referenced id because BIT
+  'I' has no table length. Every row is bounded by the first PCI image and file length; truncated/unavailable
+  ranges are indicated by `summary.condition_table_status`. The I/O condition table names VGA ports, so it is
+  excluded. Stock evidence: R580 `_nv013060rm` at `0x063d64c0` dispatches these opcodes to `_nv037447rm` at
+  `0x063d6040`; the helper takes the table base from interpreter state `+0x6c`, indexes a `3d` (12-byte) row,
+  reads its register and compares `(read & mask) == value`.
 - **Lengths** come from the stock decoder `_nv013017rm`: the per-opcode reader format table at 0x05d680c0 (opcodes
   0x31..0xb5, default `"b"`), plus its variable part (for example 0x4c: 3 x byte 3; 0x8f: byte 6 x strap count x 4;
   0xaf: (byte 1 + 1) x byte 2 x 4; 0xa0: 8 x byte 3). The interpreter `_nv013060rm` advances by the format size
@@ -144,7 +153,21 @@ main scripts by index, same sequence or not, difflib change counts, the first di
 the per-opcode count difference.
 
 `python3 -m vbioslab initregs FILE` prints JSON records and a summary (write count, distinct registers, 4 KiB
-blocks, role counts, excluded-operand count and layout mismatches). Add `--tsv` for one row per operand.
+blocks, role counts, excluded-operand count, condition-table status and layout mismatches). Add `--tsv` for one
+row per operand; both formats include image-relative `offset` and absolute `file_offset`.
+
+Stock framing intentionally skips the bytes inside an unknown `GENERIC_CONDITION`. This can differ from envytools
+`nvbios`, which continues decoding opcodes there: on the Dell Tesla P40, its linear decode shows a
+`ZM_REG_SEQUENCE` at image offset `0x91d6` after `3a 0a 1f`, and another at `0x9204` after `3a 09 1f`, while
+STOCK_FMT framing skips those blocks. Those sequences are not reported as operands because the stock-framed
+walker never visits them.
+
+On that Dell Tesla P40 ROM, envytools `nvbios` (run after removing the first `0xa00` bytes) lists 927 distinct
+register addresses. `initregs` covers 919; its set is a subset with no extras. The eight remaining envytools
+addresses are `0x21970` through `0x21984` (six sequential dwords) and `0x219cc`, `0x219d0`. They are in the two
+`ZM_REG_SEQUENCE` blocks named above; the first block's other four dwords already occur elsewhere in the stock
+framing. `COPY_NV_REG` and `COPY_ZM_REG` source addresses are included as read operands, matching the source and
+destination references printed by `nvbios`.
 
 Opcode-length disagreements with envytools and nouveau (stock followed):
 
@@ -178,8 +201,10 @@ opcode sequence of every script it prints) the fields agree except in these clas
   them.
 - No physical units or type names are derived for any thermal, voltage-policy, topology or leakage field.
 - DCB 4.3: header from stock; sub-tables behind its 32-bit pointers use the 4.x layouts unchecked.
-- Init scripts: framing only. The boot-script segment ('I' +0x18), macros, condition tables and the
-  performance settings script ('P'+0x1c) are not walked. 0xb2 (Volta) and 0xb6 (Turing) stop the walk.
+- Init scripts: the walker still only frames stock opcodes and does not execute/evaluate scripts; `initregs` adds
+  static privileged-register operands and the referenced condition-table range. The boot-script segment
+  ('I' +0x18), macros, and the performance settings script ('P'+0x1c) are not walked. Condition-table length is
+  inferred from the highest condition id in framed scripts. 0xb2 (Volta) and 0xb6 (Turing) stop the walk.
 - Kepler: every rule above is R580's; each Kepler section carries `r470_note` (not `board_xref`, which is an
   inference cross-reference). R580 rejects the Kepler leakage
   type 4 entries (GK106 / GK107), so those tables are refused.

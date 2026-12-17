@@ -296,7 +296,7 @@ def compare(sa, sb):
     return rows
 
 def load(path):
-    b, base, exp, B = _read_image(path)
+    b, base, exp, B, _image_end = _read_image(path)
     return scripts(b, base, exp, B, keep_ops=True)
 
 def _read_image(path):
@@ -310,7 +310,7 @@ def _read_image(path):
     first = imgs[0]
     end = base + max(first["length"], (first["pcir_blocks"] or 0) * 512) if first["length"] else len(b)
     B = bit.directory(b, base, exp, min(end, len(b)))
-    return b, base, exp, B
+    return b, base, exp, B, min(end, len(b))
 
 
 # Register metadata is deliberately limited to fields that devinit.xml describes as
@@ -336,9 +336,11 @@ OPERANDS = {
     0x97: (("addr", "masked write", "mask", "add"),),
     0xa1: (("reg", "masked write", "mask", "data"),),
     0xa2: (("reg", "masked write", "mask", "data"),),
+    0xaf: (("addr", "write", None, "data"),),
     0xac: (("addr", "read for condition", "mask", "data"),),
 }
-CONDITION_OPS = {0x39, 0x3a, 0x5d, 0x5e, 0x75, 0x76, 0x9a, 0xa7, 0xac, 0xb4}
+CONDITION_OPS = {0x39, 0x3a, 0x56, 0x5d, 0x5e, 0x75, 0x76, 0x9a, 0xa7, 0xac, 0xb1, 0xb4}
+CONDITION_TABLE_OPS = {0x56: "condition", 0x75: "condition", 0xb1: "condition"}
 OTHER_OPERAND_OPS = {0x34, 0x4a, 0x4b, 0x4c, 0x4d, 0x4e, 0x4f, 0x50, 0x51, 0x52, 0x53,
                      0x54, 0x59, 0x5a, 0x5e, 0x62, 0x64, 0x78, 0x79, 0x98, 0x99, 0x9a,
                      0xa6, 0xa7, 0xb3, 0xb4}
@@ -368,26 +370,53 @@ def _walk_offsets(b, base, script, strap):
 
 def registers(path):
     """Return static privileged register operands named by the framed init scripts."""
-    b, base, exp, bd = _read_image(path)
+    b, base, exp, bd, image_end = _read_image(path)
     sec = scripts(b, base, exp, bd)
     strap = sec.get("strap_data_count")
-    records, mismatches, other_operands = [], [], 0
+    records, mismatches, other_operands, condition_refs = [], [], 0, []
     for kind in ("main_scripts", "called_scripts"):
         for index, script in enumerate(sec.get(kind, [])):
             conditional = False
             for at, op, n in _walk_offsets(b, base, script, strap):
                 if op in OTHER_OPERAND_OPS: other_operands += 1
+                if op in CONDITION_TABLE_OPS:
+                    fields, _fixed = _layout(op)
+                    cid = _field_value(b, at, fields, CONDITION_TABLE_OPS[op])
+                    if cid is not None and cid != 0xff:
+                        condition_refs.append({"kind": "main" if kind == "main_scripts" else "called",
+                                               "index": index, "file_offset": at, "opcode": op,
+                                               "condition_id": cid, "conditional": conditional})
                 plans = OPERANDS.get(op, ())
                 fields, xml_fixed = _layout(op)
                 stock_fixed = FIELDS[op][-1][0] + FIELDS[op][-1][1] if op in FIELDS else None
                 mismatch = xml_fixed is not None and stock_fixed is not None and xml_fixed != stock_fixed
                 if mismatch:
                     mismatches.append({"kind": "main" if kind == "main_scripts" else "called",
-                                       "index": index, "offset": at, "opcode": "0x%02x" % op,
+                                       "index": index, "offset": at - base, "file_offset": at,
+                                       "opcode": "0x%02x" % op,
                                        "name": name(op), "devinit_fixed": xml_fixed, "stock_fixed": stock_fixed})
                 elif plans:
                     if xml_fixed is None:
                         continue
+                    elif op == 0xaf:
+                        # Stock frames count dword addresses followed by `reiterate`
+                        # count-wide data groups; the extra formula includes the address block.
+                        count = _field_value(b, at, fields, "count") or 0
+                        reiterate = _field_value(b, at, fields, "reiterate") or 0
+                        addr_off, addr_width = fields["addr"]
+                        data_off = addr_off + count * addr_width
+                        if addr_width != 4: continue
+                        for i in range(count):
+                            if at + addr_off + (i + 1) * addr_width > at + n: break
+                            address = _u(b, at + addr_off + i * addr_width, addr_width)
+                            values = [_u(b, at + data_off + (group * count + i) * 4, 4)
+                                      for group in range(reiterate)
+                                      if at + data_off + (group * count + i + 1) * 4 <= at + n]
+                            records.append({"kind": "main" if kind == "main_scripts" else "called",
+                                            "index": index, "offset": at - base, "file_offset": at,
+                                            "opcode": "0x%02x" % op, "name": name(op), "role": "write",
+                                            "register": address, "mask": None, "data": values,
+                                            "conditional": conditional})
                     else:
                         count = _field_value(b, at, fields, "count") or 0
                         stride = _field_value(b, at, fields, "stride")
@@ -414,17 +443,55 @@ def registers(path):
                                 elif role == "masked write" and op == 0x48:
                                     mask, data = (~(data or 0)) & 0xffffffff, data
                                 records.append({"kind": "main" if kind == "main_scripts" else "called",
-                                                "index": index, "offset": at, "opcode": "0x%02x" % op,
+                                                "index": index, "offset": at - base, "file_offset": at,
+                                                "opcode": "0x%02x" % op,
                                                 "name": name(op), "role": role, "register": a,
                                                 "mask": mask, "data": data, "conditional": conditional})
                 if op in CONDITION_OPS: conditional = True
                 elif op == 0x72: conditional = False
+    # BIT 'I' word 3 is the image-relative condition-table pointer. NVIDIA's
+    # stock interpreter helper _nv037447rm (R580 Ghidra 0x063d6040), called by
+    # _nv013060rm (0x063d64c0) for 0x56/0x75/0xb1, indexes 12-byte {reg,mask,value}
+    # rows and reads the privileged register. The highest referenced id bounds
+    # the contiguous table, matching nvbios's max-condition walk.
+    condition_table_status = "absent"
+    condition_rows = {}
+    condition_ptr = sec.get("pointers", {}).get("condition_table_ptr")
+    if condition_ptr:
+        if condition_refs:
+            max_id = max(ref["condition_id"] for ref in condition_refs)
+            table_rel = resolve(condition_ptr, exp)
+            table_at = base + table_rel
+            condition_table_status = "decoded"
+            for cid in range(max_id + 1):
+                row_at = table_at + cid * 12
+                if table_at < base or row_at + 12 > image_end:
+                    condition_table_status = "truncated"
+                    break
+                condition_rows[cid] = (_u(b, row_at, 4), _u(b, row_at + 4, 4), _u(b, row_at + 8, 4), row_at)
+            for cid, (register, mask, data, row_at) in condition_rows.items():
+                records.append({"kind": "condition_table", "index": cid, "offset": row_at - base,
+                                "file_offset": row_at, "opcode": None, "name": "CONDITION_TABLE",
+                                "role": "read for condition", "register": register, "mask": mask,
+                                "data": data, "condition_id": cid, "conditional": False})
+            for ref in condition_refs:
+                row = condition_rows.get(ref["condition_id"])
+                if row is None: continue
+                register, mask, data, _row_at = row
+                records.append({"kind": ref["kind"], "index": ref["index"],
+                                "offset": ref["file_offset"] - base, "file_offset": ref["file_offset"],
+                                "opcode": "0x%02x" % ref["opcode"], "name": name(ref["opcode"]),
+                                "role": "read for condition", "register": register, "mask": mask,
+                                "data": data, "condition_id": ref["condition_id"],
+                                "conditional": ref["conditional"]})
+        else:
+            condition_table_status = "unbounded_without_references"
     by_block = collections.Counter("0x%06x" % (r["register"] & ~0xfff) for r in records)
     roles = collections.Counter(r["role"] for r in records)
     summary = {"writes": sum(1 for r in records if "write" in r["role"]),
                "distinct_registers": len({r["register"] for r in records}),
                "by_block": dict(sorted(by_block.items())), "layout_mismatch": mismatches,
-               "other_operands": other_operands,
+               "other_operands": other_operands, "condition_table_status": condition_table_status,
                "by_role": dict(sorted(roles.items()))}
     return {"image": os.path.abspath(path), "records": records, "summary": summary}
 
@@ -433,11 +500,14 @@ def _initregs_cli(path, tsv=False):
     out = registers(path)
     if not tsv:
         json.dump(out, sys.stdout, indent=1); print(); return 0
-    cols = ("kind", "index", "offset", "opcode", "name", "role", "register", "mask", "data", "conditional")
+    cols = ("kind", "index", "offset", "file_offset", "opcode", "name", "role", "register", "mask", "data",
+            "condition_id", "conditional")
     print("\t".join(cols))
     for row in out["records"]:
         vals = [row.get(k) for k in cols]
-        print("\t".join("" if v is None else ("0x%x" % v if isinstance(v, int) and k in ("offset", "register", "mask", "data") else str(v)) for k, v in zip(cols, vals)))
+        print("\t".join("" if v is None else ("0x%x" % v if isinstance(v, int) and k in
+                        ("offset", "file_offset", "register", "mask", "data") else str(v))
+                        for k, v in zip(cols, vals)))
     return 0
 
 def main(argv=None):

@@ -310,7 +310,8 @@ Not decoded (the reason is in `decode.NOT_DECODED` and in every profile):
 - BIT 'M' version 3;
 - the contents of an InfoROM (JFFS objects);
 - Thermal Device 0x2X and Thermal Channel 0x2X (positional only), Thermal Policy 0x20 / 0x30;
-- init-script operands, the boot-script segment ('I' +0x18), macros and condition tables;
+- init-script operands beyond the static privileged-register view, the boot-script segment ('I' +0x18), macros,
+  and condition-table rows beyond the highest id referenced in stock-framed scripts;
 - DCB 4.3 sub-tables (read with the 4.x layouts; no image with DCB 4.3 is known).
 
 ## Kepler
@@ -606,10 +607,11 @@ extensions and inventory files. The tests use synthetic images whose values are 
   temperature. It infers none of them, selects no entry for any clock, and is not a physical limit.
 - The InfoROM location is image-relative and file offset; the driver's translation into the PROM window is not
   derived (the 4 KiB alignment and the JFFS check are observations).
-- DCB, CCB, connectors and the GPIO table are decoded natively. Init scripts are framed natively (opcode lengths
-  only, never operands; 0xb2 and 0xb6 stop the walk). The DCB I2C devices table is read only for the power
-  monitor of a Power Sensors entry. I2C devices, GPIO tags and init-script register targets otherwise come
-  through the envytools command.
+- DCB, CCB, connectors and the GPIO table are decoded natively. Init scripts are framed natively without execution;
+  `initregs` adds static privileged-register operands and condition-table rows. The boot-script segment,
+  macros and condition-table tail are not walked; 0xb2 and 0xb6 stop script framing. The DCB I2C devices table is
+  read only for the power monitor of a Power Sensors entry. I2C devices and GPIO tags otherwise come through the
+  envytools command.
 - Board tables (thermal, voltage policy, power topology and leakage): positions only; no physical units or type
   names are derived. On Kepler their rules are R580's (`r470_note`).
 - Memory: the board's strap is not in the file; `--strap` is the user's value. Selection mode 4 (GP100, GV100) is
