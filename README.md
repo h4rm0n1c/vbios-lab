@@ -41,7 +41,8 @@ without them the tools report what is missing.
   GitHub refresh uses read-only `gh api --method GET` calls only.
 - **Indirect stock call sites (`stock_callsites`):** searches cached x86-64 `call` and tail `jmp` sites in the
   configured stock object by slot displacement, caller function or a stock HAL-bound function. Optional object
-  annotation shows the per-chip stock binding. Displacement matches are candidates, not receiver-type proof; see
+  annotation shows the per-chip stock binding. The same pass indexes candidate field stores, exposed by
+  `stock_field_writers`; displacement matches are candidates, not receiver-type proof; see
   [docs/stock-callsites.md](docs/stock-callsites.md).
 - **Known-answer regressions (`regress`):** 13 facts-only cases taken from real investigation failures (image
   bases, the bridge input, stock pointer expansion, objvbios/BIT agreement, initregs against envytools, the
@@ -256,6 +257,8 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
   Python and nvdriver tool paths; see [docs/stock-hal.md](docs/stock-hal.md).
 - `stock_callsites`: indirect `call [register+disp]` and `jmp [register+disp]` sites in the stock object's `.text`.
   Query `slot`, `function`, or `caller`; `object` adds stock HAL's per-chip binding where applicable.
+- `stock_field_writers`: candidate stores overlapping an object offset, including indexed element forms and
+  immediate values when present. It does not establish the base register's object type.
 - `nv_register`: register addresses (chip given, or taken from an image) to the envytools rnndb name (with a
   field decode when a value is given; names on older chips when rnndb has none for this one), NVIDIA's swref
   names, nvdriver master references (hex literals in `src` and `kernel-open` by default; `include_tools_tests`

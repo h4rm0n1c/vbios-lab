@@ -26,3 +26,9 @@ queried object's type. Binding information describes the seeded stock HAL object
 whether a particular call site's receiver has that type. The instruction scan uses Capstone; install Capstone in
 the vbios-lab Python if it is absent. The stock object, its ELF parser and the calibrated evidence-index symbol
 map are required for a cache miss.
+
+`stock_field_writers(offset, width?)` uses that same pass to list candidate stores whose `[base+displacement]`
+byte range covers the requested offset. It records instruction address, function, mnemonic, store width,
+base/index registers and immediate value when present. Indexed addressing is marked `indexed element`. These
+are candidate writes: displacement alone does not prove the base register's object type. The combined JSON
+index is cached once per stock object SHA-256.

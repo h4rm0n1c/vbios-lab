@@ -16,15 +16,17 @@ def _cache_path(digest):
     return root / (digest + ".json")
 
 
-def _scan_bytes(code, symbols, image_base, start_offset=0, thunk_calls=None):
+def _scan_bytes(code, symbols, image_base, start_offset=0, thunk_calls=None, field_writers=None):
     """Pure scanner for synthetic tests and the configured ELF .text section."""
     try:
         from capstone import Cs, CS_ARCH_X86, CS_MODE_64
-        from capstone.x86 import X86_OP_MEM, X86_OP_REG, X86_REG_INVALID
+        from capstone.x86 import X86_OP_IMM, X86_OP_MEM, X86_OP_REG, X86_REG_INVALID
     except ImportError as exc:
         raise RuntimeError("capstone is required for stock_callsites (install it in the vbios-lab Python)") from exc
     md = Cs(CS_ARCH_X86, CS_MODE_64)
     md.detail = True
+    if field_writers is None:
+        field_writers = []
     text_idx = symbols[0].get("text_idx", -2) if symbols else -2
     ordered = sorted((int(s["st_value"]), int(s.get("st_size", 0)), s["name"])
                      for s in symbols if s.get("name") and int(s.get("st_shndx", -1)) == text_idx)
@@ -38,6 +40,21 @@ def _scan_bytes(code, symbols, image_base, start_offset=0, thunk_calls=None):
         operands = ins.operands
         caller = next((name for start, size, name in ordered
                        if start <= ins.address and (size == 0 or ins.address < start + size)), None)
+        # Capstone's access flags cover scalar stores and read/modify/write
+        # instructions (setcc, arithmetic and bitwise ops) uniformly.
+        if operands and operands[0].type == X86_OP_MEM and operands[0].access & 2:
+            mem = operands[0].mem
+            if mem.base != X86_REG_INVALID:
+                width = int(operands[0].size)
+                field_writers.append({
+                    "instruction": image_base + ins.address - start_offset,
+                    "caller": caller, "mnemonic": ins.mnemonic,
+                    "displacement": int(mem.disp), "width": width,
+                    "base": ins.reg_name(mem.base).upper(),
+                    "index": ins.reg_name(mem.index).upper() if mem.index != X86_REG_INVALID else None,
+                    "scale": int(mem.scale),
+                    "immediate": int(operands[1].imm) if len(operands) > 1 and operands[1].type == X86_OP_IMM else None,
+                })
         if ins.mnemonic.lower() in ("call", "jmp") and len(operands) == 1:
             operand = operands[0]
             if operand.type == X86_OP_MEM and operand.mem.base != X86_REG_INVALID:
@@ -120,14 +137,16 @@ def _build_index(obj):
     base = int(smap["image_base"])
     # Scanner instruction offsets are section-relative; ELF function symbols are .text-relative.
     sites = []
+    writers = []
     for (start, size), name in funcs.items():
         if start < 0 or start + size > len(text):
             continue
         sites.extend(_scan_bytes(text[start:start + size],
                                  [{"name": name, "st_value": start, "st_size": size, "section": ".text"}],
-                                 base + start, start, thunk_calls))
+                                 base + start, start, thunk_calls, writers))
     return {"object_sha256": hashlib.sha256(data).hexdigest(), "image_base": base,
-            "sites": sites, "evidence": "indirect memory displacement matches are candidates [I], not proof of receiver type"}
+            "sites": sites, "field_writers": writers,
+            "evidence": "indirect memory displacement matches are candidates [I], not proof of receiver type; field writers are candidate stores and base object types are not established"}
 
 
 def _index():
@@ -196,6 +215,8 @@ def t_stock_callsites(slot=None, function=None, caller=None, object=None):
     if chosen != 1:
         raise ValueError("provide exactly one of slot, function or caller")
     index = _index()
+    if slot is None and function is None and caller is None:
+        return {"sites": _format_sites(index["sites"], object), "evidence": index["evidence"]}
     sites = index["sites"]
     if slot is not None:
         target = _offset(slot)
@@ -221,8 +242,30 @@ def t_stock_callsites(slot=None, function=None, caller=None, object=None):
             "evidence": index["evidence"]}
 
 
+def t_stock_field_writers(offset, width=None):
+    """Candidate stores to a byte range overlapping offset; receiver type is unresolved."""
+    target = _offset(offset)
+    wanted = None if width is None else int(width)
+    index = _index()
+    rows = []
+    for r in index.get("field_writers", []):
+        disp, size = r["displacement"], r["width"]
+        if disp <= target < disp + size and (wanted is None or size == wanted):
+            q = dict(r)
+            q["instruction"] = f"0x{q['instruction']:x}"
+            q["displacement"] = f"0x{disp:x}"
+            q["element"] = "indexed element" if q.get("index") else "scalar"
+            q["base_object"] = "unproven"
+            rows.append(q)
+    return {"offset": f"0x{target:x}", "width": wanted, "writers": rows,
+            "uncertainty": "candidate store by displacement/range; base register's object type is not proven"}
+
+
 TOOLS = {
     "stock_callsites": (t_stock_callsites,
         "Search indirect call and tail-call sites in the configured stock object by HAL slot displacement, bound stock function, or caller function. Slot displacement matches are candidates, not proof that the receiver has that object's type. Optional object executes stock HAL binding queries to annotate per-chip functions.",
-        {"slot": {"type": "string"}, "function": {"type": "string"}, "caller": {"type": "string"}, "object": {"type": "string"}}, [])
+        {"slot": {"type": "string"}, "function": {"type": "string"}, "caller": {"type": "string"}, "object": {"type": "string"}}, []),
+    "stock_field_writers": (t_stock_field_writers,
+        "Find candidate stock stores to [base+disp] overlapping an object offset. Indexed forms are labeled; base object type remains unproven.",
+        {"offset": {"type": "string"}, "width": {"type": "integer"}}, ["offset"]),
 }

@@ -36,6 +36,14 @@ class ScannerTests(unittest.TestCase):
                                  "caller": "_nv000002rm", "register": "R15",
                                  "displacement": 0xef8, "kind": "call_thunk"}])
 
+    def test_store_scanner_captures_immediate_and_indexed_forms(self):
+        code = bytes.fromhex("c6 86 19 09 00 00 01 41 c6 84 8f 26 09 00 00 02 48 89 87 20 09 00 00 c3")
+        writers = []
+        _scan_bytes(code, [{"name": "_f", "st_value": 0, "st_size": len(code), "section": ".text"}],
+                    0x5000, field_writers=writers)
+        self.assertEqual([(w["displacement"], w["width"], w["immediate"], w["index"])
+                          for w in writers], [(0x919, 1, 1, None), (0x926, 1, 2, "RCX"), (0x920, 8, None, None)])
+
 
 @unittest.skipUnless(all(stockhal.configured().get(k) and os.path.exists(stockhal.configured()[k])
                          for k in ("stock_object", "unicorn_python", "nvdriver")) and
