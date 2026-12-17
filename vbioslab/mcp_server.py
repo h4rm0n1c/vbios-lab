@@ -28,6 +28,8 @@ import selection  # noqa: E402
 from corpuslib import _records, unique  # noqa: E402
 from evidence import CITES  # noqa: E402
 from views import summary  # noqa: E402
+from nvrs import nvrs_vbios  # noqa: E402
+from nvrs_diff import diff as nvrs_diff  # noqa: E402
 
 PROTOCOL = "2025-03-26"
 INDEX = os.environ.get("VBIOSLAB_INDEX", os.path.expanduser("~/.cache/vbios-lab/corpus-inventory.json"))
@@ -424,6 +426,16 @@ def t_stock_hal(object=None, binder=None, tags=None, slot=None, function=None, d
     return result
 
 
+def t_nvrs_vbios(image, commands=None):
+    """Run nvdriver's Rust VBIOS transforms; results are separate from vbios-lab's own decodes."""
+    return nvrs_vbios(image_path(image), commands)
+
+
+def t_nvrs_diff(chip=None):
+    """Differential counts and every mismatch across the configured corpus index."""
+    return nvrs_diff(INDEX, chip)
+
+
 def t_initregs(image, role=None, register=None, block=None, kind=None, offset=0, limit=200, format="json", public_lengths=False):
     """Static init-script register operands of one image, filtered; numbers in hex."""
     r = initscript.registers(image_path(image), public_lengths=public_lengths)
@@ -534,6 +546,10 @@ TOOLS = {
                       "`path` returns one subtree instead (e.g. memory_tables.clock, containers.images[2]); a bad step lists the keys. "
                       "containers.stock_objvbios gives stock's +0x1250/+0x124c expansion fields for this image.",
                       {"image": S, "sections": {"type": "array", "items": S}, "strap": {"type": "integer"}, "path": S}, ["image"]),
+    "nvrs_vbios": (t_nvrs_vbios, "Run nvdriver's own Rust transforms (devinit, rom, pmu-groups, volt-devices). Each result has the nvdriver commit and a separate evidence note; it never substitutes for vbios-lab's decode.",
+                   {"image": S, "commands": {"type": "array", "items": {"type": "string", "enum": ["devinit", "rom", "pmu-groups", "volt-devices"]}},}, ["image"]),
+    "nvrs_diff": (t_nvrs_diff, "Compare nvdriver Rust VBIOS transforms with vbios-lab decoders over the corpus index; returns per-field and family agreement counts plus every disagreement. No ROM bytes are returned.",
+                  {"chip": S}, []),
     "vbios_locate": (t_locate, "Translate an address between space=pointer (value stored in the ROM), image and file coordinates, "
                      "applying the IFR prefix and the expansion-ROM delta as stock does, and name the decoded table at or below it.",
                      {"image": S, "offset": I, "space": {"type": "string", "enum": ["pointer", "image", "file"]}}, ["image", "offset"]),

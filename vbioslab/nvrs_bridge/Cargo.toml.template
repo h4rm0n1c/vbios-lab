@@ -1,0 +1,7 @@
+[package]
+name = "nvrs-bridge"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+nv-rs-core = { path = "__NVDRIVER_SRC__/src/nvidia" }

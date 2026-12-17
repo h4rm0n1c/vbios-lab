@@ -18,13 +18,14 @@
     python3 -m vbioslab register CHIP ADDRESS [VALUE]           register name, nvdriver references, stock BAR0 trace accesses
     python3 -m vbioslab regrefs ADDRESS...                       nvdriver references through constants and BASE + OFFSET
     python3 -m vbioslab objvbios OFFSET|FUNCTION|NAME [FILE]    stock OBJVBIOS field map; with FILE, the values stock holds
+    python3 -m vbioslab nvrs-diff [--chip CHIP] [--out DIR]    compare nvdriver Rust transforms with vbios-lab decoders
 """
 import os, runpy, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 COMMANDS = {"inventory": "inventory.py", "population": "population.py", "pairwise": "pairwise.py", "profile": "profile.py",
             "envytools": "envytools_adapter.py", "synth": "synth.py", "coverage": "coverage.py", "provenance": "provenance.py",
             "select": "selection.py", "initscripts": "initscript.py", "initregs": "initscript.py", "register": "registers.py",
-            "objvbios": "objvbios.py", "regrefs": "semantic.py"}
+            "objvbios": "objvbios.py", "regrefs": "semantic.py", "nvrs-diff": "nvrs_diff.py"}
 
 def main():
     if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
