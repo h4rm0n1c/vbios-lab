@@ -119,6 +119,11 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
 - `vbios_read`: up to 256 bytes at an address, in the same coordinates.
 - `vbios_census`, `vbios_select`: distinct corpus images by `select` conditions, counted by any fields.
 - `vbios_cite`: the evidence behind a decode (layer, nvdriver status, stock function or PR).
+- `nv_register`: register addresses (chip given, or taken from an image) to the envytools rnndb name (with a
+  field decode when a value is given; names on older chips when rnndb has none for this one), NVIDIA's swref
+  names, nvdriver master references (the hex literal in any spelling) and accesses in the stock BAR0 traces
+  (`registers.py`; the trace list is extendable with `VBIOSLAB_TRACES`). Needs an envytools build
+  (`VBIOSLAB_ENVYTOOLS`, default `~/macbook-air-debian/nvdriver-re/reference/envytools`) for names.
 
 The corpus index is an inventory JSON (`inventory OUT.json DIR...`, about a minute for 1,200 files), read from
 `VBIOSLAB_INDEX` (default `~/.cache/vbios-lab/corpus-inventory.json`).
