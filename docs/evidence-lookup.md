@@ -68,9 +68,15 @@ The compressed token index is cached under
 `~/.cache/vbios-lab/evidence-index/` (override the directory with
 `VBIOSLAB_EVIDENCE_INDEX_CACHE`). Its content key includes nvdriver's resolved
 commit, the paths/sizes/mtime values for research and vbios-lab docs, and the
-GitHub cache's `updated_at`. A source change rebuilds the combined index.
-Lookups query the in-memory inverted index and reopen only their matched lines
-for context.
+GitHub cache's `updated_at`. When source metadata changes, lookup serves the
+most recent cached index and adds a top-level warning with the rebuild command;
+this keeps research-note updates from triggering a slow inline rebuild.
+Rebuild and save explicitly with `python3 -m vbioslab evidence-rebuild`, which
+reports elapsed time and cache size. For a one-off lookup, append `--rebuild`
+to force an inline rebuild. If no cached index exists, lookup builds in memory;
+when the cache directory is unwritable it warns that the index could not be
+saved. Lookups query the in-memory inverted index and reopen only their matched
+lines for context.
 
 Per-source display limits default to 20 and can be raised to 200 with
 `--limit N`; counts still show how many matching source lines were found.

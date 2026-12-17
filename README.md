@@ -323,7 +323,9 @@ register/control/class value, OBJVBIOS offset, BIT/table name, or issue/PR. Resu
 `[D]`/`[O]`/`[I]`/`[A]`/`[E]`/`[T]` tags and group hits by source. GitHub search reads a local cache only;
 refresh it explicitly with `python3 -m vbioslab evidence-refresh [--repo OWNER/REPO]`. Configure `nvdriver`,
 `nvdriver_rev`, `research_dirs`, and `github_repo` in the standard config file. See
-[docs/evidence-lookup.md](docs/evidence-lookup.md) for configuration and cache details.
+[docs/evidence-lookup.md](docs/evidence-lookup.md) for configuration and cache details. Stale indexes are
+served with a warning; refresh them with `python3 -m vbioslab evidence-rebuild` or use
+`python3 -m vbioslab evidence QUERY... --rebuild`.
 
 ## What it does
 

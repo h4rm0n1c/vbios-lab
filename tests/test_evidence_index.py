@@ -87,6 +87,50 @@ class LookupTests(unittest.TestCase):
         ei.LOCAL_ROOT = self.old_local_root
         self.tmp.cleanup()
 
+    def test_stale_index_is_served_and_explicit_rebuild_replaces_it(self):
+        import gzip, marshal
+        cache = self.root / "idx"
+        old_meta = {"schema": 6, "nvdriver_commit": None, "github_repo": None,
+                    "files": {"note.md": [1, 10, "research"]}}
+        new_meta = {**old_meta, "files": {"note.md": [2, 12, "research"]}}
+        old_index = {"refs": [], "paths": [], "tokens": {"old": []}}
+        cache.mkdir()
+        old_path = cache / "old.marshal.gz"
+        with gzip.open(old_path, "wb") as stream:
+            marshal.dump({"metadata": old_meta, "built_at": "2026-12-16T00:00:00+00:00", **old_index}, stream)
+        with patch.object(ei, "_cache_metadata", return_value=new_meta), \
+             patch.object(ei, "_index_cache_root", return_value=cache), \
+             patch.object(ei, "_build_index", return_value={"new": []}) as build:
+            stale = ei._load_index()
+            self.assertIn("older than 1 changed source files", stale[4][0])
+            self.assertTrue(stale[1])
+            build.assert_not_called()
+            fresh = ei._load_index(rebuild=True)
+            self.assertFalse(fresh[1])
+            build.assert_called_once_with(new_meta)
+            self.assertTrue((cache / (ei.hashlib.sha256(ei.json.dumps(new_meta, sort_keys=True, separators=(",", ":")).encode()).hexdigest() + ".marshal.gz")).exists())
+
+    def test_fresh_cache_hit_and_missing_cache_build(self):
+        with patch.object(ei, "_cache_metadata", return_value={"schema": 6, "files": {}}), \
+             patch.object(ei, "_index_cache_root", return_value=self.root / "fresh"), \
+             patch.object(ei, "_build_index", return_value={"token": []}) as build:
+            first = ei._load_index(rebuild=True)
+            ei._INDEX_CACHE = None
+            second = ei._load_index()
+            self.assertFalse(first[1])
+            self.assertTrue(second[1])
+            build.assert_called_once()
+
+    def test_unwritable_cache_builds_in_memory_with_warning(self):
+        with patch.object(ei, "_cache_metadata", return_value={"schema": 6, "files": {}}), \
+             patch.object(ei, "_index_cache_root", return_value=self.root / "blocked"), \
+             patch.object(ei.Path, "mkdir", side_effect=PermissionError("read-only")), \
+             patch.object(ei, "_build_index", return_value={"token": []}) as build:
+            result = ei._load_index()
+        self.assertFalse(result[1])
+        self.assertIn("not writable", result[4][0])
+        build.assert_called_once()
+
     def test_searches_fake_sources_and_reports_tags(self):
         (self.root / "vbioslab").mkdir()
         (self.root / "vbioslab" / "evidence.py").write_text('"_nv000255rm [I] here"\n')
@@ -147,7 +191,7 @@ class LookupTests(unittest.TestCase):
             result = ei.lookup("0x100c80")
         self.assertEqual(result["counts"]["vbios-lab"], 1)
 
-    def test_changed_research_file_invalidates_the_compressed_index(self):
+    def test_changed_research_file_serves_stale_index_until_rebuild(self):
         note = self.root / "research" / "note.md"
         note.write_text("only _nv000255rm\n")
         with patch.object(ei, "_nvdriver", return_value=None), patch.object(ei, "_research_dirs", return_value=[str(self.root / "research")]), \
@@ -155,9 +199,12 @@ class LookupTests(unittest.TestCase):
             first = ei.lookup("_nv000255rm")
             note.write_text("the requested symbol was removed from this note\n")
             second = ei.lookup("_nv000255rm")
+            rebuilt = ei.lookup("_nv000255rm", rebuild=True)
         self.assertEqual(first["counts"]["research"], 1)
-        self.assertEqual(second["counts"]["research"], 0)
-        self.assertFalse(second["index"]["cache_hit"])
+        self.assertEqual(second["counts"]["research"], 1)
+        self.assertTrue(any("older than 1 changed source files" in w for w in second["warnings"]))
+        self.assertEqual(rebuilt["counts"]["research"], 0)
+        self.assertFalse(rebuilt["index"]["cache_hit"])
 
 
 class RefreshTests(unittest.TestCase):

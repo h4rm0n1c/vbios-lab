@@ -442,15 +442,15 @@ def _expand_ref(row, paths):
     return ref
 
 
-def _load_index():
-    """Load the compressed complete index, rebuilding it if any source metadata changed."""
+def _load_index(rebuild=False):
+    """Load an index; stale indexes remain useful until explicitly rebuilt."""
     global _INDEX_CACHE
     metadata = _cache_metadata()
-    if _INDEX_CACHE and _INDEX_CACHE[0] == metadata:
+    if not rebuild and _INDEX_CACHE and _INDEX_CACHE[0] == metadata:
         return _INDEX_CACHE[1], True, 0.0, metadata
     key = hashlib.sha256(json.dumps(metadata, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     path = _index_cache_root() / (key + ".marshal.gz")
-    if path.is_file():
+    if not rebuild and path.is_file():
         try:
             payload = marshal.loads(gzip.decompress(path.read_bytes()))
             if payload.get("metadata") == metadata:
@@ -459,19 +459,45 @@ def _load_index():
                 return compact, True, 0.0, metadata
         except (OSError, ValueError, EOFError):
             pass
+    stale_warning = None
+    if not rebuild:
+        try:
+            candidates = []
+            for old_path in _index_cache_root().glob("*.marshal.gz"):
+                try:
+                    old = marshal.loads(gzip.decompress(old_path.read_bytes()))
+                except (OSError, ValueError, EOFError):
+                    continue
+                old_meta = old.get("metadata", {})
+                if (old_meta.get("schema") == metadata.get("schema") and
+                    old_meta.get("nvdriver_commit") == metadata.get("nvdriver_commit") and
+                    old_meta.get("github_repo") == metadata.get("github_repo")):
+                    candidates.append(old)
+            if candidates:
+                old = max(candidates, key=lambda x: x.get("built_at", ""))
+                compact = {"refs": old["refs"], "paths": old["paths"], "tokens": old["tokens"]}
+                _INDEX_CACHE = (old["metadata"], compact)
+                changed = sum(1 for k in set(old["metadata"].get("files", {})) | set(metadata.get("files", {}))
+                              if old["metadata"].get("files", {}).get(k) != metadata.get("files", {}).get(k))
+                stale_warning = f"index built at {old.get('built_at', 'an unknown time')} is older than {changed} changed source files; run `python3 -m vbioslab evidence-rebuild` (or wait for the daily rebuild)"
+                return compact, True, 0.0, metadata, [stale_warning]
+        except OSError:
+            pass
     start = time.monotonic()
     compact = _compact_index(_build_index(metadata))
     build_seconds = time.monotonic() - start
     _INDEX_CACHE = (metadata, compact)
+    saved = True
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
         with gzip.open(tmp, "wb", compresslevel=1) as stream:
-            marshal.dump({"metadata": metadata, **compact}, stream)
+            marshal.dump({"metadata": metadata, "built_at": _dt.datetime.now(_dt.timezone.utc).isoformat(), **compact}, stream)
         tmp.replace(path)
     except OSError:
-        pass
-    return compact, False, build_seconds, metadata
+        saved = False
+    warnings = [] if saved else ["evidence index cache directory is not writable; rebuilt in memory only"]
+    return compact, False, build_seconds, metadata, warnings
 
 
 def _query_token_sets(terms):
@@ -596,12 +622,14 @@ def _read_index_context(refs, metadata):
     return lines
 
 
-def lookup(query, limit=20):
+def lookup(query, limit=20, rebuild=False):
     """Return all indexed mentions of query, grouped by source and ranked by exact symbol."""
     started = time.monotonic()
     terms = _terms(query)
     cap = max(1, min(int(limit), 200))
-    index, cache_hit, build_seconds, metadata = _load_index()
+    loaded = _load_index(rebuild=rebuild)
+    index, cache_hit, build_seconds, metadata = loaded[:4]
+    warnings = loaded[4] if len(loaded) > 4 else []
     all_refs = _select_refs(index, terms)
     counts = {kind: sum(1 for ref, _rank in all_refs if ref["kind"] == kind)
               for kind in ("nvdriver", "research", "vbios-lab", "github")}
@@ -667,7 +695,7 @@ def lookup(query, limit=20):
                                                    "symbol_map": terms["symbol_map"]},
             "sources": groups, "counts": counts,
             # A zero count from an unconfigured source is not "no evidence"; say so at the top level.
-            "warnings": [f"{k}: {g['error']}" for k, g in groups.items() if g.get("configured") is False],
+            "warnings": warnings + [f"{k}: {g['error']}" for k, g in groups.items() if g.get("configured") is False],
             "index": {"cache_hit": cache_hit, "build_seconds": round(build_seconds, 3),
                       "cache_size_bytes": cache_size, "lookup_seconds": round(time.monotonic() - started, 3)}}
 
@@ -770,10 +798,23 @@ def main(argv=None):
     look = subs.add_parser("lookup")
     look.add_argument("query", nargs="+")
     look.add_argument("--limit", type=int, default=20)
+    look.add_argument("--rebuild", action="store_true")
     ref = subs.add_parser("refresh")
     ref.add_argument("--repo")
+    subs.add_parser("rebuild")
     args = parser.parse_args(argv)
-    result = refresh(args.repo) if args.cmd == "refresh" else lookup(" ".join(args.query), args.limit)
+    if args.cmd == "refresh":
+        result = refresh(args.repo)
+    elif args.cmd == "lookup":
+        result = lookup(" ".join(args.query), args.limit, rebuild=args.rebuild)
+    else:
+        started = time.monotonic()
+        index, _hit, _build, _metadata, warnings = _load_index(rebuild=True)
+        root = _index_cache_root()
+        try: size = sum(p.stat().st_size for p in root.glob("*.marshal.gz"))
+        except OSError: size = None
+        result = {"ok": not warnings, "elapsed_seconds": round(time.monotonic() - started, 3),
+                  "cache_size_bytes": size, "token_count": len(index["tokens"]), "warnings": warnings}
     print(json.dumps(result, indent=2, ensure_ascii=False))
     return 0 if result.get("ok", True) else 1
 

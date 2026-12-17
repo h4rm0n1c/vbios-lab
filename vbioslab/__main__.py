@@ -34,12 +34,13 @@ COMMANDS = {"inventory": "inventory.py", "population": "population.py", "pairwis
     "nvoc": "nvoc.py", "regress": "regress.py"}
 
 def main():
-    if len(sys.argv) >= 2 and sys.argv[1] in ("evidence", "evidence-refresh"):
+    if len(sys.argv) >= 2 and sys.argv[1] in ("evidence", "evidence-refresh", "evidence-rebuild"):
         sys.path.insert(0, HERE)
         import evidence_index
         command = sys.argv[1]
         args = sys.argv[2:]
-        return evidence_index.main((["lookup"] if command == "evidence" else ["refresh"]) + args)
+        subcmd = {"evidence": "lookup", "evidence-refresh": "refresh", "evidence-rebuild": "rebuild"}[command]
+        return evidence_index.main([subcmd] + args)
     if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
         print(__doc__); return 2
     script = os.path.join(HERE, COMMANDS[sys.argv[1]])
