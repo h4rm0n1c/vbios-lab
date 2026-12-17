@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from functools import lru_cache
 from pathlib import Path
 import sys
 
@@ -11,12 +12,39 @@ import evidence_index
 import stockhal
 
 
+_REGISTER_HELPERS = {
+    "_nv053907rm": "read", "_nv053912rm": "write",
+    "_nv015884rm": "read", "_nv015885rm": "write",
+    "_nv049612rm": "read", "_nv049615rm": "write",
+    "_nv030477rm": "read", "_nv031156rm": "read", "_nv013539rm": "read",
+    "_nv031155rm": "read", "_nv031395rm": "write", "_nv031426rm": "write",
+    "_nv031390rm": "write", "_nv031478rm": "write", "_nv053913rm": "write",
+    "_nv031157rm": "write", "_nv030927rm": "write", "_nv031338rm": "write",
+    "_nv031391rm": "write", "_nv031447rm": "write", "_nv013540rm": "write",
+    "_nv052705rm": "write", "_nv052695rm": "write",
+}
+_INDEX_SCHEMA = 2
+
+
+@lru_cache(maxsize=1)
+def _nvoc_receiver_metadata():
+    records = json.loads(Path(__file__).with_name("nvoc_classes.json").read_text(encoding="utf-8"))
+    names = {}
+    binders = set()
+    for row in records:
+        names.setdefault(int(row["gpu_offset"]), []).append(row["name"])
+        binders.update(row.get("hal_binders", []))
+    names = {off: vals[0] for off, vals in names.items() if len(set(vals)) == 1}
+    return names, binders
+
+
 def _cache_path(digest):
     root = Path(os.environ.get("VBIOSLAB_CALLSITES_CACHE", "~/.cache/vbios-lab/callsites")).expanduser()
     return root / (digest + ".json")
 
 
-def _scan_bytes(code, symbols, image_base, start_offset=0, thunk_calls=None, field_writers=None):
+def _scan_bytes(code, symbols, image_base, start_offset=0, thunk_calls=None, field_writers=None,
+                helper_calls=None, register_refs=None):
     """Pure scanner for synthetic tests and the configured ELF .text section."""
     try:
         from capstone import Cs, CS_ARCH_X86, CS_MODE_64
@@ -27,6 +55,9 @@ def _scan_bytes(code, symbols, image_base, start_offset=0, thunk_calls=None, fie
     md.detail = True
     if field_writers is None:
         field_writers = []
+    helper_calls = helper_calls or {}
+    if register_refs is None:
+        register_refs = []
     text_idx = symbols[0].get("text_idx", -2) if symbols else -2
     ordered = sorted((int(s["st_value"]), int(s.get("st_size", 0)), s["name"])
                      for s in symbols if s.get("name") and int(s.get("st_shndx", -1)) == text_idx)
@@ -36,6 +67,10 @@ def _scan_bytes(code, symbols, image_base, start_offset=0, thunk_calls=None, fie
                          for s in symbols if s.get("name") and s.get("section") == ".text")
     sites = []
     pending_loads = {}
+    constants = {}
+    class_offsets, gpu_binders = _nvoc_receiver_metadata()
+    gpu_entry = bool(ordered and ordered[0][2] in gpu_binders)
+    provenance = {"RDI": {"kind": "gpu", "chain": "RDI (NVOC HAL binder arg0)"}} if gpu_entry else {}
     for ins in md.disasm(code, start_offset):
         operands = ins.operands
         caller = next((name for start, size, name in ordered
@@ -55,13 +90,45 @@ def _scan_bytes(code, symbols, image_base, start_offset=0, thunk_calls=None, fie
                     "scale": int(mem.scale),
                     "immediate": int(operands[1].imm) if len(operands) > 1 and operands[1].type == X86_OP_IMM else None,
                 })
+        mnemonic = ins.mnemonic.lower()
+        helper = helper_calls.get(ins.address)
+        if mnemonic == "call" and helper in _REGISTER_HELPERS:
+            value = constants.get("ECX")
+            register_refs.append({
+                "instruction": image_base + ins.address - start_offset,
+                "caller": caller, "helper": helper, "access": _REGISTER_HELPERS[helper],
+                "address": value, "argument_register": "ECX",
+                "status": "constant" if value is not None else "non-constant",
+            })
+        # Limited, same-basic-block constant propagation for the helper ABI's
+        # ECX register argument. MOV reg, imm and MOV reg, reg are supported.
+        if mnemonic.startswith("mov") and len(operands) == 2 and operands[0].type == X86_OP_REG:
+            dst = ins.reg_name(operands[0].reg).upper()
+            src = operands[1]
+            if src.type == X86_OP_IMM:
+                constants[dst] = int(src.imm) & ((1 << (8 * operands[0].size)) - 1)
+            elif src.type == X86_OP_REG and ins.reg_name(src.reg).upper() in constants:
+                constants[dst] = constants[ins.reg_name(src.reg).upper()]
+            else:
+                constants.pop(dst, None)
+        elif operands and operands[0].type == X86_OP_REG and operands[0].access & 2:
+            constants.pop(ins.reg_name(operands[0].reg).upper(), None)
+        if mnemonic == "call":
+            for reg in ("RAX", "RCX", "RDX", "R8", "R9", "R10", "R11", "EAX", "ECX", "EDX"):
+                constants.pop(reg, None)
+        if mnemonic.startswith("j") or mnemonic.startswith("ret"):
+            constants.clear()
         if ins.mnemonic.lower() in ("call", "jmp") and len(operands) == 1:
             operand = operands[0]
             if operand.type == X86_OP_MEM and operand.mem.base != X86_REG_INVALID:
+                receiver = provenance.get(ins.reg_name(operand.mem.base).upper())
                 sites.append({"instruction": image_base + ins.address - start_offset, "caller": caller,
                               "register": ins.reg_name(operand.mem.base).upper(),
                               "displacement": int(operand.mem.disp),
-                              "kind": "tail" if ins.mnemonic.lower() == "jmp" else "call"})
+                              "kind": "tail" if ins.mnemonic.lower() == "jmp" else "call",
+                              "receiver": ({"class": receiver["class"], "provenance": "resolved: " + receiver["chain"]}
+                                           if receiver and receiver.get("kind") == "class" else
+                                           {"class": None, "provenance": "unresolved: receiver register is not derived from a known GPU child offset"})})
             elif (ins.mnemonic.lower() == "call" and
                   (thunk_calls or {}).get(ins.address) in ("__x86_indirect_thunk_" + r.lower()
                                                            for r in pending_loads)):
@@ -69,20 +136,44 @@ def _scan_bytes(code, symbols, image_base, start_offset=0, thunk_calls=None, fie
                 register = thunk.rsplit("_", 1)[-1].upper()
                 load = pending_loads.get(register)
                 if load:
+                    receiver = provenance.get(load["base"])
                     sites.append({"instruction": image_base + ins.address - start_offset,
                                   "source_instruction": image_base + load["address"] - start_offset,
                                   "caller": caller, "register": load["base"],
-                                  "displacement": load["displacement"], "kind": "call_thunk"})
+                                  "displacement": load["displacement"], "kind": "call_thunk",
+                                  "receiver": ({"class": receiver["class"], "provenance": "resolved: " + receiver["chain"]}
+                                               if receiver and receiver.get("kind") == "class" else
+                                               {"class": None, "provenance": "unresolved: thunk receiver register is not derived from a known GPU child offset"})})
             pending_loads = {}
         elif ins.mnemonic.lower().startswith("mov") and len(operands) == 2 and operands[0].type == X86_OP_REG:
             target_reg = ins.reg_name(operands[0].reg).upper()
             src = operands[1]
             loaded_now = False
             if src.type == X86_OP_MEM and src.mem.base != X86_REG_INVALID:
+                base = ins.reg_name(src.mem.base).upper()
+                disp = int(src.mem.disp)
+                base_prov = provenance.get(base)
+                if base_prov and base_prov.get("kind") == "gpu" and disp in class_offsets:
+                    provenance[target_reg] = {"kind": "class", "class": class_offsets[disp],
+                                              "chain": base_prov["chain"] + f" -> [GPU+0x{disp:x}] ({class_offsets[disp]})"}
+                elif caller == "_nv057548rm" and base == "RDI" and disp == 0x158:
+                    provenance[target_reg] = {"kind": "subdevice", "chain": "RDI -> [arg0+0x158]"}
+                elif base_prov and base_prov.get("kind") == "subdevice" and disp == 0xe0:
+                    provenance[target_reg] = {"kind": "gpu", "chain": base_prov["chain"] + " -> [subdevice+0xe0] (GPU)"}
+                else:
+                    provenance.pop(target_reg, None)
                 pending_loads[target_reg] = {"base": ins.reg_name(src.mem.base).upper(),
                                              "displacement": int(src.mem.disp), "address": ins.address}
                 loaded_now = True
-            elif target_reg in pending_loads:
+            elif src.type == X86_OP_REG:
+                source_reg = ins.reg_name(src.reg).upper()
+                if source_reg in provenance:
+                    provenance[target_reg] = provenance[source_reg]
+                else:
+                    provenance.pop(target_reg, None)
+                pending_loads.pop(target_reg, None)
+            else:
+                provenance.pop(target_reg, None)
                 pending_loads.pop(target_reg, None)
             for reg, load in tuple(pending_loads.items()):
                 if loaded_now and reg == target_reg:
@@ -99,6 +190,8 @@ def _scan_bytes(code, symbols, image_base, start_offset=0, thunk_calls=None, fie
                     load["age"] = load.get("age", 0) + 1
                     if load["age"] > 8:
                         pending_loads.pop(reg, None)
+            if operands and operands[0].type == X86_OP_REG and operands[0].access & 2:
+                provenance.pop(ins.reg_name(operands[0].reg).upper(), None)
     return sites
 
 
@@ -124,10 +217,13 @@ def _build_index(obj):
             if key not in funcs or sym["name"].startswith("_nv"):
                 funcs[key] = sym["name"]
     thunk_calls = {}
+    helper_calls = {}
     for section_name in parsed["sections"]:
         if section_name.startswith(".rela.text"):
             for off, symbol_idx, _typ, _addend in parsed["iter_relocations"](section_name):
                 sym_name = parsed["symbols"][symbol_idx]["name"]
+                if sym_name in _REGISTER_HELPERS:
+                    helper_calls[off - 1] = sym_name
                 if sym_name.startswith("__x86_indirect_thunk_"):
                     # x86_64 PC-relative CALL relocation points at the displacement field.
                     thunk_calls[off - 1] = sym_name
@@ -138,14 +234,15 @@ def _build_index(obj):
     # Scanner instruction offsets are section-relative; ELF function symbols are .text-relative.
     sites = []
     writers = []
+    register_refs = []
     for (start, size), name in funcs.items():
         if start < 0 or start + size > len(text):
             continue
         sites.extend(_scan_bytes(text[start:start + size],
                                  [{"name": name, "st_value": start, "st_size": size, "section": ".text"}],
-                                 base + start, start, thunk_calls, writers))
-    return {"object_sha256": hashlib.sha256(data).hexdigest(), "image_base": base,
-            "sites": sites, "field_writers": writers,
+                                 base + start, start, thunk_calls, writers, helper_calls, register_refs))
+    return {"schema": _INDEX_SCHEMA, "object_sha256": hashlib.sha256(data).hexdigest(), "image_base": base,
+            "sites": sites, "field_writers": writers, "register_refs": register_refs,
             "evidence": "indirect memory displacement matches are candidates [I], not proof of receiver type; field writers are candidate stores and base object types are not established"}
 
 
@@ -158,7 +255,7 @@ def _index():
     cache = _cache_path(digest)
     try:
         saved = json.loads(cache.read_text(encoding="utf-8"))
-        if saved.get("object_sha256") == digest:
+        if saved.get("object_sha256") == digest and saved.get("schema") == _INDEX_SCHEMA:
             return saved
     except (OSError, ValueError, TypeError):
         pass
@@ -261,6 +358,24 @@ def t_stock_field_writers(offset, width=None):
             "uncertainty": "candidate store by displacement/range; base register's object type is not proven"}
 
 
+def t_stock_register_refs(address):
+    """Find statically constant register arguments to known stock access helpers."""
+    target = _offset(address)
+    rows = []
+    for ref in _index().get("register_refs", []):
+        if ref.get("address") != target:
+            continue
+        row = dict(ref)
+        row["instruction"] = f"0x{row['instruction']:x}"
+        row["address"] = f"0x{target:x}"
+        rows.append(row)
+    return {"address": f"0x{target:x}",
+            "readers": sorted({r["caller"] for r in rows if r["access"] == "read"}),
+            "writers": sorted({r["caller"] for r in rows if r["access"] == "write"}),
+            "references": rows,
+            "limits": "Known helper symbols and same-basic-block MOV constant propagation only. Calls with non-constant register arguments, including base-plus-offset expressions, are not attributed to this address."}
+
+
 TOOLS = {
     "stock_callsites": (t_stock_callsites,
         "Search indirect call and tail-call sites in the configured stock object by HAL slot displacement, bound stock function, or caller function. Slot displacement matches are candidates, not proof that the receiver has that object's type. Optional object executes stock HAL binding queries to annotate per-chip functions.",
@@ -268,4 +383,7 @@ TOOLS = {
     "stock_field_writers": (t_stock_field_writers,
         "Find candidate stock stores to [base+disp] overlapping an object offset. Indexed forms are labeled; base object type remains unproven.",
         {"offset": {"type": "string"}, "width": {"type": "integer"}}, ["offset"]),
+    "stock_register_refs": (t_stock_register_refs,
+        "Find known stock register-access helper calls with this constant register argument. Returns reader and writer functions; other argument forms remain unclassified.",
+        {"address": {"type": "string"}}, ["address"]),
 }

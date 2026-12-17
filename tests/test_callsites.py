@@ -34,7 +34,8 @@ class ScannerTests(unittest.TestCase):
                            thunk_calls={7: "__x86_indirect_thunk_rax"})
         self.assertEqual(rows, [{"instruction": 0x3007, "source_instruction": 0x3000,
                                  "caller": "_nv000002rm", "register": "R15",
-                                 "displacement": 0xef8, "kind": "call_thunk"}])
+                                 "displacement": 0xef8, "kind": "call_thunk",
+                                 "receiver": {"class": None, "provenance": "unresolved: thunk receiver register is not derived from a known GPU child offset"}}])
 
     def test_store_scanner_captures_immediate_and_indexed_forms(self):
         code = bytes.fromhex("c6 86 19 09 00 00 01 41 c6 84 8f 26 09 00 00 02 48 89 87 20 09 00 00 c3")
@@ -43,6 +44,27 @@ class ScannerTests(unittest.TestCase):
                     0x5000, field_writers=writers)
         self.assertEqual([(w["displacement"], w["width"], w["immediate"], w["index"])
                           for w in writers], [(0x919, 1, 1, None), (0x926, 1, 2, "RCX"), (0x920, 8, None, None)])
+
+    def test_register_helper_tracks_constant_and_marks_unknown(self):
+        code = bytes.fromhex("b8 98 71 13 00 89 c1 e8 00 00 00 00 31 c9 e8 00 00 00 00")
+        refs = []
+        _scan_bytes(code, [{"name": "_f", "st_value": 0, "st_size": len(code), "section": ".text"}],
+                    0x6000, helper_calls={7: "_nv053907rm", 14: "_nv053907rm"}, register_refs=refs)
+        self.assertEqual([(r["address"], r["status"], r["access"]) for r in refs],
+                         [(0x137198, "constant", "read"), (None, "non-constant", "read")])
+
+    def test_receiver_resolves_nvop_gpu_offset_and_handler_subdevice_chain(self):
+        binder = bytes.fromhex("48 8b 87 58 20 00 00 ff 90 a0 03 00 00 c3")
+        rows = _scan_bytes(binder, [{"name": "_nv005865rm", "st_value": 0,
+                                    "st_size": len(binder), "section": ".text"}], 0x7000)
+        self.assertEqual(rows[0]["receiver"], {"class": "ClockManager",
+                         "provenance": "resolved: RDI (NVOC HAL binder arg0) -> [GPU+0x2058] (ClockManager)"})
+        handler = bytes.fromhex("48 8b 87 58 01 00 00 48 8b 80 e0 00 00 00 "
+                                "48 8b 80 58 20 00 00 ff 90 a0 03 00 00 c3")
+        rows = _scan_bytes(handler, [{"name": "_nv057548rm", "st_value": 0,
+                                     "st_size": len(handler), "section": ".text"}], 0x8000)
+        self.assertEqual(rows[0]["receiver"], {"class": "ClockManager",
+                         "provenance": "resolved: RDI -> [arg0+0x158] -> [subdevice+0xe0] (GPU) -> [GPU+0x2058] (ClockManager)"})
 
 
 @unittest.skipUnless(all(stockhal.configured().get(k) and os.path.exists(stockhal.configured()[k])
