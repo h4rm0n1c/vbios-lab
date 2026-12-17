@@ -21,8 +21,11 @@ CITES = {
     "chain-end": ("stock-derived", "pending", "#1468: the image extent is the end of the last image of the chain (NPDE length)"),
     "ifr": ("stock-derived", "merged", "_nv059939rm IFR (NVGI) decode in nvdriver master rom_prom/rom_descriptors; "
             "one decode for both sources in pending #1479"),
-    "expansion": ("stock-derived", "merged", "nvdriver master nvml_ctrl prom_expansion_rom_delta (_nv060069rm): pointers past "
-                  "the end of image 0 are moved by the length of the code-type-3 images"),
+    "expansion": ("stock-derived", "merged", "OBJVBIOS +0x1250 = NPDE-corrected length of the first code-type-0 image "
+                  "(_nv060125rm applies the NPDE override through _nv000307rm; _nv059933rm stores it), +0x124c = "
+                  "offset of the code-type 0xe0 image less that legacy length (_nv059989rm); getters _nv060038rm / "
+                  "_nv060069rm add +0x124c when stored > +0x1250; nvdriver master gr_level.rs vbios_expansion, "
+                  "rom_tail.rs"),
     "isbn": ("stock-derived", "pending", "InfoROM locate _nv037083rm (issue #1454): code-type 0x70 images, ISBN record at the "
              "PCIR end or u16(image+0x16), type RI; S = rec + u32(rec+4), area = S+0x10, size = u32(S+10)-0x10"),
     "isbn-translation": ("inference", "n/a", "research note: located offset + IFR prefix is 4 KiB aligned and holds JFFS in "

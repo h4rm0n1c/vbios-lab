@@ -132,8 +132,18 @@ def chain(b, base):
     return out, notes
 
 def expansion(b, base):
-    """prom_expansion_rom_delta (_nv060069rm): (image 0 end, delta), image-relative. PCIR lengths and the
-    PCIR last bit, at most four images, 55AA signatures only, as in nvdriver master."""
+    """Stock OBJVBIOS (+0x1250, +0x124c), image-relative: +0x1250 is the NPDE-corrected length of the first
+    code-type 0 image (_nv060125rm applies the NPDE override through _nv000307rm; _nv059933rm stores it) and
+    +0x124c is the offset of the code-type 0xe0 image less the legacy length, from the first point the walk
+    holds both (_nv059989rm). Getters _nv060038rm and _nv060069rm add +0x124c when the stored pointer is
+    strictly greater than +0x1250."""
+    images, _notes = chain(b, base)
+    return stock_expansion_fields(images)
+
+def uefi_skip_expansion(b, base):
+    """The nvdriver devinit/nvml models' UEFI-skip expansion (prom_expansion_rom_delta): (image 0 end, delta),
+    image-relative. PCIR lengths and the PCIR last bit, at most four images, 55AA signatures only. This is a
+    separate stock path, not the OBJVBIOS (+0x1250, +0x124c) pair of `expansion`."""
     off, end0, delta = 0, 0, 0
     for _ in range(4):
         if u16(b, base + off) != 0xaa55:
@@ -179,9 +189,8 @@ def stock_getter(value, fields):
 def resolve(ptr, exp):
     """Image-relative offset of a pointer stored in the ROM, after the expansion adjustment. Stock getters
     (_nv060038rm, _nv060069rm) shift only a pointer strictly past image 0: `if (+0x1250 < ptr) ptr += +0x124c`.
-    Stock's +0x124c (_nv059989rm) is the code-type 0xe0 image offset less the legacy length; `expansion` sums the
-    code-type 3 lengths instead. The two agree on every corpus layout: with [0, 3, 0xe0] the 0xe0 offset less the
-    legacy length is the UEFI length, and in the 38 [0, 0xe0, 0x70, 3] images no pointer is past image 0."""
+    `exp` is stock's (+0x1250, +0x124c) pair from `expansion`, or the nvdriver devinit/nvml pair from
+    `uefi_skip_expansion`."""
     end0, delta = exp
     return ptr + delta if end0 and ptr > end0 else ptr
 

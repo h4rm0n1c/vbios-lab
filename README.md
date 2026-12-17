@@ -177,9 +177,17 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
   contiguous spans. Names need an envytools build; see "Local sources".
   `nvdriver_semantic` (also `python3 -m vbioslab regrefs ADDRESS...`) adds the references that a literal search
   misses: constants whose value is the address (`FBPA_CONFIG3 = FBPA_BROADCAST_BASE + 0x029c`), `BASE + OFFSET`
-  with constant or literal offsets, and elements of constant address arrays (`NAFLLS[i] + NAFLL_OFF_SW_FREQ_REQ`).
-  It is text analysis at one nvdriver revision (cached per commit): a constant equal to an address is not proof
-  of register use, and computed addresses are not found.
+  with constant or literal offsets, elements of constant address arrays (`NAFLLS[i] + NAFLL_OFF_SW_FREQ_REQ`), and
+  mechanically detected stride families: `BASE + EXPR * STRIDE` / `BASE + STRIDE * EXPR` with an optional further
+  `+ OFFSET`, local aliases assigned inside a function, and small helper functions returning such an expression
+  (`port_reg(port, off)`). A family matches when `(A - BASE - OFFSET)` is a non-negative multiple of `STRIDE`, `k=N`,
+  within 64 instances by default or a nearby literal/evaluable loop range or literal array length; hits are labelled
+  `BASE + k*STRIDE + OFF, k=N` and calls carry the helper name. On the 175 GV100 stock-written rows adjudicated as
+  code-referenced, 164 now resolve; 11 stay out because their base needs a runtime value (NVDEC/SEC2 falcon bases from
+  a struct field or function parameter). 155 of the other 1,753 zero-reference rows also newly match, as text-analysis
+  hits with some false positives (output-buffer arithmetic, runtime bounds such as function arguments, pushbuffer
+  method encoding). It is text analysis at one nvdriver revision (cached per commit): a constant equal to an address
+  is not proof of register use, and computed addresses needing runtime values are not found.
 - `vbios_initregs`: static devinit operands with pagination (`offset` / `next_offset`, default page size 200), TSV,
   script completeness, read/write summaries, call-path conditions and strap indices. Optional `public_lengths`
   marks the unconfirmed envytools 0xb2 frame as inference; it is off by default.
