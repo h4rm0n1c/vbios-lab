@@ -1,0 +1,325 @@
+"""Execute selected stock 580.178.04 HAL binders in an isolated Unicorn process.
+
+The ELF loader is adapted from the stock-unicorn-runner-2026-12-17 research
+runner. Each query starts from a zeroed object; the only non-stock behavior is
+the runner's documented zero-return external stubs and memory helpers.
+"""
+import argparse
+import hashlib
+import json
+import os
+import pathlib
+import struct
+import sys
+import tempfile
+
+HOME = os.path.expanduser("~")
+CONFIG_FILE = os.environ.get("VBIOSLAB_CONFIG", os.path.join(HOME, ".config/vbios-lab/config.json"))
+TAGS = {"GM107": 0x18, "GM108": 0x19, "GM200": 0x1a, "GM204": 0x1b,
+        "GM206": 0x1c, "GP100": 0x1d, "GP102": 0x1e, "GP104": 0x1f,
+        "GP106": 0x20, "GP107": 0x21, "GP108": 0x22, "GV100": 0x23}
+TAG_NAMES = {v: k for k, v in TAGS.items()}
+ALL_TAGS = list(TAGS)
+
+# Forms verified from the create-function call sites in Ghidra. ClockManager
+# binders are a sequence on one object, each receiving (object, GPU owner).
+SEEDS = {
+    "ClockManager": {"binders": ["_nv005865rm", "_nv005866rm", "_nv005867rm"], "form": "obj_gpu"},
+    "OBJVOLT": {"binders": ["_nv005847rm"], "form": "obj_rm_gpu"},
+    "Pmgr": {"binders": ["_nv005741rm"], "form": "obj_rm_gpu"},
+    "OBJGPIO": {"binders": ["_nv005721rm"], "form": "obj_rm_gpu"},
+    "Pmu": {"binders": ["_nv006035rm"], "form": "obj_gpu"},
+    "_nv006021rm": {"binders": ["_nv006021rm"], "form": "obj_gpu"},
+    "_nv006048rm": {"binders": ["_nv006048rm"], "form": "obj_gpu"},
+}
+FUNCTIONS = {"ClockManager": "_nv005865rm", "OBJVOLT": "_nv005847rm",
+    "Pmgr": "_nv005741rm", "OBJGPIO": "_nv005721rm", "Pmu": "_nv006035rm"}
+BINDER_FORMS = {binder: seed["form"] for seed in SEEDS.values() for binder in seed["binders"]}
+
+
+def _config():
+    try:
+        with open(CONFIG_FILE) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _path(env, key):
+    value = os.environ.get(env) or _config().get(key)
+    return os.path.expanduser(value) if value else None
+
+
+def configured():
+    return {"stock_object": _path("VBIOSLAB_STOCK_OBJECT", "stock_object"),
+            "unicorn_python": _path("VBIOSLAB_UNICORN_PYTHON", "unicorn_python"),
+            "nvdriver": _path("VBIOSLAB_NVDRIVER", "nvdriver")}
+
+
+def parse_hex(value):
+    return int(value, 0) if isinstance(value, str) else int(value)
+
+
+def slot_rows(raw_by_tag):
+    """Pure table builder used by tests and query code."""
+    offsets = sorted({int(off) for slots in raw_by_tag.values() for off in slots})
+    return [{"slot": f"0x{off:x}", "tags": {tag: raw_by_tag.get(tag, {}).get(off)
+                                               for tag in raw_by_tag}}
+            for off in offsets]
+
+
+def diff_slots(a, b):
+    """Compare normalized slot records: missing values count as differences."""
+    left, right = a.get("slots", {}), b.get("slots", {})
+    return [{"slot": f"0x{off:x}", "tag_a": left.get(off), "tag_b": right.get(off)}
+            for off in sorted(set(left) | set(right)) if left.get(off) != right.get(off)]
+
+
+def _load_elf():
+    paths = configured()
+    obj, nvdriver = paths["stock_object"], paths["nvdriver"]
+    if not obj or not os.path.isfile(obj):
+        raise RuntimeError("stock object is not configured or missing (set VBIOSLAB_STOCK_OBJECT or 'stock_object' in %s)" % CONFIG_FILE)
+    if not nvdriver or not os.path.isfile(os.path.join(nvdriver, "tools", "_pf_hal_channel_elf.py")):
+        raise RuntimeError("nvdriver tools are not configured (set VBIOSLAB_NVDRIVER or 'nvdriver' in %s)" % CONFIG_FILE)
+    sys.path.insert(0, os.path.join(nvdriver, "tools"))
+    from _pf_hal_channel_elf import parse_elf64_rm_object
+    from unicorn import Uc, UC_ARCH_X86, UC_MODE_64, UC_HOOK_CODE
+    from unicorn.x86_const import (UC_X86_REG_RAX, UC_X86_REG_RDI, UC_X86_REG_RSI,
+                                   UC_X86_REG_RDX, UC_X86_REG_RCX, UC_X86_REG_R8,
+                                   UC_X86_REG_R9, UC_X86_REG_RSP, UC_X86_REG_RBP,
+                                   UC_X86_REG_RIP)
+
+    p = parse_elf64_rm_object(pathlib.Path(obj), verify_digest=False)
+    data = pathlib.Path(obj).read_bytes()
+    sections, syms = p["sections"], p["symbols"]
+    bases, nxt = {}, 0x10000000
+    for _name, (idx, hdr) in sections.items():
+        if hdr[2] & 2 and hdr[5]:
+            bases[idx] = nxt
+            nxt += ((hdr[5] + 0xfffff) & ~0xfffff) + 0x100000
+    ext, nxt = nxt, nxt + 0x1000000
+    extaddr = {}
+
+    def symaddr(sym):
+        if sym["st_shndx"] == 0:
+            if sym["name"] not in extaddr:
+                extaddr[sym["name"]] = ext + len(extaddr) * 16
+            return extaddr[sym["name"]]
+        return bases.get(sym["st_shndx"], 0) + sym["st_value"] if sym["st_shndx"] in bases else 0
+
+    images = {}
+    for _name, (idx, hdr) in sections.items():
+        if idx in bases:
+            images[idx] = bytearray(bytes(hdr[5]) if hdr[1] == 8 else data[hdr[4]:hdr[4] + hdr[5]])
+    for name, (_idx, hdr) in sections.items():
+        if hdr[1] != 4 or hdr[7] not in bases:
+            continue
+        for off, si, typ, add in p["iter_relocations"](name):
+            if typ == 1:
+                struct.pack_into("<Q", images[hdr[7]], off, symaddr(syms[si]) + add)
+            elif typ in (10, 11):
+                struct.pack_into("<I", images[hdr[7]], off, (symaddr(syms[si]) + add) & 0xffffffff)
+            elif typ in (2, 4, 9, 41, 42):
+                struct.pack_into("<i", images[hdr[7]], off,
+                                 symaddr(syms[si]) + add - (bases[hdr[7]] + off))
+    text_idx = sections[".text"][0]
+    funcs = {s["name"]: s for s in syms if s["name"] and s["st_shndx"] == text_idx}
+    addr2name = {bases[text_idx] + s["st_value"]: n for n, s in funcs.items()}
+    faddr = lambda name: bases[text_idx] + funcs[name]["st_value"]
+    return (Uc, UC_ARCH_X86, UC_MODE_64, UC_HOOK_CODE,
+            (UC_X86_REG_RAX, UC_X86_REG_RDI, UC_X86_REG_RSI, UC_X86_REG_RDX,
+             UC_X86_REG_RCX, UC_X86_REG_R8, UC_X86_REG_R9, UC_X86_REG_RSP,
+             UC_X86_REG_RBP, UC_X86_REG_RIP), images, bases, ext, extaddr,
+            addr2name, faddr, funcs, obj)
+
+
+class Runner:
+    def __init__(self, object_size=0x10000):
+        (Uc, arch, mode, hook_code, regs, images, bases, ext, extaddr,
+         addr2name, faddr, funcs, _obj) = _load_elf()
+        self.Uc, self.arch, self.mode, self.hook_code = Uc, arch, mode, hook_code
+        self.RAX, self.RDI, self.RSI, self.RDX, self.RCX, self.R8, self.R9, self.RSP, self.RBP, self.RIP = regs
+        self.images, self.bases, self.ext, self.extaddr = images, bases, ext, extaddr
+        self.addr2name, self.faddr, self.funcs = addr2name, faddr, funcs
+        self.object_size = object_size
+        self.obj = 0x70001000
+        self.rm = 0x70020000
+        self.gpu = 0x70021000
+        self.stack, self.ret = 0x78000000, 0xdead0000
+        self.mu = Uc(arch, mode)
+        for idx, img in images.items():
+            self.mu.mem_map(bases[idx], (len(img) + 0xfff) & ~0xfff)
+            self.mu.mem_write(bases[idx], bytes(img))
+        self.mu.mem_map(ext, 0x1000000)
+        self.mu.mem_write(ext, b"\x31\xc0\xc3" + b"\xcc" * (0x1000000 - 3))
+        for name, address in extaddr.items():
+            if name.startswith("__x86_indirect_thunk_"):
+                # Thunk encoding is copied from the proven emu2 runner.
+                thunk = {"rax": b"\xff\xe0", "rcx": b"\xff\xe1", "rdx": b"\xff\xe2", "rbx": b"\xff\xe3",
+                         "rsp": b"\xff\xe4", "rbp": b"\xff\xe5", "rsi": b"\xff\xe6", "rdi": b"\xff\xe7",
+                         "r8": b"\x41\xff\xe0", "r9": b"\x41\xff\xe1", "r10": b"\x41\xff\xe2", "r11": b"\x41\xff\xe3",
+                         "r12": b"\x41\xff\xe4", "r13": b"\x41\xff\xe5", "r14": b"\x41\xff\xe6", "r15": b"\x41\xff\xe7"}[name.split("_")[-1]]
+                self.mu.mem_write(address, thunk)
+            else:
+                self.mu.mem_write(address, b"\x31\xc0\xc3")
+        for base, size in ((0x60000000, 0x4000000), (0x70000000, 0x1000000),
+                           (self.stack, 0x200000), (self.ret, 0x1000)):
+            self.mu.mem_map(base, size)
+        self.mu.mem_write(self.ret, b"\xf4")
+        self.mu.mem_write(self.obj, bytes(object_size))
+        self.mu.mem_write(self.rm, bytes(0x100))
+        self.mu.mem_write(self.gpu, bytes(0x100))
+        self.mu.mem_write(self.rm + 0x10, struct.pack("<H", 2))
+        self.mu.mem_write(self.gpu + 0x10, b"\0" * 0x100)
+        self.heap = 0x60001000
+        self.mu.hook_add(hook_code, self._external, begin=ext, end=ext + 0x1000000 - 1)
+
+    def _ret(self, value=0):
+        rsp = self.mu.reg_read(self.RSP)
+        ra = struct.unpack("<Q", self.mu.mem_read(rsp, 8))[0]
+        self.mu.reg_write(self.RAX, value & 0xffffffffffffffff)
+        self.mu.reg_write(self.RSP, rsp + 8)
+        self.mu.reg_write(self.RIP, ra)
+
+    def _external(self, uc, address, size, _user):
+        name = next((n for n, a in self.extaddr.items() if a == address), "")
+        args = [self.mu.reg_read(r) for r in (self.RDI, self.RSI, self.RDX)]
+        if name == "os_mem_set":
+            d, value, count = args
+            if count: self.mu.mem_write(d, bytes([value & 0xff]) * count)
+            self._ret(d)
+        elif name == "os_mem_copy":
+            d, src, count = args
+            if count: self.mu.mem_write(d, self.mu.mem_read(src, count))
+            self._ret(d)
+        elif name == "os_mem_cmp":
+            a, b, count = args
+            x, y = bytes(self.mu.mem_read(a, count)), bytes(self.mu.mem_read(b, count))
+            self._ret(0 if x == y else (1 if x > y else 0xffffffff))
+        elif name == "os_alloc_mem":
+            outp, count = args[0], args[1]
+            ptr = self.heap
+            self.heap += (count + 15) & ~15
+            if count: self.mu.mem_write(ptr, bytes(count))
+            self.mu.mem_write(outp, struct.pack("<Q", ptr))
+            self._ret(0)
+        elif name == "os_free_mem":
+            self._ret(0)
+        # Unknown external functions are initialized as xor eax,eax; ret.
+
+    def execute(self, binders, form, tag):
+        self.mu.mem_write(self.obj, bytes(self.object_size))
+        self.mu.mem_write(self.gpu, bytes(0x100))
+        self.mu.mem_write(self.gpu + 0x10, struct.pack("<H", tag))
+        args = [self.obj, self.rm, self.gpu] if form == "obj_rm_gpu" else [self.obj, self.gpu]
+        for binder in binders:
+            if binder not in self.funcs:
+                raise RuntimeError("binder %s is not present in the configured stock object" % binder)
+            sp = self.stack + 0x100000
+            self.mu.mem_write(sp, struct.pack("<Q", self.ret))
+            for reg, value in zip((self.RDI, self.RSI, self.RDX, self.RCX, self.R8, self.R9), args):
+                self.mu.reg_write(reg, value)
+            self.mu.reg_write(self.RSP, sp)
+            self.mu.reg_write(self.RBP, sp + 0x800)
+            try:
+                self.mu.emu_start(self.faddr(binder), self.ret, count=50_000_000)
+            except Exception as exc:
+                rip = self.mu.reg_read(self.RIP)
+                raise RuntimeError("%s failed at %#x (%s)" % (binder, rip, self.addr2name.get(rip, "?"))) from exc
+        return self.mu.mem_read(self.obj, self.object_size)
+
+
+def extract_slots(memory, addr2name):
+    slots, pointer_ranges, nonpointer = {}, set(), []
+    for off in range(0, len(memory) - 7, 8):
+        value = struct.unpack_from("<Q", memory, off)[0]
+        name = addr2name.get(value)
+        if name:
+            slots[off] = name
+            pointer_ranges.update(range(off, off + 8))
+    for off, byte in enumerate(memory):
+        if byte and off not in pointer_ranges:
+            nonpointer.append((off, byte))
+    runs = []
+    for off, byte in nonpointer:
+        if runs and off == runs[-1]["offset"] + len(runs[-1]["hex"]) // 2:
+            runs[-1]["hex"] += f"{byte:02x}"
+        else:
+            runs.append({"offset": off, "hex": f"{byte:02x}"})
+    return slots, runs
+
+
+def _cache_file(binder, form, object_hash):
+    key = hashlib.sha256((binder + "\0" + form + "\0" + object_hash).encode()).hexdigest()
+    cache_dir = os.environ.get("VBIOSLAB_STOCKHAL_CACHE", os.path.expanduser("~/.cache/vbios-lab/stockhal"))
+    return os.path.join(os.path.expanduser(cache_dir), key + ".json")
+
+
+def bind(binder, form, tags=None):
+    """Run binder(s) for tags; binder may be a seed object or one function."""
+    if form not in ("obj_gpu", "obj_rm_gpu"):
+        raise ValueError("form must be obj_gpu or obj_rm_gpu")
+    if binder in SEEDS:
+        binders, expected_form = SEEDS[binder]["binders"], SEEDS[binder]["form"]
+        if form != expected_form:
+            raise ValueError(f"{binder} requires verified form {expected_form}")
+        object_name = binder
+    elif binder in BINDER_FORMS:
+        binders, object_name = [binder], binder
+        if form != BINDER_FORMS[binder]:
+            raise ValueError(f"{binder} requires verified form {BINDER_FORMS[binder]}")
+    else:
+        binders, object_name = [binder], binder
+    selected = [t.upper() for t in (tags or ALL_TAGS)]
+    unknown = set(selected) - set(TAGS)
+    if unknown: raise ValueError("unknown chip tag(s): " + ", ".join(sorted(unknown)))
+    paths = configured()
+    if not paths["unicorn_python"]:
+        raise RuntimeError("Unicorn Python is not configured (set VBIOSLAB_UNICORN_PYTHON or 'unicorn_python' in %s)" % CONFIG_FILE)
+    if not paths["stock_object"] or not os.path.isfile(paths["stock_object"]):
+        raise RuntimeError("stock object is not configured or missing (set VBIOSLAB_STOCK_OBJECT or 'stock_object' in %s)" % CONFIG_FILE)
+    object_hash = hashlib.sha256(pathlib.Path(paths["stock_object"]).read_bytes()).hexdigest()
+    rows = {}
+    missing = []
+    for tag in selected:
+        cache_path = _cache_file(object_name, form, object_hash)
+        try:
+            with open(cache_path) as f: cache = json.load(f)
+        except (OSError, ValueError):
+            cache = {}
+        if tag in cache:
+            rows[tag] = cache[tag]
+            continue
+        missing.append(tag)
+    if missing:
+        runner = Runner()
+        for tag in missing:
+            memory = runner.execute(binders, form, TAGS[tag])
+            slots, properties = extract_slots(memory, runner.addr2name)
+            rows[tag] = {"slots": slots, "properties": properties}
+            cache_path = _cache_file(object_name, form, object_hash)
+            try:
+                with open(cache_path) as f: cache = json.load(f)
+            except (OSError, ValueError): cache = {}
+            cache[tag] = rows[tag]
+            os.makedirs(os.path.dirname(cache_path), exist_ok=True)
+            fd, tmp = tempfile.mkstemp(prefix=".stockhal-", dir=os.path.dirname(cache_path))
+            with os.fdopen(fd, "w") as f: json.dump(cache, f, sort_keys=True)
+            os.replace(tmp, cache_path)
+    return {"object": object_name, "binders": binders, "form": form,
+            "object_sha256": object_hash, "tags": {t: rows[t] for t in selected},
+            "evidence": "executed stock binder in Unicorn [D]"}
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("binder")
+    ap.add_argument("--form", choices=["obj_gpu", "obj_rm_gpu"], required=True)
+    ap.add_argument("--tags", nargs="*")
+    args = ap.parse_args(argv)
+    print(json.dumps(bind(args.binder, args.form, args.tags)))
+
+
+if __name__ == "__main__":
+    main()

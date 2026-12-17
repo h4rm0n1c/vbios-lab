@@ -13,6 +13,7 @@ VBIOSLAB_INDEX (default ~/.cache/vbios-lab/corpus-inventory.json).
 """
 import json
 import os
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -343,6 +344,86 @@ def t_objvbios(query, image=None):
     return {"query": query, "rows": rows}
 
 
+def t_stock_hal(object=None, binder=None, tags=None, slot=None, function=None, diff=None):
+    """Query cached stock HAL bindings produced by the configured Unicorn Python."""
+    import stockhal
+    if not object and not binder and not function:
+        raise ValueError("provide object or binder")
+    if object and binder:
+        raise ValueError("provide object or binder, not both")
+    target = object or binder or "ClockManager"
+    if target in stockhal.SEEDS:
+        form = stockhal.SEEDS[target]["form"]
+    elif target in stockhal.FUNCTIONS:
+        target = stockhal.FUNCTIONS[target]
+        form = stockhal.SEEDS[target]["form"]
+    elif target in stockhal.BINDER_FORMS:
+        form = stockhal.BINDER_FORMS[target]
+    else:
+        raise ValueError("unknown seeded object/binder %r; known objects: %s" %
+                         (target, ", ".join(stockhal.SEEDS)))
+    selected = [str(t).upper() for t in (tags or stockhal.ALL_TAGS)]
+    if diff:
+        if len(diff) != 2:
+            raise ValueError("diff must contain exactly [tagA, tagB]")
+        selected = [str(t).upper() for t in diff]
+    paths = stockhal.configured()
+    python = paths["unicorn_python"]
+    if not python or not os.path.isfile(python):
+        raise RuntimeError("Unicorn Python is not configured or missing (set VBIOSLAB_UNICORN_PYTHON or 'unicorn_python' in %s)" % stockhal.CONFIG_FILE)
+    if not paths["stock_object"] or not os.path.isfile(paths["stock_object"]):
+        raise RuntimeError("stock object is not configured or missing (set VBIOSLAB_STOCK_OBJECT or 'stock_object' in %s)" % stockhal.CONFIG_FILE)
+
+    def run_one(name, chosen):
+        cmd = [python, "-I", os.path.join(os.path.dirname(__file__), "stockhal.py"), name,
+               "--form", stockhal.SEEDS[name]["form"] if name in stockhal.SEEDS else stockhal.BINDER_FORMS[name],
+               "--tags", *chosen]
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
+        if out.returncode:
+            raise RuntimeError((out.stderr or out.stdout).strip()[-4000:])
+        return json.loads(out.stdout)
+
+    if function:
+        needle = function if function.startswith("_") else stockhal.FUNCTIONS.get(function, function)
+        grouped = {}
+        for name in stockhal.SEEDS:
+            result = run_one(name, selected)
+            for tag, record in result["tags"].items():
+                for offset, fn in record["slots"].items():
+                    if fn == needle:
+                        grouped.setdefault((name, int(offset)), set()).add(tag)
+        return {"function": needle,
+                "bindings": [{"object": obj, "slot": f"0x{off:x}",
+                              "tags": [t for t in selected if t in hit_tags]}
+                             for (obj, off), hit_tags in sorted(grouped.items())],
+                "evidence": "executed stock binder in Unicorn [D]"}
+
+    result = run_one(target, selected)
+    normalized = {tag: {int(off): fn for off, fn in rec["slots"].items()}
+                  for tag, rec in result["tags"].items()}
+    if diff:
+        a, b = selected
+        rows = [{"slot": f"0x{off:x}", "tag_a": normalized.get(a, {}).get(off),
+                 "tag_b": normalized.get(b, {}).get(off)}
+                for off in sorted(set(normalized.get(a, {})) | set(normalized.get(b, {})))
+                if normalized.get(a, {}).get(off) != normalized.get(b, {}).get(off)]
+        props = {tag: {p["offset"]: p["hex"] for p in result["tags"].get(tag, {}).get("properties", [])} for tag in (a, b)}
+        prow = [{"offset": f"0x{off:x}", "tag_a": props[a].get(off), "tag_b": props[b].get(off)}
+                for off in sorted(set(props[a]) | set(props[b])) if props[a].get(off) != props[b].get(off)]
+        return {"object": result["object"], "diff": [a, b], "differing_slots": rows, "differing_properties": prow,
+                "evidence": "executed stock binder in Unicorn [D]"}
+    if slot is not None:
+        offset = int(slot, 0) if isinstance(slot, str) else int(slot)
+        return {"object": result["object"], "slot": f"0x{offset:x}",
+                "tags": {tag: result["tags"][tag]["slots"].get(str(offset)) for tag in selected},
+                "evidence": "executed stock binder in Unicorn [D]"}
+    offsets = sorted({int(off) for rec in result["tags"].values() for off in rec["slots"]})
+    result["slots"] = [{"slot": f"0x{off:x}",
+                        "tags": {tag: result["tags"][tag]["slots"].get(off) for tag in selected}}
+                       for off in offsets]
+    return result
+
+
 def t_initregs(image, role=None, register=None, block=None, kind=None, offset=0, limit=200, format="json", public_lengths=False):
     """Static init-script register operands of one image, filtered; numbers in hex."""
     r = initscript.registers(image_path(image), public_lengths=public_lengths)
@@ -429,6 +510,9 @@ TOOLS = {
                        "expansion adjustment. With `image`: the value stock would store for that VBIOS, the getter's result and its "
                        "image/file offsets (map read from Ghidra, cross-checked against vbios-lab's BIT decode on 1210 images).",
                        {"query": S, "image": S}, ["query"]),
+    "stock_hal": (t_stock_hal, "Query per-chip HAL function bindings written by stock 580.178.04 binders executed in Unicorn. `object` selects a seeded object (ClockManager, OBJVOLT, Pmgr, OBJGPIO, Pmu); `binder` selects a known binder. `slot` returns that slot per tag; `function` finds its object/slot/tag bindings; `diff` compares [tagA, tagB]. Default tags: all supported tags. Non-pointer bytes written by each binder are returned as properties. Requires stock_object and unicorn_python config paths.",
+                   {"object": S, "binder": S, "tags": {"type": "array", "items": S}, "slot": I,
+                    "function": S, "diff": {"type": "array", "items": S}}, []),
     "nv_register": (t_register, "Register address(es) -> envytools rnndb name and block (field decode when `value` is given; names "
                     "on older chips when rnndb has none), NVIDIA swref names, nvdriver master references (src/kernel-open by default; "
                     "tools/tests opt-in) and stock BAR0 trace accesses: reads, writes, first/last {line, value, MARK phase}, writes in order, "

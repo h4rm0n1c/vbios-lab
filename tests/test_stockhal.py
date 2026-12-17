@@ -1,0 +1,82 @@
+import os
+import json
+import tempfile
+import subprocess
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "vbioslab"))
+import stockhal  # noqa: E402
+
+
+class StockHalTableTests(unittest.TestCase):
+    def test_slot_rows_cover_union_of_offsets(self):
+        rows = stockhal.slot_rows({"GM204": {0x10: "_f", 0x18: "_g"},
+                                   "GP104": {0x10: "_f", 0x20: "_h"}})
+        self.assertEqual([r["slot"] for r in rows], ["0x10", "0x18", "0x20"])
+        self.assertEqual(rows[0]["tags"], {"GM204": "_f", "GP104": "_f"})
+        self.assertIsNone(rows[1]["tags"]["GP104"])
+
+    def test_diff_includes_missing_and_changed_slots(self):
+        a = {"slots": {0x10: "_same", 0x18: "_old", 0x20: "_gone"}}
+        b = {"slots": {0x10: "_same", 0x18: "_new", 0x28: "_added"}}
+        self.assertEqual(stockhal.diff_slots(a, b), [
+            {"slot": "0x18", "tag_a": "_old", "tag_b": "_new"},
+            {"slot": "0x20", "tag_a": "_gone", "tag_b": None},
+            {"slot": "0x28", "tag_a": None, "tag_b": "_added"},
+        ])
+
+    def test_seed_forms(self):
+        self.assertEqual(stockhal.SEEDS["ClockManager"]["form"], "obj_gpu")
+        self.assertEqual(stockhal.SEEDS["OBJVOLT"]["form"], "obj_rm_gpu")
+        self.assertEqual(stockhal.SEEDS["Pmgr"]["form"], "obj_rm_gpu")
+        self.assertEqual(stockhal.SEEDS["OBJGPIO"]["form"], "obj_rm_gpu")
+        self.assertEqual(stockhal.BINDER_FORMS["_nv006021rm"], "obj_gpu")
+
+    def test_mcp_slot_and_diff_queries_with_fake_runner(self):
+        import types
+        import mcp_server
+        original_configured = stockhal.configured
+        original_run = mcp_server.subprocess.run
+        fake_data = {"object": "ClockManager", "binders": ["_nv005865rm", "_nv005866rm", "_nv005867rm"],
+                     "form": "obj_gpu", "object_sha256": "fake",
+                     "tags": {"GM204": {"slots": {"1048": "_old", "1056": "_same"}, "properties": []},
+                              "GP104": {"slots": {"1048": "_new", "1064": "_added"}, "properties": []}}}
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_python, fake_object, fake_nvdriver = [os.path.join(tmp, n) for n in ("python", "object", "nvdriver")]
+            for path in (fake_python, fake_object):
+                open(path, "w").close()
+            os.mkdir(fake_nvdriver)
+            os.mkdir(os.path.join(fake_nvdriver, "tools"))
+            open(os.path.join(fake_nvdriver, "tools", "_pf_hal_channel_elf.py"), "w").close()
+            stockhal.configured = lambda: {"stock_object": fake_object, "unicorn_python": fake_python, "nvdriver": fake_nvdriver}
+            mcp_server.subprocess.run = lambda *args, **kwargs: types.SimpleNamespace(
+                returncode=0, stdout=json.dumps(fake_data), stderr="")
+            try:
+                slot = mcp_server.t_stock_hal(object="ClockManager", tags=["GP104"], slot="0x418")
+                self.assertEqual(slot["tags"], {"GP104": "_new"})
+                diff = mcp_server.t_stock_hal(object="ClockManager", diff=["GM204", "GP104"])
+                self.assertEqual(diff["differing_slots"], [
+                    {"slot": "0x418", "tag_a": "_old", "tag_b": "_new"},
+                    {"slot": "0x420", "tag_a": "_same", "tag_b": None},
+                    {"slot": "0x428", "tag_a": None, "tag_b": "_added"},
+                ])
+            finally:
+                stockhal.configured = original_configured
+                mcp_server.subprocess.run = original_run
+
+
+class RealStockBinderTests(unittest.TestCase):
+    @unittest.skipUnless(all(stockhal.configured().values()), "stock object, Unicorn Python and nvdriver are not configured")
+    def test_real_clockmanager_binder_produces_function_slots(self):
+        cmd = [stockhal.configured()["unicorn_python"], "-I",
+               os.path.join(HERE, "..", "vbioslab", "stockhal.py"), "ClockManager",
+               "--form", "obj_gpu", "--tags", "GP104"]
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=600, check=True)
+        result = json.loads(out.stdout)
+        self.assertTrue(result["tags"]["GP104"]["slots"])
+
+
+if __name__ == "__main__":
+    unittest.main()

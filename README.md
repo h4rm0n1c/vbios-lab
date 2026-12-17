@@ -153,6 +153,9 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
   adjustment; with an image, the value stock holds and where its getter points. Map: `vbioslab/objvbios_map.json`
   (read-only Ghidra reading, notes in docs/objvbios-map.md); on 1210 corpus images its stored values agree with
   the BIT decode in all 52,897 comparable fields.
+- `stock_hal`: per-chip function bindings for seeded stock HAL objects, executed in Unicorn. Query an object and
+  slot, find every seeded object/slot for a function, or compare two tags. Requires the stock object, Unicorn
+  Python and nvdriver tool paths; see [docs/stock-hal.md](docs/stock-hal.md).
 - `nv_register`: register addresses (chip given, or taken from an image) to the envytools rnndb name (with a
   field decode when a value is given; names on older chips when rnndb has none for this one), NVIDIA's swref
   names, nvdriver master references (hex literals in `src` and `kernel-open` by default; `include_tools_tests`
@@ -188,6 +191,10 @@ variables or in `~/.config/vbios-lab/config.json` (`VBIOSLAB_CONFIG` names anoth
 - `traces` (`VBIOSLAB_TRACES`): more traces, `[{"name", "chip", "path"}]` or `{"git": "REV:PATH"}` in nvdriver.
 
 A source that is not configured is reported in the reply (`name_error`, `error`); nothing else fails.
+
+`stock_hal` uses `stock_object` (`VBIOSLAB_STOCK_OBJECT`), `unicorn_python` (`VBIOSLAB_UNICORN_PYTHON`) and
+`nvdriver` (`VBIOSLAB_NVDRIVER`). Unlike the stdlib-only MCP server itself, the binder child process uses the
+configured Unicorn Python. Its cached tables are stored under `~/.cache/vbios-lab/stockhal/`.
 
 The corpus index is an inventory JSON (`inventory OUT.json DIR...`, about a minute for 1,200 files), read from
 `VBIOSLAB_INDEX` (default `~/.cache/vbios-lab/corpus-inventory.json`).
