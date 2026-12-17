@@ -19,6 +19,8 @@
     python3 -m vbioslab regrefs ADDRESS...                       nvdriver references through constants and BASE + OFFSET
     python3 -m vbioslab objvbios OFFSET|FUNCTION|NAME [FILE]    stock OBJVBIOS field map; with FILE, the values stock holds
     python3 -m vbioslab nvrs-diff [--chip CHIP] [--out DIR]    compare nvdriver Rust transforms with vbios-lab decoders
+    python3 -m vbioslab evidence QUERY... [--limit N]          search accumulated evidence (GitHub cache only)
+    python3 -m vbioslab evidence-refresh [--repo OWNER/REPO]    refresh issues, PRs and comments via authenticated gh
 """
 import os, runpy, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -28,6 +30,12 @@ COMMANDS = {"inventory": "inventory.py", "population": "population.py", "pairwis
             "objvbios": "objvbios.py", "regrefs": "semantic.py", "nvrs-diff": "nvrs_diff.py"}
 
 def main():
+    if len(sys.argv) >= 2 and sys.argv[1] in ("evidence", "evidence-refresh"):
+        sys.path.insert(0, HERE)
+        import evidence_index
+        command = sys.argv[1]
+        args = sys.argv[2:]
+        return evidence_index.main((["lookup"] if command == "evidence" else ["refresh"]) + args)
     if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
         print(__doc__); return 2
     script = os.path.join(HERE, COMMANDS[sys.argv[1]])

@@ -149,6 +149,10 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
 - `vbios_read`: up to 256 bytes at an address, in the same coordinates.
 - `vbios_census`, `vbios_select`: distinct corpus images by `select` conditions, counted by any fields.
 - `vbios_cite`: the evidence behind a decode (layer, nvdriver status, stock function or PR).
+- `evidence_lookup`: reverse-search configured nvdriver/research/vbios-lab sources and cached GitHub issues,
+  pull requests, comments and reviews by stock function, normalized hex value, offset, or issue/PR number.
+- `evidence_refresh`: explicitly paginate the configured GitHub repository through authenticated `gh` and update
+  the local lookup cache; lookup itself is offline.
 - `vbios_pairwise`, `vbios_coverage`: the `pairwise` and `coverage` commands (their text output).
 - `vbios_objvbios`: an OBJVBIOS offset seen in a stock decompile (or a stock getter, or a field name) to the BIT
   token field stock's parser stores there, the getters that read it and whether they apply the expansion
@@ -206,6 +210,15 @@ configured Unicorn Python. Its cached tables are stored under `~/.cache/vbios-la
 
 The corpus index is an inventory JSON (`inventory OUT.json DIR...`, about a minute for 1,200 files), read from
 `VBIOSLAB_INDEX` (default `~/.cache/vbios-lab/corpus-inventory.json`).
+
+### Reverse evidence lookup
+
+Use `python3 -m vbioslab evidence QUERY...` to find where accumulated knowledge mentions a stock function,
+register/control/class value, OBJVBIOS offset, BIT/table name, or issue/PR. Results retain source lines and
+`[D]`/`[O]`/`[I]`/`[A]`/`[E]`/`[T]` tags and group hits by source. GitHub search reads a local cache only;
+refresh it explicitly with `python3 -m vbioslab evidence-refresh [--repo OWNER/REPO]`. Configure `nvdriver`,
+`nvdriver_rev`, `research_dirs`, and `github_repo` in the standard config file. See
+[docs/evidence-lookup.md](docs/evidence-lookup.md) for configuration and cache details.
 
 ## What it does
 
