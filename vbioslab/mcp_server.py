@@ -18,6 +18,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import container  # noqa: E402
 import profile as vprofile  # noqa: E402  (vbioslab/profile.py, not the stdlib profiler)
+import initscript  # noqa: E402
 import objvbios  # noqa: E402
 import registers  # noqa: E402
 import selection  # noqa: E402
@@ -277,9 +278,30 @@ def t_objvbios(query, image=None):
     return {"query": query, "rows": rows}
 
 
+def t_initregs(image, role=None, register=None, block=None, kind=None, limit=200):
+    """Static init-script register operands of one image, filtered; numbers in hex."""
+    r = initscript.registers(image_path(image))
+    want_reg = int(register, 0) if isinstance(register, str) else register
+    want_blk = int(block, 0) & ~0xfff if isinstance(block, str) else (block & ~0xfff if block is not None else None)
+    recs = [x for x in r["records"]
+            if (role is None or x.get("role") == role) and (kind is None or x.get("kind") == kind)
+            and (want_reg is None or x.get("register") == want_reg)
+            and (want_blk is None or (x.get("register") is not None and x["register"] & ~0xfff == want_blk))]
+    hexed = [{k: (_hex(v) if k in ("offset", "file_offset", "register", "mask", "data") and isinstance(v, int) else v)
+              for k, v in x.items()} for x in recs[:limit]]
+    return {"image": r["image"], "summary": r["summary"], "matched": len(recs), "truncated": len(recs) > limit,
+            "records": hexed}
+
+
 S = {"type": "string"}
 I = {"type": ["integer", "string"]}
 TOOLS = {
+    "vbios_initregs": (t_initregs, "Static register operands of an image's init scripts (devinit), never executed: role (write, masked "
+                       "write, sequence write, strap-indexed write, read for condition), register, mask, data, whether an earlier "
+                       "condition could skip it, plus the BIT 'I' condition table (kind=condition_table). Framing follows stock "
+                       "_nv013017rm, so blocks stock skips are absent. Filter by role, register, block (any address in the 4 KiB "
+                       "block) or kind; summary has counts by block. Feed registers to nv_register for names and stock trace accesses.",
+                       {"image": S, "role": S, "register": I, "block": I, "kind": S, "limit": {"type": "integer"}}, ["image"]),
     "vbios_objvbios": (t_objvbios, "Stock 580.178.04 OBJVBIOS fields: query an OBJVBIOS offset (e.g. 0x3f4, as seen in a decompile), "
                        "a stock getter (_nv060038rm) or a vbios-lab field name. Returns the BIT token/version/field the parser "
                        "_nv037435rm stores there, payload offset and width, the getters that read it and whether they apply the "

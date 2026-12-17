@@ -14,6 +14,7 @@
     python3 -m vbioslab provenance INVENTORY.json --manifest TSV [...] [--all]   manifest consistency
     python3 -m vbioslab select INVENTORY.json CONDITION [...]   images by decoded fields (sha256, path)
     python3 -m vbioslab initscripts FILE_A [FILE_B]             init-script framing; two files: opcode-sequence comparison
+    python3 -m vbioslab initregs FILE [--tsv]                   static init-script register operands and condition table
     python3 -m vbioslab register CHIP ADDRESS [VALUE]           register name, nvdriver references, stock BAR0 trace accesses
     python3 -m vbioslab objvbios OFFSET|FUNCTION|NAME [FILE]    stock OBJVBIOS field map; with FILE, the values stock holds
 """
