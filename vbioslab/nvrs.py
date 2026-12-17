@@ -66,13 +66,15 @@ def _pmu_context(image):
     if not c:
         raise ValueError("image has no vbios-lab container profile")
     with open(image, "rb") as stream:
-        base, _kind, _ifr = container.locate_base(stream.read())
+        data = stream.read()
+    base, _kind, _ifr = container.locate_base(data)
     if base is None or not c.get("images"):
         raise ValueError("image has no located ROM image")
     first = c["images"][0]
     if p["bit"].get("offset_rel") is None or first.get("length") is None:
         raise ValueError("PMU groups require a BIT directory and a declared legacy image length")
-    return base, int(p["bit"]["offset_rel"]), int(first["length"]), int(c["expansion"]["delta"])
+    # nvdriver's nvml/pmu model uses the UEFI-skip expansion, a separate stock path from OBJVBIOS.
+    return base, int(p["bit"]["offset_rel"]), int(first["length"]), int(container.uefi_skip_expansion(data, base)[1])
 
 
 def run_command(image, command):

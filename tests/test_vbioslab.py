@@ -153,6 +153,33 @@ class Chain(Tmp):
         imgs, _ = container.chain(self.two_images(0x0c, 16, 0x00, rev=0x0200), 0)
         self.assertIsNone(imgs[0]["npde"]); self.assertEqual(len(imgs), 1)
 
+    @staticmethod
+    def stock_chain(spec):
+        return b"".join(bytes(synth.pci_image(size, code, last, npde=(k == 0)))
+                        for k, (size, code, last) in enumerate(spec))
+
+    def test_expansion_uses_the_npde_corrected_image0_length(self):
+        img0 = synth.pci_image(0x2000, 0, last=False, npde_blocks=8)[:0x1000]
+        body = bytes(img0) + bytes(synth.pci_image(0x200, 0xe0, last=True))
+        imgs, _ = container.chain(body, 0)
+        self.assertEqual([(i["rel"], i["code_type"], i["length"]) for i in imgs],
+                         [(0, 0, 0x1000), (0x1000, 0xe0, 0x200)])
+        self.assertEqual(container.expansion(body, 0), (0x1000, 0))
+        self.assertEqual(container.uefi_skip_expansion(body, 0), (0x2000, 0))
+
+    def test_expansion_uefi_last_layout_has_no_stock_shift(self):
+        body = self.stock_chain([(0x1000, 0, False), (0x200, 0xe0, False), (0x200, 0x70, False), (0x200, 3, True)])
+        self.assertEqual([i["code_type"] for i in container.chain(body, 0)[0]], [0, 0xe0, 0x70, 3])
+        self.assertEqual(container.expansion(body, 0), (0x1000, 0))
+        self.assertEqual(container.uefi_skip_expansion(body, 0), (0x1000, 0x200))
+        self.assertEqual(container.resolve(0x1100, container.expansion(body, 0)), 0x1100)
+
+    def test_expansion_uefi_before_e0_shifts_by_the_uefi_length(self):
+        body = self.stock_chain([(0x1000, 0, False), (0x200, 3, False), (0x400, 0xe0, True)])
+        self.assertEqual(container.expansion(body, 0), (0x1000, 0x200))
+        self.assertEqual(container.uefi_skip_expansion(body, 0), (0x1000, 0x200))
+        self.assertEqual(container.resolve(0x1001, container.expansion(body, 0)), 0x1201)
+
     def test_multi_image_chain_expansion_and_inforom(self):
         r = inventory.describe(put(self.path("full.rom"), synth.build(full=True)))
         self.assertEqual([c["type"] for c in r["chain"]], [0, 3, 0xe0, 0x70, 0x70])

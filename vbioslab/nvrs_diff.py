@@ -33,12 +33,12 @@ FIELD_SPECS = {
         "coordinate": "boolean predicate", "meaning": "different acceptance predicates; not comparable",
     },
     "devinit.tables_rom_off": {
-        "vbioslab": "BIT I stored image-relative pointer after container.resolve UEFI expansion adjustment",
+        "vbioslab": "BIT I stored image-relative pointer after container.uefi_skip_expansion",
         "nvdriver": "Devinit interface logical pointer after logical_to_rom UEFI adjustment",
         "coordinate": "normalized raw PROM byte offset", "meaning": "start of Devinit table bytes",
     },
     "devinit.scripts_rom_off": {
-        "vbioslab": "BIT I stored image-relative pointer after container.resolve UEFI expansion adjustment",
+        "vbioslab": "BIT I stored image-relative pointer after container.uefi_skip_expansion",
         "nvdriver": "Devinit interface logical pointer after logical_to_rom UEFI adjustment",
         "coordinate": "normalized raw PROM byte offset", "meaning": "start of Devinit script bytes",
     },
@@ -155,8 +155,9 @@ def _comparison_rows(p, rust, family):
     dev = rust["devinit"]["result"]
     init = initscript.load(p["identity"]["path"])
     ptrs = init.get("pointers") or {}
-    expansion = (_num(p["containers"]["expansion"]["image0_end"]),
-                 _num(p["containers"]["expansion"]["delta"]))
+    with open(p["identity"]["path"], "rb") as f:
+        image_bytes = f.read()
+    expansion = container.uefi_skip_expansion(image_bytes, p["containers"].get("prefix_bytes") or 0)
     for name, key in (("tables_rom_off", "devinit_tables_ptr"), ("scripts_rom_off", "boot_scripts_ptr")):
         pointer = ptrs.get(key)
         # Both sides now use stripped-PROM coordinates; do not add prefix_bytes.

@@ -125,8 +125,8 @@ def _containers(c):
 
 
 def _stock_resolve_check(p, cont):
-    """Whether stock's +0x1250/+0x124c rule and vbioslab's expansion rule move every stored pointer alike
-    (they do on all 1210 profiled corpus images; the deltas themselves differ on 76 where no pointer is past image 0)."""
+    """Whether the profile's expansion pair agrees with stock's OBJVBIOS +0x1250/+0x124c pair from the image chain:
+    every stored pointer must resolve alike under both."""
     so = cont["stock_objvbios"]
     f1250, f124c = int(so["0x1250"], 16), int(so["0x124c"], 16)
     e = p["containers"].get("expansion") or {}
@@ -196,7 +196,7 @@ def t_locate(image, offset, space="pointer"):
     images = [i for i in c.get("images", []) if i.get("rel") is not None and i["rel"] <= img < i["rel"] + (i.get("length") or 0)]
     return {"file_kind": c.get("file_kind"), "image_base": _hex(base),
             "expansion": {"image0_end": _hex(end0), "delta": _hex(delta),
-                          "rule": "a stored pointer past image0_end (strictly greater) moves by delta (_nv060038rm, _nv060069rm)"},
+                          "rule": "stored pointer > +0x1250 (image0_end) -> +0x124c (delta), strictly (_nv060038rm, _nv060069rm)"},
             "input": {"value": _hex(value), "space": space},
             "image_offset": _hex(img), "file_offset": _hex(img + base),
             "in_file": 0 <= img + base < (p["identity"].get("size") or 0),
