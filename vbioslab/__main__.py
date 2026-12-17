@@ -29,7 +29,7 @@ COMMANDS = {"inventory": "inventory.py", "population": "population.py", "pairwis
             "envytools": "envytools_adapter.py", "synth": "synth.py", "coverage": "coverage.py", "provenance": "provenance.py",
             "select": "selection.py", "initscripts": "initscript.py", "initregs": "initscript.py", "register": "registers.py",
             "objvbios": "objvbios.py", "regrefs": "semantic.py", "nvrs-diff": "nvrs_diff.py",
-            "nvoc": "nvoc.py"}
+    "nvoc": "nvoc.py", "regress": "regress.py"}
 
 def main():
     if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:

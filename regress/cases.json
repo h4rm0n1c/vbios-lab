@@ -1,0 +1,198 @@
+{
+ "schema": "vbioslab-regress/1",
+ "cases": [
+  {
+   "id": "p40-memory-clock-pointer",
+   "sources": [
+    "corpus_index"
+   ],
+   "evidence": "report-1186-p40-gddr5-mclk-2026-12-17.md; objvbios-verify-2026-12-17.md",
+   "expected": {
+    "image_sha256_prefix": "7071feb3ffb6",
+    "token": "P",
+    "version": 2,
+    "field": "memory_clock_table_ptr",
+    "objvbios_offset": "0x3f4",
+    "stored": "0x1d1c8",
+    "getter_returns": "0x2d9c8",
+    "file_offset": "0x2e3c8",
+    "stock_0x1250": "0xf200",
+    "stock_0x124c": "0x10800"
+   }
+  },
+  {
+   "id": "prefix-without-ifr",
+   "sources": [
+    "corpus_index"
+   ],
+   "evidence": "image0-length-2026-12-17.md",
+   "expected": {
+    "image_sha256_prefix": "152ea415feda",
+    "device_id": "10de:139b",
+    "prefix_bytes": 4,
+    "ifr_present": false,
+    "bit_offset_rel": 496,
+    "image_base": "0x4"
+   }
+  },
+  {
+   "id": "objvbios-vs-bit",
+   "sources": [
+    "corpus_index"
+   ],
+   "evidence": "objvbios-verify-2026-12-17.md",
+   "expected": {
+    "images": 1210,
+    "comparable_fields": 52897,
+    "disagreements": 0
+   }
+  },
+  {
+   "id": "initregs-vs-nvbios-p40",
+   "sources": [
+    "corpus_index",
+    "envytools"
+   ],
+   "evidence": "initregs-vs-nvbios-2026-12-17.md",
+   "expected": {
+    "image_sha256_prefix": "7071feb3ffb6",
+    "ours_registers": 919,
+    "nvbios_registers": 927,
+    "ours_only": 0,
+    "nvbios_only": 8,
+    "nvbios_only_in_stock_skipped_generic_condition": 8
+   }
+  },
+  {
+   "id": "nvrs-devinit-gv100",
+   "sources": [
+    "corpus_index",
+    "nvdriver_src"
+   ],
+   "evidence": "vbios-ucode-census-2026-12-17.md",
+   "expected": {
+    "images": 9,
+    "parsed": 9,
+    "coordinate_agreements": true
+   }
+  },
+  {
+   "id": "fw-census",
+   "sources": [
+    "corpus_index"
+   ],
+   "evidence": "vbios-ucode-census-2026-12-17.md",
+   "expected": {
+    "p_v2": 827,
+    "p_v1": 328,
+    "bit_without_p": 23,
+    "without_bit": 32,
+    "populated_descriptors": 2356,
+    "empty_descriptors": 1458,
+    "app_target_forms": {
+     "1/1 V1": 827,
+     "2/1 V1": 200,
+     "3/1 V1": 200,
+     "4/1 V1": 646,
+     "5/0 V2": 455,
+     "5/1 V1": 28
+    },
+    "expansion_adjusted": 627
+   }
+  },
+  {
+   "id": "stock-expansion-agreement",
+   "sources": [
+    "corpus_index"
+   ],
+   "evidence": "objvbios-verify-2026-12-17.md; vbios-ucode-census-2026-12-17.md",
+   "expected": {
+    "images": 1210,
+    "differing_pointers": 0
+   }
+  },
+  {
+   "id": "semantic-refs",
+   "sources": [
+    "nvdriver_src",
+    "nvdriver"
+   ],
+   "evidence": "gv100-unreferenced-writes-2026-12-17.md",
+   "expected": {
+    "established_at": "297b1eeaac9d",
+    "references": {
+     "0x9a029c": [
+      "FBPA_CONFIG3",
+      "FBPA_BROADCAST_BASE + 0x029c"
+     ],
+     "0x132a58": [
+      "NAFLL_GPC + NAFLL_OFF_SW_FREQ_REQ",
+      "NAFLLS[3] + NAFLL_OFF_SW_FREQ_REQ"
+     ],
+     "0x136458": [
+      "NAFLLS[0] + NAFLL_OFF_SW_FREQ_REQ"
+     ]
+    },
+    "computed_reference_rows_resolving": 0,
+    "computed_fixture": "computed-register-refs.tsv",
+    "computed_rows": 161,
+    "computed_resolving_min": 0
+   }
+  },
+  {
+   "id": "gating-trace",
+   "sources": [
+    "gv100_stock_trace"
+   ],
+   "evidence": "gv100-gating-trace-xref-2026-12-17.md; gv100-gating-trace-xref-2026-12-17.tsv",
+   "expected": {
+    "table_rows": 237,
+    "written_with_table_value": 202,
+    "written_with_different_value": 0,
+    "fixture": "gv100-gating-tables.tsv"
+   }
+  },
+  {
+   "id": "power-policy-0x2a",
+   "sources": [
+    "corpus_index"
+   ],
+   "evidence": "power-policy-v20-layout-2026-12-14.md (class-byte layout/mask); corpus census in this regression",
+   "expected": {
+    "matching_images": 6,
+    "row_index": 14,
+    "raw_class": 42,
+    "decoded_class": 10
+   }
+  },
+  {
+   "id": "stock-hal-clockmanager",
+   "sources": [
+    "stock_object",
+    "unicorn_python"
+   ],
+   "evidence": "stock-unicorn-runner-2026-12-17/README.md",
+   "expected": {
+    "entries": 2568,
+    "fixture": "clockmanager-c-evaluator-slots.txt"
+   }
+  },
+  {
+   "id": "nvoc-children",
+   "sources": [
+    "stock_object",
+    "unicorn_python"
+   ],
+   "evidence": "stock-unicorn-runner-2026-12-17/README.md",
+   "expected": {
+    "tags": 12,
+    "children": {
+     "SPI": "0x824313",
+     "PMGR": "0x894574"
+    },
+    "gp10x_function": "_nv030449rm",
+    "gp10x_records": "0x48"
+   }
+  }
+ ]
+}

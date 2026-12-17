@@ -100,6 +100,15 @@ The first study with it (64, later 82, Maxwell images) is nvdriver issue
 - An early version of the tool itself miscounted variants by hashing a fixed 32-byte window; the extent rule
   and a regression test come from that mistake.
 
+## Known-answer regressions
+
+`python3 -m vbioslab regress` runs the checked-in, facts-only cases in
+`regress/cases.json`. Each result reports `PASS`, `FAIL` or `SKIP`, expected
+and actual values, the research record that supports the expectation, and
+runtime. A missing configured source produces `SKIP` with the configuration
+reason. Any `FAIL` makes the command exit 1. Select cases with
+`--only CASE [CASE ...]`; list the ids with `--list`.
+
 ## How it is built
 
 ```
