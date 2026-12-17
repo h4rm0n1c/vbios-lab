@@ -16,7 +16,8 @@
   equal the address (a size, a mask) is listed too.
 - traces: per stock BAR0 trace (format `R|W <bar0 offset> <value> <time>` plus `MARK <time> <text>`), the reads and
   writes of the address, first and last values, the distinct written values and the MARK in force at the first
-  access. A trace with "Lost N events" marks is incomplete: absence there is not evidence.
+  access, and the attributed trace segments (stage, stock symbols, confidence, nvdriver status) from nvdriver's
+  reports/original-trace-b3-segment-map.json (tools/map_trace_segments.py). A trace with "Lost N events" marks is incomplete: absence there is not evidence.
 
 Configuration (environment): VBIOSLAB_ENVYTOOLS (envytools source tree with build/), VBIOSLAB_NVDRIVER (nvdriver
 checkout), VBIOSLAB_NVDRIVER_REV, VBIOSLAB_TRACES (JSON list of {"name", "chip", "path"} or {"name", "chip",
@@ -29,7 +30,8 @@ ENVY = os.environ.get("VBIOSLAB_ENVYTOOLS", os.path.join(HOME, "macbook-air-debi
 NVDRIVER = os.environ.get("VBIOSLAB_NVDRIVER", os.path.join(HOME, "macbook-air-debian/nvdriver"))
 NVDRIVER_REV = os.environ.get("VBIOSLAB_NVDRIVER_REV", "origin/master")
 TRACES = [{"name": "v100-sxm2-b3-stock-580", "chip": "GV100",
-           "git": "origin/master:reports/original-mmiotrace-b3-first/b3-bar0.txt"}]
+           "git": "origin/master:reports/original-mmiotrace-b3-first/b3-bar0.txt",
+           "segments_git": "origin/master:reports/original-trace-b3-segment-map.json"}]
 TRACES += json.loads(os.environ.get("VBIOSLAB_TRACES", "[]"))
 SWREF = os.environ.get("VBIOSLAB_SWREF", os.path.join(HOME, "macbook-air-debian/nvdriver-re/reference/ogkm-swref"))
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
@@ -133,9 +135,34 @@ def _trace_index(t):
         e["last"] = ev
         if p[0] == "W" and len(e["writes_list"]) < MAX_WRITES:
             e["writes_list"].append({"line": n, "value": ev["value"], "mark": mark})
-    meta = {"lines": n, "accesses": accesses, "lost_events": sum(x["lost"] for x in lost), "lost_marks": lost}
+    meta = {"lines": n, "accesses": accesses, "segments_attributed": len(_segments(t)), "lost_events": sum(x["lost"] for x in lost), "lost_marks": lost}
     _trace_cache[key] = (idx, meta)
     return _trace_cache[key]
+
+_segment_cache = {}
+
+def _segments(t):
+    """Attributed line ranges of a trace (nvdriver tools/map_trace_segments.py output), or []."""
+    key = t["name"]
+    if key not in _segment_cache:
+        segs = []
+        if t.get("segments_git"):
+            out = subprocess.run(["git", "-C", NVDRIVER, "show", t["segments_git"]], capture_output=True, text=True, timeout=120)
+            if not out.returncode:
+                segs = [{"id": g["id"], "first_line": g["first_line"], "last_line": g["last_line"], "stage": g.get("stage"),
+                         "engine": g.get("engine"), "original_symbols": g.get("original_symbols") or [],
+                         "confidence": g.get("confidence"), "rust_status": (g.get("rust") or {}).get("status"),
+                         "rust_modules": (g.get("rust") or {}).get("modules") or []}
+                        for g in json.loads(out.stdout).get("segments", [])]
+        _segment_cache[key] = segs
+    return _segment_cache[key]
+
+def segment_at(t, line):
+    """The attributed segment holding a trace line (stage, stock symbols, confidence, nvdriver status), or None."""
+    for g in _segments(t):
+        if g["first_line"] <= line <= g["last_line"]:
+            return g
+    return None
 
 def traces_meta(chip=None):
     """Per trace (once, not per register): line and access counts and the lost-event marks with their lines."""
@@ -164,7 +191,13 @@ def trace_hits(address, chip=None):
         lost_between = None
         if e["first"]:
             lost_between = sum(x["lost"] for x in meta["lost_marks"] if e["first"]["line"] < x["line"] < e["last"]["line"])
+        seg_ids = []
+        for ev in [e["first"], *e["writes_list"], e["last"]]:
+            g = ev and segment_at(t, ev["line"])
+            if g and g["id"] not in seg_ids:
+                seg_ids.append(g["id"])
         out.append({"trace": t["name"], "reads": e["reads"], "writes": e["writes"], "first": e["first"], "last": e["last"],
+                    "segments": [g for g in _segments(t) if g["id"] in seg_ids],
                     "writes_in_order": e["writes_list"], "writes_truncated": e["writes"] > len(e["writes_list"]),
                     "lost_events_between_first_and_last": lost_between})
     return out
@@ -204,7 +237,7 @@ def registers(chip, addresses, sources=("name", "traces")):
     return out
 
 TSV_COLUMNS = ("address", "name", "block", "name_on_other_chips", "trace", "reads", "writes", "first_line", "first_value",
-               "first_mark", "last_line", "last_value", "last_mark", "written_values_in_order")
+               "first_mark", "last_line", "last_value", "last_mark", "written_values_in_order", "segments", "stock_symbols")
 
 def rows(result):
     """Flat rows (one per register and trace) of a registers() result, for TSV or a python caller."""
@@ -216,7 +249,9 @@ def rows(result):
                    "trace": t.get("trace", ""), "reads": t.get("reads", ""), "writes": t.get("writes", ""),
                    "first_line": f.get("line", ""), "first_value": f.get("value", ""), "first_mark": f.get("mark", ""),
                    "last_line": l.get("line", ""), "last_value": l.get("value", ""), "last_mark": l.get("mark", ""),
-                   "written_values_in_order": ",".join(w["value"] for w in t.get("writes_in_order") or [])}
+                   "written_values_in_order": ",".join(w["value"] for w in t.get("writes_in_order") or []),
+                   "segments": ";".join("%d:%s" % (g["id"], g["stage"]) for g in t.get("segments") or []),
+                   "stock_symbols": ",".join(dict.fromkeys(x for g in t.get("segments") or [] for x in g["original_symbols"]))}
 
 def main(argv=None):
     """register CHIP ADDRESS [VALUE] | register CHIP --tsv ADDRESS... (or - to read addresses from stdin)"""
