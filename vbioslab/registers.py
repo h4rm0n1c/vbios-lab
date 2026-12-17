@@ -2,6 +2,8 @@
 """One register address, three sources: its name, nvdriver's code, and stock BAR0 traces.
 
     python3 -m vbioslab register CHIP ADDRESS [VALUE]
+    python3 -m vbioslab register CHIP --tsv ADDRESS... | -      many addresses, one TSV row per register and trace
+    from python3: sys.path.insert(0, "<vbios-lab>/vbioslab"); import registers; registers.registers("GV100", [...])
 
 - name: envytools `lookup -a CHIP ADDRESS [VALUE]` over rnndb (layer "envytools says": community reverse
   engineering, not NVIDIA). With a value, lookup also names the fields. An address rnndb does not know comes back
@@ -99,67 +101,93 @@ def _trace_text(t):
         raise FileNotFoundError(t["git"])
     return out.stdout
 
+MAX_WRITES = 64
+
 def _trace_index(t):
-    """{offset: [reads, writes, first (kind, value, line, mark), last (kind, value, line), {written values}]}."""
+    """(index, meta). index: {offset: {"reads", "writes", "first", "last", "writes_list"}}, where first/last are
+    {kind, value, line, mark} and writes_list the first MAX_WRITES writes in order. meta: line count, accesses and
+    every "Lost N events" mark with its line, so a gap can be placed against an address's accesses."""
     key = t["name"]
     if key in _trace_cache:
         return _trace_cache[key]
-    idx, mark, lost = {}, None, 0
+    idx, mark, lost, accesses, n = {}, None, [], 0, 0
     for n, line in enumerate(_trace_text(t).splitlines(), 1):
         if line.startswith("MARK"):
             text = line.split(None, 2)[2] if len(line.split(None, 2)) > 2 else ""
             m = re.match(r"Lost (\d+) events", text)
             if m:
-                lost += int(m.group(1))
+                lost.append({"line": n, "lost": int(m.group(1)), "mark": mark})
             else:
                 mark = text
             continue
         p = line.split()
         if len(p) < 3 or p[0] not in ("R", "W"):
             continue
+        accesses += 1
         off, val = int(p[1], 16), int(p[2], 16)
+        ev = {"kind": p[0], "value": "0x%x" % val, "line": n, "mark": mark}
         e = idx.get(off)
         if e is None:
-            e = idx[off] = [0, 0, (p[0], val, n, mark), None, {}]
-        e[0 if p[0] == "R" else 1] += 1
-        e[3] = (p[0], val, n)
-        if p[0] == "W" and len(e[4]) < 16:
-            e[4][val] = e[4].get(val, 0) + 1
-    _trace_cache[key] = (idx, lost)
+            e = idx[off] = {"reads": 0, "writes": 0, "first": ev, "last": ev, "writes_list": []}
+        e["reads" if p[0] == "R" else "writes"] += 1
+        e["last"] = ev
+        if p[0] == "W" and len(e["writes_list"]) < MAX_WRITES:
+            e["writes_list"].append({"line": n, "value": ev["value"], "mark": mark})
+    meta = {"lines": n, "accesses": accesses, "lost_events": sum(x["lost"] for x in lost), "lost_marks": lost}
+    _trace_cache[key] = (idx, meta)
     return _trace_cache[key]
 
-def trace_hits(address, chip=None):
+def traces_meta(chip=None):
+    """Per trace (once, not per register): line and access counts and the lost-event marks with their lines."""
     out = []
     for t in TRACES:
         if chip and t.get("chip") and t["chip"].upper() != chip.upper():
             continue
         try:
-            idx, lost = _trace_index(t)
+            out.append({"trace": t["name"], "chip": t.get("chip"), **_trace_index(t)[1]})
+        except (OSError, FileNotFoundError) as e:
+            out.append({"trace": t["name"], "error": str(e)})
+    return out
+
+def trace_hits(address, chip=None):
+    """Per trace: the same keys whether or not the address was accessed (zeros and nulls when it was not)."""
+    out = []
+    for t in TRACES:
+        if chip and t.get("chip") and t["chip"].upper() != chip.upper():
+            continue
+        try:
+            idx, meta = _trace_index(t)
         except (OSError, FileNotFoundError) as e:
             out.append({"trace": t["name"], "error": str(e)})
             continue
-        e = idx.get(address)
-        row = {"trace": t["name"], "chip": t.get("chip"), "lost_events": lost}
-        if e is None:
-            row["accesses"] = 0
-        else:
-            row.update({"reads": e[0], "writes": e[1],
-                        "first": {"kind": e[2][0], "value": "0x%x" % e[2][1], "line": e[2][2], "mark": e[2][3]},
-                        "last": {"kind": e[3][0], "value": "0x%x" % e[3][1], "line": e[3][2]},
-                        "written_values": {"0x%x" % v: c for v, c in e[4].items()}})
-        out.append(row)
+        e = idx.get(address) or {"reads": 0, "writes": 0, "first": None, "last": None, "writes_list": []}
+        lost_between = None
+        if e["first"]:
+            lost_between = sum(x["lost"] for x in meta["lost_marks"] if e["first"]["line"] < x["line"] < e["last"]["line"])
+        out.append({"trace": t["name"], "reads": e["reads"], "writes": e["writes"], "first": e["first"], "last": e["last"],
+                    "writes_in_order": e["writes_list"], "writes_truncated": e["writes"] > len(e["writes_list"]),
+                    "lost_events_between_first_and_last": lost_between})
     return out
+
+def block(text):
+    """Top-level envytools block of a lookup name: PGRAPH.GPC_BROADCAST.X -> PGRAPH, PCOPY[0]+0x200 -> PCOPY."""
+    if not text:
+        return None
+    return re.split(r"[.+\[ ]", text, maxsplit=1)[0] or None
 
 def register(chip, address, value=None, sources=("name", "nvdriver", "traces")):
     a = _addr(address)
     r = {"chip": chip, "address": "0x%x" % a}
     if "name" in sources:
         r["name"] = name(chip, a, value)
-        r["name_layer"] = "envytools rnndb (community reverse engineering)"
+        r["block"] = block(r["name"])
+        r["name_on_other_chips"] = None
         if r["name"] is None:
             # rnndb often stops at Maxwell; the same address on an older chip is a lead, not a name for this chip.
             other = {c: name(c, a) for c in FALLBACK_CHIPS if c.upper() != str(chip).upper()}
             r["name_on_other_chips"] = {c: n for c, n in other.items() if n} or None
+            if r["name_on_other_chips"]:
+                r["block_on_other_chips"] = block(next(iter(r["name_on_other_chips"].values())))
         r["nvidia_names"] = nvidia_names(a)
     if "nvdriver" in sources:
         r["nvdriver"] = nvdriver_refs(a)
@@ -167,8 +195,40 @@ def register(chip, address, value=None, sources=("name", "nvdriver", "traces")):
         r["traces"] = trace_hits(a, chip)
     return r
 
+def registers(chip, addresses, sources=("name", "traces")):
+    """Many addresses at once, with the layer note and the trace metadata given once."""
+    out = {"chip": chip, "name_layer": "envytools rnndb (community reverse engineering)",
+           "registers": [register(chip, a, None, sources) for a in addresses]}
+    if "traces" in sources:
+        out["traces"] = traces_meta(chip)
+    return out
+
+TSV_COLUMNS = ("address", "name", "block", "name_on_other_chips", "trace", "reads", "writes", "first_line", "first_value",
+               "first_mark", "last_line", "last_value", "last_mark", "written_values_in_order")
+
+def rows(result):
+    """Flat rows (one per register and trace) of a registers() result, for TSV or a python caller."""
+    for r in result["registers"]:
+        for t in r.get("traces") or [{}]:
+            f, l = t.get("first") or {}, t.get("last") or {}
+            yield {"address": r["address"], "name": r.get("name"), "block": r.get("block") or r.get("block_on_other_chips"),
+                   "name_on_other_chips": json.dumps(r.get("name_on_other_chips")) if r.get("name_on_other_chips") else "",
+                   "trace": t.get("trace", ""), "reads": t.get("reads", ""), "writes": t.get("writes", ""),
+                   "first_line": f.get("line", ""), "first_value": f.get("value", ""), "first_mark": f.get("mark", ""),
+                   "last_line": l.get("line", ""), "last_value": l.get("value", ""), "last_mark": l.get("mark", ""),
+                   "written_values_in_order": ",".join(w["value"] for w in t.get("writes_in_order") or [])}
+
 def main(argv=None):
+    """register CHIP ADDRESS [VALUE] | register CHIP --tsv ADDRESS... (or - to read addresses from stdin)"""
     argv = sys.argv[1:] if argv is None else argv
+    if len(argv) >= 2 and argv[1] == "--tsv":
+        addrs = argv[2:]
+        if addrs == ["-"]:
+            addrs = sys.stdin.read().split()
+        print("\t".join(TSV_COLUMNS))
+        for row in rows(registers(argv[0], addrs)):
+            print("\t".join(str(row[c]) for c in TSV_COLUMNS))
+        return 0
     if len(argv) not in (2, 3):
         print(__doc__)
         return 2

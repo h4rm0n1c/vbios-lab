@@ -32,14 +32,31 @@ class TraceTests(unittest.TestCase):
 
     def test_counts_values_phase_and_lost_events(self):
         (row,) = registers.trace_hits(0x101000, "GP104")
-        self.assertEqual((row["reads"], row["writes"], row["lost_events"]), (2, 2, 7))
+        self.assertEqual((row["reads"], row["writes"], row["lost_events_between_first_and_last"]), (2, 2, 7))
         self.assertEqual(row["first"], {"kind": "R", "value": "0x8", "line": 2, "mark": "bind"})
-        self.assertEqual(row["last"]["value"], "0x9")
-        self.assertEqual(row["written_values"], {"0x9": 2})
+        self.assertEqual(row["last"], {"kind": "R", "value": "0x9", "line": 7, "mark": "workload"})
+        self.assertEqual(row["writes_in_order"], [{"line": 5, "value": "0x9", "mark": "workload"},
+                                                  {"line": 6, "value": "0x9", "mark": "workload"}])
+        (meta,) = registers.traces_meta("GP104")
+        self.assertEqual(meta["lost_marks"], [{"line": 3, "lost": 7, "mark": "bind"}])
 
-    def test_absent_address_and_other_chip(self):
-        self.assertEqual(registers.trace_hits(0x100c80, "GP104")[0]["accesses"], 0)
+    def test_absent_address_has_the_same_keys_and_other_chips_are_skipped(self):
+        (row,) = registers.trace_hits(0x100c80, "GP104")
+        self.assertEqual(set(row), set(registers.trace_hits(0x101000, "GP104")[0]))
+        self.assertEqual((row["reads"], row["writes"], row["first"], row["writes_in_order"]), (0, 0, None, []))
         self.assertEqual(registers.trace_hits(0x101000, "GV100"), [])
+
+    def test_flat_rows_for_tsv(self):
+        res = registers.registers("GP104", ["0x101000", "0x100c80"], sources=("traces",))
+        rows = list(registers.rows(res))
+        self.assertEqual([r["address"] for r in rows], ["0x101000", "0x100c80"])
+        self.assertEqual(rows[0]["written_values_in_order"], "0x9,0x9")
+        self.assertEqual(set(rows[0]), set(registers.TSV_COLUMNS))
+
+    def test_block(self):
+        self.assertEqual(registers.block("PGRAPH.GPC_BROADCAST.X"), "PGRAPH")
+        self.assertEqual(registers.block("PCOPY[0]+0x200"), "PCOPY")
+        self.assertIsNone(registers.block(None))
 
 
 @unittest.skipUnless(os.path.exists(os.path.join(registers.ENVY, "build", "rnn", "lookup")), "envytools lookup not built")

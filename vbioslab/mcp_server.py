@@ -253,30 +253,40 @@ def t_cite(keys=None):
     return {k: {"layer": CITES[k][0], "status": CITES[k][1], "source": CITES[k][2]} if k in CITES else None for k in keys}
 
 
-def t_register(address=None, addresses=None, chip=None, image=None, value=None, sources=None):
-    """Name, nvdriver references and stock-trace accesses of one or more register addresses (at most 32)."""
+def t_register(address=None, addresses=None, chip=None, image=None, value=None, sources=None, format="json"):
+    """Name, nvdriver references and stock-trace accesses of one or more register addresses (at most 256)."""
     if not chip and image:
         chip = vprofile.build(image_path(image))["identity"].get("family_inferred")
     if not chip:
         raise ValueError("give chip (e.g. GP104, GV100) or an image to take it from")
     addrs = list(addresses or []) + ([address] if address is not None else [])
-    if not addrs or len(addrs) > 32:
-        raise ValueError("give 1..32 addresses")
-    src = tuple(sources or ("name", "nvdriver", "traces"))
-    if len(addrs) == 1:
-        return registers.register(chip, addrs[0], value, src)
-    return {"chip": chip, "registers": [registers.register(chip, a, None, src) for a in addrs]}
-
+    if not addrs or len(addrs) > 256:
+        raise ValueError("give 1..256 addresses")
+    if len(addrs) == 1 and format == "json":
+        r = registers.register(chip, addrs[0], value, tuple(sources or ("name", "nvdriver", "traces")))
+        if "traces" in r:
+            r["trace_meta"] = registers.traces_meta(chip)
+        return r
+    res = registers.registers(chip, addrs, tuple(sources or ("name", "traces")))
+    if format == "tsv":
+        lines = ["\t".join(registers.TSV_COLUMNS)]
+        lines += ["\t".join(str(row[c]) for c in registers.TSV_COLUMNS) for row in registers.rows(res)]
+        return {"chip": chip, "traces": res.get("traces"), "tsv": "\n".join(lines)}
+    return res
 
 S = {"type": "string"}
 I = {"type": ["integer", "string"]}
 TOOLS = {
-    "nv_register": (t_register, "Register address(es) -> envytools rnndb name (field decode when `value` is given), NVIDIA swref "
-                    "names, nvdriver master references (hex literal in any spelling) and accesses in stock BAR0 traces "
-                    "(reads/writes, first/last value, MARK phase; traces with lost events are incomplete). chip e.g. GP104, "
-                    "or `image` to take the chip from a VBIOS. `sources` subset of name, nvdriver, traces.",
+    "nv_register": (t_register, "Register address(es) -> envytools rnndb name and block (field decode when `value` is given; names "
+                    "on older chips when rnndb has none), NVIDIA swref names, nvdriver master references (one address; hex literal in "
+                    "any spelling) and stock BAR0 trace accesses: reads, writes, first/last {line, value, MARK phase}, writes in order, "
+                    "lost events between first and last; trace metadata (lost-event marks with lines) once per reply. Up to 256 "
+                    "addresses; format=tsv returns one flat row per register and trace. The same from python3: "
+                    "sys.path.insert(0, '<vbios-lab>/vbioslab'); import registers; registers.registers(chip, addrs) / registers.rows(). "
+                    "chip e.g. GP104, or `image` to take it from a VBIOS. `sources` subset of name, nvdriver, traces.",
                     {"address": I, "addresses": {"type": "array", "items": I}, "chip": S, "image": S, "value": I,
-                     "sources": {"type": "array", "items": {"type": "string", "enum": ["name", "nvdriver", "traces"]}}}, []),
+                     "sources": {"type": "array", "items": {"type": "string", "enum": ["name", "nvdriver", "traces"]}},
+                     "format": {"type": "string", "enum": ["json", "tsv"]}}, []),
     "vbios_find": (t_find, "Find corpus VBIOS images by text (path/board), device id, chip (e.g. GP102), generation or BIOS version.",
                    {"text": S, "device": S, "chip": S, "generation": S, "bios_version": S, "limit": {"type": "integer"}}, []),
     "vbios_profile": (t_profile, "Decode one image (path or SHA-256 prefix). Default: identity, containers (IFR base, expansion delta), "
