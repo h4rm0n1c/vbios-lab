@@ -20,6 +20,8 @@ import container  # noqa: E402
 import profile as vprofile  # noqa: E402  (vbioslab/profile.py, not the stdlib profiler)
 import initscript  # noqa: E402
 import objvbios  # noqa: E402
+import coverage as vcoverage  # noqa: E402
+import pairwise as vpairwise  # noqa: E402
 import registers  # noqa: E402
 import selection  # noqa: E402
 from corpuslib import _records, unique  # noqa: E402
@@ -373,9 +375,46 @@ def t_initregs(image, role=None, register=None, block=None, kind=None, offset=0,
     return out
 
 
+def _captured(fn, argv):
+    """Run a vbioslab CLI main() and return what it printed (and its exit status)."""
+    import contextlib, io
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+        try:
+            status = fn(argv)
+        except SystemExit as e:
+            status = e.code
+    return {"status": status, "output": buf.getvalue()}
+
+
+def _sha(ref):
+    """Full SHA-256 of an image given by path, SHA-256 prefix or file name text."""
+    path = image_path(ref)
+    for r in records():
+        if r["path"] == path:
+            return r["sha256"]
+    raise ValueError("image %r is not in the index" % ref)
+
+
+def t_pairwise(image_a, image_b):
+    """vbioslab pairwise: raw BIT 'P' table bytes then decoded fields that differ between two images."""
+    return _captured(vpairwise.main, [INDEX, _sha(image_a), _sha(image_b)])
+
+
+def t_coverage():
+    """vbioslab coverage over the corpus index: counts, duplicates and wrapper variants."""
+    return _captured(vcoverage.main, [INDEX])
+
+
 S = {"type": "string"}
 I = {"type": ["integer", "string"]}
 TOOLS = {
+    "vbios_pairwise": (t_pairwise, "Compare two corpus images (path or SHA-256 prefix): BIT 'P' tables byte by byte (absent, identical, "
+                       "differing offsets, different extent), then every decoded field that differs; moved pointers are counted "
+                       "apart from changed values. Output is the `pairwise` command's text.",
+                       {"image_a": S, "image_b": S}, ["image_a", "image_b"]),
+    "vbios_coverage": (t_coverage, "Corpus coverage of the index: images per source and family, duplicates, wrapper variants and "
+                       "which tables decode. Output is the `coverage` command's text.", {}, []),
     "vbios_initregs": (t_initregs, "Static register operands of an image's init scripts (devinit), never executed: role (write, masked "
                        "write, sequence write, strap-indexed write, read for condition), register, mask, data, whether an earlier "
                        "condition could skip it, plus the BIT 'I' condition table (kind=condition_table). Framing follows stock "

@@ -95,6 +95,13 @@ class ServerTests(unittest.TestCase):
         self.assertFalse(v["present"])
         self.assertTrue(v["absent_reason"])
 
+    def test_pairwise_and_coverage_return_their_command_output(self):
+        r = mcp_server.t_pairwise(self.plain, self.wrapped)
+        self.assertEqual(r["status"], 0)
+        self.assertIn("-- raw", r["output"])
+        c = mcp_server.t_coverage()
+        self.assertIn("total", c["output"])
+
     def test_wrapped_image_reports_its_ifr_base(self):
         loc = mcp_server.t_locate(self.wrapped, 0, "image")
         self.assertEqual(loc["file_kind"], "raw-ifr")

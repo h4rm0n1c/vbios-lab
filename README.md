@@ -147,6 +147,7 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
 - `vbios_read`: up to 256 bytes at an address, in the same coordinates.
 - `vbios_census`, `vbios_select`: distinct corpus images by `select` conditions, counted by any fields.
 - `vbios_cite`: the evidence behind a decode (layer, nvdriver status, stock function or PR).
+- `vbios_pairwise`, `vbios_coverage`: the `pairwise` and `coverage` commands (their text output).
 - `vbios_objvbios`: an OBJVBIOS offset seen in a stock decompile (or a stock getter, or a field name) to the BIT
   token field stock's parser stores there, the getters that read it and whether they apply the expansion
   adjustment; with an image, the value stock holds and where its getter points. Map: `vbioslab/objvbios_map.json`
