@@ -103,7 +103,7 @@ def discover_seed(name, tags=None):
     if candidates:
         score, form, left_count, right_count = max(candidates, key=lambda x: (x[0], -FORMS.index(x[1])))
         evidence = (f"form {form} completed and wrote {left_count}/{right_count} function pointers on GM107/GV100; "
-                    f"{score} slot/property bytes vary across tags [D]")
+                    f"{score} slot/property bytes vary across tags [E]; form chosen as the one with most chip variation [I]")
         tried = [f"{candidate_form}=complete ({candidate_score} differing bytes)"
                  for candidate_score, candidate_form, _l, _r in candidates]
         tried.extend(failures)
