@@ -11,7 +11,7 @@ ROOT = pathlib.Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 TEMPLATE = ROOT / "nvrs_bridge"
-CACHE = pathlib.Path(os.path.expanduser("~/.cache/vbios-lab/nvrs-bridge"))
+CACHE = pathlib.Path(os.path.expanduser(os.environ.get("VBIOSLAB_NVRS_CACHE", "~/.cache/vbios-lab/nvrs-bridge")))
 
 
 def nvdriver_source():
@@ -80,6 +80,15 @@ def _pmu_context(image):
 
 def run_command(image, command, cache_dir=None):
     image = os.path.abspath(image)
+    if command == "thermal-table":
+        import profile as vprofile
+        p = vprofile.build(image)
+        section = p.get("thermal") or {}
+        rel = section.get("rel")
+        if rel is None:
+            return {"nvdriver_commit": None, "result": {"status": "unavailable", "reason": "vbios-lab found no thermal table offset"}}
+        offset = int(p["containers"].get("prefix_bytes") or 0) + int(rel)
+        return _run(command, image, (f"0x{offset:x}",), cache_dir=cache_dir)
     if command == "pmu-groups":
         prefix, bit, base, expansion = _pmu_context(image)
         # gv100_pmu_tables consumes image-relative coordinates and bytes, as the driver does.
@@ -109,7 +118,7 @@ def run_command(image, command, cache_dir=None):
 
 def nvrs_vbios(image, commands=None):
     """Run selected nvdriver transforms; each result remains separately attributed."""
-    allowed = {"devinit", "rom", "pmu-groups", "volt-devices"}
+    allowed = {"devinit", "rom", "pmu-groups", "volt-devices", "thermal-table"}
     commands = commands or ["devinit", "rom", "volt-devices"]
     out = []
     for command in commands:
@@ -122,6 +131,7 @@ def nvrs_vbios(image, commands=None):
             "rom": "nvdriver transform; stock-derived (_nv059839rm acceptance; _nv060125rm descriptors; _nv016399rm prefix normalization)",
             "pmu-groups": "nvdriver transform; [O] one V100-SXM2-16GB stock super-surface; not REA-confirmed",
             "volt-devices": "nvdriver transform; pmu_volt::parse_vbios_volt_devices on the BIT voltage-device table",
+            "thermal-table": "nvdriver transform; thermal_vbios_table::thermal_table_records on BIT P thermal_table_ptr",
         }[command]
         out.append(item)
     return {"image": os.path.abspath(image), "commands": out}

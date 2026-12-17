@@ -30,7 +30,7 @@ without them the tools report what is missing.
   nvdriver's extractors), the VBIOS falcon ucode table (BIT 'p') per image and as a corpus census, FWSEC checked
   through nvdriver's parser, and bounded falcon (envydis) and RISC-V (LLVM) disassembly.
 - **nvdriver's own transforms (`nvrs_vbios`, `nvrs_diff`):** nvdriver's Rust code for devinit, ROM acceptance,
-  GV100 PMU board-object groups and voltage devices, built against a configured nvdriver source and run on an
+  GV100 PMU board-object groups, voltage devices and thermal records, built against a configured nvdriver source and run on an
   image; `nvrs_diff` compares its results with vbios-lab's decodes in one coordinate space over the corpus.
 - **Semantic register references (`regrefs`, `nv_register` field `nvdriver_semantic`):** finds nvdriver code that
   programs a register through a constant, `BASE + OFFSET`, a constant array, a stride family
@@ -280,7 +280,7 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
 - `vbios_initregs_vs_trace`: compares static write records with observed stock BAR0 events, reporting per-record
   status and trace segments, lost-event context, and distinct-register summaries by block. Static operands, trace
   observations and comparison inference are separate response fields.
-- `nvrs_vbios`: run selected nvdriver Rust transforms (`devinit`, `rom`, `pmu-groups`, `volt-devices`) on one
+- `nvrs_vbios`: run selected nvdriver Rust transforms (`devinit`, `rom`, `pmu-groups`, `volt-devices`, `thermal-table`) on one
   image. Each result carries its nvdriver commit and evidence note, separately from vbios-lab's decoders.
 - `nvrs_diff`: compare shared decoded fields over the corpus; returns per-field and family agreement counts plus
   every disagreement, with image SHA-12 and both values.

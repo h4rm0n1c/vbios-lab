@@ -92,6 +92,12 @@ FIELD_SPECS = {
         "nvdriver": "PWR_DEVICE object group inputs and status-copyout shape",
         "coordinate": "object fields", "meaning": "not comparable",
     },
+    "thermal.records": {
+        "vbioslab": "ordered [record id, little-endian u16 value] rows, at BIT P thermal_table_ptr resolved to image-relative bytes",
+        "nvdriver": "ordered [record id, little-endian u16 value] rows from thermal_vbios_table_records at the same file offset",
+        "coordinate": "table entry index; values are raw table units (not interpreted as temperatures)",
+        "meaning": "record bytes interpreted as id and unsigned 16-bit value; only complete lists are compared",
+    },
 }
 
 
@@ -137,6 +143,15 @@ def _comparison_rows(p, rust, family):
                      "agree": left == right, "vbioslab": left, "nvdriver": right})
 
     rrom = rust["rom"]["result"]
+    tr = rust.get("thermal-table", {}).get("result", {})
+    lab_thermal = p.get("thermal", {})
+    if (tr.get("status") == "parsed" and lab_thermal.get("status") == "decoded"
+            and tr.get("end") == "Declared" and lab_thermal.get("end") == "declared"):
+        add("thermal.records", lab_thermal.get("records"), tr.get("records"))
+        add("thermal.version", lab_thermal.get("version"), tr.get("version"))
+        add("thermal.declared", (lab_thermal.get("header") or {}).get("declared"), tr.get("declared"))
+    else:
+        not_compared["thermal.records"] = "requires both parsers to return a complete declared thermal list"
     # The descriptor parser is deliberately GV100-specific; other families are not evidence.
     if family == "GV100":
         add("containers.image_chain", _lab_chain(p), _rust_chain(rrom))
@@ -244,9 +259,8 @@ def _assessment(row):
                     "[D] this transform is in gv100_pmu_tables.rs, whose header reports one V100-SXM2-16GB [O] mapping; the module is used in production by kernel/pmu_bringup.rs (Vbios::new, pwr_policy_tgp_limits, extract_vbios_vf_profile; the group requests on the v100_pmu_power=1 path). "
                     f"[I] category (a): this is an out-of-scope family comparison for {fam}, not evidence that either decoder is wrong.")
         return (f"[O] supported policy row counts differ: nvdriver={nv}, vbios-lab={lab}. "
-                "[D] vbios-lab decodes the class as raw_type & 0x0f; nvdriver pwr_policy matches only raw bytes exactly equal to 0x0a or 0x04. "
-                "[I] category (c), likely nvdriver transform defect: rows with flag bits set are omitted; example rows use raw type 0x2a but decode as class 0x0a. "
-                "The mapping remains [O] one-card evidence, not REA-confirmed, and the module is used in production by kernel/pmu_bringup.rs (Vbios::new, pwr_policy_tgp_limits, extract_vbios_vf_profile; the group requests on the v100_pmu_power=1 path).")
+                "[D] stock 580.178.04 _nv000255rm (0x0640d5b0) dispatches 3.x to _nv013040rm (0x06402c90), which derives class from the low nibble; raw 0x2a is class 0x0a. nvdriver pwr_policy matches only raw bytes exactly equal to 0x0a or 0x04. "
+                "[I] nvdriver master drops a stock-supported row carrying flag bits. This defect is fixed by upstream PR #1807 (gpu/gv100-pwr-policy-type). The module is used in production by kernel/pmu_bringup.rs (Vbios::new, pwr_policy_tgp_limits, extract_vbios_vf_profile; the group requests on the v100_pmu_power=1 path).")
     if f == "pmu.pstates":
         if fam != "GV100":
             return (f"[O] active P-state counts differ: nvdriver={nv}, vbios-lab={lab}. "
@@ -256,6 +270,16 @@ def _assessment(row):
                 "[D] nvdriver pstate() reads t+3 as row count without checking PSTATE version; vbios-lab filters inactive PSTATE4.0/PSTATE5.0 rows using its version-specific layout. "
                 "[I] on PSTATE4.0 this is an nvdriver transform defect/inapplicable layout assumption; the module is used in production by kernel/pmu_bringup.rs (Vbios::new, pwr_policy_tgp_limits, extract_vbios_vf_profile; the group requests on the v100_pmu_power=1 path).")
     return f"[O] nvdriver={nv}, vbios-lab={lab}. [I] disagreement requires targeted review."
+
+
+def _classification(row):
+    """Evidence class for one disagreement; only established format/unit differences are labeled convention."""
+    field, family = row["field"], row["family"]
+    if field.startswith("pmu.") and family != "GV100":
+        return "convention difference"
+    if field == "pmu.power_policies" and family == "GV100":
+        return "nvdriver bug candidate"
+    return "undetermined"
 
 
 def diff(index, chip=None):
@@ -271,7 +295,7 @@ def diff(index, chip=None):
                 continue
             family = prof["identity"].get("family_inferred") or "unknown"
             results = {}
-            for command in ("rom", "devinit", "volt-devices", "pmu-groups"):
+            for command in ("rom", "devinit", "volt-devices", "pmu-groups", "thermal-table"):
                 try:
                     results[command] = run_command(rec["path"], command)
                 except (RuntimeError, ValueError) as exc:
@@ -295,10 +319,28 @@ def diff(index, chip=None):
         families[row["family"]]["agree" if row["agree"] else "disagree"] += 1
         family_fields[row["family"]][row["field"]]["agree" if row["agree"] else "disagree"] += 1
     disagreements = [r for r in rows if not r["agree"]]
+    by_table = defaultdict(lambda: {"images_compared": 0, "fields_compared": 0, "agreements": 0,
+                                    "disagreements_by_class": Counter()})
+    seen_table_images = defaultdict(set)
+    for row in rows:
+        table = row["field"].split(".", 1)[0]
+        by_table[table]["fields_compared"] += 1
+        seen_table_images[table].add(row["image_sha12"])
+        by_table[table]["agreements"] += int(row["agree"])
+    for table, ids in seen_table_images.items():
+        by_table[table]["images_compared"] = len(ids)
     for row in disagreements:
         row["assessment"] = _assessment(row)
+        row["classification"] = _classification(row)
+        table = row["field"].split(".", 1)[0]
+        by_table[table]["disagreements_by_class"][row["classification"]] += 1
+    table_counts = {}
+    for table, counts in sorted(by_table.items()):
+        counts["disagreements_by_class"] = dict(counts["disagreements_by_class"])
+        table_counts[table] = counts
     return {"schema": "vbios-lab/nvrs-diff/2", "indexed_nvidia_images": len(records),
             "compared_images": len(image_ids), "fields": dict(sorted(fields.items())),
+            "tables": table_counts,
             "field_specs": FIELD_SPECS,
             "families": {k: dict(v) for k, v in sorted(families.items())},
             "family_fields": {fam: {field: dict(counts) for field, counts in sorted(by_field.items())}

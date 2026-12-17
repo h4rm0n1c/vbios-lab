@@ -560,8 +560,8 @@ TOOLS = {
                       "`path` returns one subtree instead (e.g. memory_tables.clock, containers.images[2]); a bad step lists the keys. "
                       "containers.stock_objvbios gives stock's +0x1250/+0x124c expansion fields for this image.",
                       {"image": S, "sections": {"type": "array", "items": S}, "strap": {"type": "integer"}, "path": S}, ["image"]),
-    "nvrs_vbios": (t_nvrs_vbios, "Run nvdriver's own Rust transforms (devinit, rom, pmu-groups, volt-devices). Each result has the nvdriver commit and a separate evidence note; it never substitutes for vbios-lab's decode.",
-                   {"image": S, "commands": {"type": "array", "items": {"type": "string", "enum": ["devinit", "rom", "pmu-groups", "volt-devices"]}},}, ["image"]),
+    "nvrs_vbios": (t_nvrs_vbios, "Run nvdriver's own Rust transforms (devinit, rom, pmu-groups, volt-devices, thermal-table). Each result has the nvdriver commit and a separate evidence note; it never substitutes for vbios-lab's decode.",
+                   {"image": S, "commands": {"type": "array", "items": {"type": "string", "enum": ["devinit", "rom", "pmu-groups", "volt-devices", "thermal-table"]}},}, ["image"]),
     "nvrs_diff": (t_nvrs_diff, "Compare nvdriver Rust VBIOS transforms with vbios-lab decoders over the corpus index; returns per-field and family agreement counts plus every disagreement. No ROM bytes are returned.",
                   {"chip": S}, []),
     "vbios_locate": (t_locate, "Translate an address between space=pointer (value stored in the ROM), image and file coordinates, "
