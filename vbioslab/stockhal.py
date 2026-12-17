@@ -71,22 +71,46 @@ def _metadata_seeds():
     return {r["name"]: r["hal_binders"] for r in rows if r.get("name") and r.get("hal_binders")}
 
 def discover_seed(name, tags=None):
-    """Try each verified ABI form; accept only a completed call that wrote a function pointer."""
+    """Try all verified ABI forms; prefer a completed pointer-writing form that preserves chip dispatch."""
     binders = _metadata_seeds().get(name)
     if not binders:
         raise ValueError(f"{name!r} has no recorded hal_binders")
-    tag = tag_name((tags or [ALL_TAGS[0]])[0])
+    probes = ["GM107", "GV100"]
     failures = []
+    candidates = []
     for form in FORMS:
+        records = {}
         try:
             runner = Runner()
-            memory = runner.execute(binders, form, TAGS[tag])
-            slots, _ = extract_slots(memory, runner.addr2name)
-            if not slots:
-                raise RuntimeError("completed without writing function pointers")
-            return {"binders": binders, "form": form, "evidence": f"form {form} completed and wrote {len(slots)} function pointers on {tag} [D]"}
+            for tag in probes:
+                memory = runner.execute(binders, form, TAGS[tag])
+                slots, _ = extract_slots(memory, runner.addr2name)
+                if not slots:
+                    raise RuntimeError(f"completed without writing function pointers on {tag}")
+                props = extract_properties(memory, runner.written, runner.addr2name)
+                records[tag] = {"slots": slots, "properties": props}
+            left, right = records[probes[0]], records[probes[1]]
+            slot_offsets = set(left["slots"]) | set(right["slots"])
+            slot_changes = sum(left["slots"].get(off) != right["slots"].get(off) for off in slot_offsets)
+            def propmap(rec):
+                return {rec_run["offset"] + i: b for rec_run in rec["properties"]
+                        for i, b in enumerate(bytes.fromhex(rec_run["hex"]))}
+            lp, rp = propmap(left), propmap(right)
+            prop_changes = sum(lp.get(off) != rp.get(off) for off in set(lp) | set(rp))
+            candidates.append((slot_changes + prop_changes, form, len(left["slots"]), len(right["slots"])))
         except Exception as exc:
             failures.append(f"{form}: {exc}")
+    if candidates:
+        score, form, left_count, right_count = max(candidates, key=lambda x: (x[0], -FORMS.index(x[1])))
+        evidence = (f"form {form} completed and wrote {left_count}/{right_count} function pointers on GM107/GV100; "
+                    f"{score} slot/property bytes vary across tags [D]")
+        tried = [f"{candidate_form}=complete ({candidate_score} differing bytes)"
+                 for candidate_score, candidate_form, _l, _r in candidates]
+        tried.extend(failures)
+        evidence += "; tried: " + "; ".join(tried)
+        if score == 0:
+            evidence += "; no chip variation found, so ABI form remains ambiguous"
+        return {"binders": binders, "form": form, "evidence": evidence}
     raise RuntimeError("not executed: all verified forms failed: " + "; ".join(failures))
 
 
@@ -189,7 +213,7 @@ def _load_elf():
 
 
 class Runner:
-    def __init__(self, object_size=0x10000):
+    def __init__(self, object_size=0x10000, track_writes=False):
         (Uc, arch, mode, hook_code, hook_mem_write, regs, images, bases, ext, extaddr,
          addr2name, faddr, funcs, _obj) = _load_elf()
         self.Uc, self.arch, self.mode, self.hook_code = Uc, arch, mode, hook_code
@@ -230,11 +254,24 @@ class Runner:
         self.heap = 0x60001000
         self.mu.hook_add(hook_code, self._external, begin=ext, end=ext + 0x1000000 - 1)
         self.written = set()
-        self.mu.hook_add(hook_mem_write, self._object_write)
+        if track_writes:
+            # Observe only this binder's object. nvoc.py shares Runner but does
+            # not need write evidence, so its GPU/system/stack execution is unhooked.
+            self.mu.hook_add(hook_mem_write, self._object_write,
+                             begin=self.obj, end=self.obj + self.object_size - 1)
+        self.function_starts = sorted((self.faddr(name), name) for name in self.funcs)
 
-    def _object_write(self, _uc, address, size, _value, _user):
+    def _object_write(self, _uc, _access, address, size, _value, _user):
         lo, hi = max(address, self.obj), min(address + size, self.obj + self.object_size)
         if lo < hi: self.written.update(range(lo - self.obj, hi - self.obj))
+        return None
+
+    def _function_at(self, address):
+        name = "?"
+        for start, candidate in self.function_starts:
+            if start > address: break
+            name = candidate
+        return name
 
     def _ret(self, value=0):
         rsp = self.mu.reg_read(self.RSP)
@@ -296,7 +333,7 @@ class Runner:
                 self.mu.emu_start(self.faddr(binder), self.ret, count=50_000_000)
             except Exception as exc:
                 rip = self.mu.reg_read(self.RIP)
-                raise RuntimeError("%s failed at %#x (%s)" % (binder, rip, self.addr2name.get(rip, "?"))) from exc
+                raise RuntimeError("%s failed at %#x (%s): %s" % (binder, rip, self._function_at(rip), exc)) from exc
         return self.mu.mem_read(self.obj, self.object_size)
 
 
@@ -335,9 +372,13 @@ def extract_properties(memory, written, addr2name):
 
 
 def _cache_file(binder, form, object_hash):
-    key = hashlib.sha256((binder + "\0" + form + "\0" + object_hash).encode()).hexdigest()
+    key = hashlib.sha256((binder + "\0" + form + "\0" + object_hash + "\0write-tracking-v2").encode()).hexdigest()
     cache_dir = os.environ.get("VBIOSLAB_STOCKHAL_CACHE", os.path.expanduser("~/.cache/vbios-lab/stockhal"))
     return os.path.join(os.path.expanduser(cache_dir), key + ".json")
+
+def _form_manifest_file(object_hash):
+    cache_dir = os.path.expanduser(os.environ.get("VBIOSLAB_STOCKHAL_CACHE", "~/.cache/vbios-lab/stockhal"))
+    return os.path.join(cache_dir, "forms-" + object_hash + ".json")
 
 _FUNCTION_INDEX_CACHE = {}
 def cached_bindings(function, objects, tags, object_hash):
@@ -345,8 +386,16 @@ def cached_bindings(function, objects, tags, object_hash):
     key = (object_hash, tuple(tags))
     if key not in _FUNCTION_INDEX_CACHE:
         index, cached_objects = {}, set()
+        metadata_names = set(_metadata_seeds())
+        manifest_path = _form_manifest_file(object_hash)
+        try: accepted_forms = json.loads(pathlib.Path(manifest_path).read_text())
+        except (OSError, ValueError): accepted_forms = {}
         for name in objects:
-            forms = [SEEDS[name]["form"]] if name in SEEDS else list(FORMS)
+            if name in metadata_names:
+                record = accepted_forms.get(name)
+                forms = [record["form"]] if record else []
+            else:
+                forms = [SEEDS[name]["form"]] if name in SEEDS else list(FORMS)
             for form in forms:
                 path = _cache_file(name, form, object_hash)
                 try: rows = json.loads(pathlib.Path(path).read_text())
@@ -375,7 +424,9 @@ def stock_controls(query):
         try:
             table = json.loads(pathlib.Path(cache_path).read_text())
         except (OSError, ValueError):
-            py = os.environ.get("REA_PYTHON", sys.executable)
+            py = paths.get("unicorn_python")
+            if not py or not os.path.isfile(py):
+                raise RuntimeError("configured Unicorn/REA Python is required for stock_control; set unicorn_python in %s" % CONFIG_FILE)
             with tempfile.TemporaryDirectory(prefix="vbioslab-controls-") as tmp:
                 out = os.path.join(tmp, "controls.json")
                 run = __import__('subprocess').run([py, script, obj, "--names", source, "--out", out], capture_output=True, text=True, timeout=300)
@@ -412,31 +463,36 @@ def stock_controls(query):
 def bind(binder, form=None, tags=None):
     """Run binder(s) for tags; binder may be a seed object or one function."""
     form_evidence = None
-    if binder not in SEEDS and binder not in BINDER_FORMS:
-        meta_binders = _metadata_seeds().get(binder)
-        if meta_binders:
-            if form is None:
-                seed = discover_seed(binder, tags)
-            else:
-                seed = {"binders": meta_binders, "form": form,
-                        "evidence": f"explicit verified call form {form}; completion and pointer writes checked by execution"}
-            form_evidence = seed["evidence"]
-            SEEDS[binder] = seed
-            BINDER_FORMS.update({fn: seed["form"] for fn in seed["binders"]})
+    class_binders = _metadata_seeds().get(binder)
+    metadata_class = bool(class_binders)
+    if metadata_class:
+        if form is None:
+            seed = discover_seed(binder, tags)
+        else:
+            seed = {"binders": class_binders, "form": form,
+                    "evidence": f"explicit candidate form {form}; execution must complete and write function pointers"}
+        form_evidence = seed["evidence"]
+        form = seed["form"]
+        binders, object_name = seed["binders"], binder
+    else:
+        if form is None and binder in SEEDS:
+            form = SEEDS[binder]["form"]
+        elif form is None and binder in BINDER_FORMS:
+            form = BINDER_FORMS[binder]
     if form not in FORMS:
         raise ValueError("form must be one of " + ", ".join(FORMS))
-    if binder in SEEDS:
+    if not metadata_class and binder in SEEDS:
         binders, expected_form = SEEDS[binder]["binders"], SEEDS[binder]["form"]
         if form != expected_form:
             raise ValueError(f"{binder} requires verified form {expected_form}")
         object_name = binder
         form_evidence = form_evidence or SEEDS[binder].get("evidence", f"recorded verified form {form} [D]")
-    elif binder in BINDER_FORMS:
+    elif not metadata_class and binder in BINDER_FORMS:
         binders, object_name = [binder], binder
         if form != BINDER_FORMS[binder]:
             raise ValueError(f"{binder} requires verified form {BINDER_FORMS[binder]}")
         form_evidence = f"recorded verified form {form} [D]"
-    else:
+    elif not metadata_class:
         binders, object_name = [binder], binder
         form_evidence = f"explicit form {form}; execution completed [D]"
     selected = [tag_name(t) for t in (tags or ALL_TAGS)]
@@ -461,7 +517,7 @@ def bind(binder, form=None, tags=None):
             continue
         missing.append(tag)
     if missing:
-        runner = Runner()
+        runner = Runner(track_writes=True)
         for tag in missing:
             try:
                 memory = runner.execute(binders, form, TAGS[tag])
@@ -480,6 +536,20 @@ def bind(binder, form=None, tags=None):
             fd, tmp = tempfile.mkstemp(prefix=".stockhal-", dir=os.path.dirname(cache_path))
             with os.fdopen(fd, "w") as f: json.dump(cache, f, sort_keys=True)
             os.replace(tmp, cache_path)
+    if metadata_class and not any(rec.get("slots") for rec in rows.values()):
+        reasons = "; ".join(rec.get("not_executed", "completed without function-pointer writes") for rec in rows.values())
+        raise RuntimeError(f"not executed: {binder} form {form} did not produce function pointers ({reasons})")
+    if metadata_class and form_evidence and "form " in form_evidence and "completed and wrote" in form_evidence:
+        manifest_path = _form_manifest_file(object_hash)
+        try: manifest = json.loads(pathlib.Path(manifest_path).read_text())
+        except (OSError, ValueError): manifest = {}
+        manifest[binder] = {"form": form, "evidence": form_evidence}
+        try:
+            os.makedirs(os.path.dirname(manifest_path), exist_ok=True)
+            tmp = manifest_path + ".tmp"
+            pathlib.Path(tmp).write_text(json.dumps(manifest, sort_keys=True))
+            os.replace(tmp, manifest_path)
+        except OSError: pass
     return {"object": object_name, "binders": binders, "form": form, "form_evidence": form_evidence,
             "object_sha256": object_hash, "tags": {t: rows[t] for t in selected},
             "evidence": "executed stock binder in Unicorn [D]"}

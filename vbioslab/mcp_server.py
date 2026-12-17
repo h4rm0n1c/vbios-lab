@@ -387,6 +387,8 @@ def t_stock_hal(object=None, binder=None, form=None, tags=None, slot=None, funct
     class_binders = {r["name"]: r["hal_binders"] for r in metadata if r.get("hal_binders")}
     if function:
         pass
+    elif target in class_binders:
+        form = form  # metadata class: discover the accepted form unless caller supplied one
     elif target in stockhal.SEEDS:
         form = stockhal.SEEDS[target]["form"]
     elif target in stockhal.FUNCTIONS:
@@ -394,8 +396,6 @@ def t_stock_hal(object=None, binder=None, form=None, tags=None, slot=None, funct
         form = stockhal.SEEDS[target]["form"]
     elif target in stockhal.BINDER_FORMS:
         form = stockhal.BINDER_FORMS[target]
-    elif target in class_binders:
-        form = form  # discover among verified forms in stockhal.bind
     elif binder and form in stockhal.FORMS:
         pass
     else:
@@ -417,7 +417,7 @@ def t_stock_hal(object=None, binder=None, form=None, tags=None, slot=None, funct
         cache_key = (paths.get("stock_object"), name, form, tuple(chosen))
         if cache_key in _stock_hal_results:
             return _stock_hal_results[cache_key]
-        chosen_form = form or (stockhal.SEEDS[name]["form"] if name in stockhal.SEEDS else stockhal.BINDER_FORMS.get(name))
+        chosen_form = form if name in class_binders else (form or (stockhal.SEEDS[name]["form"] if name in stockhal.SEEDS else stockhal.BINDER_FORMS.get(name)))
         cmd = [python, "-I", os.path.join(os.path.dirname(__file__), "stockhal.py"), name]
         if chosen_form: cmd += ["--form", chosen_form]
         cmd += ["--tags", *chosen]
@@ -486,10 +486,18 @@ def t_stock_hal(object=None, binder=None, form=None, tags=None, slot=None, funct
             for run in result["tags"][tag].get("properties", []):
                 raw = bytes.fromhex(run["hex"])
                 props.update({run["offset"] + i: b for i, b in enumerate(raw)})
-            result["tags"][tag]["fields"] = [{"offset": f"0x{o:x}", "width": w,
-                "value": "0x" + bytes(props[i] for i in range(o, o+w)).hex() if all(i in props for i in range(o,o+w)) else None,
-                "evidence": f"written by executed binder(s) {', '.join(result['binders'])} [E]" if all(i in props for i in range(o,o+w)) else "not written by the executed binders"}
-                for o,w in requested]
+            fields_out = []
+            for o,w in requested:
+                if all(i in props for i in range(o, o+w)):
+                    encoded = bytes(props[i] for i in range(o, o+w)).hex()
+                    names = result["binders"]
+                    writer = f"binder {names[0]}" if len(names) == 1 else f"binders {', '.join(names)}"
+                    fields_out.append({"offset": f"0x{o:x}", "width": w, "value": "0x" + encoded,
+                                       "evidence": f"[E] written 0x{encoded} by {writer}"})
+                else:
+                    fields_out.append({"offset": f"0x{o:x}", "width": w, "value": None,
+                                       "evidence": "not written by the executed binders"})
+            result["tags"][tag]["fields"] = fields_out
     offsets = sorted({int(off) for rec in result["tags"].values() for off in rec.get("slots", {})})
     result["slots"] = [{"slot": f"0x{off:x}",
                         "tags": {tag: normalized.get(tag, {}).get(off) for tag in selected}}

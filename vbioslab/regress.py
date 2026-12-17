@@ -407,7 +407,7 @@ def stock_clock_domain(case):
         actual["properties"][tag]=prop["tags"][tag]["fields"][0]
     actual["ok"]=(actual["handler"]==e["handler"] and actual["class"]==e["class"] and
                    all(actual["slots"][t]==e["slots"][t] for t in e["tags"]) and
-                   actual["properties"]["GV100"].get("value")=="0x01")
+                   all(actual["properties"][t].get("value")==e["property_values"][t] for t in e["tags"]))
     return actual
 
 

@@ -239,7 +239,12 @@
     },
     "property_binder": "_nv005774rm",
     "form": "obj_gpu_rm",
-    "field": "0x7ef"
+    "field": "0x7ef",
+    "property_values": {
+     "GM107": "0x00",
+     "GP108": "0x00",
+     "GV100": "0x01"
+    }
    }
   }
  ]

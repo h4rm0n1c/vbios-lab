@@ -43,6 +43,7 @@ class StockHalTableTests(unittest.TestCase):
         calls = []
         class FakeRunner:
             addr2name = {0x1234: "_nv_test"}
+            written = set()
             def execute(self, binders, form, tag):
                 calls.append(form)
                 if form != "obj_gpu_rm": raise RuntimeError("bad ABI")
@@ -54,10 +55,17 @@ class StockHalTableTests(unittest.TestCase):
         try:
             seed = stockhal.discover_seed("TestClass", ["GM107"])
             self.assertEqual(seed["form"], "obj_gpu_rm")
-            self.assertEqual(calls, list(stockhal.FORMS))
-            self.assertIn("wrote 1 function pointers", seed["evidence"])
+            self.assertEqual(calls, list(stockhal.FORMS) + ["obj_gpu_rm"])
+            self.assertIn("wrote 1/1 function pointers", seed["evidence"])
         finally:
             stockhal.Runner, stockhal._metadata_seeds = original_runner, original_meta
+
+    def test_object_write_hook_signature_tracks_and_returns_none(self):
+        runner = object.__new__(stockhal.Runner)
+        runner.obj, runner.object_size, runner.written = 0x1000, 16, set()
+        result = runner._object_write(None, 17, 0x1003, 2, 0, None)
+        self.assertIsNone(result)
+        self.assertEqual(runner.written, {3, 4})
 
     def test_seed_forms(self):
         self.assertEqual(stockhal.SEEDS["ClockManager"]["form"], "obj_gpu")
@@ -75,7 +83,7 @@ class StockHalTableTests(unittest.TestCase):
         fake_data = {"object": "ClockManager", "binders": ["_nv005865rm", "_nv005866rm", "_nv005867rm"],
                      "form": "obj_gpu", "object_sha256": "fake",
                      "tags": {"GM204": {"slots": {"1048": "_old", "1056": "_same"}, "properties": []},
-                              "GP104": {"slots": {"1048": "_new", "1064": "_added"}, "properties": []}}}
+                              "GP104": {"slots": {"1048": "_new", "1064": "_added"}, "properties": [{"offset": 2031, "hex": "00"}]}}}
         with tempfile.TemporaryDirectory() as tmp:
             fake_python, fake_object, fake_nvdriver = [os.path.join(tmp, n) for n in ("python", "object", "nvdriver")]
             for path in (fake_python, fake_object):
@@ -106,6 +114,10 @@ class StockHalTableTests(unittest.TestCase):
                     {"slot": "0x420", "tags": {"GP104": None}},
                     {"slot": "0x428", "tags": {"GP104": "_added"}},
                 ])
+                zero = mcp_server.t_stock_hal(object="ClockManager", tags=["GP104"], fields=["0x7ef"])
+                self.assertEqual(zero["tags"]["GP104"]["fields"][0]["value"], "0x00")
+                self.assertEqual(zero["tags"]["GP104"]["fields"][0]["evidence"],
+                                 "[E] written 0x00 by binders _nv005865rm, _nv005866rm, _nv005867rm")
             finally:
                 stockhal.configured = original_configured
                 mcp_server.subprocess.run = original_run
@@ -131,7 +143,9 @@ class RealStockBinderTests(unittest.TestCase):
         cmd = [stockhal.configured()["unicorn_python"], "-I",
                os.path.join(HERE, "..", "vbioslab", "stockhal.py"), "ClockManager",
                "--form", "obj_gpu", "--tags", "GP104"]
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=600, check=True)
+        with tempfile.TemporaryDirectory(prefix="stockhal-test-cache-") as cache:
+            env = os.environ.copy(); env["VBIOSLAB_STOCKHAL_CACHE"] = cache
+            out = subprocess.run(cmd, capture_output=True, text=True, timeout=600, check=True, env=env)
         result = json.loads(out.stdout)
         self.assertTrue(result["tags"]["GP104"]["slots"])
 
