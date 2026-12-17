@@ -105,6 +105,24 @@ vbioslab/synth.py              synthetic test images (invented values)
 
 There is nothing to install: run it from a checkout.
 
+## As an MCP server
+
+`python3 vbioslab/mcp_server.py` serves the decoders over MCP (stdio, standard library only, read-only), so an
+agent asks the instrument instead of parsing bytes by hand. Tools:
+
+- `vbios_find`: corpus images by text, device id, chip, generation or BIOS version.
+- `vbios_profile`: one image; by default identity, containers (IFR base, expansion-ROM delta), BIT tokens and
+  every table pointer in stored, image and file coordinates; `sections` for full decoded sections, `strap` for
+  memory configurations.
+- `vbios_locate`: one address between `pointer` (as stored in the ROM), `image` and `file` coordinates, with the
+  IFR prefix and the expansion-ROM delta applied as stock does (`_nv060069rm`), and the decoded table at or below it.
+- `vbios_read`: up to 256 bytes at an address, in the same coordinates.
+- `vbios_census`, `vbios_select`: distinct corpus images by `select` conditions, counted by any fields.
+- `vbios_cite`: the evidence behind a decode (layer, nvdriver status, stock function or PR).
+
+The corpus index is an inventory JSON (`inventory OUT.json DIR...`, about a minute for 1,200 files), read from
+`VBIOSLAB_INDEX` (default `~/.cache/vbios-lab/corpus-inventory.json`).
+
 ## What it does
 
 ```

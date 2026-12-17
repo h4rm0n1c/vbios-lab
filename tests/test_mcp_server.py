@@ -1,0 +1,96 @@
+"""vbioslab.mcp_server: the MCP tools over the existing decoders. All fixtures are synthetic (synth.py)."""
+import json, os, subprocess, sys, tempfile, unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "vbioslab"))
+import container, inventory, synth  # noqa: E402
+import mcp_server  # noqa: E402
+
+SERVER = os.path.join(HERE, "..", "vbioslab", "mcp_server.py")
+
+
+class ServerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.plain = os.path.join(cls.tmp.name, "plain.rom")
+        cls.wrapped = os.path.join(cls.tmp.name, "wrapped.rom")
+        with open(cls.plain, "wb") as f:
+            f.write(synth.build(full=True, pascal=True))
+        with open(cls.wrapped, "wb") as f:
+            f.write(synth.build(full=True, pascal=True, nvgi=True))
+        cls.index = os.path.join(cls.tmp.name, "index.json")
+        recs, _ = inventory.build([cls.plain, cls.wrapped])
+        with open(cls.index, "w") as f:
+            json.dump({"schema": inventory.SCHEMA, "tool": inventory.TOOL, "layers": {}, "records": recs}, f)
+        mcp_server.INDEX = cls.index
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_locate_agrees_with_the_container_rules(self):
+        for path in (self.plain, self.wrapped):
+            p = mcp_server.vprofile.build(path)
+            c = p["containers"]
+            base = (c.get("ifr") or {}).get("base") or 0
+            exp = (c["expansion"]["image0_end"], c["expansion"]["delta"])
+            for name, where in mcp_server._pointers(p).items():
+                stored = int(where["stored"], 16)
+                loc = mcp_server.t_locate(path, stored, "pointer")
+                self.assertEqual(int(loc["image_offset"], 16), container.resolve(stored, exp), name)
+                self.assertEqual(int(loc["file_offset"], 16), container.resolve(stored, exp) + base, name)
+                self.assertIn(name, loc["tables_at"])
+                # The three coordinate spaces round-trip.
+                self.assertEqual(mcp_server.t_locate(path, loc["file_offset"], "file")["image_offset"], loc["image_offset"])
+                self.assertEqual(mcp_server.t_locate(path, loc["image_offset"], "image")["file_offset"], loc["file_offset"])
+
+    def test_wrapped_image_reports_its_ifr_base(self):
+        loc = mcp_server.t_locate(self.wrapped, 0, "image")
+        self.assertEqual(loc["file_kind"], "raw-ifr")
+        self.assertGreater(int(loc["ifr_base"], 16), 0)
+        self.assertEqual(int(loc["file_offset"], 16), int(loc["ifr_base"], 16))
+
+    def test_read_is_bounded_and_matches_the_file(self):
+        r = mcp_server.t_read(self.wrapped, 0, 1000, "image")
+        self.assertEqual(r["length"], mcp_server.MAX_READ)
+        with open(self.wrapped, "rb") as f:
+            f.seek(int(r["file_offset"], 16))
+            self.assertEqual(f.read(mcp_server.MAX_READ).hex(), r["hex"])
+        self.assertTrue(r["hex"].startswith("55aa"))
+
+    def test_profile_sections_and_default_summary(self):
+        p = mcp_server.t_profile(self.plain)
+        self.assertIn("bit_pointers", p)
+        self.assertIn("memory_tables", p["sections"])
+        sec = mcp_server.t_profile(self.plain, sections=["memory_tables"])
+        self.assertEqual(set(sec), {"identity", "memory_tables"})
+
+    def test_find_census_select_cite(self):
+        self.assertEqual(mcp_server.t_find(text="wrapped")["count"], 1)
+        census = mcp_server.t_census(group_by=["file_kind"])
+        self.assertEqual(census["matched"], 2)
+        self.assertEqual(sorted(g["key"] for g in census["groups"]), ["image-at-0", "raw-ifr"])
+        self.assertEqual(mcp_server.t_select(["has:bit.P"])["count"], 2)
+        self.assertEqual(mcp_server.t_cite(["expansion"])["expansion"]["status"], "merged")
+        sha = mcp_server.t_find(text="plain")["images"][0]["sha256"]
+        self.assertEqual(mcp_server.image_path(sha[:12]), self.plain)
+
+    def test_stdio_protocol(self):
+        msgs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+                {"jsonrpc": "2.0", "method": "notifications/initialized"},
+                {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+                {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                 "params": {"name": "vbios_locate", "arguments": {"image": self.wrapped, "offset": 0, "space": "image"}}},
+                {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "nope", "arguments": {}}}]
+        out = subprocess.run([sys.executable, SERVER], input="\n".join(json.dumps(m) for m in msgs) + "\n",
+                             capture_output=True, text=True, timeout=60, env={**os.environ, "VBIOSLAB_INDEX": self.index})
+        replies = {m["id"]: m for m in map(json.loads, out.stdout.splitlines())}
+        self.assertEqual(sorted(replies), [1, 2, 3, 4])  # no reply to the notification
+        self.assertTrue(all(t["annotations"]["readOnlyHint"] for t in replies[2]["result"]["tools"]))
+        self.assertIn("raw-ifr", replies[3]["result"]["content"][0]["text"])
+        self.assertIn("error", replies[4])
+
+
+if __name__ == "__main__":
+    unittest.main()
