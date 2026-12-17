@@ -17,13 +17,14 @@
     python3 -m vbioslab initregs FILE [--tsv]                   static init-script register operands and condition table
     python3 -m vbioslab register CHIP ADDRESS [VALUE]           register name, nvdriver references, stock BAR0 trace accesses
     python3 -m vbioslab objvbios OFFSET|FUNCTION|NAME [FILE]    stock OBJVBIOS field map; with FILE, the values stock holds
+    python3 -m vbioslab nvrs-diff [--chip CHIP] [--out DIR]    compare nvdriver Rust transforms with vbios-lab decoders
 """
 import os, runpy, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 COMMANDS = {"inventory": "inventory.py", "population": "population.py", "pairwise": "pairwise.py", "profile": "profile.py",
             "envytools": "envytools_adapter.py", "synth": "synth.py", "coverage": "coverage.py", "provenance": "provenance.py",
             "select": "selection.py", "initscripts": "initscript.py", "initregs": "initscript.py", "register": "registers.py",
-            "objvbios": "objvbios.py"}
+            "objvbios": "objvbios.py", "nvrs-diff": "nvrs_diff.py"}
 
 def main():
     if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:

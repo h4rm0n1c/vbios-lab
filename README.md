@@ -129,6 +129,8 @@ vbioslab/selection.py          the select command (condition language, no eval)
 vbioslab/envytools_adapter.py  nvbios text -> board-structure table
 vbioslab/corpuslib.py          public table names; the extent rule; inventory loading and identity
 vbioslab/synth.py              synthetic test images (invented values)
+vbioslab/nvrs.py               cached bridge to nvdriver's nv-rs-core Rust VBIOS transforms
+vbioslab/nvrs_diff.py          corpus differential report (docs/nvrs-bridge.md)
 ```
 
 There is nothing to install: run it from a checkout.
@@ -163,6 +165,10 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
 - `vbios_initregs_vs_trace`: compares static write records with observed stock BAR0 events, reporting per-record
   status and trace segments, lost-event context, and distinct-register summaries by block. Static operands, trace
   observations and comparison inference are separate response fields.
+- `nvrs_vbios`: run selected nvdriver Rust transforms (`devinit`, `rom`, `pmu-groups`, `volt-devices`) on one
+  image. Each result carries its nvdriver commit and evidence note, separately from vbios-lab's decoders.
+- `nvrs_diff`: compare shared decoded fields over the corpus; returns per-field and family agreement counts plus
+  every disagreement, with image SHA-12 and both values.
 
 ### Local sources
 
@@ -170,7 +176,7 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
 variables or in `~/.config/vbios-lab/config.json` (`VBIOSLAB_CONFIG` names another file):
 
 ```json
-{"envytools": "~/src/envytools", "nvdriver": "~/src/nvdriver", "swref": "~/src/open-gpu-kernel-modules/src/common/inc/swref/published"}
+{"envytools": "~/src/envytools", "nvdriver": "~/src/nvdriver", "nvdriver_src": "~/src/nvdriver", "swref": "~/src/open-gpu-kernel-modules/src/common/inc/swref/published"}
 ```
 
 - `envytools` (`VBIOSLAB_ENVYTOOLS`): an envytools source tree built with `cmake` (`build/rnn/lookup` and
@@ -178,6 +184,8 @@ variables or in `~/.config/vbios-lab/config.json` (`VBIOSLAB_CONFIG` names anoth
 - `nvdriver` (`VBIOSLAB_NVDRIVER`, revision `VBIOSLAB_NVDRIVER_REV`, default `origin/master`): for references and the
   traces stored in it (`reports/original-mmiotrace-b3-first/b3-bar0.txt`, a stock 580.178.04 V100-SXM2 capture, with
   its segment map).
+- `nvdriver_src` (`VBIOSLAB_NVDRIVER_SRC`): source checkout containing `src/nvidia/Cargo.toml`; the Rust bridge
+  builds from this tree and records its HEAD in each response. See [docs/nvrs-bridge.md](docs/nvrs-bridge.md).
 - `swref` (`VBIOSLAB_SWREF`): NVIDIA's published register headers.
 - `traces` (`VBIOSLAB_TRACES`): more traces, `[{"name", "chip", "path"}]` or `{"git": "REV:PATH"}` in nvdriver.
 
