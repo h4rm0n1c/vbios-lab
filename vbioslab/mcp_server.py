@@ -566,6 +566,21 @@ TOOLS = {
 }
 
 
+def _load_tool_modules():
+    """Tools contributed by vbioslab/tools_*.py: each module defines TOOLS = {name: (fn, description, props, required)}
+    in the same form as above. Lets independent features add tools without editing this file."""
+    import glob, importlib
+    for path in sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools_*.py"))):
+        mod = importlib.import_module(os.path.splitext(os.path.basename(path))[0])
+        for name, spec in getattr(mod, "TOOLS", {}).items():
+            if name in TOOLS:
+                raise RuntimeError("tool %s defined twice (%s)" % (name, path))
+            TOOLS[name] = spec
+
+
+_load_tool_modules()
+
+
 def handle(msg):
     method, mid = msg.get("method"), msg.get("id")
     if method == "initialize":
