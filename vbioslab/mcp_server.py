@@ -346,6 +346,18 @@ def t_objvbios(query, image=None):
     return {"query": query, "rows": rows}
 
 
+def _chip_sensitivity(result, selected):
+    """How many distinct binding sets the selected tags produced. A binder run with the wrong argument
+    order can complete yet ignore the chip tag; identical results on every tag are the symptom."""
+    sets = {json.dumps([sorted(rec.get("slots", {}).items()), rec.get("properties", [])], sort_keys=True)
+            for tag, rec in result.get("tags", {}).items() if tag in selected}
+    out = {"tags": len(selected), "distinct_binding_sets": len(sets)}
+    if len(selected) > 1 and len(sets) == 1:
+        out["warning"] = ("identical bindings on every selected tag: either this object is chip-independent "
+                          "or the binder ignored the chip tag (wrong call form); do not read it as per-chip evidence")
+    return out
+
+
 def t_stock_hal(object=None, binder=None, tags=None, slot=None, function=None, diff=None):
     """Query cached stock HAL bindings produced by the configured Unicorn Python."""
     import stockhal
@@ -403,6 +415,7 @@ def t_stock_hal(object=None, binder=None, tags=None, slot=None, function=None, d
     result = run_one(target, selected)
     normalized = {tag: {int(off): fn for off, fn in rec["slots"].items()}
                   for tag, rec in result["tags"].items()}
+    sensitivity = _chip_sensitivity(result, selected)
     if diff:
         a, b = selected
         rows = [{"slot": f"0x{off:x}", "tag_a": normalized.get(a, {}).get(off),
@@ -413,16 +426,17 @@ def t_stock_hal(object=None, binder=None, tags=None, slot=None, function=None, d
         prow = [{"offset": f"0x{off:x}", "tag_a": props[a].get(off), "tag_b": props[b].get(off)}
                 for off in sorted(set(props[a]) | set(props[b])) if props[a].get(off) != props[b].get(off)]
         return {"object": result["object"], "diff": [a, b], "differing_slots": rows, "differing_properties": prow,
-                "evidence": "executed stock binder in Unicorn [D]"}
+                "chip_sensitivity": sensitivity, "evidence": "executed stock binder in Unicorn [D]"}
     if slot is not None:
         offset = int(slot, 0) if isinstance(slot, str) else int(slot)
         return {"object": result["object"], "slot": f"0x{offset:x}",
                 "tags": {tag: result["tags"][tag]["slots"].get(str(offset)) for tag in selected},
-                "evidence": "executed stock binder in Unicorn [D]"}
+                "chip_sensitivity": sensitivity, "evidence": "executed stock binder in Unicorn [D]"}
     offsets = sorted({int(off) for rec in result["tags"].values() for off in rec["slots"]})
     result["slots"] = [{"slot": f"0x{off:x}",
                         "tags": {tag: result["tags"][tag]["slots"].get(off) for tag in selected}}
                        for off in offsets]
+    result["chip_sensitivity"] = sensitivity
     return result
 
 
@@ -522,7 +536,7 @@ TOOLS = {
                        "expansion adjustment. With `image`: the value stock would store for that VBIOS, the getter's result and its "
                        "image/file offsets (map read from Ghidra, cross-checked against vbios-lab's BIT decode on 1210 images).",
                        {"query": S, "image": S}, ["query"]),
-    "stock_hal": (t_stock_hal, "Query per-chip HAL function bindings written by stock 580.178.04 binders executed in Unicorn. `object` selects a seeded object (ClockManager, OBJVOLT, Pmgr, OBJGPIO, Pmu); `binder` selects a known binder. `slot` returns that slot per tag; `function` finds its object/slot/tag bindings; `diff` compares [tagA, tagB]. Tags are chip names (GP104) or 0x-prefixed tags (0x1f); default: all supported tags. Non-pointer bytes written by each binder are returned as properties. Requires stock_object and unicorn_python config paths.",
+    "stock_hal": (t_stock_hal, "Query per-chip HAL function bindings written by stock 580.178.04 binders executed in Unicorn. `object` selects a seeded object (ClockManager, OBJVOLT, Pmgr, OBJGPIO, Pmu, MemorySystem, KernelMemorySystem, MemoryManager, OBJFBFLCN); `binder` selects a known binder. `slot` returns that slot per tag; `function` finds its object/slot/tag bindings; `diff` compares [tagA, tagB]. Tags are chip names (GP104) or 0x-prefixed tags (0x1f); default: all supported tags. Non-pointer bytes written by each binder are returned as properties. `chip_sensitivity` warns when every selected tag bound identically (a chip-independent object, or a binder that ignored the tag). Requires stock_object and unicorn_python config paths.",
                    {"object": S, "binder": S, "tags": {"type": "array", "items": S}, "slot": I,
                     "function": S, "diff": {"type": "array", "items": S}}, []),
     "nv_register": (t_register, "Register address(es) -> envytools rnndb name and block (field decode when `value` is given; names "

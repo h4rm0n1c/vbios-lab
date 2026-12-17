@@ -386,6 +386,16 @@ def nvoc_children(case):
             "ok":len(tags)==e["tags"] and not errors and all(v==e["gp10x_function"] for v in binds.values()) and all(hex(n)==e["gp10x_records"] for n in gp10x_counts.values())}
 
 
+def stock_hal_memsys_form(case):
+    """Real failure: MemorySystem binders also complete with (obj, rm, gpu) but then ignore the chip tag."""
+    c=_ctx(); e=case["expected"]; _cache("stockhal") and os.environ.setdefault("VBIOSLAB_STOCKHAL_CACHE",_cache("stockhal"))
+    got={}
+    for slot, per_tag in e["slots"].items():
+        r=c["mcp_server"].t_stock_hal(object=e["object"], tags=list(per_tag), slot=slot)
+        got[slot]={"tags":r["tags"],"chip_sensitivity":r["chip_sensitivity"]}
+    return {"ok":all(got[s]["tags"]==e["slots"][s] for s in got), "slots":got}
+
+
 HANDLERS = {
     "p40-memory-clock-pointer": p40_memory_clock,
     "prefix-without-ifr": prefix_without_ifr,
@@ -399,6 +409,7 @@ HANDLERS = {
     "power-policy-0x2a": power_policy,
     "stock-hal-clockmanager": stock_hal_clockmanager,
     "nvoc-children": nvoc_children,
+    "stock-hal-memsys-form": stock_hal_memsys_form,
 }
 
 

@@ -42,6 +42,9 @@ def tag_name(tag):
 
 # Forms verified from the create-function call sites in Ghidra. ClockManager
 # binders are a sequence on one object, each receiving (object, GPU owner).
+# obj_gpu_rm seeds ([E]): chosen by execution, the only argument order that both completes and
+# yields chip-dependent bindings (obj_rm_gpu also completes for MemorySystem but ignores the chip
+# tag, binding GM204/GP104/GV100 identically). Check chip_sensitivity in results for new seeds.
 SEEDS = {
     "ClockManager": {"binders": ["_nv005865rm", "_nv005866rm", "_nv005867rm"], "form": "obj_gpu"},
     "OBJVOLT": {"binders": ["_nv005847rm"], "form": "obj_rm_gpu"},
@@ -50,11 +53,17 @@ SEEDS = {
     "Pmu": {"binders": ["_nv006035rm"], "form": "obj_gpu"},
     "_nv006021rm": {"binders": ["_nv006021rm"], "form": "obj_gpu"},
     "_nv006048rm": {"binders": ["_nv006048rm"], "form": "obj_gpu"},
+    "MemorySystem": {"binders": ["_nv005937rm", "_nv005938rm", "_nv005939rm", "_nv005940rm", "_nv005997rm"],
+                     "form": "obj_gpu_rm"},
+    "KernelMemorySystem": {"binders": ["_nv005925rm"], "form": "obj_gpu_rm"},
+    "MemoryManager": {"binders": ["_nv005935rm"], "form": "obj_gpu_rm"},
+    "OBJFBFLCN": {"binders": ["_nv005969rm"], "form": "obj_gpu_rm"},
     # GPU object's own HAL, selected from its GpuHalspecOwner at +0x80.
     "GPU": {"binders": ["_nv005978rm"], "form": "obj_gpu"},
 }
 FUNCTIONS = {"ClockManager": "_nv005865rm", "OBJVOLT": "_nv005847rm",
     "Pmgr": "_nv005741rm", "OBJGPIO": "_nv005721rm", "Pmu": "_nv006035rm"}
+FORMS = ("obj_gpu", "obj_rm_gpu", "obj_gpu_rm")
 BINDER_FORMS = {binder: seed["form"] for seed in SEEDS.values() for binder in seed["binders"]}
 
 
@@ -240,7 +249,8 @@ class Runner:
             self.mu.mem_write(self.obj + 0x80, struct.pack("<Q", self.gpu))
             self.mu.mem_write(self.obj + 0x88, struct.pack("<Q", rm_owner))
             self.mu.mem_write(rm_owner + 0x10, struct.pack("<H", 2))
-        args = [self.obj, self.rm, self.gpu] if form == "obj_rm_gpu" else [self.obj, self.gpu]
+        args = {"obj_rm_gpu": [self.obj, self.rm, self.gpu],
+                "obj_gpu_rm": [self.obj, self.gpu, self.rm]}.get(form, [self.obj, self.gpu])
         for binder in binders:
             if binder not in self.funcs:
                 raise RuntimeError("binder %s is not present in the configured stock object" % binder)
@@ -286,8 +296,8 @@ def _cache_file(binder, form, object_hash):
 
 def bind(binder, form, tags=None):
     """Run binder(s) for tags; binder may be a seed object or one function."""
-    if form not in ("obj_gpu", "obj_rm_gpu"):
-        raise ValueError("form must be obj_gpu or obj_rm_gpu")
+    if form not in FORMS:
+        raise ValueError("form must be one of " + ", ".join(FORMS))
     if binder in SEEDS:
         binders, expected_form = SEEDS[binder]["binders"], SEEDS[binder]["form"]
         if form != expected_form:
@@ -299,7 +309,7 @@ def bind(binder, form, tags=None):
             raise ValueError(f"{binder} requires verified form {BINDER_FORMS[binder]}")
     else:
         binders, object_name = [binder], binder
-    selected = [t.upper() for t in (tags or ALL_TAGS)]
+    selected = [tag_name(t) for t in (tags or ALL_TAGS)]
     unknown = set(selected) - set(TAGS)
     if unknown: raise ValueError("unknown chip tag(s): " + ", ".join(sorted(unknown)))
     paths = configured()
@@ -343,7 +353,7 @@ def bind(binder, form, tags=None):
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("binder")
-    ap.add_argument("--form", choices=["obj_gpu", "obj_rm_gpu"], required=True)
+    ap.add_argument("--form", choices=list(FORMS), required=True)
     ap.add_argument("--tags", nargs="*")
     args = ap.parse_args(argv)
     print(json.dumps(bind(args.binder, args.form, args.tags)))

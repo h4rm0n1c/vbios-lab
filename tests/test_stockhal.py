@@ -73,6 +73,20 @@ class StockHalTableTests(unittest.TestCase):
                 mcp_server.subprocess.run = original_run
 
 
+class ChipSensitivityTests(unittest.TestCase):
+    def test_identical_tags_warn_and_distinct_tags_do_not(self):
+        import mcp_server
+        same = {"tags": {"GP104": {"slots": {"8": "_a"}, "properties": []}, "GV100": {"slots": {"8": "_a"}, "properties": []}}}
+        self.assertIn("warning", mcp_server._chip_sensitivity(same, ["GP104", "GV100"]))
+        differ = {"tags": {"GP104": {"slots": {"8": "_a"}, "properties": []}, "GV100": {"slots": {"8": "_b"}, "properties": []}}}
+        self.assertNotIn("warning", mcp_server._chip_sensitivity(differ, ["GP104", "GV100"]))
+        self.assertNotIn("warning", mcp_server._chip_sensitivity(same, ["GP104"]))
+
+    def test_gpu_rm_form_passes_gpu_before_rm(self):
+        self.assertIn("obj_gpu_rm", stockhal.FORMS)
+        self.assertEqual(stockhal.SEEDS["MemorySystem"]["form"], "obj_gpu_rm")
+
+
 class RealStockBinderTests(unittest.TestCase):
     @unittest.skipUnless(all(stockhal.configured().values()), "stock object, Unicorn Python and nvdriver are not configured")
     def test_real_clockmanager_binder_produces_function_slots(self):

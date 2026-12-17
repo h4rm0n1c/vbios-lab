@@ -192,6 +192,27 @@
     "gp10x_function": "_nv030449rm",
     "gp10x_records": "0x48"
    }
+  },
+  {
+   "id": "stock-hal-memsys-form",
+   "sources": [
+    "stock_object",
+    "unicorn_python"
+   ],
+   "evidence": "2026-12-17 coordinator: MemorySystem binders run with (obj, rm, gpu) completed but bound GM204/GP104/GV100 identically; (obj, gpu, rm) gives per-chip bindings matching the trace-derived GV100 call chain (+0x3d8 _nv045690rm).",
+   "expected": {
+    "object": "MemorySystem",
+    "slots": {
+     "0x3d8": {
+      "GP104": "_nv045689rm",
+      "GV100": "_nv045690rm"
+     },
+     "0x1f0": {
+      "GP104": "_nv044610rm",
+      "GV100": "_nv044610rm"
+     }
+    }
+   }
   }
  ]
 }
