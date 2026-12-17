@@ -239,7 +239,7 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
 - `vbios_read`: up to 256 bytes at an address, in the same coordinates.
 - `vbios_census`, `vbios_select`: distinct corpus images by `select` conditions, counted by any fields.
 - `vbios_cite`: the evidence behind a decode (layer, nvdriver status, stock function or PR).
-- `stock_nvoc_class`: stock NVOC class metadata, including descriptor, constructor, parents, stage and GPU child offset.
+- `stock_nvoc_class`: stock NVOC class metadata, including descriptor, constructor, parents, stage and GPU child offset; use `GPU+0xOFFSET` for reverse lookup.
 - `stock_gpu_children`: stock GPU child-presence list for selected chip tags.
 - `stock_gpu_hal_slot`: per-chip function bound at a GPU HAL byte offset.
 - `stock_nvoc_vtable_slot`: recorded engine-stage method for a class and byte offset in the GV100 spine.
@@ -253,8 +253,9 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
   adjustment; with an image, the value stock holds and where its getter points. Map: `vbioslab/objvbios_map.json`
   (read-only Ghidra reading, notes in docs/objvbios-map.md); on 1210 corpus images its stored values agree with
   the BIT decode in all 52,897 comparable fields.
-- `stock_hal`: per-chip function bindings for seeded stock HAL objects, executed in Unicorn. Query an object and
-  slot, find every seeded object/slot for a function, or compare two tags. Requires the stock object, Unicorn
+- `stock_control`: stock RM control ID to handler, owner class and parameter metadata, decoded by nvdriver's own tool and cached per stock object hash.
+- `stock_hal`: per-chip function bindings for recorded stock HAL objects, executed in Unicorn. Query an object and
+  slot, fields, find object/slot bindings for a function, or compare two tags. Requires the stock object, Unicorn
   Python and nvdriver tool paths; see [docs/stock-hal.md](docs/stock-hal.md).
 - `stock_callsites`: indirect `call [register+disp]` and `jmp [register+disp]` sites in the stock object's `.text`.
   Query `slot`, `function`, or `caller`; `object` adds stock HAL's per-chip binding where applicable. Receiver

@@ -213,6 +213,34 @@
      }
     }
    }
+  },
+  {
+   "id": "stock-clock-domain-traversal",
+   "sources": [
+    "stock_object",
+    "unicorn_python"
+   ],
+   "evidence": "traversal-resistance-assessment-2026-12-17.md; established coordinator observation 2026-12-17",
+   "expected": {
+    "control": "0x20809064",
+    "handler": "_nv057548rm",
+    "gpu_offset": "0x2058",
+    "class": "ClockManager",
+    "slot": "0x3a0",
+    "tags": [
+     "GM107",
+     "GP108",
+     "GV100"
+    ],
+    "slots": {
+     "GM107": "_nv020516rm",
+     "GP108": "_nv020516rm",
+     "GV100": "_nv020516rm"
+    },
+    "property_binder": "_nv005774rm",
+    "form": "obj_gpu_rm",
+    "field": "0x7ef"
+   }
   }
  ]
 }

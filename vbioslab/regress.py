@@ -395,6 +395,21 @@ def stock_hal_memsys_form(case):
         got[slot]={"tags":r["tags"],"chip_sensitivity":r["chip_sensitivity"]}
     return {"ok":all(got[s]["tags"]==e["slots"][s] for s in got), "slots":got}
 
+def stock_clock_domain(case):
+    c=_ctx(); e=case["expected"]
+    control=c["mcp_server"].t_stock_control(e["control"])["controls"]
+    klass=c["nvoc"].classes_at_offset(e["gpu_offset"])
+    actual={"handler":control[0]["handler"],"class":klass[0]["name"],"slots":{},"properties":{}}
+    for tag in e["tags"]:
+        slots=c["mcp_server"].t_stock_hal(object="ClockManager",tags=[tag],slot=e["slot"])
+        prop=c["mcp_server"].t_stock_hal(binder=e["property_binder"],form=e["form"],tags=[tag],fields=[e["field"]])
+        actual["slots"][tag]=slots["tags"][tag]
+        actual["properties"][tag]=prop["tags"][tag]["fields"][0]
+    actual["ok"]=(actual["handler"]==e["handler"] and actual["class"]==e["class"] and
+                   all(actual["slots"][t]==e["slots"][t] for t in e["tags"]) and
+                   actual["properties"]["GV100"].get("value")=="0x01")
+    return actual
+
 
 HANDLERS = {
     "p40-memory-clock-pointer": p40_memory_clock,
@@ -410,6 +425,7 @@ HANDLERS = {
     "stock-hal-clockmanager": stock_hal_clockmanager,
     "nvoc-children": nvoc_children,
     "stock-hal-memsys-form": stock_hal_memsys_form,
+    "stock-clock-domain-traversal": stock_clock_domain,
 }
 
 

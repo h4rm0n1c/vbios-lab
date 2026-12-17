@@ -8,6 +8,9 @@ import nvoc  # noqa: E402
 
 def stock_nvoc_class(class_id):
     """Static descriptor and constructor metadata for a known GPU child class."""
+    if isinstance(class_id, str) and (class_id.startswith("GPU+") or class_id.startswith("gpu+")):
+        return {"gpu_offset": class_id.split("+", 1)[1], "classes": nvoc.classes_at_offset(class_id.split("+", 1)[1]),
+                "evidence": "static first-open-spine NVOC inventory [I]"}
     return nvoc.class_info(class_id)
 
 
@@ -29,7 +32,7 @@ def stock_nvoc_vtable_slot(class_id, slot):
 S = {"type": "string"}
 TOOLS = {
     "stock_nvoc_class": (stock_nvoc_class,
-        "Stock 580.178.04 NVOC GPU child class metadata: class id/name, class descriptor symbol and size, constructor, parent descriptor symbols, creation stage and GPU child offset.",
+        "Stock 580.178.04 NVOC class metadata by id/name, or reverse lookup GPU+offset (for example GPU+0x2058).",
         {"class_id": S}, ["class_id"]),
     "stock_gpu_children": (stock_gpu_children,
         "Execute stock 580.178.04 GPU HAL slot +0x2e0 per chip tag and return its child-presence list (class IDs, names where known, instance counts, and stock class descriptor addresses). Requires the configured stock object and Unicorn Python.",

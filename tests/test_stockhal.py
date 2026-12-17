@@ -4,6 +4,7 @@ import tempfile
 import subprocess
 import sys
 import unittest
+import struct
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "vbioslab"))
@@ -26,6 +27,37 @@ class StockHalTableTests(unittest.TestCase):
             {"slot": "0x20", "tag_a": "_gone", "tag_b": None},
             {"slot": "0x28", "tag_a": None, "tag_b": "_added"},
         ])
+
+    def test_property_capture_preserves_explicit_zero_and_rejects_pointer_bytes(self):
+        mem = bytearray(32)
+        mem[4:8] = b"\0\0\0\0"
+        import stockhal
+        self.assertEqual(stockhal.extract_properties(mem, {4, 5, 6, 7}, {}),
+                         [{"offset": 4, "hex": "00000000"}])
+
+    def test_nvoc_offset_reverse_lookup(self):
+        import nvoc
+        self.assertEqual([r["name"] for r in nvoc.classes_at_offset("0x2058")], ["ClockManager"])
+
+    def test_discover_seed_accepts_only_completed_pointer_writer(self):
+        calls = []
+        class FakeRunner:
+            addr2name = {0x1234: "_nv_test"}
+            def execute(self, binders, form, tag):
+                calls.append(form)
+                if form != "obj_gpu_rm": raise RuntimeError("bad ABI")
+                raw = bytearray(32); struct.pack_into("<Q", raw, 0, 0x1234)
+                return raw
+        original_runner, original_meta = stockhal.Runner, stockhal._metadata_seeds
+        stockhal.Runner = FakeRunner
+        stockhal._metadata_seeds = lambda: {"TestClass": ["_nvTestBinder"]}
+        try:
+            seed = stockhal.discover_seed("TestClass", ["GM107"])
+            self.assertEqual(seed["form"], "obj_gpu_rm")
+            self.assertEqual(calls, list(stockhal.FORMS))
+            self.assertIn("wrote 1 function pointers", seed["evidence"])
+        finally:
+            stockhal.Runner, stockhal._metadata_seeds = original_runner, original_meta
 
     def test_seed_forms(self):
         self.assertEqual(stockhal.SEEDS["ClockManager"]["form"], "obj_gpu")

@@ -66,6 +66,29 @@ FUNCTIONS = {"ClockManager": "_nv005865rm", "OBJVOLT": "_nv005847rm",
 FORMS = ("obj_gpu", "obj_rm_gpu", "obj_gpu_rm")
 BINDER_FORMS = {binder: seed["form"] for seed in SEEDS.values() for binder in seed["binders"]}
 
+def _metadata_seeds():
+    rows = json.loads(pathlib.Path(__file__).with_name("nvoc_classes.json").read_text())
+    return {r["name"]: r["hal_binders"] for r in rows if r.get("name") and r.get("hal_binders")}
+
+def discover_seed(name, tags=None):
+    """Try each verified ABI form; accept only a completed call that wrote a function pointer."""
+    binders = _metadata_seeds().get(name)
+    if not binders:
+        raise ValueError(f"{name!r} has no recorded hal_binders")
+    tag = tag_name((tags or [ALL_TAGS[0]])[0])
+    failures = []
+    for form in FORMS:
+        try:
+            runner = Runner()
+            memory = runner.execute(binders, form, TAGS[tag])
+            slots, _ = extract_slots(memory, runner.addr2name)
+            if not slots:
+                raise RuntimeError("completed without writing function pointers")
+            return {"binders": binders, "form": form, "evidence": f"form {form} completed and wrote {len(slots)} function pointers on {tag} [D]"}
+        except Exception as exc:
+            failures.append(f"{form}: {exc}")
+    raise RuntimeError("not executed: all verified forms failed: " + "; ".join(failures))
+
 
 def _config():
     try:
@@ -83,7 +106,8 @@ def _path(env, key):
 def configured():
     return {"stock_object": _path("VBIOSLAB_STOCK_OBJECT", "stock_object"),
             "unicorn_python": _path("VBIOSLAB_UNICORN_PYTHON", "unicorn_python"),
-            "nvdriver": _path("VBIOSLAB_NVDRIVER", "nvdriver")}
+            "nvdriver": _path("VBIOSLAB_NVDRIVER", "nvdriver"),
+            "nvdriver_src": _path("VBIOSLAB_NVDRIVER_SRC", "nvdriver_src")}
 
 
 def parse_hex(value):
@@ -114,7 +138,7 @@ def _load_elf():
         raise RuntimeError("nvdriver tools are not configured (set VBIOSLAB_NVDRIVER or 'nvdriver' in %s)" % CONFIG_FILE)
     sys.path.insert(0, os.path.join(nvdriver, "tools"))
     from _pf_hal_channel_elf import parse_elf64_rm_object
-    from unicorn import Uc, UC_ARCH_X86, UC_MODE_64, UC_HOOK_CODE
+    from unicorn import Uc, UC_ARCH_X86, UC_MODE_64, UC_HOOK_CODE, UC_HOOK_MEM_WRITE
     from unicorn.x86_const import (UC_X86_REG_RAX, UC_X86_REG_RDI, UC_X86_REG_RSI,
                                    UC_X86_REG_RDX, UC_X86_REG_RCX, UC_X86_REG_R8,
                                    UC_X86_REG_R9, UC_X86_REG_RSP, UC_X86_REG_RBP,
@@ -157,7 +181,7 @@ def _load_elf():
     funcs = {s["name"]: s for s in syms if s["name"] and s["st_shndx"] == text_idx}
     addr2name = {bases[text_idx] + s["st_value"]: n for n, s in funcs.items()}
     faddr = lambda name: bases[text_idx] + funcs[name]["st_value"]
-    return (Uc, UC_ARCH_X86, UC_MODE_64, UC_HOOK_CODE,
+    return (Uc, UC_ARCH_X86, UC_MODE_64, UC_HOOK_CODE, UC_HOOK_MEM_WRITE,
             (UC_X86_REG_RAX, UC_X86_REG_RDI, UC_X86_REG_RSI, UC_X86_REG_RDX,
              UC_X86_REG_RCX, UC_X86_REG_R8, UC_X86_REG_R9, UC_X86_REG_RSP,
              UC_X86_REG_RBP, UC_X86_REG_RIP), images, bases, ext, extaddr,
@@ -166,9 +190,10 @@ def _load_elf():
 
 class Runner:
     def __init__(self, object_size=0x10000):
-        (Uc, arch, mode, hook_code, regs, images, bases, ext, extaddr,
+        (Uc, arch, mode, hook_code, hook_mem_write, regs, images, bases, ext, extaddr,
          addr2name, faddr, funcs, _obj) = _load_elf()
         self.Uc, self.arch, self.mode, self.hook_code = Uc, arch, mode, hook_code
+        self.hook_mem_write = hook_mem_write
         self.RAX, self.RDI, self.RSI, self.RDX, self.RCX, self.R8, self.R9, self.RSP, self.RBP, self.RIP = regs
         self.images, self.bases, self.ext, self.extaddr = images, bases, ext, extaddr
         self.addr2name, self.faddr, self.funcs = addr2name, faddr, funcs
@@ -204,6 +229,12 @@ class Runner:
         self.mu.mem_write(self.gpu + 0x10, b"\0" * 0x100)
         self.heap = 0x60001000
         self.mu.hook_add(hook_code, self._external, begin=ext, end=ext + 0x1000000 - 1)
+        self.written = set()
+        self.mu.hook_add(hook_mem_write, self._object_write)
+
+    def _object_write(self, _uc, address, size, _value, _user):
+        lo, hi = max(address, self.obj), min(address + size, self.obj + self.object_size)
+        if lo < hi: self.written.update(range(lo - self.obj, hi - self.obj))
 
     def _ret(self, value=0):
         rsp = self.mu.reg_read(self.RSP)
@@ -239,6 +270,7 @@ class Runner:
         # Unknown external functions are initialized as xor eax,eax; ret.
 
     def execute(self, binders, form, tag):
+        self.written.clear()
         self.mu.mem_write(self.obj, bytes(self.object_size))
         self.mu.mem_write(self.gpu, bytes(0x100))
         self.mu.mem_write(self.gpu + 0x10, struct.pack("<H", tag))
@@ -287,15 +319,110 @@ def extract_slots(memory, addr2name):
             runs.append({"offset": off, "hex": f"{byte:02x}"})
     return slots, runs
 
+def extract_properties(memory, written, addr2name):
+    pointer_ranges = set()
+    for off in range(0, len(memory) - 7, 8):
+        if struct.unpack_from("<Q", memory, off)[0] in addr2name:
+            pointer_ranges.update(range(off, off + 8))
+    offsets = sorted(set(written) - pointer_ranges)
+    runs = []
+    for off in offsets:
+        if runs and off == runs[-1]["offset"] + len(runs[-1]["hex"]) // 2:
+            runs[-1]["hex"] += f"{memory[off]:02x}"
+        else:
+            runs.append({"offset": off, "hex": f"{memory[off]:02x}"})
+    return runs
+
 
 def _cache_file(binder, form, object_hash):
     key = hashlib.sha256((binder + "\0" + form + "\0" + object_hash).encode()).hexdigest()
     cache_dir = os.environ.get("VBIOSLAB_STOCKHAL_CACHE", os.path.expanduser("~/.cache/vbios-lab/stockhal"))
     return os.path.join(os.path.expanduser(cache_dir), key + ".json")
 
+_FUNCTION_INDEX_CACHE = {}
+def cached_bindings(function, objects, tags, object_hash):
+    """Reverse-index only completed bind-cache rows; never starts Unicorn execution."""
+    key = (object_hash, tuple(tags))
+    if key not in _FUNCTION_INDEX_CACHE:
+        index, cached_objects = {}, set()
+        for name in objects:
+            forms = [SEEDS[name]["form"]] if name in SEEDS else list(FORMS)
+            for form in forms:
+                path = _cache_file(name, form, object_hash)
+                try: rows = json.loads(pathlib.Path(path).read_text())
+                except (OSError, ValueError): continue
+                cached_objects.add(name)
+                for tag in tags:
+                    for off, fn in rows.get(tag, {}).get("slots", {}).items():
+                        index.setdefault(fn, []).append({"object": name, "slot": f"0x{int(off):x}", "tag": tag, "form": form})
+        _FUNCTION_INDEX_CACHE[key] = (index, sorted(cached_objects))
+    index, cached_objects = _FUNCTION_INDEX_CACHE[key]
+    return {"bindings": index.get(function, []), "cached_objects": cached_objects}
 
-def bind(binder, form, tags=None):
+_CONTROL_CACHE = {}
+def stock_controls(query):
+    """Use nvdriver's decoder; cache its stock-object-hash keyed JSON output."""
+    paths = configured()
+    obj, source = paths.get("stock_object"), paths.get("nvdriver_src") or paths.get("nvdriver")
+    if not obj or not os.path.isfile(obj): raise RuntimeError("stock object is not configured or missing")
+    script = os.path.join(source or "", "tools", "decode_rmapi_tables.py")
+    if not os.path.isfile(script): raise RuntimeError("configured nvdriver_src lacks tools/decode_rmapi_tables.py")
+    digest = hashlib.sha256(pathlib.Path(obj).read_bytes()).hexdigest()
+    cache_path = os.path.join(os.path.expanduser(os.environ.get("VBIOSLAB_STOCKHAL_CACHE", "~/.cache/vbios-lab/stockhal")), "controls-" + digest + ".json")
+    if digest in _CONTROL_CACHE:
+        table = _CONTROL_CACHE[digest]
+    else:
+        try:
+            table = json.loads(pathlib.Path(cache_path).read_text())
+        except (OSError, ValueError):
+            py = os.environ.get("REA_PYTHON", sys.executable)
+            with tempfile.TemporaryDirectory(prefix="vbioslab-controls-") as tmp:
+                out = os.path.join(tmp, "controls.json")
+                run = __import__('subprocess').run([py, script, obj, "--names", source, "--out", out], capture_output=True, text=True, timeout=300)
+                if run.returncode: raise RuntimeError((run.stderr or run.stdout)[-3000:])
+                table = json.loads(pathlib.Path(out).read_text())
+        _CONTROL_CACHE[digest] = table
+        try:
+            os.makedirs(os.path.dirname(cache_path), exist_ok=True)
+            pathlib.Path(cache_path).write_text(json.dumps(table))
+        except OSError: pass
+    methods = table.get("methods", [])
+    text = str(query).strip()
+    if text.lower().startswith("handler:"):
+        symbol = text.split(":", 1)[1]
+        rows = [m for m in methods if m.get("handler") == symbol]
+    elif text.lower().startswith("class:"):
+        symbol = text.split(":", 1)[1].lower()
+        rows = [m for m in methods if symbol in {str(m.get("owner_class", "")).lower(), str(m.get("classdef", "")).lower()}]
+    elif isinstance(query, str) and query.startswith("_"):
+        rows = [m for m in methods if m.get("handler") == query]
+    elif isinstance(query, str) and not query.lower().startswith("0x") and not query.isdigit():
+        rows = [m for m in methods if query.lower() in {
+            str(m.get("owner_class", "")).lower(), str(m.get("classdef", "")).lower()}]
+    else:
+        value = int(query, 0) if isinstance(query, str) else int(query)
+        rows = [m for m in methods if int(m["id"]) == value]
+    classes = {int(c.get("classId", -1)): c.get("name") or c.get("sym") for c in table.get("class_defs", [])}
+    rows = [{**m, "owner_class": classes.get(int(m.get("class", -1)))} for m in rows]
+    return {"query": query, "count": len(rows), "controls": rows,
+            "decoder_revision": __import__('subprocess').run(["git", "-C", source, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip(),
+            "object_sha256": digest, "evidence": "nvdriver tools/decode_rmapi_tables.py [D]"}
+
+
+def bind(binder, form=None, tags=None):
     """Run binder(s) for tags; binder may be a seed object or one function."""
+    form_evidence = None
+    if binder not in SEEDS and binder not in BINDER_FORMS:
+        meta_binders = _metadata_seeds().get(binder)
+        if meta_binders:
+            if form is None:
+                seed = discover_seed(binder, tags)
+            else:
+                seed = {"binders": meta_binders, "form": form,
+                        "evidence": f"explicit verified call form {form}; completion and pointer writes checked by execution"}
+            form_evidence = seed["evidence"]
+            SEEDS[binder] = seed
+            BINDER_FORMS.update({fn: seed["form"] for fn in seed["binders"]})
     if form not in FORMS:
         raise ValueError("form must be one of " + ", ".join(FORMS))
     if binder in SEEDS:
@@ -303,12 +430,15 @@ def bind(binder, form, tags=None):
         if form != expected_form:
             raise ValueError(f"{binder} requires verified form {expected_form}")
         object_name = binder
+        form_evidence = form_evidence or SEEDS[binder].get("evidence", f"recorded verified form {form} [D]")
     elif binder in BINDER_FORMS:
         binders, object_name = [binder], binder
         if form != BINDER_FORMS[binder]:
             raise ValueError(f"{binder} requires verified form {BINDER_FORMS[binder]}")
+        form_evidence = f"recorded verified form {form} [D]"
     else:
         binders, object_name = [binder], binder
+        form_evidence = f"explicit form {form}; execution completed [D]"
     selected = [tag_name(t) for t in (tags or ALL_TAGS)]
     unknown = set(selected) - set(TAGS)
     if unknown: raise ValueError("unknown chip tag(s): " + ", ".join(sorted(unknown)))
@@ -333,9 +463,14 @@ def bind(binder, form, tags=None):
     if missing:
         runner = Runner()
         for tag in missing:
-            memory = runner.execute(binders, form, TAGS[tag])
-            slots, properties = extract_slots(memory, runner.addr2name)
-            rows[tag] = {"slots": slots, "properties": properties}
+            try:
+                memory = runner.execute(binders, form, TAGS[tag])
+                slots, _ = extract_slots(memory, runner.addr2name)
+                properties = extract_properties(memory, runner.written, runner.addr2name)
+                rows[tag] = {"slots": slots, "properties": properties}
+            except Exception as exc:
+                rows[tag] = {"not_executed": f"not executed: {exc}"}
+                continue
             cache_path = _cache_file(object_name, form, object_hash)
             try:
                 with open(cache_path) as f: cache = json.load(f)
@@ -345,7 +480,7 @@ def bind(binder, form, tags=None):
             fd, tmp = tempfile.mkstemp(prefix=".stockhal-", dir=os.path.dirname(cache_path))
             with os.fdopen(fd, "w") as f: json.dump(cache, f, sort_keys=True)
             os.replace(tmp, cache_path)
-    return {"object": object_name, "binders": binders, "form": form,
+    return {"object": object_name, "binders": binders, "form": form, "form_evidence": form_evidence,
             "object_sha256": object_hash, "tags": {t: rows[t] for t in selected},
             "evidence": "executed stock binder in Unicorn [D]"}
 
@@ -353,7 +488,7 @@ def bind(binder, form, tags=None):
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("binder")
-    ap.add_argument("--form", choices=list(FORMS), required=True)
+    ap.add_argument("--form", choices=list(FORMS))
     ap.add_argument("--tags", nargs="*")
     args = ap.parse_args(argv)
     print(json.dumps(bind(args.binder, args.form, args.tags)))

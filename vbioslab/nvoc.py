@@ -49,6 +49,11 @@ def class_info(class_id):
     return {"known": True, "class": row,
             "evidence": "static first-open-spine NVOC inventory [I]"}
 
+def classes_at_offset(offset):
+    off = int(offset, 0) if isinstance(offset, str) else int(offset)
+    return [{"class_id": f"0x{int(r['id']):x}", "name": r.get("name"), "gpu_offset": f"0x{off:x}"}
+            for r in _CLASS_ROWS if int(r.get("gpu_offset", -1)) == off]
+
 
 def class_vtable_slot(class_id, slot):
     """Resolve a recorded engine-stage vtable slot from the static GV100 spine."""
