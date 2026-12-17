@@ -178,6 +178,12 @@ def _format_sites(sites, object_name=None):
     output = []
     for site in sites:
         row = dict(site)
+        # Same notation as Ghidra and the other tools: hex addresses and displacements.
+        for key in ("instruction", "source_instruction"):
+            if isinstance(row.get(key), int):
+                row[key] = f"0x{row[key]:x}"
+        if isinstance(row.get("displacement"), int):
+            row["displacement"] = f"0x{row['displacement']:x}"
         if object_name:
             row["slot_bindings"] = funcs_by_slot.get(site["displacement"], {})
         output.append(row)
