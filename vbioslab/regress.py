@@ -143,6 +143,22 @@ def p40_memory_clock(case):
             "stock_0x1250": vals["stock_0x1250"], "stock_0x124c": vals["stock_0x124c"]}
 
 
+def p40_bit_c_clocks_table_stock_store(case):
+    """Pin the BIT C v2 stock store using the ordinary vbios-lab field and table decoders."""
+    c = _ctx(); e = case["expected"]; rec = _image(c, e["image_sha256_prefix"])
+    rows = [r for r in c["objvbios"].MAP if r.get("token") == "C" and r.get("version") == 2
+            and r.get("payload_offset") == 8 and r.get("objvbios_offset") == e["objvbios_offset"]]
+    vals = c["objvbios"].values(rec["path"], rows)
+    hit = next((r for r in vals["fields"] if r.get("present")), None)
+    p = _profile(c, rec)
+    table = p["operating_points"]["clock_domains"]
+    actual = {"image_sha256_prefix": rec["sha256"][:12], "device_id": rec.get("device"), "objvbios_offset": hit.get("objvbios_offset") if hit else None,
+              "payload_offset": "0x8" if hit else None, "stored": hit.get("stored") if hit else None,
+              "clock_table_version": table.get("version")}
+    actual["ok"] = all(actual.get(k) == v for k, v in e.items())
+    return actual
+
+
 def prefix_without_ifr(case):
     c = _ctx(); e = case["expected"]
     rec = _image(c, e["image_sha256_prefix"]); p = _profile(c, rec)
@@ -181,8 +197,21 @@ def objvbios_vs_bit(case):
                 if int(stored, 0) != decoded_by_name[name]:
                     disagree += 1
                     if len(examples) < 8: examples.append({"sha256":rec["sha256"][:12],"field":name,"stored":stored,"bit":decoded_by_name[name]})
+    # Also assert the stock-store map itself for C v2. The name-based census alone can agree
+    # when a field has been assigned to the wrong OBJVBIOS slot.
+    c_v2_layout = {"6d": (0x36c, None, 0x374, 0x378, 0x37c, 0x380),
+                   "7d": (0x36c, None, 0x374, 0x378, 0x37c, 0x380, 0x384),
+                   "8d": (0x36c, None, 0x374, 0x378, 0x37c, 0x380, 0x384, 0x388),
+                   "11d": (0x36c, None, 0x374, 0x378, 0x37c, 0x380, 0x384, 0x388, 0x38c, 0x390, 0x394),
+                   "12d": (0x36c, None, 0x374, 0x378, 0x37c, 0x380, 0x384, 0x388, 0x38c, 0x390, 0x394, 0x398)}
+    stock_layout_ok = True
+    for fmt, offsets in c_v2_layout.items():
+        rows = [r for r in c["objvbios"].MAP if r.get("token") == "C" and r.get("version") == 2 and r.get("format") == fmt]
+        stock_layout_ok &= len(rows) == len(offsets) and all(
+            (None if r.get("objvbios_offset") is None else int(r["objvbios_offset"], 0)) == offsets[r["field_index"]]
+            for r in rows)
     e = case["expected"]
-    return {"ok": count == e["comparable_fields"] and disagree == e["disagreements"],
+    return {"ok": count == e["comparable_fields"] and disagree == e["disagreements"] and stock_layout_ok,
             "images": len(_records(c)), "comparable_fields": count, "disagreements": disagree, "examples": examples}
 
 
@@ -432,6 +461,7 @@ def gm200_pll_census(case):
 
 HANDLERS = {
     "p40-memory-clock-pointer": p40_memory_clock,
+    "p40-bit-c-clocks-table-stock-store": p40_bit_c_clocks_table_stock_store,
     "prefix-without-ifr": prefix_without_ifr,
     "objvbios-vs-bit": objvbios_vs_bit,
     "initregs-vs-nvbios-p40": initregs_vs_nvbios,

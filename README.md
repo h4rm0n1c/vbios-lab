@@ -70,7 +70,7 @@ every file again.
   BIT field the parser `_nv037435rm` stores there, the getters that read it and whether they apply the expansion
   adjustment; for an image, the value stock holds and where its getter points. The map covers BIT 'B', 'C', 'M',
   'P' v1 and v2 (all 81 v2 dwords and the size ladder) and 'V'. On 1,210 corpus images its stored values agree with
-  the BIT decode in all 52,897 comparable fields. See docs/objvbios-map.md.
+  the BIT decode in all 51,117 named comparable fields. See docs/objvbios-map.md.
 - **Init-script register operands (`initregs`, `vbios_initregs`):** the static register, mask and data of each
   init-script opcode, the BIT 'I' condition table, the conditions in force along each call path, strap indices and
   copy sources. Scripts are still never executed. On a Tesla P40 image the registers are a subset of envytools
@@ -252,7 +252,7 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
   token field stock's parser stores there, the getters that read it and whether they apply the expansion
   adjustment; with an image, the value stock holds and where its getter points. Map: `vbioslab/objvbios_map.json`
   (read-only Ghidra reading, notes in docs/objvbios-map.md); on 1210 corpus images its stored values agree with
-  the BIT decode in all 52,897 comparable fields.
+  the BIT decode in all 51,117 named comparable fields.
 - `stock_control`: stock RM control ID to handler, owner class and parameter metadata, decoded by nvdriver's own tool and cached per stock object hash.
 - `stock_hal`: per-chip function bindings for recorded stock HAL objects, executed in Unicorn. Query an object and
   slot, fields, find object/slot bindings for a function, or compare two tags. Requires the stock object, Unicorn

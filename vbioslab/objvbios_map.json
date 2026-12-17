@@ -407,13 +407,13 @@
     "field_index": 1,
     "payload_offset": 4,
     "width": 4,
-    "objvbios_offset": "0x374",
+    "objvbios_offset": null,
     "vbioslab_name": "vbe_mode_pclk_ptr",
     "consumers": [
       "_nv059986rm"
     ],
-    "evidence": "D",
-    "expansion_adjusted": true
+    "evidence": "I",
+    "expansion_adjusted": null
   },
   {
     "token": "C",
@@ -423,7 +423,7 @@
     "field_index": 2,
     "payload_offset": 8,
     "width": 4,
-    "objvbios_offset": "0x378",
+    "objvbios_offset": "0x374",
     "vbioslab_name": "clocks_table_ptr",
     "consumers": [
       "_nv059981rm"
@@ -439,7 +439,7 @@
     "field_index": 3,
     "payload_offset": 12,
     "width": 4,
-    "objvbios_offset": "0x37c",
+    "objvbios_offset": "0x378",
     "vbioslab_name": "clock_programming_ptr",
     "consumers": [
       "_nv060047rm"
@@ -455,7 +455,7 @@
     "field_index": 4,
     "payload_offset": 16,
     "width": 4,
-    "objvbios_offset": "0x380",
+    "objvbios_offset": "0x37c",
     "vbioslab_name": null,
     "consumers": [
       "_nv059967rm"
@@ -487,13 +487,13 @@
     "field_index": 1,
     "payload_offset": 4,
     "width": 4,
-    "objvbios_offset": "0x374",
+    "objvbios_offset": null,
     "vbioslab_name": "vbe_mode_pclk_ptr",
     "consumers": [
       "_nv059986rm"
     ],
-    "evidence": "D",
-    "expansion_adjusted": true
+    "evidence": "I",
+    "expansion_adjusted": null
   },
   {
     "token": "C",
@@ -503,7 +503,7 @@
     "field_index": 2,
     "payload_offset": 8,
     "width": 4,
-    "objvbios_offset": "0x378",
+    "objvbios_offset": "0x374",
     "vbioslab_name": "clocks_table_ptr",
     "consumers": [
       "_nv059981rm"
@@ -519,7 +519,7 @@
     "field_index": 3,
     "payload_offset": 12,
     "width": 4,
-    "objvbios_offset": "0x37c",
+    "objvbios_offset": "0x378",
     "vbioslab_name": "clock_programming_ptr",
     "consumers": [
       "_nv060047rm"
@@ -535,7 +535,7 @@
     "field_index": 4,
     "payload_offset": 16,
     "width": 4,
-    "objvbios_offset": "0x380",
+    "objvbios_offset": "0x37c",
     "vbioslab_name": null,
     "consumers": [
       "_nv059967rm"
@@ -583,13 +583,13 @@
     "field_index": 1,
     "payload_offset": 4,
     "width": 4,
-    "objvbios_offset": "0x374",
+    "objvbios_offset": null,
     "vbioslab_name": "vbe_mode_pclk_ptr",
     "consumers": [
       "_nv059986rm"
     ],
-    "evidence": "D",
-    "expansion_adjusted": true
+    "evidence": "I",
+    "expansion_adjusted": null
   },
   {
     "token": "C",
@@ -599,7 +599,7 @@
     "field_index": 2,
     "payload_offset": 8,
     "width": 4,
-    "objvbios_offset": "0x378",
+    "objvbios_offset": "0x374",
     "vbioslab_name": "clocks_table_ptr",
     "consumers": [
       "_nv059981rm"
@@ -615,7 +615,7 @@
     "field_index": 3,
     "payload_offset": 12,
     "width": 4,
-    "objvbios_offset": "0x37c",
+    "objvbios_offset": "0x378",
     "vbioslab_name": "clock_programming_ptr",
     "consumers": [
       "_nv060047rm"
@@ -631,7 +631,7 @@
     "field_index": 4,
     "payload_offset": 16,
     "width": 4,
-    "objvbios_offset": "0x380",
+    "objvbios_offset": "0x37c",
     "vbioslab_name": null,
     "consumers": [
       "_nv059967rm"
@@ -695,13 +695,13 @@
     "field_index": 1,
     "payload_offset": 4,
     "width": 4,
-    "objvbios_offset": "0x374",
+    "objvbios_offset": null,
     "vbioslab_name": "vbe_mode_pclk_ptr",
     "consumers": [
       "_nv059986rm"
     ],
-    "evidence": "D",
-    "expansion_adjusted": true
+    "evidence": "I",
+    "expansion_adjusted": null
   },
   {
     "token": "C",
@@ -711,7 +711,7 @@
     "field_index": 2,
     "payload_offset": 8,
     "width": 4,
-    "objvbios_offset": "0x378",
+    "objvbios_offset": "0x374",
     "vbioslab_name": "clocks_table_ptr",
     "consumers": [
       "_nv059981rm"
@@ -727,7 +727,7 @@
     "field_index": 3,
     "payload_offset": 12,
     "width": 4,
-    "objvbios_offset": "0x37c",
+    "objvbios_offset": "0x378",
     "vbioslab_name": "clock_programming_ptr",
     "consumers": [
       "_nv060047rm"
@@ -743,7 +743,7 @@
     "field_index": 4,
     "payload_offset": 16,
     "width": 4,
-    "objvbios_offset": "0x380",
+    "objvbios_offset": "0x37c",
     "vbioslab_name": null,
     "consumers": [
       "_nv059967rm"
@@ -839,13 +839,13 @@
     "field_index": 1,
     "payload_offset": 4,
     "width": 4,
-    "objvbios_offset": "0x374",
+    "objvbios_offset": null,
     "vbioslab_name": "vbe_mode_pclk_ptr",
     "consumers": [
       "_nv059986rm"
     ],
-    "evidence": "D",
-    "expansion_adjusted": true
+    "evidence": "I",
+    "expansion_adjusted": null
   },
   {
     "token": "C",
@@ -855,7 +855,7 @@
     "field_index": 2,
     "payload_offset": 8,
     "width": 4,
-    "objvbios_offset": "0x378",
+    "objvbios_offset": "0x374",
     "vbioslab_name": "clocks_table_ptr",
     "consumers": [
       "_nv059981rm"
@@ -871,7 +871,7 @@
     "field_index": 3,
     "payload_offset": 12,
     "width": 4,
-    "objvbios_offset": "0x37c",
+    "objvbios_offset": "0x378",
     "vbioslab_name": "clock_programming_ptr",
     "consumers": [
       "_nv060047rm"
@@ -887,7 +887,7 @@
     "field_index": 4,
     "payload_offset": 16,
     "width": 4,
-    "objvbios_offset": "0x380",
+    "objvbios_offset": "0x37c",
     "vbioslab_name": null,
     "consumers": [
       "_nv059967rm"
@@ -2928,5 +2928,117 @@
     ],
     "evidence": "D",
     "expansion_adjusted": false
+  },
+  {
+    "token": "C",
+    "version": 2,
+    "size_branch": "24 <= size < 28",
+    "format": "6d",
+    "field_index": 5,
+    "payload_offset": 20,
+    "width": 4,
+    "objvbios_offset": "0x380",
+    "vbioslab_name": null,
+    "consumers": [],
+    "evidence": "D",
+    "expansion_adjusted": true
+  },
+  {
+    "token": "C",
+    "version": 2,
+    "size_branch": "28 <= size < 32",
+    "format": "7d",
+    "field_index": 5,
+    "payload_offset": 20,
+    "width": 4,
+    "objvbios_offset": "0x380",
+    "vbioslab_name": null,
+    "consumers": [],
+    "evidence": "D",
+    "expansion_adjusted": true
+  },
+  {
+    "token": "C",
+    "version": 2,
+    "size_branch": "32 <= size < 44",
+    "format": "8d",
+    "field_index": 5,
+    "payload_offset": 20,
+    "width": 4,
+    "objvbios_offset": "0x380",
+    "vbioslab_name": null,
+    "consumers": [],
+    "evidence": "D",
+    "expansion_adjusted": true
+  },
+  {
+    "token": "C",
+    "version": 2,
+    "size_branch": "44 <= size < 48",
+    "format": "11d",
+    "field_index": 5,
+    "payload_offset": 20,
+    "width": 4,
+    "objvbios_offset": "0x380",
+    "vbioslab_name": null,
+    "consumers": [],
+    "evidence": "D",
+    "expansion_adjusted": true
+  },
+  {
+    "token": "C",
+    "version": 2,
+    "size_branch": "44 <= size < 48",
+    "format": "11d",
+    "field_index": 7,
+    "payload_offset": 28,
+    "width": 4,
+    "objvbios_offset": "0x388",
+    "vbioslab_name": null,
+    "consumers": [],
+    "evidence": "D",
+    "expansion_adjusted": true
+  },
+  {
+    "token": "C",
+    "version": 2,
+    "size_branch": "size >= 48",
+    "format": "12d",
+    "field_index": 5,
+    "payload_offset": 20,
+    "width": 4,
+    "objvbios_offset": "0x380",
+    "vbioslab_name": null,
+    "consumers": [],
+    "evidence": "D",
+    "expansion_adjusted": true
+  },
+  {
+    "token": "C",
+    "version": 2,
+    "size_branch": "size >= 48",
+    "format": "12d",
+    "field_index": 7,
+    "payload_offset": 28,
+    "width": 4,
+    "objvbios_offset": "0x388",
+    "vbioslab_name": null,
+    "consumers": [],
+    "evidence": "D",
+    "expansion_adjusted": true
+  },
+  {
+    "token": "C",
+    "version": 2,
+    "size_branch": "size >= 48",
+    "format": "12d",
+    "field_index": 9,
+    "payload_offset": 36,
+    "width": 4,
+    "objvbios_offset": "0x390",
+    "vbioslab_name": null,
+    "consumers": [],
+    "evidence": "D",
+    "expansion_adjusted": true
   }
 ]

@@ -2,6 +2,21 @@
  "schema": "vbioslab-regress/1",
  "cases": [
   {
+   "id": "p40-bit-c-clocks-table-stock-store",
+   "sources": [
+    "corpus_index"
+   ],
+   "evidence": "objvbios-bit-c-v2-stock-store-2026-12-18.md; _nv037435rm stores at 0x063d2231 and 0x063d2240",
+   "expected": {
+    "image_sha256_prefix": "7071feb3ffb6",
+    "device_id": "10de:1b38",
+    "objvbios_offset": "0x374",
+    "payload_offset": "0x8",
+    "clock_table_version": 16,
+    "stored": "0x7743"
+   }
+  },
+  {
    "id": "p40-memory-clock-pointer",
    "sources": [
     "corpus_index"
@@ -43,7 +58,7 @@
    "evidence": "objvbios-verify-2026-12-17.md",
    "expected": {
     "images": 1210,
-    "comparable_fields": 52897,
+    "comparable_fields": 51117,
     "disagreements": 0
    }
   },

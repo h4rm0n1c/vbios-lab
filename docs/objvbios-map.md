@@ -87,3 +87,13 @@ Getter leads read offsets absent from the field rows:
 ## Remaining limits
 
 This is not yet the complete parser map: BIT `I` v1/v2, `S` v1/v2/v3, `M` v1, and delegated `D`, `d`, `p`, `u`, and other token handlers remain incomplete. The getter sweep covers the specified address neighborhood and `_nv0600*` accessor cluster; it is not an exhaustive decompilation of the full binary.
+
+## BIT C v2 stock-store correction — 2026-12-18
+
+Read-only Ghidra disassembly of `_nv037435rm` shows the C v2 unpack branch and common store sequence at 0x063d222b–0x063d2284 [D]. It writes payload dword 0 to OBJVBIOS+0x36c and skips payload dword 1 (+4). Qword loads from RBP+0xd4, +0xdc, +0xe4, +0xec and +0xf4 are stored at OBJVBIOS+0x374, +0x37c, +0x384, +0x38c and +0x394. Their upper dwords land at +0x378, +0x380, +0x388, +0x390 and +0x398. Thus payload dwords 2 onward map contiguously from OBJVBIOS+0x374.
+
+Stock selects these C v2 unpack counts: 6d for 24–27 bytes, 7d for 28–31, 8d for 32–43, 11d for 44–47, and 12d for 48+ bytes. Each format uses the same store sequence, restricted to its unpacked dword count. The map now represents each field dword separately, including dword 1 as unstored (`objvbios_offset: null`).
+
+C v1 map rows were retained. Its distinct stores at 0x063d2405–0x063d2427 support the existing `2d3w` and `2d4w` layouts: field 0 to +0x39c, later fields to +0x36c/+0x370 as size selects. No v1 mapping change was needed.
+
+The older 52,897/52,897 corpus check compared map values against `bit.py` by field name and did not independently validate stock destinations. The revised regression verifies the C v2 stock destination layout in addition to 51,117 named field comparisons across 1,210 images.
