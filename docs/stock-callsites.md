@@ -32,3 +32,16 @@ byte range covers the requested offset. It records instruction address, function
 base/index registers and immediate value when present. Indexed addressing is marked `indexed element`. These
 are candidate writes: displacement alone does not prove the base register's object type. The combined JSON
 index is cached once per stock object SHA-256.
+
+Each indirect call row now includes `receiver`. It resolves a class only for a same-function GPU source proved by
+NVOC HAL-binder arg0 or the control-handler subdevice chain `[arg0+0x158] -> [subdevice+0xe0]`, followed by
+`[GPU+gpu_offset]`; this includes relocation-backed call and tail-jump thunks. A class at a GPU offset is taken
+from `nvoc_classes.json`. Jump-target blocks discard earlier linear state unless the function's known source is
+re-established. Other sites carry `class: null` and an unresolved reason; this is a conservative subset, not a
+complete receiver analysis.
+
+`stock_register_refs(address)` and the `nv_register` result's `stock_static` section expose known register-access
+helpers whose ECX register argument is a local MOV-propagated constant. Indexed LEA arguments preserve their
+static offset and dynamic index in `non_constant_candidates` (for example the `0xdf08 + 4*i` PMGR family).
+Helper symbols and access direction are explicitly listed in `tools_callsites.py`; calls through other wrappers,
+unknown register expressions and cross-basic-block values remain unclassified.

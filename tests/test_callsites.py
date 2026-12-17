@@ -53,6 +53,23 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual([(r["address"], r["status"], r["access"]) for r in refs],
                          [(0x137198, "constant", "read"), (None, "non-constant", "read")])
 
+    def test_register_helper_keeps_static_offset_of_indexed_expression(self):
+        code = bytes.fromhex("8d 0c 95 08 df 00 00 e8 00 00 00 00")
+        refs = []
+        _scan_bytes(code, [{"name": "_f", "st_value": 0, "st_size": len(code), "section": ".text"}],
+                    0xa000, helper_calls={7: "_nv053907rm"}, register_refs=refs)
+        self.assertEqual(refs[0]["status"], "non-constant")
+        self.assertEqual(refs[0]["expression"], {"base_register": None, "index_register": "RDX",
+                                                  "scale": 4, "static_offset": 0xdf08})
+
+    def test_register_helper_folds_constant_add_immediate(self):
+        code = bytes.fromhex("b9 00 00 90 00 83 c1 50 e8 00 00 00 00")
+        refs = []
+        _scan_bytes(code, [{"name": "_f", "st_value": 0, "st_size": len(code), "section": ".text"}],
+                    0xb000, helper_calls={8: "_nv053913rm"}, register_refs=refs)
+        self.assertEqual(refs[0]["address"], 0x900050)
+        self.assertEqual(refs[0]["status"], "constant")
+
     def test_receiver_resolves_nvop_gpu_offset_and_handler_subdevice_chain(self):
         binder = bytes.fromhex("48 8b 87 58 20 00 00 ff 90 a0 03 00 00 c3")
         rows = _scan_bytes(binder, [{"name": "_nv005865rm", "st_value": 0,
@@ -65,6 +82,14 @@ class ScannerTests(unittest.TestCase):
                                      "st_size": len(handler), "section": ".text"}], 0x8000)
         self.assertEqual(rows[0]["receiver"], {"class": "ClockManager",
                          "provenance": "resolved: RDI -> [arg0+0x158] -> [subdevice+0xe0] (GPU) -> [GPU+0x2058] (ClockManager)"})
+
+    def test_receiver_annotation_survives_tail_retpoline(self):
+        code = bytes.fromhex("48 8b 87 58 20 00 00 48 8b 80 a0 03 00 00 e9 00 00 00 00 c3")
+        rows = _scan_bytes(code, [{"name": "_nv005865rm", "st_value": 0,
+                                  "st_size": len(code), "section": ".text"}], 0x9000,
+                           thunk_calls={14: "__x86_indirect_thunk_rax"})
+        self.assertEqual(rows[0]["kind"], "tail_thunk")
+        self.assertEqual(rows[0]["receiver"]["class"], "ClockManager")
 
 
 @unittest.skipUnless(all(stockhal.configured().get(k) and os.path.exists(stockhal.configured()[k])

@@ -305,21 +305,25 @@ def t_register(address=None, addresses=None, chip=None, image=None, value=None, 
     addrs = list(addresses or []) + ([address] if address is not None else [])
     if not addrs or len(addrs) > 256:
         raise ValueError("give 1..256 addresses")
+    import stockhal
+    def stock_static(addr):
+        if not stockhal.configured().get("stock_object"):
+            return {"status": "unavailable", "reason": "stock object is not configured"}
+        try:
+            import tools_callsites
+            return tools_callsites.t_stock_register_refs(addr)
+        except (OSError, RuntimeError) as exc:
+            return {"status": "unavailable", "reason": str(exc)}
     if len(addrs) == 1 and format == "json":
         r = registers.register(chip, addrs[0], value, tuple(sources or ("name", "nvdriver", "traces")), include_tools_tests)
-        import stockhal
-        if stockhal.configured().get("stock_object"):
-            try:
-                import tools_callsites
-                r["stock_static"] = tools_callsites.t_stock_register_refs(addrs[0])
-            except (OSError, RuntimeError) as exc:
-                r["stock_static"] = {"status": "unavailable", "reason": str(exc)}
-        else:
-            r["stock_static"] = {"status": "unavailable", "reason": "stock object is not configured"}
+        r["stock_static"] = stock_static(addrs[0])
         if "traces" in r:
             r["trace_meta"] = registers.traces_meta(chip)
         return r
     res = registers.registers(chip, addrs, tuple(sources or ("name", "traces")), include_tools_tests)
+    if format == "json":
+        for row, addr in zip(res["registers"], addrs):
+            row["stock_static"] = stock_static(addr)
     if format == "tsv":
         lines = ["\t".join(registers.TSV_COLUMNS)]
         lines += ["\t".join(str(row[c]) for c in registers.TSV_COLUMNS) for row in registers.rows(res)]

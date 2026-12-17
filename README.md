@@ -42,7 +42,8 @@ without them the tools report what is missing.
 - **Indirect stock call sites (`stock_callsites`):** searches cached x86-64 `call` and tail `jmp` sites in the
   configured stock object by slot displacement, caller function or a stock HAL-bound function. The same pass
   indexes candidate field stores (`stock_field_writers`) and static register helper references
-  (`stock_register_refs`); displacement matches are candidates, not receiver-type proof; see
+  (`stock_register_refs`). Resolved call receivers include explicit GPU provenance; unresolved sites stay
+  labeled unresolved; see
   [docs/stock-callsites.md](docs/stock-callsites.md).
 - **Known-answer regressions (`regress`):** 13 facts-only cases taken from real investigation failures (image
   bases, the bridge input, stock pointer expansion, objvbios/BIT agreement, initregs against envytools, the
@@ -256,7 +257,8 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
   slot, find every seeded object/slot for a function, or compare two tags. Requires the stock object, Unicorn
   Python and nvdriver tool paths; see [docs/stock-hal.md](docs/stock-hal.md).
 - `stock_callsites`: indirect `call [register+disp]` and `jmp [register+disp]` sites in the stock object's `.text`.
-  Query `slot`, `function`, or `caller`; `object` adds stock HAL's per-chip binding where applicable.
+  Query `slot`, `function`, or `caller`; `object` adds stock HAL's per-chip binding where applicable. Receiver
+  classes are resolved only through recognized GPU pointer chains; other sites include an unresolved reason.
 - `stock_field_writers`: candidate stores overlapping an object offset, including indexed element forms and
   immediate values when present. It does not establish the base register's object type.
 - `stock_register_refs`: register addresses passed to known stock access helpers, with reader/writer functions

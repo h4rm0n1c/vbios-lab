@@ -21,9 +21,8 @@ _REGISTER_HELPERS = {
     "_nv031390rm": "write", "_nv031478rm": "write", "_nv053913rm": "write",
     "_nv031157rm": "write", "_nv030927rm": "write", "_nv031338rm": "write",
     "_nv031391rm": "write", "_nv031447rm": "write", "_nv013540rm": "write",
-    "_nv052705rm": "write", "_nv052695rm": "write",
 }
-_INDEX_SCHEMA = 2
+_INDEX_SCHEMA = 7
 
 
 @lru_cache(maxsize=1)
@@ -68,10 +67,26 @@ def _scan_bytes(code, symbols, image_base, start_offset=0, thunk_calls=None, fie
     sites = []
     pending_loads = {}
     constants = {}
+    symbolic = {}
     class_offsets, gpu_binders = _nvoc_receiver_metadata()
     gpu_entry = bool(ordered and ordered[0][2] in gpu_binders)
     provenance = {"RDI": {"kind": "gpu", "chain": "RDI (NVOC HAL binder arg0)"}} if gpu_entry else {}
-    for ins in md.disasm(code, start_offset):
+    instructions = list(md.disasm(code, start_offset))
+    block_starts = set()
+    for n, decoded in enumerate(instructions):
+        if decoded.mnemonic.lower().startswith("j"):
+            if decoded.operands and decoded.operands[0].type == X86_OP_IMM:
+                block_starts.add(int(decoded.operands[0].imm))
+            if decoded.mnemonic.lower() == "jmp" and n + 1 < len(instructions):
+                block_starts.add(instructions[n + 1].address)
+    for ins in instructions:
+        if ins.address in block_starts:
+            # Jump targets may have other predecessors; discard linear state
+            # rather than treating an earlier lexical load as dominating.
+            provenance.clear()
+            constants.clear()
+            symbolic.clear()
+            pending_loads.clear()
         operands = ins.operands
         caller = next((name for start, size, name in ordered
                        if start <= ins.address and (size == 0 or ins.address < start + size)), None)
@@ -94,30 +109,69 @@ def _scan_bytes(code, symbols, image_base, start_offset=0, thunk_calls=None, fie
         helper = helper_calls.get(ins.address)
         if mnemonic == "call" and helper in _REGISTER_HELPERS:
             value = constants.get("ECX")
+            expr = symbolic.get("ECX") if value is None else None
             register_refs.append({
                 "instruction": image_base + ins.address - start_offset,
                 "caller": caller, "helper": helper, "access": _REGISTER_HELPERS[helper],
                 "address": value, "argument_register": "ECX",
                 "status": "constant" if value is not None else "non-constant",
+                "expression": expr,
             })
         # Limited, same-basic-block constant propagation for the helper ABI's
         # ECX register argument. MOV reg, imm and MOV reg, reg are supported.
-        if mnemonic.startswith("mov") and len(operands) == 2 and operands[0].type == X86_OP_REG:
+        if mnemonic == "lea" and len(operands) == 2 and operands[0].type == X86_OP_REG and operands[1].type == X86_OP_MEM:
+            dst = ins.reg_name(operands[0].reg).upper()
+            mem = operands[1].mem
+            base_reg = ins.reg_name(mem.base).upper() if mem.base != X86_REG_INVALID else None
+            index_reg = ins.reg_name(mem.index).upper() if mem.index != X86_REG_INVALID else None
+            base_value = constants.get(base_reg) if base_reg else 0
+            index_value = constants.get(index_reg) if index_reg else 0
+            dynamic_base = base_reg if base_reg and base_value is None else None
+            dynamic_index = index_reg if index_reg and index_value is None else None
+            static_offset = int(mem.disp) + (base_value or 0) + ((index_value or 0) * int(mem.scale))
+            if not dynamic_base and not dynamic_index:
+                constants[dst] = static_offset & ((1 << (8 * operands[0].size)) - 1)
+                symbolic.pop(dst, None)
+            else:
+                constants.pop(dst, None)
+                symbolic[dst] = {"base_register": dynamic_base, "index_register": dynamic_index,
+                                 "scale": int(mem.scale), "static_offset": static_offset}
+        elif mnemonic in ("add", "sub") and len(operands) == 2 and operands[0].type == X86_OP_REG and operands[1].type == X86_OP_IMM:
+            dst = ins.reg_name(operands[0].reg).upper()
+            delta = int(operands[1].imm) * (1 if mnemonic == "add" else -1)
+            if dst in constants:
+                constants[dst] = (constants[dst] + delta) & ((1 << (8 * operands[0].size)) - 1)
+            elif dst in symbolic:
+                symbolic[dst]["static_offset"] += delta
+            else:
+                constants.pop(dst, None)
+        elif mnemonic.startswith("mov") and len(operands) == 2 and operands[0].type == X86_OP_REG:
             dst = ins.reg_name(operands[0].reg).upper()
             src = operands[1]
             if src.type == X86_OP_IMM:
                 constants[dst] = int(src.imm) & ((1 << (8 * operands[0].size)) - 1)
+                symbolic.pop(dst, None)
             elif src.type == X86_OP_REG and ins.reg_name(src.reg).upper() in constants:
                 constants[dst] = constants[ins.reg_name(src.reg).upper()]
+                symbolic.pop(dst, None)
+            elif src.type == X86_OP_REG and ins.reg_name(src.reg).upper() in symbolic:
+                symbolic[dst] = dict(symbolic[ins.reg_name(src.reg).upper()])
+                constants.pop(dst, None)
             else:
                 constants.pop(dst, None)
+                symbolic.pop(dst, None)
         elif operands and operands[0].type == X86_OP_REG and operands[0].access & 2:
             constants.pop(ins.reg_name(operands[0].reg).upper(), None)
+            symbolic.pop(ins.reg_name(operands[0].reg).upper(), None)
         if mnemonic == "call":
             for reg in ("RAX", "RCX", "RDX", "R8", "R9", "R10", "R11", "EAX", "ECX", "EDX"):
                 constants.pop(reg, None)
-        if mnemonic.startswith("j") or mnemonic.startswith("ret"):
+                symbolic.pop(reg, None)
+        if mnemonic.startswith("ret"):
             constants.clear()
+            symbolic.clear()
+            provenance.clear()
+            pending_loads.clear()
         if ins.mnemonic.lower() in ("call", "jmp") and len(operands) == 1:
             operand = operands[0]
             if operand.type == X86_OP_MEM and operand.mem.base != X86_REG_INVALID:
@@ -129,18 +183,19 @@ def _scan_bytes(code, symbols, image_base, start_offset=0, thunk_calls=None, fie
                               "receiver": ({"class": receiver["class"], "provenance": "resolved: " + receiver["chain"]}
                                            if receiver and receiver.get("kind") == "class" else
                                            {"class": None, "provenance": "unresolved: receiver register is not derived from a known GPU child offset"})})
-            elif (ins.mnemonic.lower() == "call" and
+            elif (ins.mnemonic.lower() in ("call", "jmp") and
                   (thunk_calls or {}).get(ins.address) in ("__x86_indirect_thunk_" + r.lower()
                                                            for r in pending_loads)):
                 thunk = thunk_calls[ins.address]
                 register = thunk.rsplit("_", 1)[-1].upper()
                 load = pending_loads.get(register)
                 if load:
-                    receiver = provenance.get(load["base"])
+                    receiver = load.get("receiver") or provenance.get(load["base"])
                     sites.append({"instruction": image_base + ins.address - start_offset,
                                   "source_instruction": image_base + load["address"] - start_offset,
                                   "caller": caller, "register": load["base"],
-                                  "displacement": load["displacement"], "kind": "call_thunk",
+                                  "displacement": load["displacement"],
+                                  "kind": "call_thunk" if ins.mnemonic.lower() == "call" else "tail_thunk",
                                   "receiver": ({"class": receiver["class"], "provenance": "resolved: " + receiver["chain"]}
                                                if receiver and receiver.get("kind") == "class" else
                                                {"class": None, "provenance": "unresolved: thunk receiver register is not derived from a known GPU child offset"})})
@@ -156,14 +211,15 @@ def _scan_bytes(code, symbols, image_base, start_offset=0, thunk_calls=None, fie
                 if base_prov and base_prov.get("kind") == "gpu" and disp in class_offsets:
                     provenance[target_reg] = {"kind": "class", "class": class_offsets[disp],
                                               "chain": base_prov["chain"] + f" -> [GPU+0x{disp:x}] ({class_offsets[disp]})"}
-                elif caller == "_nv057548rm" and base == "RDI" and disp == 0x158:
+                elif base == "RDI" and disp == 0x158:
                     provenance[target_reg] = {"kind": "subdevice", "chain": "RDI -> [arg0+0x158]"}
                 elif base_prov and base_prov.get("kind") == "subdevice" and disp == 0xe0:
                     provenance[target_reg] = {"kind": "gpu", "chain": base_prov["chain"] + " -> [subdevice+0xe0] (GPU)"}
                 else:
                     provenance.pop(target_reg, None)
                 pending_loads[target_reg] = {"base": ins.reg_name(src.mem.base).upper(),
-                                             "displacement": int(src.mem.disp), "address": ins.address}
+                                             "displacement": int(src.mem.disp), "address": ins.address,
+                                             "receiver": base_prov if base_prov and base_prov.get("kind") == "class" else None}
                 loaded_now = True
             elif src.type == X86_OP_REG:
                 source_reg = ins.reg_name(src.reg).upper()
@@ -362,23 +418,28 @@ def t_stock_register_refs(address):
     """Find statically constant register arguments to known stock access helpers."""
     target = _offset(address)
     rows = []
+    non_constant = []
     for ref in _index().get("register_refs", []):
-        if ref.get("address") != target:
+        if ref.get("address") == target:
+            row = dict(ref)
+            row["instruction"] = f"0x{row['instruction']:x}"
+            row["address"] = f"0x{target:x}"
+            rows.append(row)
             continue
-        row = dict(ref)
-        row["instruction"] = f"0x{row['instruction']:x}"
-        row["address"] = f"0x{target:x}"
-        rows.append(row)
+        if ref.get("status") == "non-constant" and (ref.get("expression") or {}).get("static_offset") == target:
+            row = dict(ref)
+            row["instruction"] = f"0x{row['instruction']:x}"
+            non_constant.append(row)
     return {"address": f"0x{target:x}",
             "readers": sorted({r["caller"] for r in rows if r["access"] == "read"}),
             "writers": sorted({r["caller"] for r in rows if r["access"] == "write"}),
-            "references": rows,
-            "limits": "Known helper symbols and same-basic-block MOV constant propagation only. Calls with non-constant register arguments, including base-plus-offset expressions, are not attributed to this address."}
+            "references": rows, "non_constant_candidates": non_constant,
+            "limits": "Known helper symbols and same-basic-block MOV/LEA propagation only. non_constant_candidates share a static offset but the register argument may include a dynamic base/index and is not asserted equal to the queried address."}
 
 
 TOOLS = {
     "stock_callsites": (t_stock_callsites,
-        "Search indirect call and tail-call sites in the configured stock object by HAL slot displacement, bound stock function, or caller function. Slot displacement matches are candidates, not proof that the receiver has that object's type. Optional object executes stock HAL binding queries to annotate per-chip functions.",
+        "Search indirect call and tail-call sites in the configured stock object by HAL slot displacement, bound stock function, or caller. Receiver classes are annotated only when a recognized GPU pointer chain proves the class; other sites include an unresolved reason. Optional object adds per-chip bindings.",
         {"slot": {"type": "string"}, "function": {"type": "string"}, "caller": {"type": "string"}, "object": {"type": "string"}}, []),
     "stock_field_writers": (t_stock_field_writers,
         "Find candidate stock stores to [base+disp] overlapping an object offset. Indexed forms are labeled; base object type remains unproven.",
