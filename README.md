@@ -5,8 +5,8 @@ and what the structures whose layout is established say about each board.
 It is a research instrument. It does not replace [envytools](https://github.com/envytools/envytools), which
 decodes far more; it uses envytools as one of its sources and as a reference.
 
-Version 0.7.0. Python 3 standard library only, plus matplotlib for the figures. Tested with Python 3.13 and
-matplotlib 3.10.
+Version 0.7.0. Python 3 standard library only for the decoders, plus matplotlib for the figures and optional
+Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
 
 ## 0.7.0
 
@@ -39,6 +39,10 @@ without them the tools report what is missing.
   or table name, the mentions in nvdriver, local research notes, vbios-lab and a cached copy of the GitHub issues
   and pull requests. Stock symbols and Ghidra addresses are normalised through the configured stock object. The
   GitHub refresh uses read-only `gh api --method GET` calls only.
+- **Indirect stock call sites (`stock_callsites`):** searches cached x86-64 `call` and tail `jmp` sites in the
+  configured stock object by slot displacement, caller function or a stock HAL-bound function. Optional object
+  annotation shows the per-chip stock binding. Displacement matches are candidates, not receiver-type proof; see
+  [docs/stock-callsites.md](docs/stock-callsites.md).
 - **Known-answer regressions (`regress`):** 13 facts-only cases taken from real investigation failures (image
   bases, the bridge input, stock pointer expansion, objvbios/BIT agreement, initregs against envytools, the
   firmware census, computed register references, the GV100 gating trace, a Power Policy class, stock HAL and NVOC
@@ -250,6 +254,8 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
 - `stock_hal`: per-chip function bindings for seeded stock HAL objects, executed in Unicorn. Query an object and
   slot, find every seeded object/slot for a function, or compare two tags. Requires the stock object, Unicorn
   Python and nvdriver tool paths; see [docs/stock-hal.md](docs/stock-hal.md).
+- `stock_callsites`: indirect `call [register+disp]` and `jmp [register+disp]` sites in the stock object's `.text`.
+  Query `slot`, `function`, or `caller`; `object` adds stock HAL's per-chip binding where applicable.
 - `nv_register`: register addresses (chip given, or taken from an image) to the envytools rnndb name (with a
   field decode when a value is given; names on older chips when rnndb has none for this one), NVIDIA's swref
   names, nvdriver master references (hex literals in `src` and `kernel-open` by default; `include_tools_tests`

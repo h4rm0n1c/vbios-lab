@@ -1,0 +1,222 @@
+"""Cached x86-64 indirect call and tail-call sites in the configured stock object."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+
+import evidence_index
+import stockhal
+
+
+def _cache_path(digest):
+    root = Path(os.environ.get("VBIOSLAB_CALLSITES_CACHE", "~/.cache/vbios-lab/callsites")).expanduser()
+    return root / (digest + ".json")
+
+
+def _scan_bytes(code, symbols, image_base, start_offset=0, thunk_calls=None):
+    """Pure scanner for synthetic tests and the configured ELF .text section."""
+    try:
+        from capstone import Cs, CS_ARCH_X86, CS_MODE_64
+        from capstone.x86 import X86_OP_MEM, X86_OP_REG, X86_REG_INVALID
+    except ImportError as exc:
+        raise RuntimeError("capstone is required for stock_callsites (install it in the vbios-lab Python)") from exc
+    md = Cs(CS_ARCH_X86, CS_MODE_64)
+    md.detail = True
+    text_idx = symbols[0].get("text_idx", -2) if symbols else -2
+    ordered = sorted((int(s["st_value"]), int(s.get("st_size", 0)), s["name"])
+                     for s in symbols if s.get("name") and int(s.get("st_shndx", -1)) == text_idx)
+    # Callers may supply already filtered symbol records without a text_idx marker.
+    if not ordered:
+        ordered = sorted((int(s["st_value"]), int(s.get("st_size", 0)), s["name"])
+                         for s in symbols if s.get("name") and s.get("section") == ".text")
+    sites = []
+    pending_loads = {}
+    for ins in md.disasm(code, start_offset):
+        operands = ins.operands
+        caller = next((name for start, size, name in ordered
+                       if start <= ins.address and (size == 0 or ins.address < start + size)), None)
+        if ins.mnemonic.lower() in ("call", "jmp") and len(operands) == 1:
+            operand = operands[0]
+            if operand.type == X86_OP_MEM and operand.mem.base != X86_REG_INVALID:
+                sites.append({"instruction": image_base + ins.address - start_offset, "caller": caller,
+                              "register": ins.reg_name(operand.mem.base).upper(),
+                              "displacement": int(operand.mem.disp),
+                              "kind": "tail" if ins.mnemonic.lower() == "jmp" else "call"})
+            elif (ins.mnemonic.lower() == "call" and
+                  (thunk_calls or {}).get(ins.address) in ("__x86_indirect_thunk_" + r.lower()
+                                                           for r in pending_loads)):
+                thunk = thunk_calls[ins.address]
+                register = thunk.rsplit("_", 1)[-1].upper()
+                load = pending_loads.get(register)
+                if load:
+                    sites.append({"instruction": image_base + ins.address - start_offset,
+                                  "source_instruction": image_base + load["address"] - start_offset,
+                                  "caller": caller, "register": load["base"],
+                                  "displacement": load["displacement"], "kind": "call_thunk"})
+            pending_loads = {}
+        elif ins.mnemonic.lower().startswith("mov") and len(operands) == 2 and operands[0].type == X86_OP_REG:
+            target_reg = ins.reg_name(operands[0].reg).upper()
+            src = operands[1]
+            loaded_now = False
+            if src.type == X86_OP_MEM and src.mem.base != X86_REG_INVALID:
+                pending_loads[target_reg] = {"base": ins.reg_name(src.mem.base).upper(),
+                                             "displacement": int(src.mem.disp), "address": ins.address}
+                loaded_now = True
+            elif target_reg in pending_loads:
+                pending_loads.pop(target_reg, None)
+            for reg, load in tuple(pending_loads.items()):
+                if loaded_now and reg == target_reg:
+                    continue
+                load["age"] = load.get("age", 0) + 1
+                if load["age"] > 8:
+                    pending_loads.pop(reg, None)
+        else:
+            # Keep the common load -> retpoline sequence across nearby simple instructions.
+            if pending_loads:
+                if operands and operands[0].type == X86_OP_REG and ins.mnemonic.lower() not in ("cmp", "test", "bt"):
+                    pending_loads.pop(ins.reg_name(operands[0].reg).upper(), None)
+                for reg, load in tuple(pending_loads.items()):
+                    load["age"] = load.get("age", 0) + 1
+                    if load["age"] > 8:
+                        pending_loads.pop(reg, None)
+    return sites
+
+
+def _build_index(obj):
+    try:
+        import capstone  # noqa: F401
+    except ImportError as exc:
+        raise RuntimeError("capstone is required for stock_callsites (install it in the vbios-lab Python)") from exc
+    nvdriver = stockhal.configured().get("nvdriver")
+    parser = os.path.join(nvdriver or "", "tools", "_pf_hal_channel_elf.py")
+    if not os.path.isfile(parser):
+        raise RuntimeError("nvdriver ELF parser is not configured (set nvdriver in vbios-lab config)")
+    sys.path.insert(0, os.path.dirname(parser))
+    from _pf_hal_channel_elf import parse_elf64_rm_object
+    parsed = parse_elf64_rm_object(Path(obj), verify_digest=False)
+    data = Path(obj).read_bytes()
+    section_index, hdr = parsed["sections"][".text"]
+    text = data[hdr[4]:hdr[4] + hdr[5]]
+    funcs = {}
+    for sym in parsed["symbols"]:
+        if sym.get("name") and sym.get("st_type") == 2 and sym.get("st_shndx") == section_index and sym.get("st_size", 0):
+            key = (sym["st_value"], sym["st_size"])
+            if key not in funcs or sym["name"].startswith("_nv"):
+                funcs[key] = sym["name"]
+    thunk_calls = {}
+    for section_name in parsed["sections"]:
+        if section_name.startswith(".rela.text"):
+            for off, symbol_idx, _typ, _addend in parsed["iter_relocations"](section_name):
+                sym_name = parsed["symbols"][symbol_idx]["name"]
+                if sym_name.startswith("__x86_indirect_thunk_"):
+                    # x86_64 PC-relative CALL relocation points at the displacement field.
+                    thunk_calls[off - 1] = sym_name
+    smap = evidence_index._symbol_map()
+    if smap.get("status") != "available":
+        raise RuntimeError("Ghidra symbol-address calibration unavailable: " + smap.get("status", "unknown"))
+    base = int(smap["image_base"])
+    # Scanner instruction offsets are section-relative; ELF function symbols are .text-relative.
+    sites = []
+    for (start, size), name in funcs.items():
+        if start < 0 or start + size > len(text):
+            continue
+        sites.extend(_scan_bytes(text[start:start + size],
+                                 [{"name": name, "st_value": start, "st_size": size, "section": ".text"}],
+                                 base + start, start, thunk_calls))
+    return {"object_sha256": hashlib.sha256(data).hexdigest(), "image_base": base,
+            "sites": sites, "evidence": "indirect memory displacement matches are candidates [I], not proof of receiver type"}
+
+
+def _index():
+    paths = stockhal.configured()
+    obj = paths.get("stock_object")
+    if not obj or not os.path.isfile(obj):
+        raise RuntimeError("stock object is not configured or missing (set stock_object in %s)" % stockhal.CONFIG_FILE)
+    digest = hashlib.sha256(Path(obj).read_bytes()).hexdigest()
+    cache = _cache_path(digest)
+    try:
+        saved = json.loads(cache.read_text(encoding="utf-8"))
+        if saved.get("object_sha256") == digest:
+            return saved
+    except (OSError, ValueError, TypeError):
+        pass
+    result = _build_index(obj)
+    try:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        tmp = cache.with_suffix(".tmp")
+        tmp.write_text(json.dumps(result, sort_keys=True) + "\n", encoding="utf-8")
+        tmp.replace(cache)
+    except OSError:
+        pass
+    return result
+
+
+def _offset(value):
+    return int(value, 0) if isinstance(value, str) else int(value)
+
+
+def _bindings(object_name=None, function=None):
+    import mcp_server
+    if function is not None:
+        return mcp_server.t_stock_hal(function=function)["bindings"]
+    if object_name is not None:
+        result = mcp_server.t_stock_hal(object=object_name)
+        return [{"object": object_name, "slot": slot["slot"], "tags": [tag for tag, fn in slot["tags"].items() if fn]}
+                for slot in result.get("slots", [])]
+    return []
+
+
+def _format_sites(sites, object_name=None):
+    funcs_by_slot = {}
+    if object_name:
+        result = __import__("mcp_server").t_stock_hal(object=object_name)
+        for row in result.get("slots", []):
+            funcs_by_slot[_offset(row["slot"])] = row["tags"]
+    output = []
+    for site in sites:
+        row = dict(site)
+        if object_name:
+            row["slot_bindings"] = funcs_by_slot.get(site["displacement"], {})
+        output.append(row)
+    return output
+
+
+def t_stock_callsites(slot=None, function=None, caller=None, object=None):
+    """Find indirect callsites by slot displacement, bound function, or caller."""
+    chosen = sum(v is not None for v in (slot, function, caller))
+    if chosen != 1:
+        raise ValueError("provide exactly one of slot, function or caller")
+    index = _index()
+    sites = index["sites"]
+    if slot is not None:
+        target = _offset(slot)
+        rows = [s for s in sites if s["displacement"] == target]
+        rows = _format_sites(rows, object)
+        return {"slot": f"0x{target:x}", "object": object, "callsites": rows, "evidence": index["evidence"]}
+    if caller is not None:
+        needle = caller.casefold()
+        rows = [s for s in sites if s.get("caller", "").casefold() == needle]
+        rows = _format_sites(rows, object)
+        return {"caller": caller, "object": object, "callsites": rows, "evidence": index["evidence"]}
+    bindings = _bindings(function=function)
+    offsets = {}
+    for binding in bindings:
+        offsets.setdefault(_offset(binding["slot"]), []).append(binding)
+    found = [s for s in sites if s["displacement"] in offsets]
+    rows = []
+    for site in found:
+        row = dict(site)
+        row["bindings"] = offsets[site["displacement"]]
+        rows.append(row)
+    return {"function": function, "bindings": bindings, "callsites": rows,
+            "evidence": index["evidence"]}
+
+
+TOOLS = {
+    "stock_callsites": (t_stock_callsites,
+        "Search indirect call and tail-call sites in the configured stock object by HAL slot displacement, bound stock function, or caller function. Slot displacement matches are candidates, not proof that the receiver has that object's type. Optional object executes stock HAL binding queries to annotate per-chip functions.",
+        {"slot": {"type": "string"}, "function": {"type": "string"}, "caller": {"type": "string"}, "object": {"type": "string"}}, [])
+}

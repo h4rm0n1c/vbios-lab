@@ -434,7 +434,7 @@ def t_stock_hal(object=None, binder=None, tags=None, slot=None, function=None, d
                 "chip_sensitivity": sensitivity, "evidence": "executed stock binder in Unicorn [D]"}
     offsets = sorted({int(off) for rec in result["tags"].values() for off in rec["slots"]})
     result["slots"] = [{"slot": f"0x{off:x}",
-                        "tags": {tag: result["tags"][tag]["slots"].get(off) for tag in selected}}
+                        "tags": {tag: normalized.get(tag, {}).get(off) for tag in selected}}
                        for off in offsets]
     result["chip_sensitivity"] = sensitivity
     return result

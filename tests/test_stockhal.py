@@ -68,6 +68,12 @@ class StockHalTableTests(unittest.TestCase):
                     {"slot": "0x420", "tag_a": "_same", "tag_b": None},
                     {"slot": "0x428", "tag_a": None, "tag_b": "_added"},
                 ])
+                all_slots = mcp_server.t_stock_hal(object="ClockManager", tags=["GP104"])
+                self.assertEqual(all_slots["slots"], [
+                    {"slot": "0x418", "tags": {"GP104": "_new"}},
+                    {"slot": "0x420", "tags": {"GP104": None}},
+                    {"slot": "0x428", "tags": {"GP104": "_added"}},
+                ])
             finally:
                 stockhal.configured = original_configured
                 mcp_server.subprocess.run = original_run
