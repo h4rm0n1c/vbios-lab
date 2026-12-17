@@ -19,6 +19,9 @@ class ServerTests(unittest.TestCase):
             f.write(synth.build(full=True, pascal=True))
         with open(cls.wrapped, "wb") as f:
             f.write(synth.build(full=True, pascal=True, nvgi=True))
+        cls.prefixed = os.path.join(cls.tmp.name, "prefixed.rom")
+        with open(cls.prefixed, "wb") as f:
+            f.write(b"\0" * 4 + synth.build(full=True, pascal=True))
         cls.index = os.path.join(cls.tmp.name, "index.json")
         recs, _ = inventory.build([cls.plain, cls.wrapped])
         with open(cls.index, "w") as f:
@@ -33,7 +36,7 @@ class ServerTests(unittest.TestCase):
         for path in (self.plain, self.wrapped):
             p = mcp_server.vprofile.build(path)
             c = p["containers"]
-            base = (c.get("ifr") or {}).get("base") or 0
+            base = c.get("prefix_bytes") or 0
             exp = (c["expansion"]["image0_end"], c["expansion"]["delta"])
             for name, where in mcp_server._pointers(p).items():
                 stored = int(where["stored"], 16)
@@ -50,11 +53,37 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(container.resolve(0x2000, (0x2000, 0x200)), 0x2000)
         self.assertEqual(container.resolve(0x2001, (0x2000, 0x200)), 0x2201)
 
+    def test_a_prefix_without_an_ifr_header_still_moves_file_offsets(self):
+        loc = mcp_server.t_locate(self.prefixed, 0, "image")
+        self.assertEqual(loc["image_base"], "0x4")
+        self.assertTrue(mcp_server.t_read(self.prefixed, 0, 2, "image")["hex"] == "55aa")
+
+    def test_objvbios_values_agree_with_the_decoded_bit_fields(self):
+        import objvbios
+        for path in (self.plain, self.wrapped, self.prefixed):
+            dec = mcp_server.vprofile.build(path)["bit"]["decoded"]
+            named = [r for r in objvbios.MAP if r.get("vbioslab_name") and r.get("objvbios_offset")]
+            checked = 0
+            for v in objvbios.values(path, named)["fields"]:
+                tok = dec.get(v["token"]) or {}
+                ours = (tok.get("fields") or {}).get(v["vbioslab_name"])
+                if v["present"] and tok.get("version") == v["version"] and isinstance(ours, int):
+                    self.assertEqual(int(v["stored"], 16), ours, (path, v))
+                    checked += 1
+            self.assertGreater(checked, 0, path)
+
+    def test_objvbios_lookup_by_offset_name_and_function(self):
+        import objvbios
+        self.assertEqual({r["vbioslab_name"] for r in objvbios.lookup("0x3f4")}, {"memory_clock_table_ptr"})
+        self.assertTrue(all("_nv060038rm" in r["consumers"] for r in objvbios.lookup("_nv060038rm")))
+        self.assertTrue(objvbios.lookup("memory_clock_table_ptr"))
+        self.assertEqual(objvbios.p2_field_count(0x9c), 39)
+
     def test_wrapped_image_reports_its_ifr_base(self):
         loc = mcp_server.t_locate(self.wrapped, 0, "image")
         self.assertEqual(loc["file_kind"], "raw-ifr")
-        self.assertGreater(int(loc["ifr_base"], 16), 0)
-        self.assertEqual(int(loc["file_offset"], 16), int(loc["ifr_base"], 16))
+        self.assertGreater(int(loc["image_base"], 16), 0)
+        self.assertEqual(int(loc["file_offset"], 16), int(loc["image_base"], 16))
 
     def test_read_is_bounded_and_matches_the_file(self):
         r = mcp_server.t_read(self.wrapped, 0, 1000, "image")

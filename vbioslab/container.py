@@ -156,6 +156,26 @@ def expansion(b, base):
         off += ln
     return end0, delta
 
+def stock_expansion_fields(images):
+    """(+0x1250, +0x124c) of stock's OBJVBIOS from an image chain (container images: rel, length, code_type).
+    +0x1250: length of the first code-type 0 image. +0x124c (_nv059989rm; nvdriver gr_level.rs vbios_expansion):
+    offset of the code-type 0xe0 image less the legacy length, from the first point the walk holds both; else 0."""
+    legacy = extended = f1250 = f124c = None
+    for i in images or []:
+        if i["code_type"] == 0xe0:
+            extended = i["rel"]
+        elif i["code_type"] == 0:
+            legacy = i["length"]
+            f1250 = i["length"] if f1250 is None else f1250
+        if f124c is None and extended is not None and legacy is not None:
+            f124c = (extended - legacy) & 0xffffffff
+    return f1250 or 0, f124c or 0
+
+def stock_getter(value, fields):
+    """What an expansion-adjusting stock getter (_nv060038rm) returns for a stored value."""
+    f1250, f124c = fields
+    return (value + f124c) & 0xffffffff if value and f1250 < value else value
+
 def resolve(ptr, exp):
     """Image-relative offset of a pointer stored in the ROM, after the expansion adjustment. Stock getters
     (_nv060038rm, _nv060069rm) shift only a pointer strictly past image 0: `if (+0x1250 < ptr) ptr += +0x124c`.

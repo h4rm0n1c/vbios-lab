@@ -18,6 +18,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import container  # noqa: E402
 import profile as vprofile  # noqa: E402  (vbioslab/profile.py, not the stdlib profiler)
+import objvbios  # noqa: E402
 import registers  # noqa: E402
 import selection  # noqa: E402
 from corpuslib import _records, unique  # noqa: E402
@@ -111,15 +112,7 @@ def _containers(c):
     out["images"] = [{"offset": _hex(i["rel"]), "length": _hex(i["length"]), "code_type": _hex(i["code_type"]),
                       "kind": CODE_TYPES.get(i["code_type"], "other"), "last": i.get("last"),
                       "complete": i.get("complete")} for i in imgs]
-    legacy = extended = f1250 = f124c = None
-    for i in imgs:
-        if i["code_type"] == 0xe0:
-            extended = i["rel"]
-        elif i["code_type"] == 0:
-            legacy = i["length"]
-            f1250 = i["length"] if f1250 is None else f1250
-        if f124c is None and extended is not None and legacy is not None:
-            f124c = (extended - legacy) & 0xffffffff
+    f1250, f124c = container.stock_expansion_fields(imgs)
     out["stock_objvbios"] = {"0x1250": _hex(f1250 or 0), "0x124c": _hex(f124c or 0),
                              "rule": "stored pointer > +0x1250 -> pointer + +0x124c (_nv060038rm, _nv060069rm)"}
     return out
@@ -154,7 +147,7 @@ def _subtree(obj, path):
 def _pointers(p):
     """Every stored table pointer the decode found: name -> {stored, image, file}."""
     c = p["containers"]
-    base = (c.get("ifr") or {}).get("base") or 0
+    base = c.get("prefix_bytes") or 0
     exp = ((c.get("expansion") or {}).get("image0_end", 0), (c.get("expansion") or {}).get("delta", 0))
     out = {}
 
@@ -180,7 +173,7 @@ def t_locate(image, offset, space="pointer"):
     path = image_path(image)
     p = vprofile.build(path)
     c = p["containers"]
-    base = (c.get("ifr") or {}).get("base") or 0
+    base = c.get("prefix_bytes") or 0
     end0, delta = (c.get("expansion") or {}).get("image0_end", 0), (c.get("expansion") or {}).get("delta", 0)
     value = int(offset, 0) if isinstance(offset, str) else int(offset)
     if space == "pointer":
@@ -195,7 +188,7 @@ def t_locate(image, offset, space="pointer"):
     at = [k for o, k in tables if o == img]
     below = next(((k, _hex(img - o)) for o, k in tables if o < img), None)
     images = [i for i in c.get("images", []) if i.get("rel") is not None and i["rel"] <= img < i["rel"] + (i.get("length") or 0)]
-    return {"file_kind": c.get("file_kind"), "ifr_base": _hex(base),
+    return {"file_kind": c.get("file_kind"), "image_base": _hex(base),
             "expansion": {"image0_end": _hex(end0), "delta": _hex(delta),
                           "rule": "a stored pointer past image0_end (strictly greater) moves by delta (_nv060038rm, _nv060069rm)"},
             "input": {"value": _hex(value), "space": space},
@@ -274,9 +267,25 @@ def t_register(address=None, addresses=None, chip=None, image=None, value=None, 
         return {"chip": chip, "traces": res.get("traces"), "tsv": "\n".join(lines)}
     return res
 
+def t_objvbios(query, image=None):
+    """Stock OBJVBIOS rows for an offset, getter function or field name; with an image, their values there."""
+    rows = objvbios.lookup(query)
+    if not rows:
+        return {"query": query, "rows": [], "note": "not in the map (mapped tokens: B, C, M, P v1/v2, V)"}
+    if image:
+        return objvbios.values(image_path(image), rows)
+    return {"query": query, "rows": rows}
+
+
 S = {"type": "string"}
 I = {"type": ["integer", "string"]}
 TOOLS = {
+    "vbios_objvbios": (t_objvbios, "Stock 580.178.04 OBJVBIOS fields: query an OBJVBIOS offset (e.g. 0x3f4, as seen in a decompile), "
+                       "a stock getter (_nv060038rm) or a vbios-lab field name. Returns the BIT token/version/field the parser "
+                       "_nv037435rm stores there, payload offset and width, the getters that read it and whether they apply the "
+                       "expansion adjustment. With `image`: the value stock would store for that VBIOS, the getter's result and its "
+                       "image/file offsets (map read from Ghidra, cross-checked against vbios-lab's BIT decode on 1210 images).",
+                       {"query": S, "image": S}, ["query"]),
     "nv_register": (t_register, "Register address(es) -> envytools rnndb name and block (field decode when `value` is given; names "
                     "on older chips when rnndb has none), NVIDIA swref names, nvdriver master references (one address; hex literal in "
                     "any spelling) and stock BAR0 trace accesses: reads, writes, first/last {line, value, MARK phase}, writes in order, "

@@ -119,6 +119,11 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
 - `vbios_read`: up to 256 bytes at an address, in the same coordinates.
 - `vbios_census`, `vbios_select`: distinct corpus images by `select` conditions, counted by any fields.
 - `vbios_cite`: the evidence behind a decode (layer, nvdriver status, stock function or PR).
+- `vbios_objvbios`: an OBJVBIOS offset seen in a stock decompile (or a stock getter, or a field name) to the BIT
+  token field stock's parser stores there, the getters that read it and whether they apply the expansion
+  adjustment; with an image, the value stock holds and where its getter points. Map: `vbioslab/objvbios_map.json`
+  (read-only Ghidra reading, notes in docs/objvbios-map.md); on 1210 corpus images its stored values agree with
+  the BIT decode in all 52,897 comparable fields.
 - `nv_register`: register addresses (chip given, or taken from an image) to the envytools rnndb name (with a
   field decode when a value is given; names on older chips when rnndb has none for this one), NVIDIA's swref
   names, nvdriver master references (the hex literal in any spelling) and accesses in the stock BAR0 traces
