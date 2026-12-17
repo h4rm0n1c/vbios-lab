@@ -21,6 +21,25 @@ TAGS = {"GM107": 0x18, "GM108": 0x19, "GM200": 0x1a, "GM204": 0x1b,
 TAG_NAMES = {v: k for k, v in TAGS.items()}
 ALL_TAGS = list(TAGS)
 
+
+def tag_name(tag):
+    """Chip name for a name ("gp104"), a 0x-prefixed tag ("0x1f") or an int; ValueError lists the choices."""
+    if isinstance(tag, int):
+        if tag in TAG_NAMES:
+            return TAG_NAMES[tag]
+    else:
+        text = str(tag).strip().upper()
+        if text in TAGS:
+            return text
+        try:
+            value = int(text, 16) if text.startswith("0X") else None
+        except ValueError:
+            value = None
+        if value in TAG_NAMES:
+            return TAG_NAMES[value]
+    raise ValueError("unknown chip tag %r; use a name or tag: %s" %
+                     (tag, ", ".join("%s=0x%02x" % kv for kv in TAGS.items())))
+
 # Forms verified from the create-function call sites in Ghidra. ClockManager
 # binders are a sequence on one object, each receiving (object, GPU owner).
 SEEDS = {
