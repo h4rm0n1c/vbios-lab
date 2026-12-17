@@ -19,7 +19,7 @@ import container, bit, decode, catalogue
 from container import u8, u16, u32, resolve
 
 SCHEMA = "vbios-lab/inventory/2"
-TOOL = "vbios-lab 0.6.1-dev"
+TOOL = "vbios-lab 0.7.0"
 MAX_FILE = 64 << 20
 
 def sha(b): return hashlib.sha256(b).hexdigest()

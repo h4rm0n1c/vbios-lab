@@ -5,8 +5,56 @@ and what the structures whose layout is established say about each board.
 It is a research instrument. It does not replace [envytools](https://github.com/envytools/envytools), which
 decodes far more; it uses envytools as one of its sources and as a reference.
 
-Version 0.6.0. Python 3 standard library only, plus matplotlib for the figures. Tested with Python 3.13 and
+Version 0.7.0. Python 3 standard library only, plus matplotlib for the figures. Tested with Python 3.13 and
 matplotlib 3.10.
+
+## 0.7.0
+
+0.6.0 decoded VBIOS images. 0.7.0 connects those decodes to the stock 580.178.04 driver, to nvdriver's own code and
+to recorded evidence, so that a question about one structure can be followed through the other sources without
+rebuilding the relationships by hand. All new sources are optional local configuration (see "Local sources");
+without them the tools report what is missing.
+
+- **Stock HAL bindings (`stock_hal`):** runs stock binders in Unicorn for each supported chip (GM107..GV100) and
+  returns the function bound to each object slot, the bytes the binder writes, slot and function queries and a
+  two-chip diff. Seeded objects: ClockManager, OBJVOLT, Pmgr, OBJGPIO, Pmu, MemorySystem, KernelMemorySystem,
+  MemoryManager, OBJFBFLCN and the GPU object. `chip_sensitivity` warns when every selected chip bound
+  identically, the symptom of a binder run with the wrong argument order. The ClockManager table equals nvdriver's
+  C evaluator on all 2,568 entries.
+- **NVOC construction (`stock_nvoc_class`, `stock_gpu_children`, `stock_gpu_hal_slot`, `stock_nvoc_vtable_slot`):**
+  the stock class table (id, name, descriptor, constructor, parents, OBJGPU offset, HAL binders) and the per-chip
+  GPU child lists from the stock GPU binder executed in Unicorn. Each child carries its OBJGPU offset and HAL
+  binders, so a receiver read as `gpu+OFFSET` in a decompile maps to an object and its slot table. See
+  docs/nvoc.md.
+- **Firmware (`fw_list`, `fw_info`, `fw_disasm`, `fw_vbios_ucodes`):** stock packed firmware per chip (through
+  nvdriver's extractors), the VBIOS falcon ucode table (BIT 'p') per image and as a corpus census, FWSEC checked
+  through nvdriver's parser, and bounded falcon (envydis) and RISC-V (LLVM) disassembly.
+- **nvdriver's own transforms (`nvrs_vbios`, `nvrs_diff`):** nvdriver's Rust code for devinit, ROM acceptance,
+  GV100 PMU board-object groups and voltage devices, built against a configured nvdriver source and run on an
+  image; `nvrs_diff` compares its results with vbios-lab's decodes in one coordinate space over the corpus.
+- **Semantic register references (`regrefs`, `nv_register` field `nvdriver_semantic`):** finds nvdriver code that
+  programs a register through a constant, `BASE + OFFSET`, a constant array, a stride family
+  (`BASE + k*STRIDE (+ OFF)`) or a single-expression helper, with the index bound and where it came from.
+- **Reverse evidence lookup (`evidence_lookup`, `evidence_refresh`):** for an address, stock symbol, offset, issue
+  or table name, the mentions in nvdriver, local research notes, vbios-lab and a cached copy of the GitHub issues
+  and pull requests. Stock symbols and Ghidra addresses are normalised through the configured stock object. The
+  GitHub refresh uses read-only `gh api --method GET` calls only.
+- **Known-answer regressions (`regress`):** 13 facts-only cases taken from real investigation failures (image
+  bases, the bridge input, stock pointer expansion, objvbios/BIT agreement, initregs against envytools, the
+  firmware census, computed register references, the GV100 gating trace, a Power Policy class, stock HAL and NVOC
+  results). Cases whose sources are not configured are skipped with the reason.
+- **Agent access:** `vbios_pairwise` and `vbios_coverage` are MCP tools. The MCP server loads tools from
+  `vbioslab/tools_*.py`. Chip arguments accept names (`GP104`) or tags (`0x1f`).
+
+Changes to existing output:
+- Pointer resolution uses stock's OBJVBIOS fields: `+0x1250` is the NPDE-corrected length of image 0 and
+  `+0x124c` the 0xe0-image offset rule. Over the corpus none of 63,689 resolved pointers moves; the stored
+  expansion values change on 336 images. The previous UEFI-skip rule stays available as `uefi_skip_expansion` for
+  nvdriver's devinit model.
+- `nv_register` takes its local sources from configuration only; unconfigured sources are named in the result.
+
+The inventory schema stays `vbios-lab/inventory/2`. The tool version changes, so the first inventory run reads
+every file again.
 
 ## 0.6.0
 
@@ -207,7 +255,7 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
   names, nvdriver master references (hex literals in `src` and `kernel-open` by default; `include_tools_tests`
   opts into tools/tests) and accesses in the stock BAR0 traces (`registers.py`). Lost events are grouped into
   contiguous spans. Names need an envytools build; see "Local sources".
-  `python3 -m vbioslab regrefs ADDRESS...` adds the references that a literal search
+  The result field `nvdriver_semantic` (also `python3 -m vbioslab regrefs ADDRESS...`) adds the references that a literal search
   misses: constants whose value is the address (`FBPA_CONFIG3 = FBPA_BROADCAST_BASE + 0x029c`), `BASE + OFFSET`
   with constant or literal offsets, elements of constant address arrays (`NAFLLS[i] + NAFLL_OFF_SW_FREQ_REQ`), and
   mechanically detected stride families: `BASE + EXPR * STRIDE` / `BASE + STRIDE * EXPR` with an optional further
