@@ -5,8 +5,36 @@ and what the structures whose layout is established say about each board.
 It is a research instrument. It does not replace [envytools](https://github.com/envytools/envytools), which
 decodes far more; it uses envytools as one of its sources and as a reference.
 
-Version 0.5.0. Python 3 standard library only, plus matplotlib for the figures. Tested with Python 3.13 and
+Version 0.6.0. Python 3 standard library only, plus matplotlib for the figures. Tested with Python 3.13 and
 matplotlib 3.10.
+
+## 0.6.0
+
+- **MCP server:** `python3 vbioslab/mcp_server.py` serves the decoders to agents over stdio, read-only (see "As an
+  MCP server"). It adds the tools below.
+- **Stock OBJVBIOS map (`vbios_objvbios`, `objvbios`):** for an OBJVBIOS offset seen in a 580.178.04 decompile, the
+  BIT field the parser `_nv037435rm` stores there, the getters that read it and whether they apply the expansion
+  adjustment; for an image, the value stock holds and where its getter points. The map covers BIT 'B', 'C', 'M',
+  'P' v1 and v2 (all 81 v2 dwords and the size ladder) and 'V'. On 1,210 corpus images its stored values agree with
+  the BIT decode in all 52,897 comparable fields. See docs/objvbios-map.md.
+- **Init-script register operands (`initregs`, `vbios_initregs`):** the static register, mask and data of each
+  init-script opcode, the BIT 'I' condition table, the conditions in force along each call path, strap indices and
+  copy sources. Scripts are still never executed. On a Tesla P40 image the registers are a subset of envytools
+  nvbios's (919 of 927; the other 8 are in blocks that stock's interpreter skips).
+- **Register cross-reference (`register`, `nv_register`):** for a register address, the envytools rnndb name (field
+  decode with a value), NVIDIA's swref names, nvdriver references, and accesses in stock BAR0 traces with the
+  trace's stage and stock symbols. `vbios_initregs_vs_trace` compares an image's init-script writes with a trace.
+  These need local sources (envytools, nvdriver); see "Local sources".
+- **Opcode 0xb2:** optional `public_lengths` frames it at 22 bytes as envytools does; marked inference, off by
+  default. With it all 9 Volta scripts that stopped at 0xb2 reach a clean end.
+
+Changes to existing output:
+- Expansion-ROM adjustment: a stored pointer moves only when it is strictly greater than the end of image 0, as in
+  stock's getters (`_nv060038rm`). No corpus pointer is on the boundary.
+- The image base is the container's `prefix_bytes`, not only the IFR base. Files with a prefix and no IFR header
+  (81 corpus images) had wrong file offsets in `vbios_locate` and `vbios_read` before this release.
+
+The inventory schema stays `vbios-lab/inventory/2`.
 
 ## 0.5.0
 
@@ -20,8 +48,7 @@ matplotlib 3.10.
   docs/kepler.md.
 - **Board tables:** the DCB GPIO table, five thermal tables (device, channel, adjustment, policy, monitor), voltage
   policy, power topology and power leakage, the DCB 4.3 header, a cross-reference of DCB outputs, connectors, CCB
-  ports and hotplug GPIO pins, and init-script framing (`initscripts`) with static register-operand reporting
-  (`initregs`). See docs/board.md.
+  ports and hotplug GPIO pins, and init-script framing (`initscripts`). See docs/board.md.
 - **Population studies:** `population INVENTORY.json --out DIR [--study 1..5|all]` writes the tables of nvdriver
   #1530 to #1534 (see "Population studies").
 - New evidence statuses for stock functions read for this release (see "Layers").
@@ -128,15 +155,33 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
 - `nv_register`: register addresses (chip given, or taken from an image) to the envytools rnndb name (with a
   field decode when a value is given; names on older chips when rnndb has none for this one), NVIDIA's swref
   names, nvdriver master references (hex literals in `src` and `kernel-open` by default; `include_tools_tests`
-  opts into tools/tests) and accesses in the stock BAR0 traces (`registers.py`; the trace list is extendable with
-  `VBIOSLAB_TRACES`). Lost events are grouped into contiguous spans. Needs an envytools build
-  (`VBIOSLAB_ENVYTOOLS`, default `~/macbook-air-debian/nvdriver-re/reference/envytools`) for names.
+  opts into tools/tests) and accesses in the stock BAR0 traces (`registers.py`). Lost events are grouped into
+  contiguous spans. Names need an envytools build; see "Local sources".
 - `vbios_initregs`: static devinit operands with pagination (`offset` / `next_offset`, default page size 200), TSV,
   script completeness, read/write summaries, call-path conditions and strap indices. Optional `public_lengths`
   marks the unconfirmed envytools 0xb2 frame as inference; it is off by default.
 - `vbios_initregs_vs_trace`: compares static write records with observed stock BAR0 events, reporting per-record
   status and trace segments, lost-event context, and distinct-register summaries by block. Static operands, trace
   observations and comparison inference are separate response fields.
+
+### Local sources
+
+`nv_register` and the trace comparison read sources that are not part of vbios-lab. Set them with environment
+variables or in `~/.config/vbios-lab/config.json` (`VBIOSLAB_CONFIG` names another file):
+
+```json
+{"envytools": "~/src/envytools", "nvdriver": "~/src/nvdriver", "swref": "~/src/open-gpu-kernel-modules/src/common/inc/swref/published"}
+```
+
+- `envytools` (`VBIOSLAB_ENVYTOOLS`): an envytools source tree built with `cmake` (`build/rnn/lookup` and
+  `build/rnndb-generated`).
+- `nvdriver` (`VBIOSLAB_NVDRIVER`, revision `VBIOSLAB_NVDRIVER_REV`, default `origin/master`): for references and the
+  traces stored in it (`reports/original-mmiotrace-b3-first/b3-bar0.txt`, a stock 580.178.04 V100-SXM2 capture, with
+  its segment map).
+- `swref` (`VBIOSLAB_SWREF`): NVIDIA's published register headers.
+- `traces` (`VBIOSLAB_TRACES`): more traces, `[{"name", "chip", "path"}]` or `{"git": "REV:PATH"}` in nvdriver.
+
+A source that is not configured is reported in the reply (`name_error`, `error`); nothing else fails.
 
 The corpus index is an inventory JSON (`inventory OUT.json DIR...`, about a minute for 1,200 files), read from
 `VBIOSLAB_INDEX` (default `~/.cache/vbios-lab/corpus-inventory.json`).

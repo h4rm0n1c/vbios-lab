@@ -18,21 +18,40 @@
   access, and the attributed trace segments (stage, stock symbols, confidence, nvdriver status) from nvdriver's
   reports/original-trace-b3-segment-map.json (tools/map_trace_segments.py). A trace with "Lost N events" marks is incomplete: absence there is not evidence.
 
-Configuration (environment): VBIOSLAB_ENVYTOOLS (envytools source tree with build/), VBIOSLAB_NVDRIVER (nvdriver
-checkout), VBIOSLAB_NVDRIVER_REV, VBIOSLAB_TRACES (JSON list of {"name", "chip", "path"} or {"name", "chip",
-"git": "REV:PATH"} added to the built-in list).
+Configuration: environment variables, else ~/.config/vbios-lab/config.json (VBIOSLAB_CONFIG names another file):
+VBIOSLAB_ENVYTOOLS / "envytools" (envytools source tree with build/), VBIOSLAB_NVDRIVER / "nvdriver" (nvdriver
+checkout, for references and the git-stored traces), VBIOSLAB_SWREF / "swref" (open-gpu-kernel-modules
+src/common/inc/swref/published), VBIOSLAB_NVDRIVER_REV / "nvdriver_rev", VBIOSLAB_TRACES / "traces" (JSON list of
+{"name", "chip", "path"} or {"name", "chip", "git": "REV:PATH"} added to the built-in list). A source that is not
+configured is reported as such; nothing else fails.
 """
 import collections, json, os, re, subprocess, sys
 
 HOME = os.path.expanduser("~")
-ENVY = os.environ.get("VBIOSLAB_ENVYTOOLS", os.path.join(HOME, "macbook-air-debian/nvdriver-re/reference/envytools"))
-NVDRIVER = os.environ.get("VBIOSLAB_NVDRIVER", os.path.join(HOME, "macbook-air-debian/nvdriver"))
-NVDRIVER_REV = os.environ.get("VBIOSLAB_NVDRIVER_REV", "origin/master")
+CONFIG_FILE = os.environ.get("VBIOSLAB_CONFIG", os.path.join(HOME, ".config", "vbios-lab", "config.json"))
+
+def _config():
+    """Optional local paths: {"envytools": DIR, "nvdriver": DIR, "swref": DIR, "nvdriver_rev": REV, "traces": [...]}."""
+    try:
+        with open(CONFIG_FILE) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+_CFG = _config()
+
+def _path(env, key):
+    v = os.environ.get(env) or _CFG.get(key)
+    return os.path.expanduser(v) if v else None
+
+ENVY = _path("VBIOSLAB_ENVYTOOLS", "envytools")
+NVDRIVER = _path("VBIOSLAB_NVDRIVER", "nvdriver")
+NVDRIVER_REV = os.environ.get("VBIOSLAB_NVDRIVER_REV") or _CFG.get("nvdriver_rev") or "origin/master"
 TRACES = [{"name": "v100-sxm2-b3-stock-580", "chip": "GV100",
            "git": "origin/master:reports/original-mmiotrace-b3-first/b3-bar0.txt",
            "segments_git": "origin/master:reports/original-trace-b3-segment-map.json"}]
-TRACES += json.loads(os.environ.get("VBIOSLAB_TRACES", "[]"))
-SWREF = os.environ.get("VBIOSLAB_SWREF", os.path.join(HOME, "macbook-air-debian/nvdriver-re/reference/ogkm-swref"))
+TRACES += _CFG.get("traces", []) + json.loads(os.environ.get("VBIOSLAB_TRACES", "[]"))
+SWREF = _path("VBIOSLAB_SWREF", "swref")
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 MAX_REFS = 40
 FALLBACK_CHIPS = ("GV100", "GP104", "GP100", "GM204", "GM107", "GK104")
@@ -42,6 +61,8 @@ def _addr(a):
 
 def name(chip, address, value=None):
     """envytools lookup text, or None when rnndb has no name for the address."""
+    if not ENVY:
+        return {"error": "envytools not configured (VBIOSLAB_ENVYTOOLS or \"envytools\" in %s)" % CONFIG_FILE}
     exe = os.path.join(ENVY, "build", "rnn", "lookup")
     if not os.path.exists(exe):
         return {"error": "envytools lookup not built at %s" % exe}
@@ -63,7 +84,7 @@ def nvidia_names(address):
     global _swref
     if _swref is None:
         _swref = {}
-        for root, _dirs, files in os.walk(SWREF):
+        for root, _dirs, files in (os.walk(SWREF) if SWREF else ()):
             for fn in files:
                 if fn.endswith(".h"):
                     path = os.path.join(root, fn)
@@ -84,6 +105,8 @@ _nvref_cache = {}
 def _nvdriver_index(rev, include_tools_tests=False):
     key = (rev, include_tools_tests)
     if key in _nvref_cache: return _nvref_cache[key]
+    if not NVDRIVER:
+        return None
     paths = ["src", "kernel-open"] + (["tools", "tests"] if include_tools_tests else [])
     pat = r"(?i)\b0x[0-9a-f]+(?:_[0-9a-f]+)*\b"
     out = subprocess.run(["git", "-C", NVDRIVER, "grep", "-n", "-i", "-P", "-I", "-e", pat,
@@ -105,7 +128,10 @@ def _nvdriver_index(rev, include_tools_tests=False):
 
 def nvdriver_refs(address, rev=None, limit=MAX_REFS, include_tools_tests=False, literal_index=None):
     rev = rev or NVDRIVER_REV
-    hits = (literal_index if literal_index is not None else _nvdriver_index(rev, include_tools_tests)).get(address, [])
+    index = literal_index if literal_index is not None else _nvdriver_index(rev, include_tools_tests)
+    if index is None:
+        return {"error": "nvdriver not configured (VBIOSLAB_NVDRIVER or \"nvdriver\" in %s)" % CONFIG_FILE}
+    hits = index.get(address, [])
     lines = ["%s:%d:%s" % (h["path"], h["line"], h["text"]) for h in hits]
     files = {}
     for l in lines:
@@ -121,6 +147,8 @@ def _trace_text(t):
     if "path" in t:
         with open(os.path.expanduser(t["path"])) as f:
             return f.read()
+    if not NVDRIVER:
+        raise FileNotFoundError("trace %s is stored in nvdriver, which is not configured" % t["name"])
     out = subprocess.run(["git", "-C", NVDRIVER, "show", t["git"]], capture_output=True, text=True, timeout=120)
     if out.returncode:
         raise FileNotFoundError(t["git"])
@@ -179,7 +207,7 @@ def _segments(t):
     key = (t["name"], t.get("path"), t.get("segments_git"))
     if key not in _segment_cache:
         segs = []
-        if t.get("segments_git"):
+        if t.get("segments_git") and NVDRIVER:
             out = subprocess.run(["git", "-C", NVDRIVER, "show", t["segments_git"]], capture_output=True, text=True, timeout=120)
             if not out.returncode:
                 segs = [{"id": g["id"], "first_line": g["first_line"], "last_line": g["last_line"], "stage": g.get("stage"),
@@ -337,10 +365,14 @@ def register(chip, address, value=None, sources=("name", "nvdriver", "traces"), 
     a = _addr(address)
     r = {"chip": chip, "address": "0x%x" % a}
     if "name" in sources:
-        r["name"] = name(chip, a, value)
-        r["block"] = block(r["name"])
-        r["name_on_other_chips"] = None
-        if r["name"] is None:
+        found = name(chip, a, value)
+        if isinstance(found, dict):  # envytools not configured or not built
+            r.update(name=None, name_error=found["error"], block=None, name_on_other_chips=None)
+        else:
+            r["name"] = found
+            r["block"] = block(found)
+            r["name_on_other_chips"] = None
+        if r["name"] is None and "name_error" not in r:
             # rnndb often stops at Maxwell; the same address on an older chip is a lead, not a name for this chip.
             other = {c: name(c, a) for c in FALLBACK_CHIPS if c.upper() != str(chip).upper()}
             r["name_on_other_chips"] = {c: n for c, n in other.items() if n} or None

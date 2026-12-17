@@ -69,14 +69,14 @@ class TraceTests(unittest.TestCase):
         out = "origin/master:src/a.c:1:0x100c80\norigin/master:kernel-open/b.h:2:0x0010_0C80\norigin/master:tools/a.py:3:0x100c80\norigin/master:tests/a.py:4:0x100c80\n"
         fake = type("P", (), {"stdout": out, "returncode": 0})()
         registers._nvref_cache.clear()
-        with patch.object(registers.subprocess, "run", return_value=fake) as run:
+        with patch.object(registers, "NVDRIVER", "/nvdriver"), patch.object(registers.subprocess, "run", return_value=fake) as run:
             idx = registers._nvdriver_index("origin/master")
             self.assertEqual(len(idx[0x100c80]), 4)  # mock output ignores path filters; command paths below are authoritative
             self.assertEqual(run.call_count, 1)
             self.assertIn("src", run.call_args.args[0])
             self.assertNotIn("tools", run.call_args.args[0])
         registers._nvref_cache.clear()
-        with patch.object(registers.subprocess, "run", return_value=fake) as run:
+        with patch.object(registers, "NVDRIVER", "/nvdriver"), patch.object(registers.subprocess, "run", return_value=fake) as run:
             batch = registers.registers("GV100", ["0x100c80", "0x200"], sources=("nvdriver",), include_tools_tests=True)
             self.assertEqual(run.call_count, 1)
             cmd = run.call_args.args[0]
@@ -129,7 +129,7 @@ class TraceTests(unittest.TestCase):
         self.assertEqual(result["register_counts"]["synthetic"], {"not_seen": 1, "read_only": 1, "written_diff": 1, "written_match": 4})
 
 
-@unittest.skipUnless(os.path.exists(os.path.join(registers.ENVY, "build", "rnn", "lookup")), "envytools lookup not built")
+@unittest.skipUnless(registers.ENVY and os.path.exists(os.path.join(registers.ENVY, "build", "rnn", "lookup")), "envytools not configured or lookup not built")
 class NameTests(unittest.TestCase):
     def test_name_only_without_value_and_fields_with_value(self):
         self.assertEqual(registers.name("GP104", 0x101000), "PSTRAPS.STRAPS0_PRIMARY")

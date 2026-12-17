@@ -146,7 +146,7 @@ JUMP_DIRECT (0x5c) or JUMP (0x6a), is framed opcode by opcode.
   parameters (0x8b..0x8e, 0x9e, 0xab, 0xad, 0xae). 0xb3 ZM_ALTERNATING16_I2CREG is framed by the public layout
   (`devinit.xml` and envytools agree: 4 + 3 x byte 3); stock does not frame it.
 - 0xb2 is not framed by R580's decoder. With `public_lengths=True` (also available on `vbios_initregs`), vbios-lab
-  optionally uses envytools' 22-byte frame from `nvdriver-re/reference/envytools/nvbios/nvbios.c`. Volta scripts run
+  optionally uses envytools' 22-byte frame from `nvbios/nvbios.c`. Volta scripts run
   in the devinit Falcon, so RM framing does not establish this opcode's length. The script region after it is marked
   `inference (envytools, unconfirmed)`; the option is off by default. All 9 indexed Volta images have one script
   stopped at 0xb2; the inferred frame lets all 9 affected scripts and all scripts in those images reach clean ends.
