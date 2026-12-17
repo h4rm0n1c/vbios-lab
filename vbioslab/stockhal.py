@@ -31,6 +31,8 @@ SEEDS = {
     "Pmu": {"binders": ["_nv006035rm"], "form": "obj_gpu"},
     "_nv006021rm": {"binders": ["_nv006021rm"], "form": "obj_gpu"},
     "_nv006048rm": {"binders": ["_nv006048rm"], "form": "obj_gpu"},
+    # GPU object's own HAL, selected from its GpuHalspecOwner at +0x80.
+    "GPU": {"binders": ["_nv005978rm"], "form": "obj_gpu"},
 }
 FUNCTIONS = {"ClockManager": "_nv005865rm", "OBJVOLT": "_nv005847rm",
     "Pmgr": "_nv005741rm", "OBJGPIO": "_nv005721rm", "Pmu": "_nv006035rm"}
@@ -212,6 +214,13 @@ class Runner:
         self.mu.mem_write(self.obj, bytes(self.object_size))
         self.mu.mem_write(self.gpu, bytes(0x100))
         self.mu.mem_write(self.gpu + 0x10, struct.pack("<H", tag))
+        if binders == ["_nv005978rm"]:
+            # _nv005978rm is the GPU object's HAL binder. Its caller supplies
+            # GpuHalspecOwner and RmHalspecOwner pointers at +0x80/+0x88.
+            rm_owner = self.gpu + 0x1000
+            self.mu.mem_write(self.obj + 0x80, struct.pack("<Q", self.gpu))
+            self.mu.mem_write(self.obj + 0x88, struct.pack("<Q", rm_owner))
+            self.mu.mem_write(rm_owner + 0x10, struct.pack("<H", 2))
         args = [self.obj, self.rm, self.gpu] if form == "obj_rm_gpu" else [self.obj, self.gpu]
         for binder in binders:
             if binder not in self.funcs:

@@ -1,5 +1,8 @@
 # vbios-lab
 
+Stock NVOC class, GPU child-presence, and GPU HAL slot queries are documented
+in [docs/nvoc.md](docs/nvoc.md).
+
 Tools for **comparing** NVIDIA VBIOS images: what structures a set of images has, which of them differ, and how,
 and what the structures whose layout is established say about each board.
 It is a research instrument. It does not replace [envytools](https://github.com/envytools/envytools), which

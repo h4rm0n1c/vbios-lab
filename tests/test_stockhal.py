@@ -32,6 +32,7 @@ class StockHalTableTests(unittest.TestCase):
         self.assertEqual(stockhal.SEEDS["OBJVOLT"]["form"], "obj_rm_gpu")
         self.assertEqual(stockhal.SEEDS["Pmgr"]["form"], "obj_rm_gpu")
         self.assertEqual(stockhal.SEEDS["OBJGPIO"]["form"], "obj_rm_gpu")
+        self.assertEqual(stockhal.SEEDS["GPU"]["binders"], ["_nv005978rm"])
         self.assertEqual(stockhal.BINDER_FORMS["_nv006021rm"], "obj_gpu")
 
     def test_mcp_slot_and_diff_queries_with_fake_runner(self):
