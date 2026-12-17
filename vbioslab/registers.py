@@ -382,7 +382,7 @@ def register(chip, address, value=None, sources=("name", "nvdriver", "traces"), 
     if "nvdriver" in sources:
         r["nvdriver"] = nvdriver_refs(a, include_tools_tests=include_tools_tests, literal_index=literal_index)
         try:
-            import semantic  # named constants and BASE + OFFSET; kept apart from the literal hits
+            import semantic  # named constants, BASE + OFFSET, strides/helpers; kept apart from literal hits
             r["nvdriver_semantic"] = semantic.references(a, include_tests=include_tools_tests)
         except (FileNotFoundError, OSError) as e:
             r["nvdriver_semantic"] = {"error": str(e)}
