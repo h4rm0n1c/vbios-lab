@@ -1,0 +1,130 @@
+"""Synthetic regression tests for bounded firmware metadata parsing."""
+import hashlib
+import os
+import struct
+import sys
+import tempfile
+import unittest
+import shutil
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "vbioslab"))
+import firmware  # noqa: E402
+import registers  # noqa: E402
+
+
+def synthetic_rom(v2=False, v3=False):
+    b = bytearray(0x400)
+    b[0:2] = b"\x55\xaa"
+    struct.pack_into("<H", b, 0x18, 0x20)
+    b[0x20:0x24] = b"PCIR"
+    struct.pack_into("<H", b, 0x24, 0x10de)
+    struct.pack_into("<H", b, 0x26, 0x1db1)  # GV100 catalogue family
+    struct.pack_into("<H", b, 0x2a, 0x18)
+    b[0x35] = 0x80
+    struct.pack_into("<H", b, 0x30, 2)  # image length in 512-byte blocks
+    # BIT header with one 'p' v2 token whose data points to table 0x180.
+    b[0x80:0x86] = b"\xff\xb8BIT\x00"
+    b[0x88:0x8b] = bytes((12, 6, 1))
+    b[0x8c:0x92] = bytes((ord("p"), 2, 4, 0, 0xc0, 0))
+    b[0x8b] = (-sum(b[0x80:0x8b])) & 0xff
+    struct.pack_into("<I", b, 0xc0, 0x180)
+    # Falcon table v1, one DEVINIT/PMU row and 0x30-byte descriptor.
+    b[0x180:0x186] = bytes((1, 6, 6, 1, 1, 0x30))
+    b[0x186:0x18c] = bytes((0x85, 0) if v3 else (5, 0) if v2 else (4, 1)) + struct.pack("<I", 0x200)
+    if v3:
+        descriptor_size = 44 + 384
+        struct.pack_into("<I", b, 0x200, (descriptor_size << 16) | (3 << 8) | 1)
+        struct.pack_into("<I", b, 0x20c, 0)
+        struct.pack_into("<4I", b, 0x210, 0x1000, 16, 0x2000, 0x3000)
+        struct.pack_into("<I", b, 0x220, 4)
+        struct.pack_into("<H", b, 0x224, 7)
+        b[0x226:0x228] = bytes((3, 1))
+        struct.pack_into("<H", b, 0x228, 2)
+        b[0x22c:0x22c + 384] = bytes([0x5a]) * 384
+        b[0x200 + descriptor_size:0x200 + descriptor_size + 16] = bytes(range(16))
+        b[0x200 + descriptor_size + 16:0x200 + descriptor_size + 20] = b"data"
+    elif v2:
+        struct.pack_into("<I", b, 0x200, 0x003c0201)
+        struct.pack_into("<9I", b, 0x210, 0, 0, 16, 0, 0, 0, 16, 0, 4)
+        b[0x23c:0x24c] = bytes(range(16))
+        b[0x24c:0x250] = b"data"
+    else:
+        vals = (16, 16, 4, 8, 0x1000, 16, 0x2000, 4, 8, 0, 0x3000, 4)
+        struct.pack_into("<12I", b, 0x200, *vals)
+        b[0x230:0x240] = bytes(range(16))
+    return bytes(b)
+
+
+class FirmwareSyntheticTests(unittest.TestCase):
+    def test_vbios_ucode_table_descriptor_and_hash(self):
+        with tempfile.NamedTemporaryFile(suffix=".rom") as f:
+            f.write(synthetic_rom()); f.flush()
+            result = firmware._falcon_table(f.name, rust_devinit=False)
+        self.assertEqual(result["status"], "decoded")
+        self.assertEqual(result["chip"], "GV100")
+        self.assertEqual(result["images"][0]["application"], "DEVINIT")
+        self.assertEqual(result["images"][0]["target"], "PMU")
+        self.assertEqual(result["images"][0]["descriptor_fields"]["imem_phys_base"], 0x1000)
+        self.assertEqual(result["images"][0]["payload_sha256"], hashlib.sha256(bytes(range(16))).hexdigest())
+
+    def test_fwsec_v2_descriptor_uses_stock_offsets_and_bounds(self):
+        with tempfile.NamedTemporaryFile(suffix=".rom") as f:
+            f.write(synthetic_rom(v2=True)); f.flush()
+            result = firmware._falcon_table(f.name, rust_devinit=False)
+        row = result["images"][0]
+        self.assertEqual((row["descriptor_version"], row["descriptor_size"]), (2, 60))
+        self.assertEqual(row["descriptor_fields"]["imem_load_size"], 16)
+        self.assertEqual(row["descriptor_fields"]["dmem_load_size"], 4)
+        self.assertEqual(row["payload_size"], 20)
+        self.assertEqual(row["data_file_offset"], "0x24c")
+
+    def test_fwsec_v3_exposes_signature_location(self):
+        with tempfile.NamedTemporaryFile(suffix=".rom") as f:
+            f.write(synthetic_rom(v3=True)); f.flush()
+            result = firmware._falcon_table(f.name, rust_devinit=False)
+        row = result["images"][0]
+        self.assertEqual((row["application_id"], row["descriptor_version"], row["descriptor_size"]), (0x85, 3, 428))
+        self.assertEqual(row["signature_size"], 384)
+        self.assertEqual(row["descriptor_fields"]["engine_id"], 7)
+
+    def test_disassembly_limit_rejects_over_512(self):
+        from tools_firmware import fw_disasm
+        with self.assertRaisesRegex(ValueError, "<= 512"):
+            fw_disasm(source="stock", image="unused", chip="GV100", length=513)
+
+    def test_stock_unconfigured_error_is_actionable(self):
+        # This test is valid with or without a local config and does not read a source artifact.
+        with self.assertRaises(ValueError):
+            firmware.stock_list("unsupported")
+
+    @unittest.skipUnless(os.path.isfile(os.path.expanduser(registers._CFG.get("stock_object", ""))),
+                         "stock object is not configured")
+    def test_real_stock_list_is_metadata_only(self):
+        result = firmware.stock_list("GV100")
+        self.assertEqual(result["count"], 85)
+        self.assertTrue(any(x["name"] == "PMU LS image" for x in result["images"]))
+        self.assertTrue(all("_data" not in x for x in result["images"]))
+
+    @unittest.skipUnless(os.path.isfile(os.path.expanduser(registers._CFG.get("nvdriver_src", "")) +
+                                        "/src/nvidia/src/gpu/ucode/gsp_rm_boot_tu10x.bin"),
+                         "nvdriver GSP ucode source is not configured")
+    def test_real_gsp_descriptors_are_metadata(self):
+        result = firmware.stock_list("TU102")
+        self.assertTrue(any(x["name"] == "GSP-RM RISC-V bootloader" for x in result["images"]))
+        booter = next(x for x in result["images"] if x["name"] == "SEC2 Booter Load")
+        self.assertGreater(booter["descriptor_fields"]["signature_size"], 0)
+        self.assertTrue(all("_data" not in x for x in result["images"]))
+        info = firmware.stock_info("TU102", "GSP-RM RISC-V bootloader")
+        self.assertEqual(info["descriptor_fields"]["descriptor_version"], 4)
+
+    @unittest.skipUnless(shutil.which("llvm-objcopy-19") and shutil.which("llvm-objdump-19"),
+                         "LLVM RISC-V disassembly tools are not installed")
+    def test_riscv_llvm_backend_disassembles_bounded_bytes(self):
+        text = firmware._riscv_disasm(bytes.fromhex("13 05 00 00 67 80 00 00"), 0)
+        self.assertIn("li\ta0, 0", text)
+        self.assertIn("ret", text)
+
+
+if __name__ == "__main__":
+    unittest.main()
