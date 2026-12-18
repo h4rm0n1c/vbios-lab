@@ -106,6 +106,28 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(mapped["relocations_in_next_16_bytes"][0]["type"], 4)
         self.assertEqual(reverse["ghidra_address"], "0x616f820")
 
+    def test_stock_control_dossier_uses_only_cached_open_pr_diffs(self):
+        import stockhal, evidence_index
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = os.path.join(tmp, "github.json")
+            with open(cache, "w") as f:
+                json.dump({"updated_at": "2026-12-18T00:00:00Z", "items": [
+                    {"number": 17, "state": "OPEN", "is_pull_request": True, "html_url": "https://example/pr/17",
+                     "title": "control", "diff": "0x20809001 _nv057541rm"},
+                    {"number": 18, "state": "CLOSED", "is_pull_request": True, "diff": "0x20809001"},
+                ]}, f)
+            stock_result = {"query": "0x20809001", "controls": [{"id": 545849345, "handler": "_nv057541rm"}]}
+            with mock.patch.object(stockhal, "stock_controls", return_value=stock_result), \
+                 mock.patch.object(stockhal, "configured", return_value={"nvdriver_src": tmp}), \
+                 mock.patch.object(evidence_index, "_github_cache_path", return_value=__import__("pathlib").Path(cache)), \
+                 mock.patch.object(evidence_index, "CFG", {"github_repo": "org/repo"}), \
+                 mock.patch.object(mcp_server.subprocess, "run", return_value=mock.Mock(stdout=os.path.join(tmp, "gpu.rs"))):
+                out = mcp_server.t_stock_control("0x20809001", dossier=True)
+        self.assertEqual(out["dossier"]["handlers"], ["_nv057541rm"])
+        self.assertEqual([p["number"] for p in out["dossier"]["open_prs_cached_diffs"]], [17])
+        self.assertEqual(out["dossier"]["source_locations"][0]["path"], os.path.join(tmp, "gpu.rs"))
+        self.assertIsNotNone(out["dossier"]["github_cache_age_hours"])
+
     def test_objvbios_says_why_a_field_is_absent(self):
         import objvbios
         rows = [r for r in objvbios.MAP if r["token"] == "P" and r["version"] == 2 and r["field_index"] == 80]
