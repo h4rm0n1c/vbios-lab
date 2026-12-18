@@ -312,7 +312,7 @@ variables or in `~/.config/vbios-lab/config.json` (`VBIOSLAB_CONFIG` names anoth
   builds from this tree and records its HEAD in each response. See [docs/nvrs-bridge.md](docs/nvrs-bridge.md).
 - `stock_object` (`VBIOSLAB_STOCK_OBJECT`): 580.178.04 `nv-kernel.o_binary`; the firmware extractor verifies its SHA-256 before reading descriptors. See [docs/firmware.md](docs/firmware.md).
 - `swref` (`VBIOSLAB_SWREF`): NVIDIA's published register headers.
-- `traces` (`VBIOSLAB_TRACES`): more traces, `[{"name", "chip", "path"}]` or `{"git": "REV:PATH"}` in nvdriver.
+- `traces` (`VBIOSLAB_TRACES`): more traces, `[{"name", "chip", "path"}]` or `{"git": "REV:PATH"}` in nvdriver. Path traces ending in `.gz` are decompressed automatically; set `"format": "qemu-vfio"` for QEMU `vfio_region_read/write (...:region0+offset, N) = value` logs. `nv_register` labels rows with chip and trace id, reports `first_read`, and `query="all_access"` includes ordered accesses. `registers.trace_first_reads(trace_id)` returns the complete offset → first-read map.
 
 A source that is not configured is reported in the reply (`name_error`, `error`); nothing else fails.
 

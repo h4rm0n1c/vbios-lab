@@ -1,5 +1,5 @@
 """vbioslab.registers: hex-literal matching, trace indexing, and the envytools name layer when it is built."""
-import os, re, sys, tempfile, unittest
+import gzip, os, re, sys, tempfile, unittest
 from unittest.mock import patch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -58,6 +58,26 @@ class TraceTests(unittest.TestCase):
         self.assertEqual(set(rows[0]), set(registers.TSV_COLUMNS))
         self.assertIsNone(rows[0]["block"])
         self.assertIsNone(rows[0]["block_on_other_chips"])
+
+    def test_qemu_vfio_gzip_first_read_and_all_access(self):
+        path = self.tmp.name + ".gz"
+        try:
+            with gzip.open(path, "wt") as f:
+                f.write("vfio_region_write  (0000:0a:00.0:region0+0x137f20, 4) = 0x1\n"
+                        "vfio_region_read  (0000:0a:00.0:region0+0x137f20, 4) = 0x130f9985\n"
+                        "vfio_region_read  (0000:0a:00.0:region0+0x137f20, 4) = 0x2\n")
+            registers.TRACES = [{"name": "gm107-fixture", "chip": "GM107", "path": path, "format": "qemu-vfio"}]
+            registers._trace_cache.clear()
+            (first,) = registers.trace_hits(0x137f20, "GM107", query="first_read")
+            self.assertEqual((first["chip"], first["trace"], first["first_read"]["value"]),
+                             ("GM107", "gm107-fixture", "0x130f9985"))
+            (all_access,) = registers.trace_hits(0x137f20, "GM107", trace="gm107-fixture", query="all_access")
+            self.assertEqual([(a["kind"], a["value"], a["width"]) for a in all_access["accesses"]],
+                             [("W", "0x1", 4), ("R", "0x130f9985", 4), ("R", "0x2", 4)])
+        finally:
+            registers.TRACES = [{"name": "synthetic", "chip": "GP104", "path": self.tmp.name}]
+            registers._trace_cache.clear()
+            if os.path.exists(path): os.unlink(path)
 
     def test_rows_keep_fallback_block_separate(self):
         result = {"registers": [{"address": "0x118000", "block": None, "block_on_other_chips": "PBFB", "traces": []}]}

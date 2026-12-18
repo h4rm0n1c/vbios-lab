@@ -298,7 +298,7 @@ def t_cite(keys=None):
     return {k: {"layer": CITES[k][0], "status": CITES[k][1], "source": CITES[k][2]} if k in CITES else None for k in keys}
 
 
-def t_register(address=None, addresses=None, chip=None, image=None, value=None, sources=None, format="json", include_tools_tests=False):
+def t_register(address=None, addresses=None, chip=None, image=None, value=None, sources=None, format="json", include_tools_tests=False, trace=None, query="all"):
     """Name, nvdriver references and stock-trace accesses of one or more register addresses (at most 256)."""
     if not chip and image:
         chip = vprofile.build(image_path(image))["identity"].get("family_inferred")
@@ -317,12 +317,12 @@ def t_register(address=None, addresses=None, chip=None, image=None, value=None, 
         except (OSError, RuntimeError) as exc:
             return {"status": "unavailable", "reason": str(exc)}
     if len(addrs) == 1 and format == "json":
-        r = registers.register(chip, addrs[0], value, tuple(sources or ("name", "nvdriver", "traces")), include_tools_tests)
+        r = registers.register(chip, addrs[0], value, tuple(sources or ("name", "nvdriver", "traces")), include_tools_tests, trace=trace, query=query)
         r["stock_static"] = stock_static(addrs[0])
         if "traces" in r:
             r["trace_meta"] = registers.traces_meta(chip)
         return r
-    res = registers.registers(chip, addrs, tuple(sources or ("name", "traces")), include_tools_tests)
+    res = registers.registers(chip, addrs, tuple(sources or ("name", "traces")), include_tools_tests, trace, query)
     if format == "json":
         for row, addr in zip(res["registers"], addrs):
             row["stock_static"] = stock_static(addr)
@@ -707,7 +707,8 @@ TOOLS = {
                     "addresses; format=tsv returns one flat row per register and trace. The same from python3: "
                     "sys.path.insert(0, '<vbios-lab>/vbioslab'); import registers; registers.registers(chip, addrs) / registers.rows(). "
                     "chip e.g. GP104, or `image` to take it from a VBIOS. `sources` subset of name, nvdriver, traces.",
-                     {"address": I, "addresses": {"type": "array", "items": I}, "chip": S, "image": S, "value": I,
+                     {"address": I, "addresses": {"type": "array", "items": I}, "chip": S, "image": S, "value": I, "trace": S,
+                     "query": {"type": "string", "enum": ["all", "first_read", "all_access"]},
                      "sources": {"type": "array", "items": {"type": "string", "enum": ["name", "nvdriver", "traces"]}},
                      "include_tools_tests": {"type": "boolean"},
                      "format": {"type": "string", "enum": ["json", "tsv"]}}, []),

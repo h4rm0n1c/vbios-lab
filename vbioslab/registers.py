@@ -25,7 +25,7 @@ src/common/inc/swref/published), VBIOSLAB_NVDRIVER_REV / "nvdriver_rev", VBIOSLA
 {"name", "chip", "path"} or {"name", "chip", "git": "REV:PATH"} added to the built-in list). A source that is not
 configured is reported as such; nothing else fails.
 """
-import collections, json, os, re, subprocess, sys
+import collections, gzip, json, os, re, subprocess, sys
 
 HOME = os.path.expanduser("~")
 CONFIG_FILE = os.environ.get("VBIOSLAB_CONFIG", os.path.join(HOME, ".config", "vbios-lab", "config.json"))
@@ -145,7 +145,9 @@ _trace_cache = {}
 
 def _trace_text(t):
     if "path" in t:
-        with open(os.path.expanduser(t["path"])) as f:
+        path = os.path.expanduser(t["path"])
+        opener = gzip.open if path.endswith(".gz") or t.get("format") == "qemu-vfio" else open
+        with opener(path, "rt", errors="replace") as f:
             return f.read()
     if not NVDRIVER:
         raise FileNotFoundError("trace %s is stored in nvdriver, which is not configured" % t["name"])
@@ -174,17 +176,26 @@ def _trace_index(t):
                 mark = text
             continue
         p = line.split()
-        if len(p) < 3 or p[0] not in ("R", "W"):
-            continue
+        if t.get("format") == "qemu-vfio":
+            q = re.search(r"vfio_region_(read|write)\s+\([^)]*:region0\+0x([0-9a-fA-F]+),\s*(\d+)\)\s*=\s*0x([0-9a-fA-F]+)", line)
+            if not q:
+                continue
+            kind, off, width, val = ("R" if q.group(1) == "read" else "W"), int(q.group(2), 16), int(q.group(3)), int(q.group(4), 16)
+        else:
+            if len(p) < 3 or p[0] not in ("R", "W"):
+                continue
+            kind, off, val, width = p[0], int(p[1], 16), int(p[2], 16), None
         accesses += 1
-        off, val = int(p[1], 16), int(p[2], 16)
-        ev = {"kind": p[0], "value": "0x%x" % val, "line": n, "mark": mark}
+        ev = {"kind": kind, "value": "0x%x" % val, "line": n, "mark": mark}
+        if width is not None: ev["width"] = width
         e = idx.get(off)
         if e is None:
-            e = idx[off] = {"reads": 0, "writes": 0, "first": ev, "last": ev, "writes_list": []}
-        e["reads" if p[0] == "R" else "writes"] += 1
+            e = idx[off] = {"reads": 0, "writes": 0, "first": ev, "last": ev, "first_read": None, "accesses_list": [], "writes_list": []}
+        e["reads" if kind == "R" else "writes"] += 1
         e["last"] = ev
-        if p[0] == "W" and len(e["writes_list"]) < MAX_WRITES:
+        if kind == "R" and e["first_read"] is None: e["first_read"] = ev
+        e["accesses_list"].append(ev)
+        if kind == "W" and len(e["writes_list"]) < MAX_WRITES:
             e["writes_list"].append({"line": n, "value": ev["value"], "mark": mark})
     spans = []
     for item in lost:
@@ -236,6 +247,16 @@ def traces_meta(chip=None):
         except (OSError, FileNotFoundError) as e:
             out.append({"trace": t["name"], "error": str(e)})
     return out
+
+def trace_first_reads(trace):
+    """Return offset -> first-read value and source line from one configured trace."""
+    matches = [t for t in TRACES if t["name"] == trace]
+    if len(matches) != 1:
+        raise ValueError("trace %r is not uniquely configured" % trace)
+    t = matches[0]
+    idx, _meta = _trace_index(t)
+    return {off: {"value": int(row["first_read"]["value"], 16), "line": row["first_read"]["line"]}
+            for off, row in idx.items() if row.get("first_read") is not None}
 
 def _matches(record, value):
     role, data = record.get("role"), record.get("data")
@@ -329,18 +350,20 @@ def compare_initregs(records, chip, trace=None):
             "rows": rows, "register_counts": {t: dict(sorted(c.items())) for t, c in trace_counts.items()},
             "by_block": summary}
 
-def trace_hits(address, chip=None):
+def trace_hits(address, chip=None, trace=None, query="all"):
     """Per trace: the same keys whether or not the address was accessed (zeros and nulls when it was not)."""
     out = []
     for t in TRACES:
         if chip and t.get("chip") and t["chip"].upper() != chip.upper():
+            continue
+        if trace and t["name"] != trace:
             continue
         try:
             idx, meta = _trace_index(t)
         except (OSError, FileNotFoundError) as e:
             out.append({"trace": t["name"], "error": str(e)})
             continue
-        e = idx.get(address) or {"reads": 0, "writes": 0, "first": None, "last": None, "writes_list": []}
+        e = idx.get(address) or {"reads": 0, "writes": 0, "first": None, "last": None, "first_read": None, "accesses_list": [], "writes_list": []}
         lost_between = None
         if e["first"]:
             lost_between = sum(x["lost"] for x in meta["lost_marks"] if e["first"]["line"] < x["first_line"] <= e["last"]["line"])
@@ -349,9 +372,10 @@ def trace_hits(address, chip=None):
             g = ev and segment_at(t, ev["line"])
             if g and g["id"] not in seg_ids:
                 seg_ids.append(g["id"])
-        out.append({"trace": t["name"], "reads": e["reads"], "writes": e["writes"], "first": e["first"], "last": e["last"],
+        out.append({"trace": t["name"], "chip": t.get("chip"), "reads": e["reads"], "writes": e["writes"], "first": e["first"], "first_read": e["first_read"], "last": e["last"],
                     "segments": [g for g in _segments(t) if g["id"] in seg_ids],
                     "writes_in_order": e["writes_list"], "writes_truncated": e["writes"] > len(e["writes_list"]),
+                    "accesses": e["accesses_list"] if query == "all_access" else [],
                     "lost_events_between_first_and_last": lost_between})
     return out
 
@@ -361,7 +385,7 @@ def block(text):
         return None
     return re.split(r"[.+\[ ]", text, maxsplit=1)[0] or None
 
-def register(chip, address, value=None, sources=("name", "nvdriver", "traces"), include_tools_tests=False, literal_index=None):
+def register(chip, address, value=None, sources=("name", "nvdriver", "traces"), include_tools_tests=False, literal_index=None, trace=None, query="all"):
     a = _addr(address)
     r = {"chip": chip, "address": "0x%x" % a}
     if "name" in sources:
@@ -387,14 +411,14 @@ def register(chip, address, value=None, sources=("name", "nvdriver", "traces"), 
         except (FileNotFoundError, OSError) as e:
             r["nvdriver_semantic"] = {"error": str(e)}
     if "traces" in sources:
-        r["traces"] = trace_hits(a, chip)
+        r["traces"] = trace_hits(a, chip, trace, query)
     return r
 
-def registers(chip, addresses, sources=("name", "traces"), include_tools_tests=False):
+def registers(chip, addresses, sources=("name", "traces"), include_tools_tests=False, trace=None, query="all"):
     """Many addresses at once, with the layer note and the trace metadata given once."""
     literal_index = _nvdriver_index(NVDRIVER_REV, include_tools_tests) if "nvdriver" in sources else None
     out = {"chip": chip, "name_layer": "envytools rnndb (community reverse engineering)",
-           "registers": [register(chip, a, None, sources, include_tools_tests, literal_index) for a in addresses]}
+           "registers": [register(chip, a, None, sources, include_tools_tests, literal_index, trace, query) for a in addresses]}
     if "traces" in sources:
         out["traces"] = traces_meta(chip)
     return out
