@@ -375,7 +375,8 @@ def trace_hits(address, chip=None, trace=None, query="all"):
         out.append({"trace": t["name"], "chip": t.get("chip"), "reads": e["reads"], "writes": e["writes"], "first": e["first"], "first_read": e["first_read"], "last": e["last"],
                     "segments": [g for g in _segments(t) if g["id"] in seg_ids],
                     "writes_in_order": e["writes_list"], "writes_truncated": e["writes"] > len(e["writes_list"]),
-                    "accesses": e["accesses_list"] if query == "all_access" else [],
+                    "accesses": ([e["first_read"]] if query == "first_read" and e["first_read"] else
+                                 e["accesses_list"] if query == "all_access" else []),
                     "lost_events_between_first_and_last": lost_between})
     return out
 

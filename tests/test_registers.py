@@ -71,6 +71,7 @@ class TraceTests(unittest.TestCase):
             (first,) = registers.trace_hits(0x137f20, "GM107", query="first_read")
             self.assertEqual((first["chip"], first["trace"], first["first_read"]["value"]),
                              ("GM107", "gm107-fixture", "0x130f9985"))
+            self.assertEqual(len(first["accesses"]), 1)
             (all_access,) = registers.trace_hits(0x137f20, "GM107", trace="gm107-fixture", query="all_access")
             self.assertEqual([(a["kind"], a["value"], a["width"]) for a in all_access["accesses"]],
                              [("W", "0x1", 4), ("R", "0x130f9985", 4), ("R", "0x2", 4)])
