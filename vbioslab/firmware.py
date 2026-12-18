@@ -12,6 +12,8 @@ import struct
 import subprocess
 import tempfile
 import zlib
+import json
+import re
 
 ROOT = Path(__file__).resolve().parent
 MAX_DISASM = 512
@@ -450,6 +452,111 @@ def _envydis(isa, code, offset, length):
     if p.returncode:
         raise RuntimeError(p.stderr.decode(errors="replace")[-1500:])
     return p.stdout.decode(errors="replace")
+
+
+def _parse_falcon_listing(text):
+    """Parse envydis -n listing. PCs and operands are hexadecimal byte offsets."""
+    rows = []
+    for line in text.splitlines():
+        m = re.match(r"\s*([0-9a-fA-F]+):\s*((?:[0-9a-fA-F]{2}\s+)+)(?:[A-Z]\s+)?(.*?)\s*$", line)
+        if m:
+            rows.append({"pc": int(m.group(1), 16), "size": len(m.group(2).split()), "asm": m.group(3)})
+    return rows
+
+
+def _falcon_index_data(data, sha256, isa="fuc5"):
+    """Build static xrefs for one whole Falcon image; all addresses are hex byte offsets."""
+    listing = _envydis(isa, data, 0, len(data))
+    ins = _parse_falcon_listing(listing)
+    bypc = {x["pc"]: x for x in ins}
+    edges, refs, consts, accesses = [], [], [], []
+    function_targets = {0}
+    block_start = 0
+    bases = {}
+    branch_ops = ("lcall", "call", "lbra", "bra")
+    for i, x in enumerate(ins):
+        pc, asm = x["pc"], x["asm"]
+        # Calls and branches encode direct destinations as their final hex operand.
+        if asm.startswith(branch_ops):
+            m = re.search(r"0x([0-9a-fA-F]+)\s*$", asm)
+            if m:
+                dst = int(m.group(1), 16)
+                edges.append({"pc": pc, "target": dst, "kind": "call" if "call" in asm else "branch"})
+                refs.append({"pc": pc, "target": dst, "kind": "call" if "call" in asm else "branch"})
+                if "call" in asm:
+                    function_targets.add(dst)
+                if asm.startswith(("lbra", "bra")):
+                    block_start = ins[i+1]["pc"] if i+1 < len(ins) else pc+x["size"]
+                    bases.clear()
+        # Break register constants at control-flow joins; resolve nearby literal bases.
+        if re.match(r"(?:lbra|bra|ret|exit)", asm):
+            bases.clear()
+        mov = re.match(r"(?:mov|sethi)\s+\$(r\d+)\s+(0x[0-9a-fA-F]+)", asm)
+        if mov:
+            reg, value = mov.group(1), int(mov.group(2), 16)
+            bases[reg] = value
+            consts.append({"pc": pc, "value": value, "register": "$"+reg})
+        # Falcon DMEM reads/writes. Track only direct D[base(+disp)] forms.
+        mem = re.search(r"\b(ld|st)\s+(b8|b16|b32)\s+(?:\$(r\d+)\s+)?D\[\$(r\d+)(?:\+(0x[0-9a-fA-F]+))?\]", asm)
+        if mem:
+            op,width,reg,base,disp=mem.groups(); disp=int(disp,16) if disp else 0
+            resolved=base in bases
+            accesses.append({"pc":pc,"op":"read" if op=="ld" else "write","width":int(width[1:]),
+                "register":"$"+reg if reg else None,"base":"$"+base,"displacement":disp,
+                "address":bases.get(base,0)+disp if resolved else None,"resolved":resolved,
+                "function":None})
+        elif re.search(r"\b(?:ld|st)\s+.*D\[", asm):
+            accesses.append({"pc":pc,"op":"write" if re.search(r"\bst\s",asm) else "read",
+                "width":8 if "b8" in asm else 16 if "b16" in asm else 32,"address":None,"resolved":False,"function":None})
+    starts=sorted(t for t in function_targets if t in bypc)
+    for a in accesses:
+        idx=__import__('bisect').bisect_right(starts,a["pc"])-1
+        a["function"]=starts[idx] if idx>=0 else None
+    # Candidate little-endian dwords equal to known entry/call targets.
+    ptrs=set(starts); tables=[]
+    for off in range(0,len(data)-3,4):
+        val=struct.unpack_from("<I",data,off)[0]
+        if val and val in ptrs: tables.append({"offset":off,"value":val})
+    from bisect import bisect_right
+    calls=sorted(e["pc"] for e in edges if e["kind"]=="call")
+    terms=[x["pc"] for x in ins if re.match(r"(?:lbra|bra|ret|exit)",x["asm"])]
+    for c in consts:
+        ci=bisect_right(calls,c["pc"]); ti=bisect_right(terms,c["pc"])
+        c["next_call"]=(f"0x{calls[ci]:x}" if ci<len(calls) and
+                        (ti==len(terms) or terms[ti]>calls[ci]) else None)
+    return {"sha256":sha256,"isa":isa,"address_unit":"hex byte offset into decoded image",
+        "size":len(data),"instruction_count":len(ins),"functions":[f"0x{x:x}" for x in starts],
+        "edges":edges,"references":refs,"constants":consts,"dmem_accesses":accesses,"pointer_words":tables}
+
+
+def falcon_index(chip, image, isa=None):
+    rows=_stock_records(chip)
+    hits=[r for r in rows if image.lower() in (r.get("id","").lower(),r.get("name","").lower(),r.get("descriptor","").lower())]
+    if len(hits)!=1: raise ValueError(f"image selector {image!r} matched {len(hits)} stock descriptors")
+    row=hits[0]; variant=isa or ("fuc5" if row["chip"]=="GP104" else "fuc6")
+    if variant not in ("fuc5","fuc6"): raise ValueError("isa must be fuc5 or fuc6")
+    cache=Path(tempfile.gettempdir())/"vbios-lab-firmware"/"index"/(row["sha256"]+"-"+variant+".json")
+    if cache.is_file(): return json.loads(cache.read_text())
+    result=_falcon_index_data(row["_data"],row["sha256"],variant)
+    cache.parent.mkdir(parents=True,exist_ok=True); cache.write_text(json.dumps(result,separators=(",",":")))
+    return result
+
+
+def falcon_xref(chip,image,address=None,start=None,end=None,isa=None):
+    idx=falcon_index(chip,image,isa)
+    a=int(address,0) if isinstance(address,str) else address
+    lo=int(start,0) if isinstance(start,str) else start
+    hi=int(end,0) if isinstance(end,str) else end
+    if a is not None:
+        return {"sha256":idx["sha256"],"address":f"0x{a:x}",
+            "references_to":[x for x in idx["references"] if x["target"]==a],
+            "accesses":[x for x in idx["dmem_accesses"] if x["address"]==a],
+            "constants_loaded":[x for x in idx["constants"] if x["value"]==a],
+            "data_words":[x for x in idx["pointer_words"] if x["value"]==a]}
+    if lo is not None and hi is not None:
+        return {"sha256":idx["sha256"],"range":[f"0x{lo:x}",f"0x{hi:x}"],
+            "accesses":[x for x in idx["dmem_accesses"] if x["address"] is not None and lo<=x["address"]<hi]}
+    raise ValueError("give address or both start and end")
 
 
 def _llvm_tool(key, env, versioned, unversioned):

@@ -70,6 +70,15 @@ def fw_vbios_ucodes(image=None, census=False):
     return firmware.vbios_ucodes(image)
 
 
+def fw_index(chip, image, isa=None):
+    """Full-image cached Falcon xref index; addresses are hex byte offsets."""
+    return firmware.falcon_index(chip, image, isa)
+
+
+def fw_xref(chip, image, address=None, start=None, end=None, isa=None):
+    return firmware.falcon_xref(chip, image, address, start, end, isa)
+
+
 TOOLS = {
     "fw_list": (fw_list, "List stock 580.178.04 packed firmware descriptors for GV100/GP104, checked-in GSP boot/booter payloads for TU102/TU116/GA100/GA102, or BIT 'p' Falcon images in one VBIOS. Replies contain metadata and SHA-256 hashes, never firmware bytes.",
                 {"source": {"type": "string", "enum": ["stock", "vbios"]}, "chip": S, "image": S}, []),
@@ -79,4 +88,8 @@ TOOLS = {
                   {"source": {"type": "string", "enum": ["stock", "vbios"]}, "image": S, "chip": S, "offset": I, "length": I}, ["image"]),
     "fw_vbios_ucodes": (fw_vbios_ucodes, "List one VBIOS BIT 'p' Falcon ucode table with per-image app/target ids, sizes, hashes and IMEM/DMEM descriptor fields, or set census=true to count app ids and distinct payloads by family across the configured corpus.",
                          {"image": S, "census": {"type": "boolean"}}, []),
+    "fw_index": (fw_index, "Build/read a sha256-cached full-image Falcon code index: direct call/branch graph, function starts, DMEM accesses (literal bases resolved within a basic block), immediate loads and data words equal to code starts. PCs are hex byte offsets into decoded image. GP104 defaults explicitly to fuc5; isa may be fuc5 or fuc6.",
+                 {"chip": S, "image": S, "isa": S}, ["chip", "image"]),
+    "fw_xref": (fw_xref, "Query a full Falcon index for references/constants/data words at an address, or DMEM accesses in [start,end). Addresses are hex byte offsets (instruction PCs) or DMEM byte addresses; unresolved indirect accesses are labeled.",
+                {"chip": S, "image": S, "address": I, "start": I, "end": I, "isa": S}, ["chip", "image"]),
 }

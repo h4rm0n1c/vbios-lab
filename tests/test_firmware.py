@@ -93,6 +93,10 @@ class FirmwareSyntheticTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "<= 512"):
             fw_disasm(source="stock", image="unused", chip="GV100", length=513)
 
+    def test_falcon_listing_pc_is_hex_byte_offset(self):
+        rows = firmware._parse_falcon_listing("00009936: 7e 10 5e 00           lcall 0x5e10\n")
+        self.assertEqual(rows, [{"pc": 0x9936, "size": 4, "asm": "lcall 0x5e10"}])
+
     def test_stock_unconfigured_error_is_actionable(self):
         # This test is valid with or without a local config and does not read a source artifact.
         with self.assertRaises(ValueError):
