@@ -282,6 +282,8 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
   hits with some false positives (output-buffer arithmetic, runtime bounds such as function arguments, pushbuffer
   method encoding). It is text analysis at one nvdriver revision (cached per commit): a constant equal to an address
   is not proof of register use, and computed addresses needing runtime values are not found.
+- `nvgpu_hw`: NVIDIA nvgpu header macros by name, per-chip register address, or unit/value.
+- `nv_names_check`: conservative Rust/C constant cross-check against nvgpu, with source/header citations and separate ambiguous and unknown results.
 - `vbios_initregs`: static devinit operands with pagination (`offset` / `next_offset`, default page size 200), TSV,
   script completeness, read/write summaries, call-path conditions and strap indices. Optional `public_lengths`
   marks the unconfirmed envytools 0xb2 frame as inference; it is off by default.
@@ -312,6 +314,8 @@ variables or in `~/.config/vbios-lab/config.json` (`VBIOSLAB_CONFIG` names anoth
   builds from this tree and records its HEAD in each response. See [docs/nvrs-bridge.md](docs/nvrs-bridge.md).
 - `stock_object` (`VBIOSLAB_STOCK_OBJECT`): 580.178.04 `nv-kernel.o_binary`; the firmware extractor verifies its SHA-256 before reading descriptors. See [docs/firmware.md](docs/firmware.md).
 - `swref` (`VBIOSLAB_SWREF`): NVIDIA's published register headers.
+- `nvgpu_hw` (`VBIOSLAB_NVGPU_HW`): a separately fetched, commit-pinned tree of NVIDIA nvgpu hardware headers. Configure its root in this file or the `nvgpu_hw` key in `~/.config/vbios-lab/config.json`; the fetch helper writes only below the reference root you pass it. `nvgpu_hw` searches definitions by name, register address, or numeric value. `nv_names_check` compares Rust/C source constants against these headers and keeps unknown names separate from conflicts.
+  Fetch a pinned snapshot with `python3 tools/fetch_nvgpu_hw.py COMMIT /path/to/nvdriver-re/reference`, then set `"nvgpu_hw": "/path/to/nvdriver-re/reference/nvgpu-hw/COMMIT"` in the local config. The helper records the source commit, verifies the upstream license notice, and writes SHA256SUMS beside the headers.
 - `traces` (`VBIOSLAB_TRACES`): more traces, `[{"name", "chip", "path"}]` or `{"git": "REV:PATH"}` in nvdriver. Path traces ending in `.gz` are decompressed automatically; set `"format": "qemu-vfio"` for QEMU `vfio_region_read/write (...:region0+offset, N) = value` logs. `nv_register` labels rows with chip and trace id, reports `first_read`, and `query="all_access"` includes ordered accesses. `registers.trace_first_reads(trace_id)` returns the complete offset → first-read map.
 
 A source that is not configured is reported in the reply (`name_error`, `error`); nothing else fails.
