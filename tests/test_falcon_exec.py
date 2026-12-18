@@ -12,7 +12,7 @@ class FalconExecTests(unittest.TestCase):
         rows = [
             {"pc": 0, "size": 4, "asm": "mov $r1 0x1318"},
             {"pc": 4, "size": 3, "asm": "mov $r2 0x1234"},
-            {"pc": 7, "size": 3, "asm": "st b32 $r2 D[$r1]"},
+            {"pc": 7, "size": 3, "asm": "st b32 D[$r1] $r2"},
             {"pc": 10, "size": 3, "asm": "ld b32 $r3 D[$r1]"},
             {"pc": 13, "size": 1, "asm": "exit"},
         ]

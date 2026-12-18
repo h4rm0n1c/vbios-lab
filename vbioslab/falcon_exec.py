@@ -86,8 +86,18 @@ class Falcon:
         if m:
             i=int(m[1][1:]); self.regs[i]=(self.regs[i]&0xffff)|((int(m[2],16)&0xffff)<<16); return
         m = re.fullmatch(r"(ld|st) b(8|16|32)(?: \$(r\d+))? D\[\$(r\d+)(?:\+(0x[0-9a-f]+))?\]", asm)
+        if not m:
+            # envydis prints stores as `st b32 D[$rN] $rM`.
+            m = re.fullmatch(r"st b(8|16|32) D\[\$(r\d+)(?:\+(0x[0-9a-f]+))?\] \$(r\d+)", asm)
+            if m:
+                width, base, disp, reg = m.groups()
+                m = ("st", width, reg, base, disp)
         if m:
-            op,w,reg,base,disp=m.groups(); w=int(w); addr=(self.regs[int(base[1:])]+(int(disp,16) if disp else 0))&0xffffffff
+            if isinstance(m, tuple):
+                op,w,reg,base,disp=m
+            else:
+                op,w,reg,base,disp=m.groups()
+            w=int(w); addr=(self.regs[int(base[1:])]+(int(disp,16) if disp else 0))&0xffffffff
             if op == "ld":
                 if reg is None: raise Stop(f"unsupported load form at PC 0x{pc:x}: {asm}")
                 self.regs[int(reg[1:])] = self.read(addr,w,pc)
