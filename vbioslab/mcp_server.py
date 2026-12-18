@@ -508,9 +508,41 @@ def t_stock_hal(object=None, binder=None, form=None, tags=None, slot=None, funct
         result["tags"] = {tag: {"fields": rec.get("fields", [])} for tag, rec in result.get("tags", {}).items()}
     return result
 
-def t_stock_control(query):
+def t_stock_control(query, dossier=False):
     import stockhal
-    return stockhal.stock_controls(query)
+    result = stockhal.stock_controls(query)
+    if not dossier:
+        return result
+    import evidence_index as ei
+    source = stockhal.configured().get("nvdriver_src") or stockhal.configured().get("nvdriver")
+    handlers = sorted({row.get("handler") for row in result.get("controls", []) if row.get("handler")})
+    locations = []
+    if source and os.path.isdir(source):
+        for handler in handlers:
+            p = subprocess.run(["rg", "-l", "-F", handler, source], capture_output=True, text=True)
+            locations.extend({"handler": handler, "path": path} for path in p.stdout.splitlines()[:20])
+    pr_hits = []
+    repo = os.environ.get("VBIOSLAB_GITHUB_REPO") or ei.CFG.get("github_repo")
+    cache = ei._github_cache_path(repo) if repo else None
+    updated = None
+    if cache and cache.is_file():
+        try:
+            payload = json.loads(cache.read_text())
+            updated = payload.get("updated_at")
+            ids = {str(row.get("id", "")).lower() for row in result.get("controls", [])}
+            needles = ids | {str(row.get("handler", "")).lower() for row in result.get("controls", [])}
+            for item in payload.get("items", []):
+                if (not item.get("is_pull_request") and not item.get("pull_request")) or item.get("state") != "OPEN":
+                    continue
+                diff = item.get("diff") or item.get("patch") or ""
+                if diff and any(n and n in diff.lower() for n in needles):
+                    pr_hits.append({"number": item.get("number"), "url": item.get("html_url"), "title": item.get("title")})
+        except (OSError, ValueError):
+            pass
+    result["dossier"] = {"handlers": handlers, "source_locations": locations, "open_prs_cached_diffs": pr_hits,
+                         "github_cache_updated_at": updated,
+                         "note": "PR matches require cached diff/patch text; no live GitHub request was made."}
+    return result
 
 def t_stock_control(query):
     import stockhal
@@ -618,7 +650,7 @@ TOOLS = {
                     "function": S, "form": S, "compact": {"type": "boolean"}, "fields": {"type": "array", "items": {"oneOf": [I, {"type": "object", "properties": {"offset": I, "width": {"type": "integer"}}, "required": ["offset"]}]}},
                     "diff": {"type": "array", "items": S}}, []),
     "stock_control": (t_stock_control, "Query stock 580.178.04 RM controls by id, handler symbol, or owner class, using nvdriver's decode_rmapi_tables.py. Cached by stock object hash.",
-                      {"query": {"type": ["integer", "string"]}}, ["query"]),
+                      {"query": {"type": ["integer", "string"]}, "dossier": {"type": "boolean"}}, ["query"]),
     "nv_register": (t_register, "Register address(es) -> envytools rnndb name and block (field decode when `value` is given; names "
                     "on older chips when rnndb has none), NVIDIA swref names, nvdriver master references (src/kernel-open by default; "
                     "tools/tests opt-in), stock_static readers/writers from constant stock register-helper arguments, and stock BAR0 trace accesses: reads, writes, first/last {line, value, MARK phase}, writes in order, "
