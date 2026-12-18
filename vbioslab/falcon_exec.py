@@ -16,6 +16,7 @@ class Falcon:
         self.rows = {int(x["pc"]): x for x in rows}
         self.regs = [0] * 16
         self.flags = {"z": False, "c": False, "o": False, "s": False}
+        self.predicates = [False] * 8
         self.sp = 0
         self.pc = min(self.rows) if self.rows else 0
         self.stack = []
@@ -23,8 +24,9 @@ class Falcon:
         self.dmem = bytearray(dmem_size)
         self.known = bytearray(dmem_size)
         self.sp_mask = dmem_size - 1 if dmem_size and dmem_size & (dmem_size - 1) == 0 else 0xffffffff
-        self.io = io or {}
-        self.trace = {"pcs": [], "calls": [], "dmem": [], "io": []}
+        self.io = {port: list(value) if isinstance(value, list) else value for port, value in (io or {}).items()}
+        self.special = {"xcbase": 0, "xdbase": 0, "xtargets": 0}
+        self.trace = {"pcs": [], "calls": [], "dmem": [], "io": [], "xfer": []}
         if dmem:
             for addr, value in dmem.items():
                 self.write(addr, 32, value, self.pc)
@@ -85,11 +87,16 @@ class Falcon:
             mask = (1 << width) - 1
             self.regs[dst] = ((self.regs[dst] & ~mask) | (self.regs[src] & mask)) & 0xffffffff
             return
-        m = re.fullmatch(r"(shl|shr|sar) b(8|16|32) \$(r\d+) (-?0x[0-9a-f]+)", asm)
+        m = re.fullmatch(r"(shl|shr|sar) b(8|16|32) \$(r\d+)(?: (\$(r\d+)))? (\$(r\d+)|-?0x[0-9a-f]+)", asm)
         if m:
-            op, width, reg, count = m[1], int(m[2]), int(m[3][1:]), int(m[4], 16)
-            if m[4].startswith("-"): count = -int(m[4][1:], 16)
-            bits = self.regs[reg] & ((1 << width) - 1)
+            op, width, reg = m[1], int(m[2]), int(m[3][1:])
+            source = int(m[4][2:]) if m[4] else reg
+            if m[6].startswith("$r"): count = self.regs[int(m[6][2:])]
+            else:
+                count_text = m[6]
+                count = int(count_text, 16)
+                if count_text.startswith("-"): count = -int(count_text[1:], 16)
+            bits = self.regs[source] & ((1 << width) - 1)
             count &= {8: 7, 16: 15, 32: 31}[width]
             if op == "shl": value = bits << count
             elif op == "shr": value = bits >> count
@@ -109,14 +116,97 @@ class Falcon:
             self.flags.update(c=bool(carry), o=False,
                               s=bool(result & (1 << (width - 1))), z=(result == 0))
             return
-        m = re.fullmatch(r"(and|or|xor) \$(r\d+) (\$(r\d+)|0x[0-9a-f]+)", asm)
+        m = re.fullmatch(r"(and|or|xor) \$(r\d+)(?: \$(r\d+))? (\$(r\d+)|0x[0-9a-f]+)", asm)
         if m:
-            dst = int(m[2][1:]); src = self.regs[int(m[4][1:])] if m[4] else int(m[3], 16)
-            if m[1] == "and": value = self.regs[dst] & src
-            elif m[1] == "or": value = self.regs[dst] | src
-            else: value = self.regs[dst] ^ src
+            dst = int(m[2][1:]); src1 = self.regs[int(m[3][1:])] if m[3] else self.regs[dst]
+            src2 = self.regs[int(m[5][1:])] if m[5] else int(m[4], 16)
+            if m[1] == "and": value = src1 & src2
+            elif m[1] == "or": value = src1 | src2
+            else: value = src1 ^ src2
             self.regs[dst] = value & 0xffffffff
             self.flags.update(c=False, o=False, s=bool(value & 0x80000000), z=((value & 0xffffffff) == 0))
+            return
+        m = re.fullmatch(r"(mulu|muls) \$(r\d+) (\$(r\d+)|0x[0-9a-f]+) (\$(r\d+)|0x[0-9a-f]+)", asm)
+        if m:
+            def operand(token):
+                return self.regs[int(token[2:])] if token.startswith("$r") else int(token, 16)
+            a, b = operand(m[3]) & 0xffff, operand(m[5]) & 0xffff
+            if m[1] == "muls":
+                a = a - 0x10000 if a & 0x8000 else a
+                b = b - 0x10000 if b & 0x8000 else b
+            self.regs[int(m[2][1:])] = (a * b) & 0xffffffff
+            return
+        m = re.fullmatch(r"(add|adc|sub|sbb) b(8|16|32) \$(r\d+)(?: \$(r\d+))? (\$(r\d+)|0x[0-9a-f]+)", asm)
+        if m:
+            op, width, dst = m[1], int(m[2]), int(m[3][1:])
+            bits = self.regs[int(m[4][1:])] if m[4] else self.regs[dst]
+            bits &= (1 << width) - 1
+            src = self.regs[int(m[6][1:])] if m[6] else int(m[5], 16)
+            src &= (1 << width) - 1
+            carry_in = int(self.flags["c"]) if op in ("adc", "sbb") else 0
+            if op in ("add", "adc"):
+                total = bits + src + carry_in
+                value = total & ((1 << width) - 1)
+                carry = total > (1 << width) - 1
+                signed_a = bits - (1 << width) if bits & (1 << (width - 1)) else bits
+                signed_b = src - (1 << width) if src & (1 << (width - 1)) else src
+                signed_result = signed_a + signed_b + carry_in
+                overflow = not (-(1 << (width - 1)) <= signed_result < (1 << (width - 1)))
+            else:
+                subtrahend = src + carry_in
+                value = (bits - subtrahend) & ((1 << width) - 1)
+                carry = bits < subtrahend
+                signed_a = bits - (1 << width) if bits & (1 << (width - 1)) else bits
+                signed_b = src - (1 << width) if src & (1 << (width - 1)) else src
+                signed_result = signed_a - signed_b - carry_in
+                overflow = not (-(1 << (width - 1)) <= signed_result < (1 << (width - 1)))
+            mask = (1 << width) - 1
+            self.regs[dst] = ((self.regs[dst] & ~mask) | value) & 0xffffffff
+            self.flags.update(c=carry, o=overflow,
+                              s=bool(value & (1 << (width - 1))), z=(value == 0))
+            return
+        m = re.fullmatch(r"(cmpu|cmps|cmp)(?: b(8|16|32))? \$(r\d+) (\$(r\d+)|0x[0-9a-f]+)", asm)
+        if m:
+            width = int(m[2]) if m[2] else 32
+            mask = (1 << width) - 1
+            a = self.regs[int(m[3][1:])] & mask
+            b = self.regs[int(m[5][1:])] if m[5] else int(m[4], 16)
+            b &= mask
+            diff = (a - b) & mask
+            borrow = a < b
+            self.flags["c"], self.flags["z"] = borrow, diff == 0
+            if m[1] != "cmpu":
+                signbit = 1 << (width - 1)
+                sa = a - (1 << width) if a & signbit else a
+                sb = b - (1 << width) if b & signbit else b
+                sr = sa - sb
+                self.flags["o"] = not (-signbit <= sr < signbit)
+                self.flags["s"] = bool(diff & signbit)
+            return
+        m = re.fullmatch(r"extr(s)? \$(r\d+) \$(r\d+) (0x[0-9a-f]+):(0x[0-9a-f]+)", asm)
+        if m:
+            low, high = int(m[4], 16), int(m[5], 16)
+            if high < low or high > 31: raise Stop(f"invalid bitfield at PC 0x{pc:x}: {asm}")
+            size = high - low + 1
+            value = (self.regs[int(m[3][1:])] >> low) & ((1 << size) - 1)
+            sign = bool(m[1] and value & (1 << (size - 1)))
+            if sign: value |= 0xffffffff << size
+            value &= 0xffffffff
+            self.regs[int(m[2][1:])] = value
+            self.flags["s"], self.flags["z"] = sign, value == 0
+            return
+        m = re.fullmatch(r"(div|mod) \$(r\d+) \$(r\d+) (\$(r\d+)|0x[0-9a-f]+)", asm)
+        if m:
+            lhs = self.regs[int(m[3][1:])]
+            rhs = self.regs[int(m[5][1:])] if m[5] else int(m[4], 16)
+            quotient = 0xffffffff if rhs == 0 else lhs // rhs
+            self.regs[int(m[2][1:])] = (quotient if m[1] == "div" else lhs - quotient * rhs) & 0xffffffff
+            return
+        m = re.fullmatch(r"xbit \$(r\d+) \$flags (p\d|c|o|s|z)", asm)
+        if m:
+            bit = self.predicates[int(m[2][1:])] if m[2].startswith("p") else self.flags[m[2]]
+            self.regs[int(m[1][1:])] = int(bool(bit))
+            self.flags["s"], self.flags["z"] = False, not bit
             return
         m = re.fullmatch(r"mov \$sp \$(r\d+)", asm)
         if m:
@@ -124,12 +214,28 @@ class Falcon:
         m = re.fullmatch(r"mov \$(r\d+) \$sp", asm)
         if m:
             self.regs[int(m[1][1:])] = self.sp; return
+        m = re.fullmatch(r"mov \$(xcbase|xdbase|xtargets) \$(r\d+)", asm)
+        if m:
+            self.special[m[1]] = self.regs[int(m[2][1:])]; return
+        m = re.fullmatch(r"mov \$(r\d+) \$(xcbase|xdbase|xtargets)", asm)
+        if m:
+            self.regs[int(m[1][1:])] = self.special[m[2]]; return
         m = re.fullmatch(r"mov \$(r\d+) (-?0x[0-9a-f]+)", asm)
         if m:
             self.regs[int(m[1][1:])] = int(m[2], 16) & 0xffffffff; return
         m = re.fullmatch(r"sethi \$(r\d+) (0x[0-9a-f]+)", asm)
         if m:
             i=int(m[1][1:]); self.regs[i]=(self.regs[i]&0xffff)|((int(m[2],16)&0xffff)<<16); return
+        m = re.fullmatch(r"ld b(8|16|32) \$(r\d+) D\[\$(r\d+)\+\$(r\d+)(?:\*0x([0-9a-f]+))?\]", asm)
+        if m:
+            width=int(m[1]); scale=int(m[5],16) if m[5] else width//8
+            addr=(self.regs[int(m[3][1:])] + self.regs[int(m[4][1:])] * scale) & 0xffffffff
+            self.regs[int(m[2][1:])] = self.read(addr,width,pc); return
+        m = re.fullmatch(r"st b(8|16|32) D\[\$(r\d+)\+\$(r\d+)(?:\*0x([0-9a-f]+))?\] \$(r\d+)", asm)
+        if m:
+            width=int(m[1]); scale=int(m[4],16) if m[4] else width//8
+            addr=(self.regs[int(m[2][1:])] + self.regs[int(m[3][1:])] * scale) & 0xffffffff
+            self.write(addr,width,self.regs[int(m[5][1:])],pc); return
         m = re.fullmatch(r"(ld|st) b(8|16|32)(?: \$(r\d+))? D\[\$(r\d+)(?:\+(0x[0-9a-f]+))?\]", asm)
         if not m:
             # envydis prints stores as `st b32 D[$rN] $rM`.
@@ -158,6 +264,16 @@ class Falcon:
             value = int(m[1], 16)
             if m[1].startswith("-"): value = -int(m[1][1:], 16)
             self.sp = (self.sp + value) & self.sp_mask & ~3
+            return
+        m = re.fullmatch(r"push \$(r\d+)", asm)
+        if m:
+            self.sp = (self.sp - 4) & self.sp_mask
+            self.write(self.sp, 32, self.regs[int(m[1][1:])], pc)
+            return
+        m = re.fullmatch(r"pop \$(r\d+)", asm)
+        if m:
+            self.regs[int(m[1][1:])] = self.read(self.sp, 32, pc)
+            self.sp = (self.sp + 4) & self.sp_mask
             return
         # Stack-multiple semantics were rederived from local GP102 PMU LS
         # prologue/epilogue pairs. External rule source: xpu-forge/ghidra-falcon,
@@ -196,17 +312,85 @@ class Falcon:
                 self.trace["calls"].append({"pc":pc,"target":target}); self.pc=target
             else: self.pc=target
             return
+        m = re.fullmatch(r"call \$(r\d+)", asm)
+        if m:
+            target = self.regs[int(m[1][1:])]
+            return_pc = self.pc
+            self.sp = (self.sp - 4) & self.sp_mask
+            self.write(self.sp, 32, return_pc, pc)
+            self.stack.append(return_pc)
+            self.call_frames.append({"call_pc": pc, "return_pc": return_pc})
+            self.trace["calls"].append({"pc": pc, "target": target})
+            self.pc = target
+            return
         if asm in ("ret", "lret"):
             self._return(pc); return
-        if asm.startswith(("iord ","iords ")):
-            m=re.fullmatch(r"iords? \$(r\d+) (?:0x([0-9a-f]+)|I\[\$(r\d+)\])",asm)
-            if not m: raise Stop(f"unsupported I/O read form at PC 0x{pc:x}: {asm}")
-            reg=int(m[1][1:]); port=int(m[2],16) if m[2] else self.regs[int(m[3][1:])] * 4
-            if port not in self.io: raise Stop(f"unknown I/O port 0x{port:x} at PC 0x{pc:x}")
-            value=self.io[port]; self.regs[reg]=value; self.trace["io"].append({"pc":pc,"op":"R","port":port,"value":value}); return
-        m=re.fullmatch(r"iowrs? (0x[0-9a-f]+) \$(r\d+)",asm)
+        m = re.fullmatch(r"bra b(8|16|32) \$(r\d+) (0x[0-9a-f]+) (e|ne) 0x([0-9a-f]+)", asm)
         if m:
-            self.trace["io"].append({"pc":pc,"op":"W","port":int(m[1],16),"value":self.regs[int(m[2][1:])]}); return
+            width = int(m[1]); mask = (1 << width) - 1
+            equal = (self.regs[int(m[2][1:])] & mask) == (int(m[3], 16) & mask)
+            if equal == (m[4] == "e"): self.pc = int(m[5], 16)
+            return
+        m = re.fullmatch(r"bra(?: (p\d|np\d|c|b|o|s|z|e|a|na|be|nc|nb|ae|no|ns|nz|ne|g|le|l|ge))? 0x([0-9a-f]+)", asm)
+        if m:
+            cc, target = m[1], int(m[2], 16)
+            f = self.flags
+            take = {
+                None: True, "c": f["c"], "b": f["c"], "o": f["o"], "s": f["s"],
+                "z": f["z"], "e": f["z"], "a": not f["c"] and not f["z"],
+                "na": f["c"] or f["z"], "be": f["c"] or f["z"],
+                "nc": not f["c"], "nb": not f["c"], "ae": not f["c"],
+                "no": not f["o"], "ns": not f["s"], "nz": not f["z"], "ne": not f["z"],
+                "g": not (f["o"] ^ f["s"]) and not f["z"],
+                "le": (f["o"] ^ f["s"]) or f["z"], "l": f["o"] ^ f["s"],
+                "ge": not (f["o"] ^ f["s"]),
+            }
+            if cc and cc.startswith("p"):
+                take[cc] = self.predicates[int(cc[1:])]
+            if cc and cc.startswith("np"):
+                take[cc] = not self.predicates[int(cc[2:])]
+            if take.get(cc, False): self.pc = target
+            return
+        if asm.startswith(("iord ","iords ")):
+            m=re.fullmatch(r"iords? \$(r\d+) (?:0x([0-9a-f]+)|I\[\$(r\d+)(?:\+\$(r\d+)\*0x4|\+(0x[0-9a-f]+))?\])",asm)
+            if not m: raise Stop(f"unsupported I/O read form at PC 0x{pc:x}: {asm}")
+            reg=int(m[1][1:])
+            if m[2]: port=int(m[2],16)
+            else:
+                port=self.regs[int(m[3][1:])]
+                if m[4]: port += self.regs[int(m[4][1:])] * 4
+                if m[5]: port += int(m[5],16)
+            if port not in self.io: raise Stop(f"unknown I/O port 0x{port:x} at PC 0x{pc:x}")
+            value=self.io[port]
+            if isinstance(value,list):
+                if not value: raise Stop(f"I/O script exhausted at port 0x{port:x} at PC 0x{pc:x}")
+                value=value.pop(0)
+            self.regs[reg]=value; self.trace["io"].append({"pc":pc,"op":"R","port":port,"value":value}); return
+        m=re.fullmatch(r"iowrs? (?:0x([0-9a-f]+)|I\[\$(r\d+)(?:\+\$(r\d+)\*0x4|\+(0x[0-9a-f]+))?\]) \$(r\d+)",asm)
+        if m:
+            if m[1]: port=int(m[1],16)
+            else:
+                port=self.regs[int(m[2][1:])]
+                if m[3]: port += self.regs[int(m[3][1:])] * 4
+                if m[4]: port += int(m[4],16)
+            value_reg = int(m[5][1:])
+            self.trace["io"].append({"pc":pc,"op":"W","port":port,"value":self.regs[value_reg]}); return
+        if asm in ("xcwait", "xdwait"):
+            return
+        m = re.fullmatch(r"(xcld|xdld|xdst) \$(r\d+) \$(r\d+)", asm)
+        if m:
+            mode = {"xcld": "code_load", "xdld": "data_load", "xdst": "data_store"}[m[1]]
+            port_bits = {"code_load": 0, "data_load": 8, "data_store": 12}[mode]
+            self.trace["xfer"].append({"pc": pc, "mode": mode,
+                "port": (self.special["xtargets"] >> port_bits) & 7,
+                "external_base": self.special["xcbase"] if mode == "code_load" else self.special["xdbase"],
+                "external_offset": self.regs[int(m[2][1:])],
+                "local_address": self.regs[int(m[3][1:])] & 0xffff})
+            raise Stop(f"external memory input is not mapped for {mode} at PC 0x{pc:x}")
+        if asm.startswith(("vtlb ", "ptlb ", "itlb ")):
+            # PC rows are already supplied in the executor's chosen virtual
+            # address space; this model has no separate TLB state.
+            return
         raise Stop(f"unsupported {asm.split()[0] if asm else 'empty'} at PC 0x{pc:x}: {asm}")
 
     def _return(self, pc):

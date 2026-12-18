@@ -77,17 +77,56 @@ class FalconExecTests(unittest.TestCase):
         emu.regs[1], emu.regs[3] = 0x12340000, 0x108
         result = emu.run()
         self.assertEqual(emu.regs[1], 0x123508)
-        self.assertEqual(result["reason"], "unknown I/O port 0x420 at PC 0x6")
+        self.assertEqual(result["reason"], "unknown I/O port 0x108 at PC 0x6")
 
-    def test_indexed_io_uses_word_scaled_index_from_envytools_rule(self):
-        # envytools/docs/hw/falcon/io.rst: IORD(BASE + IDX * 4, ...).
-        rows = [{"pc": 0, "size": 3, "asm": "iord $r2 I[$r3]"}]
-        emu = Falcon(rows, io={0x420: 0x12345678})
-        emu.regs[3] = 0x108
+    def test_iord_base_form_is_not_scaled(self):
+        # Public fuc5 bytes cf 99 00 decode as IORI with BASE=$r9 and IDX=0.
+        rows = [{"pc": 0, "size": 3, "asm": "iord $r9 I[$r9]"}]
+        emu = Falcon(rows, io={0x108: 0x12345678})
+        emu.regs[9] = 0x108
         result = emu.run()
-        self.assertEqual(emu.regs[2], 0x12345678)
+        self.assertEqual(emu.regs[9], 0x12345678)
         self.assertEqual(result["trace"]["io"], [
-            {"pc": 0, "op": "R", "port": 0x420, "value": 0x12345678}])
+            {"pc": 0, "op": "R", "port": 0x108, "value": 0x12345678}])
+
+    def test_iord_register_index_form_scales_only_index(self):
+        # envytools envydis IORR operand syntax and io.rst BASE + IDX * 4.
+        rows = [{"pc": 0, "size": 3, "asm": "iord $r2 I[$r3+$r4*0x4]"}]
+        emu = Falcon(rows, io={0x108: 0x12345678})
+        emu.regs[3], emu.regs[4] = 0x100, 2
+        emu.run()
+        self.assertEqual(emu.regs[2], 0x12345678)
+
+    def test_io_reads_consume_scripted_values_in_order(self):
+        # kernel.fuc:rd32_wait polls MMIO_CTRL, then kernel.fuc:rd32 reads DATA.
+        rows = [
+            {"pc": 0, "size": 3, "asm": "iord $r1 I[$r2]"},
+            {"pc": 3, "size": 3, "asm": "iord $r1 I[$r2]"},
+        ]
+        emu = Falcon(rows, io={0x108: [0x1000, 0]})
+        emu.regs[2] = 0x108
+        out = emu.run()
+        self.assertEqual([x["value"] for x in out["trace"]["io"]], [0x1000, 0])
+
+    def test_division_zero_and_unsigned_quotient(self):
+        # envytools arith.rst and nouveau kernel.fuc:ticks_to_us.
+        rows = [{"pc": 0, "size": 3, "asm": "div $r1 $r2 $r3"}]
+        emu = Falcon(rows)
+        emu.regs[2], emu.regs[3] = 0xffffffff, 324
+        emu.run()
+        self.assertEqual(emu.regs[1], 0xffffffff // 324)
+        emu = Falcon(rows)
+        emu.regs[2], emu.regs[3] = 17, 0
+        emu.run()
+        self.assertEqual(emu.regs[1], 0xffffffff)
+
+    def test_dmem_register_index_scales_by_access_width(self):
+        # envytools data.rst: BASE + IDX * (sz/8).
+        rows = [{"pc": 0, "size": 3, "asm": "ld b32 $r1 D[$r2+$r3]"}]
+        emu = Falcon(rows, dmem={0x28: 0x12345678})
+        emu.regs[2], emu.regs[3] = 0x20, 2
+        emu.run()
+        self.assertEqual(emu.regs[1], 0x12345678)
 
     def test_shift_and_logic_set_falcon_v3_flags(self):
         # envytools/docs/hw/falcon/arith.rst: sized shifts and v3 logical ops.
@@ -100,6 +139,41 @@ class FalconExecTests(unittest.TestCase):
         emu.run()
         self.assertEqual(emu.regs[1], 0)
         self.assertEqual(emu.flags, {"z": True, "c": False, "o": False, "s": False})
+
+    def test_public_arith_fuc_multiply_accumulate_rows(self):
+        # nouveau arith.fuc:mulu32_32_64 uses these mulu/add/adc forms.
+        rows = [
+            {"pc": 0, "size": 3, "asm": "mulu $r3 $r1 $r2"},
+            {"pc": 3, "size": 3, "asm": "add b32 $r12 $r3"},
+            {"pc": 6, "size": 3, "asm": "adc b32 $r11 $r4"},
+        ]
+        emu = Falcon(rows)
+        emu.regs[1], emu.regs[2] = 2, 3
+        emu.regs[12], emu.regs[11], emu.regs[4] = 0xfffffffc, 0xfffffffe, 1
+        emu.run()
+        self.assertEqual(emu.regs[3], 6)
+        self.assertEqual((emu.regs[11] << 32) | emu.regs[12], 2)
+
+    def test_cmpu_and_unsigned_branch_conditions(self):
+        # envytools arith.rst cmpu and branch.rst b/ae conditions.
+        rows = [
+            {"pc": 0, "size": 3, "asm": "cmpu $r1 $r2"},
+            {"pc": 3, "size": 4, "asm": "bra b 0x10"},
+            {"pc": 7, "size": 3, "asm": "mov $r0 0x2"},
+            {"pc": 0x10, "size": 3, "asm": "mov $r0 0x1"},
+        ]
+        emu = Falcon(rows)
+        emu.regs[1], emu.regs[2] = 4, 5
+        emu.run()
+        self.assertEqual(emu.regs[0], 1)
+
+    def test_xbit_reads_named_flag(self):
+        # envytools arith.rst: xbit from $flags writes bit 0 to DST.
+        emu = Falcon([{"pc": 0, "size": 3, "asm": "xbit $r1 $flags z"}])
+        emu.flags["z"] = True
+        emu.run()
+        self.assertEqual(emu.regs[1], 1)
+        self.assertTrue(emu.flags["z"] is False)
 
     def test_unaligned_dmem_access_stops_per_envytools_rule(self):
         # envytools/docs/hw/falcon/data.rst: unaligned multi-byte accesses are unsupported.
@@ -169,11 +243,16 @@ class FalconExecTests(unittest.TestCase):
         emu.run()
         self.assertEqual(emu.sp, 0x80)
 
-    def test_conditional_branch_stops_instead_of_becoming_unconditional(self):
+    def test_conditional_branch_obeys_zero_flag(self):
         # envytools/docs/hw/falcon/branch.rst defines a condition operand.
-        rows = [{"pc": 0, "size": 4, "asm": "bra z 0x10"}]
-        result = Falcon(rows).run()
-        self.assertIn("unsupported bra", result["reason"])
+        rows = [
+            {"pc": 0, "size": 4, "asm": "bra z 0x10"},
+            {"pc": 4, "size": 3, "asm": "mov $r0 0x2"},
+            {"pc": 0x10, "size": 3, "asm": "mov $r0 0x1"},
+        ]
+        emu = Falcon(rows)
+        emu.run()
+        self.assertEqual(emu.regs[0], 2)
 
 
 if __name__ == "__main__":
