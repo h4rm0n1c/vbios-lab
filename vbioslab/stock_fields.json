@@ -1,0 +1,411 @@
+[
+  {
+    "object": "OBJVBIOS",
+    "offset": "0x510",
+    "width": 4,
+    "name": "dcb_header_version",
+    "meaning": "Version byte of the DCB header located through the VBIOS image; stock compares the returned byte with 0x41.",
+    "evidence_tag": "D",
+    "citation": "_nv000059rm 0x063bdeb0 reads OBJVBIOS+0x510; _nv000055rm 0x063bdd70 stores _nv000063rm(image, dcb_offset) to OBJVBIOS+0x510. _nv059940rm 0x063caf50 uses the field as the DCB-version gate. Fieldwatch follow-up: nvx-fieldwatch execution record \u00a7A recorded no OBJVBIOS+0x510 writer in that emulated path; this does not establish a value there.",
+    "chips": [
+      "GM107",
+      "GM204",
+      "GM206",
+      "GP102",
+      "GP104",
+      "GP107",
+      "GV100"
+    ],
+    "status": "read"
+  },
+  {
+    "object": "OBJDCB",
+    "offset": "0x17c",
+    "width": 4,
+    "name": "dcb_header_version",
+    "meaning": "Fallback copy of the DCB header version byte used when OBJVBIOS+0x2e8 image state is absent.",
+    "evidence_tag": "D",
+    "citation": "_nv000059rm 0x063bdeb0 reads OBJDCB+0x17c; _nv000055rm 0x063bdd70 stores the same _nv000063rm(image, dcb_offset) result at OBJDCB+0x17c. Executed writer observation: nvx-fieldwatch execution record \u00a7A records stores by _nv000055rm and _nv000059rm (value origin remains inconclusive).",
+    "chips": [
+      "GM107",
+      "GM204",
+      "GM206",
+      "GP102",
+      "GP104",
+      "GP107",
+      "GV100"
+    ],
+    "status": "read"
+  },
+  {
+    "object": "OBJVBIOS",
+    "offset": "0x514",
+    "width": 4,
+    "name": "dcb_offset",
+    "meaning": "Offset output returned by the OBJDCB callback and then passed to the DCB-version reader.",
+    "evidence_tag": "D",
+    "citation": "_nv059940rm 0x063caf50 passes OBJVBIOS+0x514 to OBJDCB slot +0x100, then passes its value to _nv000059rm; fieldwatch report documents the callback output write. Executed writer observation: nvx-fieldwatch execution record \u00a7A records _nv021800rm writing the output through OBJVBIOS+0x514.",
+    "chips": [
+      "GM107",
+      "GM204",
+      "GM206",
+      "GP102",
+      "GP104",
+      "GP107",
+      "GV100"
+    ],
+    "status": "read"
+  },
+  {
+    "object": "OBJVBIOS",
+    "offset": "0x518",
+    "width": 1,
+    "name": "dcb_callback_state",
+    "meaning": "State byte gating the OBJDCB +0x100 callback in the DCB setup path.",
+    "evidence_tag": "D",
+    "citation": "_nv059940rm 0x063caf50 tests OBJVBIOS+0x518 before invoking the OBJDCB callback.",
+    "chips": [
+      "GM107",
+      "GM204",
+      "GM206",
+      "GP102",
+      "GP104",
+      "GP107",
+      "GV100"
+    ],
+    "status": "read"
+  },
+  {
+    "object": "OBJVBIOS",
+    "offset": "0x2e8",
+    "width": 8,
+    "name": "image_object",
+    "meaning": "Pointer to the VBIOS image object; its presence selects the OBJVBIOS DCB-version source and controls image setup.",
+    "evidence_tag": "D",
+    "citation": "_nv000059rm 0x063bdeb0 and _nv059940rm 0x063caf50 test OBJVBIOS+0x2e8.",
+    "chips": [
+      "GM107",
+      "GM204",
+      "GM206",
+      "GP102",
+      "GP104",
+      "GP107",
+      "GV100"
+    ],
+    "status": "read"
+  },
+  {
+    "object": "OBJDCB",
+    "offset": "0x180",
+    "width": 4,
+    "name": "dcb_offset",
+    "meaning": "Copy of the DCB callback's output offset from OBJVBIOS+0x514.",
+    "evidence_tag": "D",
+    "citation": "_nv059940rm 0x063caf50 copies OBJVBIOS+0x514 to OBJDCB+0x180 after the OBJDCB callback succeeds. Executed writer observation: nvx-fieldwatch execution record \u00a7A records _nv059940rm copying the callback result to OBJDCB+0x180.",
+    "chips": [
+      "GM107",
+      "GM204",
+      "GM206",
+      "GP102",
+      "GP104",
+      "GP107",
+      "GV100"
+    ],
+    "status": "read"
+  },
+  {
+    "object": "KernelFifo",
+    "offset": "0x44c",
+    "width": 1,
+    "name": "capHostLbOverflowBug1667921",
+    "meaning": "Boolean for NV0080_CTRL_FIFO_CAPS_HAS_HOST_LB_OVERFLOW_BUG_1667921; _nv040294rm maps nonzero to capability mask byte 1 bit 0x10.",
+    "evidence_tag": "D",
+    "citation": "_nv040294rm 0x066829a0 reads KernelFifo+0x44c and sets mask bit 0x10; corroborated by the public 580.178.04 OGKM ctrl0080fifo.h:81 constant value 0x10.",
+    "chips": [
+      "GM107",
+      "GM204",
+      "GM206",
+      "GP102",
+      "GP104",
+      "GP107",
+      "GV100"
+    ],
+    "status": "read"
+  },
+  {
+    "object": "KernelFifo",
+    "offset": "0x44d",
+    "width": 1,
+    "name": "capMultiVasPerChangrp",
+    "meaning": "Boolean for NV0080_CTRL_FIFO_CAPS_MULTI_VAS_PER_CHANGRP; _nv040294rm maps nonzero to capability mask byte 1 bit 0x20.",
+    "evidence_tag": "D",
+    "citation": "_nv040294rm 0x066829a0 reads KernelFifo+0x44d and sets mask bit 0x20; _nv005792rm 0x06d41750 writes the flag; corroborated by the public 580.178.04 OGKM ctrl0080fifo.h:88 constant value 0x20.",
+    "chips": [
+      "GM107",
+      "GM204",
+      "GM206",
+      "GP102",
+      "GP104",
+      "GP107",
+      "GV100"
+    ],
+    "status": "read"
+  },
+  {
+    "object": "KernelGmmu",
+    "offset": "0x6728",
+    "width": 1,
+    "name": "bHugePageSupported",
+    "meaning": "Selects the 2 MiB base page-size capability in the maximum-supported-page-size query.",
+    "evidence_tag": "D",
+    "citation": "_nv057824rm 0x0673bcb0 reads KernelGmmu+0x6728; _nv005794rm 0x06d5ce70 writes it.",
+    "chips": [
+      "GM107",
+      "GM204",
+      "GM206",
+      "GP102",
+      "GP104",
+      "GP107",
+      "GV100"
+    ],
+    "status": "read"
+  },
+  {
+    "object": "KernelGmmu",
+    "offset": "0x6729",
+    "width": 1,
+    "name": "bPageSize512mbSupported",
+    "meaning": "Selects the 512 MiB page-size capability in the maximum-supported-page-size query.",
+    "evidence_tag": "D",
+    "citation": "_nv057824rm 0x0673bcb0 reads KernelGmmu+0x6729; _nv005794rm 0x06d5ce70 writes it.",
+    "chips": [
+      "GM107",
+      "GM204",
+      "GM206",
+      "GP102",
+      "GP104",
+      "GP107",
+      "GV100"
+    ],
+    "status": "read"
+  },
+  {
+    "object": "KernelGmmu",
+    "offset": "0x672a",
+    "width": 1,
+    "name": "bPageSize256gbSupported",
+    "meaning": "Selects the 256 GiB page-size capability in the maximum-supported-page-size query.",
+    "evidence_tag": "D",
+    "citation": "_nv057824rm 0x0673bcb0 reads KernelGmmu+0x672a; _nv005794rm 0x06d5ce70 writes it.",
+    "chips": [
+      "GM107",
+      "GM204",
+      "GM206",
+      "GP102",
+      "GP104",
+      "GP107",
+      "GV100"
+    ],
+    "status": "read"
+  },
+  {
+    "object": "KernelGmmu",
+    "offset": "0x498",
+    "width": 8,
+    "name": "min_page_size",
+    "meaning": "Base supported page size, overridden by capability flags in the maximum-supported-page-size query.",
+    "evidence_tag": "D",
+    "citation": "_nv040816rm 0x067172b0 reads KernelGmmu+0x498; _nv040636rm 0x0671f7f0 and _nv005794rm 0x06d5ce70 write it.",
+    "chips": [
+      "GM107",
+      "GM204",
+      "GM206",
+      "GP102",
+      "GP104",
+      "GP107",
+      "GV100"
+    ],
+    "status": "read"
+  },
+  {
+    "object": "KernelGmmu",
+    "offset": "0x4e0",
+    "width": 8,
+    "name": "page_size_override",
+    "meaning": "Nonzero registry override copied to KernelGmmu+0x498 by stock initialization.",
+    "evidence_tag": "D",
+    "citation": "_nv040636rm 0x0671f7f0 reads KernelGmmu+0x4e0 and copies it to +0x498 when nonzero.",
+    "chips": [
+      "GM107",
+      "GM204",
+      "GM206",
+      "GP102",
+      "GP104",
+      "GP107",
+      "GV100"
+    ],
+    "status": "read"
+  },
+  {
+    "object": "KernelGmmu",
+    "offset": "0x4e8",
+    "width": 1,
+    "name": "bPageSize128kbSupported",
+    "meaning": "Selects a 128 KiB return from the fallback maximum-page-size helper and participates in the 128 KiB initialization decision.",
+    "evidence_tag": "D",
+    "citation": "_nv040816rm 0x067172b0 reads KernelGmmu+0x4e8; _nv040636rm 0x0671f7f0 and _nv005794rm 0x06d5ce70 read/write it.",
+    "chips": [
+      "GM107",
+      "GM204",
+      "GM206",
+      "GP102",
+      "GP104",
+      "GP107",
+      "GV100"
+    ],
+    "status": "read"
+  },
+  {
+    "object": "OBJGPU",
+    "offset": "0x92c",
+    "width": 1,
+    "name": "sparse_texture_compute_supported",
+    "meaning": "Maxwell sparse-texture capability, initialized and then constrained by framebuffer size.",
+    "evidence_tag": "D",
+    "citation": "_nv005825rm initializes OBJGPU+0x92c; _nv040636rm 0x0671f7f0 applies the >250 MiB rule and consumes it.",
+    "chips": [
+      "GM107",
+      "GM204",
+      "GM206"
+    ],
+    "status": "read"
+  },
+  {
+    "object": "OBJGPU",
+    "offset": "0x915",
+    "width": 1,
+    "name": "IS_CONNECTED",
+    "meaning": "GPU connected state; cleared by the stock lost-device latch path.",
+    "evidence_tag": "I",
+    "citation": "_nv031166rm 0x06746910 stores 0 at OBJGPU+0x915 when setting IS_LOST at +0x91d; field identity anchored by ogkm g_gpu_nvoc.h and corroborating stock checks in _nv031156rm.",
+    "chips": [
+      "GM107",
+      "GM204",
+      "GM206",
+      "GP102",
+      "GP104",
+      "GP107",
+      "GV100"
+    ],
+    "status": "read"
+  },
+  {
+    "object": "OBJGPU",
+    "offset": "0x91d",
+    "width": 1,
+    "name": "IS_LOST",
+    "meaning": "Sticky lost-device state set by the stock disconnected-properties path.",
+    "evidence_tag": "I",
+    "citation": "_nv031166rm 0x06746910 stores 1 at OBJGPU+0x91d; _nv031156rm checks connected/reset state before register access.",
+    "chips": [
+      "GM107",
+      "GM204",
+      "GM206",
+      "GP102",
+      "GP104",
+      "GP107",
+      "GV100"
+    ],
+    "status": "read"
+  },
+  {
+    "object": "OBJGPU",
+    "offset": "0x917",
+    "width": 1,
+    "name": "IN_FULLCHIP_RESET",
+    "meaning": "Full-chip reset-in-progress latch consulted by register access sanity checks.",
+    "evidence_tag": "I",
+    "citation": "_nv031156rm reads OBJGPU+0x917 during register-access validation; name follows open-source header order with field offset corroboration.",
+    "chips": [
+      "GM107",
+      "GM204",
+      "GM206",
+      "GP102",
+      "GP104",
+      "GP107",
+      "GV100"
+    ],
+    "status": "read"
+  },
+  {
+    "object": "OBJGPU",
+    "offset": "0x918",
+    "width": 2,
+    "name": "IN_SECONDARY_BUS_RESET",
+    "meaning": "Secondary bus reset-in-progress latch consulted by register access sanity checks.",
+    "evidence_tag": "I",
+    "citation": "_nv031156rm reads OBJGPU+0x918 during register-access validation; name follows open-source header order with field offset corroboration.",
+    "chips": [
+      "GM107",
+      "GM204",
+      "GM206",
+      "GP102",
+      "GP104",
+      "GP107",
+      "GV100"
+    ],
+    "status": "read"
+  },
+  {
+    "object": "OBJGPU",
+    "offset": "0x926",
+    "width": 1,
+    "name": "SECONDARY_BUS_RESET_PENDING",
+    "meaning": "Pending secondary bus reset latch consulted by register access sanity checks.",
+    "evidence_tag": "I",
+    "citation": "_nv031156rm reads OBJGPU+0x926 during register-access validation; name follows open-source header order with field offset corroboration.",
+    "chips": [
+      "GM107",
+      "GM204",
+      "GM206",
+      "GP102",
+      "GP104",
+      "GP107",
+      "GV100"
+    ],
+    "status": "read"
+  },
+  {
+    "object": "OBJINFOROM",
+    "offset": "0x660",
+    "width": 8,
+    "name": "filesystem_cache",
+    "meaning": "Cached mounted filesystem object; nonzero suppresses another locate and mount attempt.",
+    "evidence_tag": "D",
+    "citation": "_nv037356rm 0x068e2bd0 tests OBJINFOROM+0x660 before locate and stores the created filesystem there.",
+    "chips": [
+      "GM107",
+      "GM204",
+      "GM206",
+      "GP102",
+      "GP104",
+      "GP107",
+      "GV100"
+    ],
+    "status": "read"
+  },
+  {
+    "object": "OBJINFOROM",
+    "offset": "0x670",
+    "width": 1,
+    "name": "spi_initialized",
+    "meaning": "Software flag set after SPI setup admission; does not itself prove a SPI child was registered.",
+    "evidence_tag": "D",
+    "citation": "_nv037150rm 0x068e2ad0 sets OBJINFOROM+0x670; stock inforom SPI path documented in the SPI-fail report.",
+    "chips": [
+      "GP102",
+      "GP107"
+    ],
+    "status": "read"
+  }
+]

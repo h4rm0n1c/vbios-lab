@@ -4,6 +4,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "vbioslab"))
 import synth, inventory, container, bit, tables, display, corpuslib, views, catalogue, perf, power, profile   # noqa: E402
 import random   # noqa: E402
+import stock_fields   # noqa: E402
 
 def run(*args):
     return subprocess.run([sys.executable, "-m", "vbioslab", *args], cwd=ROOT, capture_output=True, text=True)
@@ -24,6 +25,24 @@ class Tmp(unittest.TestCase):
         self.tmp.cleanup()
     def path(self, name):
         return os.path.join(self.tmp.name, name)
+
+class StockFields(unittest.TestCase):
+    def test_class_offset_registry_and_objvbios_bit_map_merge(self):
+        version = stock_fields.lookup("OBJDCB", "0x17c")
+        self.assertEqual(len(version), 1)
+        self.assertEqual((version[0]["name"], version[0]["evidence_tag"]), ("dcb_header_version", "D"))
+        merged = stock_fields.lookup("OBJVBIOS", "0x510")
+        self.assertEqual([r["name"] for r in merged], ["dcb_header_version"])
+        bit_rows = stock_fields.lookup("OBJVBIOS", "0x3bc")
+        self.assertTrue(bit_rows)
+        self.assertTrue(all(row.get("source") == "objvbios_map" for row in bit_rows))
+        self.assertFalse(stock_fields.lookup("KernelFifo", "0x44c", "GV1000"))
+
+    def test_registry_schema_and_status_vocabulary(self):
+        statuses = {"merged", "pending", "n/a", "read", "reader", "comparison", "contested"}
+        for row in stock_fields.REGISTRY:
+            self.assertTrue({"object", "offset", "width", "name", "meaning", "evidence_tag", "citation", "chips", "status"} <= row.keys())
+            self.assertIn(row["status"], statuses)
 
 class SyntheticImage(Tmp):
     def test_pll_info_v40_synthetic(self):

@@ -21,6 +21,7 @@ import container  # noqa: E402
 import profile as vprofile  # noqa: E402  (vbioslab/profile.py, not the stdlib profiler)
 import initscript  # noqa: E402
 import objvbios  # noqa: E402
+import stock_fields  # noqa: E402
 import coverage as vcoverage  # noqa: E402
 import pairwise as vpairwise  # noqa: E402
 import registers  # noqa: E402
@@ -361,6 +362,12 @@ def t_objvbios(query, image=None):
     return {"query": query, "rows": rows}
 
 
+def t_stock_fields(object=None, offset=None, chip=None):
+    """Stock-derived object-relative fields, with OBJVBIOS BIT rows merged from its authoritative map."""
+    rows = stock_fields.lookup(object=object, offset=offset, chip=chip)
+    return {"object": object, "offset": offset, "chip": chip, "count": len(rows), "fields": rows}
+
+
 def _chip_sensitivity(result, selected):
     """How many distinct binding sets the selected tags produced. A binder run with the wrong argument
     order can complete yet ignore the chip tag; identical results on every tag are the symptom."""
@@ -694,6 +701,8 @@ TOOLS = {
                        "expansion adjustment. With `image`: the value stock would store for that VBIOS, the getter's result and its "
                        "image/file offsets (map read from Ghidra, cross-checked against vbios-lab's BIT decode on 1210 images).",
                        {"query": S, "image": S}, ["query"]),
+    "stock_fields": (t_stock_fields, "Stock-derived NVOC field facts by exact object class and optional byte offset/chip. OBJVBIOS BIT-sourced fields are merged from the authoritative objvbios map.",
+                     {"object": S, "offset": I, "chip": S}, []),
     "stock_hal": (t_stock_hal, "Query stock 580.178.04 HAL bindings per chip. `object` selects a recorded class; `binder` selects a function and optional verified `form`; `fields` returns requested offsets and widths with executed-binder write evidence. `function` reverse-searches runnable class binders; `slot` and `diff` select bindings. Classes without a recorded form try the three verified forms and are accepted only after successful execution writes pointers. Failed forms are reported as not executed. Requires stock object and Unicorn Python.",
                    {"object": S, "binder": S, "tags": {"type": "array", "items": S}, "slot": I,
                     "function": S, "form": S, "compact": {"type": "boolean"}, "fields": {"type": "array", "items": {"oneOf": [I, {"type": "object", "properties": {"offset": I, "width": {"type": "integer"}}, "required": ["offset"]}]}},
