@@ -20,6 +20,7 @@ import hashlib, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from corpuslib import _records, load_manifests
 from views import summary
+import identity
 
 VBIOS_VERSION = re.compile(r"^[0-9A-F]{2}(\.[0-9A-F]{2}){4}$")
 CHIP = re.compile(r"\b(G[KMPV]\d{3}|TU\d{3})")
@@ -32,13 +33,18 @@ def file_sha(p):
     return h.hexdigest()
 
 def check(R, rows):
-    out = {k: [] for k in ("no-provenance", "missing", "failed-rows", "sha256-mismatch", "bios-version",
+    out = {k: [] for k in ("identity-conflict", "no-provenance", "missing", "failed-rows", "sha256-mismatch", "bios-version",
                            "bios-version-not-comparable", "chip")}
     by_path = {os.path.normpath(os.path.abspath(r["path"])): r for r in R}
     by_sha, paths = {}, {}
     for r in R:
         if r.get("nvidia"):
             by_sha.setdefault(r["sha256"], r); paths.setdefault(r["sha256"], []).append(r["path"])
+            conflict = identity.conflict(r)
+            if conflict:
+                out["identity-conflict"].append(
+                    f"{r['sha256']}  claimed {conflict['claimed_generation']}/{conflict['claimed_family']}; "
+                    f"structure {conflict['structural_generation']} ({r['path']})")
     named_paths = {row["abs_path"] for row in rows if row["abs_path"]}
     named_shas = {row["sha256"] for row in rows if row["sha256"]}
     seen = set()

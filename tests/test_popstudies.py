@@ -153,6 +153,22 @@ class Rules(unittest.TestCase):
         self.assertFalse(ps.same(a, dict(a, x=2)))
 
 class Identity(unittest.TestCase):
+    def test_structural_identity_conflicts_are_excluded_unless_opted_in(self):
+        r = rec("pascal", "structural-conflict", generation="Pascal", family="GP107")
+        r["file_kind"] = "image-at-0"
+        r["images"][0].update(rel=0, length=0xf000, code_type=0, complete=True)
+        r["bit"]["checksum_valid"] = True
+        p = next(t for t in r["bit"]["tokens"] if t["id"] == "P")
+        p.update(version=2, size=0x30)
+        r["decoded"]["pstate"].update(version=0x40, status="decoded")
+        r["observed"]["P"]["tables"]["0x00"].update(version=0x40)
+        default = ps.Corpus([r])
+        opted_in = ps.Corpus([r], include_identity_conflicts=True)
+        self.assertTrue(default.relabelled(r))
+        self.assertFalse(default.reps())
+        self.assertFalse(opted_in.relabelled(r))
+        self.assertEqual(len(opted_in.reps()), 1)
+
     def corpus(self):
         def v(name, bios, sub="1462:3170", vendor="VendorA", tgp=None, **kw):
             r = rec("maxwell", name, sub=sub, bios=bios, **kw)

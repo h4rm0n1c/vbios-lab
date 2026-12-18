@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The five population studies of nvdriver issues #1530 to #1534, from an inventory and study manifests.
 
-    vbios-lab population INVENTORY.json --out DIR [--manifest TSV ...] [--study 1|2|3|4|5|all] [--no-figure]
+    vbios-lab population INVENTORY.json --out DIR [--manifest TSV ...] [--study 1|2|3|4|5|all] [--include-identity-conflicts] [--no-figure]
 
 (`vbios-lab population INVENTORY.json OUTDIR`, without --out, is the per-image population command.)
 
@@ -46,6 +46,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from corpuslib import _records, unique
 from inventory import EXPECTED_PSTATE
 from perf import HAL
+import identity
 
 ORIGINS = ("board-image", "update-package", "oem-system-firmware")
 ORANK = {o: i for i, o in enumerate(ORIGINS + ("unspecified",))}
@@ -99,9 +100,10 @@ def load_study_manifests(paths):
 # ---------------------------------------------------------------- the corpus and its rules
 
 class Corpus:
-    def __init__(self, records, manifest=None):
+    def __init__(self, records, manifest=None, include_identity_conflicts=False):
         self.R = unique(records)                      # NVIDIA records, one per file SHA-256, in SHA-256 order
         self.M = manifest or {}
+        self.include_identity_conflicts = include_identity_conflicts
 
     # record fields
     @staticmethod
@@ -137,6 +139,8 @@ class Corpus:
     # exclusions
     def relabelled(self, r):
         """The P-state table version belongs to an older generation than the device id's generation."""
+        if identity.conflict(r):
+            return not self.include_identity_conflicts
         want = EXPECTED_PSTATE.get(self.gen(r))
         got = ((r.get("decoded") or {}).get("pstate") or {}).get("version")
         return bool(want) and isinstance(got, int) and got < want
@@ -243,6 +247,8 @@ def method(C, out):
             ("legacy images (x86 first image), all files", "", len({C.legacy(r) for r in R if C.legacy(r)})),
             ("files without an x86 first image", "", len(nol)),
             ("relabelled files", "", len(rel)),
+            ("identity conflict files", "included explicitly" if C.include_identity_conflicts else "excluded by default",
+             sum(bool(identity.conflict(r)) for r in R)),
             ("legacy images used (one file each)", "", len(rp))]
     rows += [("legacy images used, origin", o, n) for o, n in sorted(collections.Counter(C.origin(r) for r in rp).items(), key=lambda kv: ORANK[kv[0]])]
     rows += [("studies 1 to 4: legacy images", g, n) for g, n in sorted(collections.Counter(C.gen(r) for r in st).items(), key=lambda kv: gkey(kv[0]))]
@@ -266,6 +272,10 @@ def method(C, out):
     c = collections.Counter((r.get("device"), C.gen(r), hx(r["decoded"]["pstate"].get("version")), hx(EXPECTED_PSTATE.get(C.gen(r))),
                              (C.ver(r) or "?").split(".")[0] + ".xx") for r in rel)
     D.t(["Device", "Generation", "P-state version", "Generation's version", "BIOS version", "Files"], [k + (n,) for k, n in sorted(c.items())])
+    D.h("Identity-conflict files")
+    D.p(f"{sum(bool(identity.conflict(r)) for r in R)} files are "
+        + ("included by --include-identity-conflicts." if C.include_identity_conflicts else
+           "excluded by default; pass --include-identity-conflicts to include them."))
     D.h("Files and legacy images by generation (relabelled files left out)")
     t = collections.defaultdict(lambda: [0, set(), 0])
     for r in R:
@@ -893,6 +903,7 @@ def main(argv=None):
         elif a == "--out": out = next(it, None)
         elif a == "--study": which = next(it, None)
         elif a == "--no-figure": fig = False
+        elif a == "--include-identity-conflicts": pass
         else: pos.append(a)
     if len(pos) != 1 or not out or None in man or which not in ("all", *STUDIES):
         print(__doc__); return 2
@@ -900,7 +911,7 @@ def main(argv=None):
     for i, (m, why) in enumerate(refused):
         print(f"manifest {man.index(m) + 1} (in --manifest order) refused: {why}", file=sys.stderr)
     if refused: return 1
-    C = Corpus(_records(pos[0]), info)
+    C = Corpus(_records(pos[0]), info, include_identity_conflicts="--include-identity-conflicts" in argv)
     os.makedirs(out, exist_ok=True)
     method(C, out)
     for k in sorted(STUDIES) if which == "all" else [which]:

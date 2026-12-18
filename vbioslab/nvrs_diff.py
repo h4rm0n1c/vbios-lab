@@ -10,6 +10,7 @@ import container
 import initscript
 import profile as vprofile
 from corpuslib import _records, unique
+import identity
 from nvrs import run_command
 
 
@@ -285,10 +286,14 @@ def _classification(row):
     return "undetermined"
 
 
-def diff(index, chip=None):
+def diff(index, chip=None, include_identity_conflicts=False):
     records = unique(_records(index))
     if chip:
         records = [r for r in records if (r.get("inferred") or {}).get("family", "").upper() == chip.upper()]
+    selected_count = len(records)
+    clean_records, conflict_records = identity.partition(records)
+    if not include_identity_conflicts:
+        records = clean_records
     rows, errors, not_compared_counts, not_compared_reasons = [], [], Counter(), {}
     image_ids = set()
     for rec in records:
@@ -341,7 +346,10 @@ def diff(index, chip=None):
     for table, counts in sorted(by_table.items()):
         counts["disagreements_by_class"] = dict(counts["disagreements_by_class"])
         table_counts[table] = counts
-    return {"schema": "vbios-lab/nvrs-diff/2", "indexed_nvidia_images": len(records),
+    result = {"schema": "vbios-lab/nvrs-diff/2", "indexed_nvidia_images": len(records),
+            "identity_conflicts_excluded": 0 if include_identity_conflicts else len(conflict_records),
+            "identity_conflicts_included": len(conflict_records) if include_identity_conflicts else 0,
+            "indexed_images_before_identity_filter": selected_count,
             "compared_images": len(image_ids), "fields": dict(sorted(fields.items())),
             "tables": table_counts,
             "field_specs": FIELD_SPECS,
@@ -351,15 +359,19 @@ def diff(index, chip=None):
             "not_compared": {field: {"images": count, "reason": not_compared_reasons[field]}
                              for field, count in sorted(not_compared_counts.items())},
             "disagreements": disagreements, "errors": errors}
+    if not include_identity_conflicts and conflict_records:
+        result["identity_conflict_guidance"] = "rerun with --include-identity-conflicts to include excluded records"
+    return result
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="vbios-lab nvrs-diff")
     ap.add_argument("--chip")
+    ap.add_argument("--include-identity-conflicts", action="store_true")
     ap.add_argument("--out", default="-")
     ap.add_argument("--index", default=os.environ.get("VBIOSLAB_INDEX", os.path.expanduser("~/.cache/vbios-lab/corpus-inventory.json")))
     ns = ap.parse_args(argv)
-    result = diff(ns.index, ns.chip)
+    result = diff(ns.index, ns.chip, ns.include_identity_conflicts)
     encoded = json.dumps(result, indent=2, sort_keys=True) + "\n"
     if ns.out == "-": print(encoded, end="")
     else:
@@ -367,6 +379,8 @@ def main(argv=None):
         path = pathlib.Path(ns.out) / "nvrs-diff.json"
         path.write_text(encoded)
         print(json.dumps({"output": str(path), "compared_images": result["compared_images"],
+                          "identity_conflicts_excluded": result["identity_conflicts_excluded"],
+                          "identity_conflicts_included": result["identity_conflicts_included"],
                           "disagreements": len(result["disagreements"]), "errors": len(result["errors"])}))
     return 0 if not result["errors"] else 1
 

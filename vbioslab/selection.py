@@ -7,10 +7,11 @@ Every condition must hold (and). A condition is one of:
   KEY=VALUE  KEY!=VALUE  KEY>VALUE  KEY>=VALUE  KEY<VALUE  KEY<=VALUE  KEY~TEXT (TEXT is contained)
   KEY in A,B,C                      the value is one of the list
   has:SECTION                       the decoded section has status "decoded" (pstate, voltage_map, bit.P, ...)
+identity_conflict=true|false      the ROM has a corpus-validated conflict with its PCI-id identity
   version:SECTION OP VALUE          compares the section's version, e.g. version:virtual_pstate=0x10
   !CONDITION                        negation (quote it for the shell)
 KEY is a field of the one-row summary (views.summary: chip, generation, device, subsystem, bios_version,
-pstate_version, tgp_rated_mw, ...) or a dotted path into the record (decoded.pstate.header.entry_count,
+pstate_version, identity_conflict, tgp_rated_mw, ...) or a dotted path into the record (decoded.pstate.header.entry_count,
 subsystem.location, file_kind, size; list items as [i]). "chip" and "family" mean family_inferred, "generation"
 generation_inferred. Numbers may be decimal or 0x hex; when both sides are numbers they compare as numbers,
 else as text (case-insensitive). A missing field fails every condition except its negation. No expression is
@@ -20,6 +21,7 @@ import os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from corpuslib import _records, unique
 from views import summary
+import identity
 
 ALIAS = {"chip": "family_inferred", "family": "family_inferred", "generation": "generation_inferred"}
 OPS = ("!=", ">=", "<=", "=", ">", "<", "~")
@@ -103,8 +105,12 @@ def main(argv=None):
         print(__doc__); return 2
     hits = choose(_records(argv[0]), argv[1:])
     for r in hits:
-        print(f"{r['sha256']}\t{r['path']}")
+        conflict = identity.conflict(r)
+        print(f"{r['sha256']}\t{r['path']}\tidentity_conflict={str(bool(conflict)).lower()}")
     print(f"{len(hits)} images", file=sys.stderr)
+    flagged = sum(bool(identity.conflict(r)) for r in hits)
+    if flagged:
+        print(f"{flagged} selected image(s) have identity conflicts; add identity_conflict=false to exclude them.", file=sys.stderr)
     return 0
 
 if __name__ == "__main__":

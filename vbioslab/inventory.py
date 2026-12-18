@@ -15,7 +15,7 @@ PCI device id. Nothing here is a claim about what a driver does with a value.
 """
 import copy, hashlib, json, os, re, stat, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # -I drops the script directory
-import container, bit, decode, catalogue
+import container, bit, decode, catalogue, identity
 from container import u8, u16, u32, resolve
 
 SCHEMA = "vbios-lab/inventory/2"
@@ -137,6 +137,7 @@ def describe_bytes(b, path=None):
     if want and isinstance(got, int) and got != want:
         rec["inferred"]["structure_note"] = ("P-state table version 0x%02x where %s images have 0x%02x: the device id may "
                                              "not belong to this image (inference)" % (got, cat["generation"], want))
+    rec["identity_conflict"] = identity.conflict(rec)
     return rec
 
 def describe(path):
@@ -203,6 +204,14 @@ def build(paths, cache=None):
                 out.append(r); n["reused_sha256"] += 1; continue
         r = safe_describe(p); r["mtime_ns"] = st.st_mtime_ns
         out.append(r); n["read"] += 1
+    # Derived fields are refreshed even on stat/SHA cache hits, so --update
+    # output stays schema-equivalent to a fresh inventory after inference rules change.
+    for record in out:
+        if record.get("nvidia"):
+            mtime = record.pop("mtime_ns", None)
+            record["identity_conflict"] = identity.conflict(record)
+            if mtime is not None:
+                record["mtime_ns"] = mtime
     return out, n
 
 def main(argv=None):

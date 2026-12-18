@@ -13,6 +13,7 @@ strap N given by the user". The file does not hold the strap; without --strap no
 import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import inventory, tables, memory
+import identity
 from decode import NOT_DECODED
 from evidence import CITES, cite
 from views import summary
@@ -38,6 +39,7 @@ def build(path, veval=None, strap=None):
                       "subsystem_at_0x54": r["subsystem_at_0x54"], "subsystem": r["subsystem"], "family_inferred": r["inferred"]["family"],
                       "generation_inferred": r["inferred"]["generation"], "pci_ids_name": r["inferred"]["pci_ids_name"],
                       "structure_note": r["inferred"].get("structure_note"),
+                      "identity_conflict": identity.conflict(r),
                       "r470_unchecked": sorted(k for k, v in d.items() if isinstance(v, dict) and "r470_note" in v),
                       "bios_version": summary(r)["bios_version"], "version_string_observed": r["observed"].get("version_string")},
          "containers": {"file_kind": r["file_kind"], "ifr": r["ifr"], "prefix_bytes": r["prefix_bytes"],
@@ -82,6 +84,15 @@ def sub(s):
     return (f"{s['value']} at {s['location']}" + (f"; IFR header {s['ifr_header']}"
             + ("" if s.get("agrees_with_ifr_header") else " (differs)") if s.get("ifr_header") else ""))
 
+def conflict_lines(i):
+    """The text profile's identity-conflict lines (none when the image is not flagged)."""
+    c = i.get("identity_conflict")
+    if not c:
+        return []
+    return [f"identity  CONFLICT: PCI id claims {c['claimed_family']} / {c['claimed_generation']}; ROM structure is {c['structural_generation']}",
+            "          evidence: " + "; ".join(c["evidence"])]
+
+
 def text(p):
     if "identity" not in p:
         return [f"{p['path']}: no NVIDIA PCI ROM image ({p['file_kind']}); sha256 {p['sha256']}"]
@@ -92,6 +103,7 @@ def text(p):
           f"subsystem {sub(i['subsystem'])}" + ev(i["subsystem"]),
           f"BIOS      {i['bios_version']} (BIT 'B')  string {i['version_string_observed']} (observed)"]
     if i.get("structure_note"): L.append(f"note      {i['structure_note']}")
+    L += conflict_lines(i)
     if i.get("r470_unchecked"):
         L.append("Kepler    rules not checked against R470 (R580 / nvdriver only): " + ", ".join(i["r470_unchecked"]))
     L.append("")

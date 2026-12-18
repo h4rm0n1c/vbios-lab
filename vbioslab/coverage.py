@@ -15,6 +15,7 @@ one first-image SHA-256 (IFR, prefix, padding, EFI or other images differ).
 import collections, csv, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from corpuslib import _records, load_manifests
+import identity
 
 SHOW = 20
 STRUCTS = ("clock_domains", "pstate", "virtual_pstate", "voltage_map", "thermal", "power_policy", "perf_test_spec",
@@ -77,20 +78,43 @@ def tables(R, src):
     return [(dim, key, len(f), len(l)) for (dim, key), (f, l) in
             sorted(rows.items(), key=lambda kv: (kv[0][0] != "total", kv[0][0], kv[0][1]))]
 
+def distinct(records):
+    """One record per file SHA-256, so a file with several paths counts once."""
+    seen, out = set(), []
+    for r in records:
+        if r["sha256"] not in seen:
+            seen.add(r["sha256"]); out.append(r)
+    return out
+
+def select_records(records, include_identity_conflicts=False):
+    """Return records for aggregation and the number of distinct conflicting files excluded/included."""
+    R = [r for r in records if r.get("nvidia")]
+    ordinary, conflicts = identity.partition(R)
+    n = len(distinct(conflicts))
+    return (R if include_identity_conflicts else ordinary,
+            0 if include_identity_conflicts else n,
+            n if include_identity_conflicts else 0)
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    pos, man, out, it = [], [], None, iter(argv)
+    pos, man, out, include_conflicts, it = [], [], None, False, iter(argv)
     for a in it:
         if a == "--manifest": man.append(next(it, None))
         elif a == "--out": out = next(it, None)
+        elif a == "--include-identity-conflicts": include_conflicts = True
         else: pos.append(a)
     if len(pos) != 1 or None in man or (out is None and "--out" in argv):
         print(__doc__); return 2
-    R = _records(pos[0])
+    all_records = _records(pos[0])
+    R, excluded, included = select_records(all_records, include_conflicts)
     src, refused = sources_of(R, man) if man else ({}, [])
     T = tables(R, src)
     for m, why in refused:
         print(f"manifest refused: {m}: {why}")
+    if excluded:
+        print(f"identity conflicts: excluded {excluded}; rerun with --include-identity-conflicts to include them")
+    elif included:
+        print(f"identity conflicts: included {included} by --include-identity-conflicts")
     width = max([len(k) for d, k, _, _ in T if d != "board"] + [24])
     dim = None
     boards = sorted(((f, l, k) for d, k, f, l in T if d == "board"), key=lambda x: (-x[0], x[2]))
@@ -113,6 +137,12 @@ def main(argv=None):
         with open(os.path.join(out, "coverage.tsv"), "w", newline="") as stream:
             w = csv.writer(stream, delimiter="\t", lineterminator="\n")
             w.writerow(["dimension", "key", "files", "legacy_images"]); w.writerows(T)
+            if excluded:
+                w.writerow(["identity_conflicts", "excluded_by_default", excluded,
+                            sum(bool((r.get("images") or [{}])[0].get("code_type") == 0) for r in distinct(identity.partition([x for x in all_records if x.get("nvidia")])[1]))])
+            elif included:
+                w.writerow(["identity_conflicts", "included_explicitly", included,
+                            sum(bool((r.get("images") or [{}])[0].get("code_type") == 0) for r in distinct(identity.partition([x for x in all_records if x.get("nvidia")])[1]))])
         with open(os.path.join(out, "duplicates.tsv"), "w", newline="") as stream:
             w = csv.writer(stream, delimiter="\t", lineterminator="\n")
             w.writerow(["kind", "sha256", "member"])

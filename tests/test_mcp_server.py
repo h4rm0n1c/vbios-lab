@@ -88,6 +88,40 @@ class ServerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "file_knd"):
             mcp_server.t_census(where=["file_knd=raw-ifr"])
 
+    def test_census_excludes_conflicts_unless_explicitly_requested(self):
+        def rec(conflict):
+            return {"sha256": "a" if conflict else "b", "path": "synthetic", "nvidia": True,
+                    "inferred": {"family": "GP107", "generation": "Pascal"},
+                    "file_kind": "image-at-0", "images": [{"rel": 0, "length": 0xf000, "code_type": 0, "complete": True}],
+                    "bit": {"checksum_valid": True, "tokens": [{"id": "P", "version": 2, "size": 0x30}]},
+                    "decoded": {"pstate": {"version": 0x40 if conflict else 0x50, "status": "decoded"}},
+                    "observed": {"P": {"tables": {"0x00": {"version": 0x40 if conflict else 0x50}}}}}
+        with mock.patch.object(mcp_server, "records", return_value=[rec(True), rec(False)]):
+            default = mcp_server.t_census(where=["generation=Pascal"])
+            explicit = mcp_server.t_census(where=["generation=Pascal", "identity_conflict=true"])
+        self.assertEqual((default["matched"], default["excluded_identity_conflicts"]), (1, 1))
+        self.assertIn("excluded by default", default["warning"])
+        self.assertEqual((explicit["matched"], explicit["excluded_identity_conflicts"]), (1, 0))
+
+    def test_find_and_select_report_conflicts_even_beyond_limit(self):
+        def rec(conflict):
+            return {"sha256": "a" if conflict else "b", "path": "synthetic", "nvidia": True,
+                    "inferred": {"family": "GP107", "generation": "Pascal"},
+                    "file_kind": "image-at-0", "images": [{"rel": 0, "length": 0xf000, "code_type": 0, "complete": True}],
+                    "bit": {"checksum_valid": True, "tokens": [{"id": "P", "version": 2, "size": 0x30}]},
+                    "decoded": {"pstate": {"version": 0x40 if conflict else 0x50,
+                                             "status": "decoded"}},
+                    "observed": {"P": {"tables": {"0x00": {"version": 0x40 if conflict else 0x50}}}}}
+        with mock.patch.object(mcp_server, "records", return_value=[rec(True), rec(False)]):
+            found = mcp_server.t_find(generation="Pascal", limit=1)
+            only_bad = mcp_server.t_find(generation="Pascal", identity_conflict=True)
+            selected = mcp_server.t_select(["generation=Pascal"], limit=1)
+        self.assertEqual((found["count"], found["identity_conflict_count"], len(found["images"])), (2, 1, 1))
+        self.assertIn("beyond limit", found["warning"])
+        self.assertEqual(only_bad["count"], 1)
+        self.assertEqual((selected["count"], selected["identity_conflict_count"], len(selected["images"])), (2, 1, 1))
+        self.assertIn("beyond limit", selected["warning"])
+
     def test_stock_address_maps_text_and_lists_relocations(self):
         import stockhal, evidence_index
         with tempfile.NamedTemporaryFile() as obj:

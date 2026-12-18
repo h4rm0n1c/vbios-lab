@@ -250,6 +250,9 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
   IFR prefix and the expansion-ROM delta applied as stock does (`_nv060069rm`), and the decoded table at or below it.
 - `vbios_read`: up to 256 bytes at an address, in the same coordinates.
 - `vbios_census`, `vbios_select`: distinct corpus images by `select` conditions, counted by any fields.
+  Census excludes structural identity conflicts by default and reports the excluded count; add
+  `identity_conflict=true` to inspect those images explicitly. Find and select return aggregate conflict counts,
+  including matches beyond the result limit, and mark each returned row.
 - `vbios_cite`: the evidence behind a decode (layer, nvdriver status, stock function or PR).
 - `stock_nvoc_class`: stock NVOC class metadata, including descriptor, constructor, parents, stage and GPU child offset; use `GPU+0xOFFSET` for reverse lookup.
 - `stock_gpu_children`: stock GPU child-presence list for selected chip tags.
@@ -369,12 +372,12 @@ served with a warning; refresh them with `python3 -m vbioslab evidence-rebuild` 
 ```
 python3 -m vbioslab inventory OUT.json FILE_OR_DIR [...] [--files-from LIST] [--update]   one record per file
 python3 -m vbioslab profile FILE [--json OUT] [--voltage-eval SPEEDO:FUSE_VERSION:TEMPERATURE] [--strap N]
-python3 -m vbioslab population INVENTORY.json OUTDIR [--no-figure]
-python3 -m vbioslab population INVENTORY.json --out DIR [--manifest TSV ...] [--study 1|2|3|4|5|all] [--no-figure]
+python3 -m vbioslab population INVENTORY.json OUTDIR [--include-identity-conflicts] [--no-figure]
+python3 -m vbioslab population INVENTORY.json --out DIR [--manifest TSV ...] [--study 1|2|3|4|5|all] [--include-identity-conflicts] [--no-figure]
 python3 -m vbioslab pairwise INVENTORY.json SHA_A SHA_B        two images: raw tables and decoded fields
 python3 -m vbioslab envytools INVENTORY.json ENVY_DIR OUT.tsv  board structure from nvbios text output
 python3 -m vbioslab synth OUT.rom [--full] [--nvgi] [--ccb41] [--pp30] [--pascal] [--power] [--kepler] [--board]
-python3 -m vbioslab coverage INVENTORY.json [--manifest TSV ...] [--out DIR]   counts, duplicates, wrapper variants
+python3 -m vbioslab coverage INVENTORY.json [--manifest TSV ...] [--out DIR] [--include-identity-conflicts]   counts, duplicates, wrapper variants
 python3 -m vbioslab provenance INVENTORY.json --manifest TSV [...] [--all]    manifest consistency
 python3 -m vbioslab select INVENTORY.json CONDITION [...]                      images by decoded fields
 python3 -m vbioslab initscripts FILE_A [FILE_B]                                init-script framing; two files: comparison
@@ -409,8 +412,10 @@ python3 -m vbioslab evidence-refresh [--repo OWNER/REPO]                      ex
   extents and their hashes (`tables.tsv`), one row per image of selected decoded values (`decoded.tsv`), and
   per inferred family the distribution of each decoded value (`distributions.tsv`: TGP limits, P0 memory
   clock, BIOS versions, DCB output counts and types, CCB port maps, InfoROM presence, ...). The output is
-  sorted and does not depend on the order of the inventory. With `--out DIR` it runs the population studies
-  instead; `--study N` (1 to 5, or `all`, the default) selects one (see "Population studies").
+  sorted and does not depend on the order of the inventory. Conflicts are excluded by default and recorded in
+  `summary.json`; use `--include-identity-conflicts` to count them explicitly. With `--out DIR` it runs the population
+  studies; the same option controls their input, and each study records the included/excluded count. `--study N`
+  (1 to 5, or `all`, the default) selects one (see "Population studies").
 - **pairwise** compares two images. Raw: for each 'P' table, identical / differing byte offsets / different
   extent. Decoded: for every decoded section, the fields whose values differ. Pointers and offsets are counted
   apart, so a table that only moved is not reported as a different value. Images are selected by full SHA-256
@@ -423,7 +428,9 @@ python3 -m vbioslab evidence-refresh [--repo OWNER/REPO]                      ex
   file comes from acquisition manifests (TSV with `path` and `sha256` columns; `source_url`/`url` host, else
   `source`); a manifest without those columns is refused with the reason. It also counts file duplicates (one
   SHA-256, several paths) and wrapper variants (one first-image SHA-256, several files); `--out` writes
-  `coverage.tsv` and `duplicates.tsv`.
+  `coverage.tsv` and `duplicates.tsv`. Identity conflicts are excluded by default with their count and opt-in
+  instruction recorded in the output; `--include-identity-conflicts` includes them. MCP coverage follows the same
+  policy.
 - **provenance** checks an inventory against its manifests: NVIDIA files no manifest names (by path or
   SHA-256), rows whose file is missing or has another SHA-256, rows marked failed, a listed BIOS version that
   differs from BIT 'B' (OEM system BIOS versions are counted apart as not comparable), and a listed chip (the
@@ -838,9 +845,16 @@ extensions and inventory files. The tests use synthetic images whose values are 
   above 100 mOhm.
 - `vid_pwm_uv` (power.py) is the #1416 arithmetic on caller-supplied PWM period and duty; nothing reads a
   register.
-- `inferred.structure_note` marks an image whose P-state version differs from that of its catalogue generation
-  (the relabelled images of "Corpus counts": seven with Pascal device ids carry 0x40 tables and BIT 'B' 70.xx
-  versions; one with a GTX 780 device id carries P-state 0x35).
+- `inferred.structure_note` marks an image whose P-state version differs from that of its catalogue generation.
+  `identity_conflict` compares a validated structural signature (P-state table version and BIT 'P' token version
+  and size) against corpus profiles for the claimed generation. Profiles require at least 20 images; currently
+  Kepler, Maxwell 1, Maxwell 2 and Pascal have enough consistent samples. Tesla, Fermi, Curie, Volta, Turing and
+  unknown claims are not flagged because the corpus profiles are too small, absent or heterogeneous. The rule also
+  requires a complete legacy code-type-0 image at offset zero. It flags eight corpus images: seven Pascal claims
+  with Fermi/Kepler-era table structure and one Kepler claim with Tesla-era v0x35/P-v1 structure. The PCI-id identity
+  remains visible as the claim; the conflict is separately reported. Census, coverage, population, NVRS difference
+  and firmware census exclude these records by default and report how to include them. BIOS version numbering is
+  supporting observation only, never a classifier.
 - Power limits are in mW by inference (stock applies no scaling). An index of 0xff means no TGP policy.
 - The voltage-map evaluation is the stock arithmetic (#1444) on caller-supplied speedo, fuse version and
   temperature. It infers none of them, selects no entry for any clock, and is not a physical limit.

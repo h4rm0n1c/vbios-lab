@@ -386,12 +386,16 @@ def vbios_ucodes(image):
     return out
 
 
-def census_ucodes():
+def census_ucodes(include_identity_conflicts=False):
     from corpuslib import _records, unique
     from mcp_server import INDEX
+    import identity
     groups = {}
     errors = []
     corpus = unique(_records(INDEX))
+    corpus, conflict_records = identity.partition(corpus)
+    if include_identity_conflicts:
+        corpus = unique(_records(INDEX))
     statuses = {"no_bit_header": 0, "bit_without_p": 0, "p_v1_without_falcon_table": 0}
     shapes = {}
     populated = empty = table_count = expansion_adjusted = 0
@@ -434,11 +438,17 @@ def census_ucodes():
     table_shapes = [{"table_version": k[0], "header_size": k[1], "record_size": k[2], "entries": k[3],
                      "descriptor_version": k[4], "descriptor_size": k[5], "tables": n}
                     for k, n in sorted(shapes.items())]
-    return {"corpus_images": len(corpus), "bit_status_counts": statuses, "falcon_tables": table_count,
+    result = {"corpus_images": len(corpus),
+            "identity_conflicts_excluded": 0 if include_identity_conflicts else len(conflict_records),
+            "identity_conflicts_included": len(conflict_records) if include_identity_conflicts else 0,
+            "bit_status_counts": statuses, "falcon_tables": table_count,
             "table_shapes": table_shapes, "populated_descriptors": populated, "empty_descriptor_slots": empty,
             "p_table_expansion_adjusted": expansion_adjusted, "families_app_ids": out,
             "errors": errors[:100], "error_count": len(errors),
             "evidence": "envytools nvbios/p.c table/V1 layout; nvdriver ga10x_gsp.rs parse_fwsec_v2 for FWSEC V2; corpus files and hashes from configured vbios-lab inventory"}
+    if not include_identity_conflicts and conflict_records:
+        result["identity_conflict_guidance"] = "set include_identity_conflicts=true to include excluded records"
+    return result
 
 
 def _envydis(isa, code, offset, length):

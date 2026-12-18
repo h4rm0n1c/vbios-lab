@@ -765,6 +765,20 @@ class CorpusTooling(Tmp):
         done = run("inventory", out, *args); self.assertEqual(done.returncode, 0, done.stderr)
         return done.stdout
 
+    def synthetic_identity_conflict(self):
+        path = put(self.path("identity-conflict.rom"), synth.build(pascal=True))
+        record = inventory.describe(path)
+        record["inferred"].update(family="GP107", generation="Pascal")
+        record["file_kind"] = "image-at-0"
+        record["images"][0].update(rel=0, length=0xf000, code_type=0, complete=True)
+        record["bit"]["checksum_valid"] = True
+        p = next(t for t in record["bit"]["tokens"] if t["id"] == "P")
+        p.update(version=2, size=0x30)
+        record["decoded"]["pstate"].update(version=0x40, status="decoded")
+        observed_tables = record["observed"].setdefault("P", {"tables": {}}).setdefault("tables", {})
+        observed_tables["0x00"].update(version=0x40)
+        return record
+
     def test_update_reuses_records_and_matches_a_fresh_run(self):
         files = self.corpus()
         lst = self.path("list.txt")
@@ -782,6 +796,14 @@ class CorpusTooling(Tmp):
         fresh = self.path("fresh.json"); self.inv(fresh, *files)
         with open(inc, "rb") as x, open(fresh, "rb") as y:
             self.assertEqual(x.read(), y.read())                             # same output as a fresh run
+        # Older schema-2 files under the same tool version lack new derived fields.
+        with open(inc) as stream:
+            old = json.load(stream)
+        for record in old["records"]: record.pop("identity_conflict", None)
+        with open(inc, "w") as stream: json.dump(old, stream)
+        self.inv(inc, *files, "--update")
+        with open(inc, "rb") as x, open(fresh, "rb") as y:
+            self.assertEqual(x.read(), y.read())                             # derived identity is refreshed on reuse
         body = bytearray(synth.build()); body[0x700] ^= 1                    # a changed file is read again
         put(files[0], bytes(body)); os.utime(files[0], ns=(2, 2))
         self.assertIn("read 1", self.inv(inc, *files, "--update"))
@@ -825,13 +847,52 @@ class CorpusTooling(Tmp):
             kinds = [l.split("\t")[0] for l in stream.read().splitlines()[1:]]
         self.assertEqual((kinds.count("duplicate"), kinds.count("wrapper-variant")), (2, 2))
 
+    def test_coverage_exclusion_is_visible_and_explicitly_reversible(self):
+        clean = inventory.describe(self.rom)
+        conflict = self.synthetic_identity_conflict()
+        inv = self.path("conflicts.json")
+        with open(inv, "w") as stream:
+            json.dump({"schema": inventory.SCHEMA, "tool": inventory.TOOL, "records": [clean, conflict]}, stream)
+        out = self.path("cov-conflicts")
+        done = run("coverage", inv, "--out", out)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("excluded 1", done.stdout)
+        with open(os.path.join(out, "coverage.tsv")) as stream:
+            rows = [line.split("\t") for line in stream.read().splitlines()[1:]]
+        self.assertIn(["identity_conflicts", "excluded_by_default", "1", "1"], rows)
+        included = run("coverage", inv, "--include-identity-conflicts")
+        self.assertEqual(included.returncode, 0, included.stderr)
+        self.assertIn("included 1", included.stdout)
+        self.assertIn("Pascal", included.stdout)
+
+    def test_population_summary_records_default_exclusion_and_opt_in(self):
+        clean = inventory.describe(self.rom)
+        conflict = self.synthetic_identity_conflict()
+        inv = self.path("population-conflicts.json")
+        with open(inv, "w") as stream:
+            json.dump({"schema": inventory.SCHEMA, "tool": inventory.TOOL, "records": [clean, conflict]}, stream)
+        out = self.path("population-default")
+        done = run("population", inv, out, "--no-figure")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        with open(os.path.join(out, "summary.json")) as stream: summary = json.load(stream)
+        self.assertEqual((summary["indexed_images"], summary["images_counted"], summary["identity_conflicts_excluded"]), (2, 1, 1))
+        include = self.path("population-include")
+        done = run("population", inv, include, "--include-identity-conflicts", "--no-figure")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        with open(os.path.join(include, "summary.json")) as stream: summary = json.load(stream)
+        self.assertEqual((summary["images_counted"], summary["identity_conflicts_included"]), (2, 1))
+        with open(os.path.join(include, "roms.tsv")) as stream:
+            rows = [line.split("\t") for line in stream.read().splitlines()]
+        self.assertIn("identity_conflict", rows[0])
+        self.assertEqual(sum(row[rows[0].index("identity_conflict")] == "True" for row in rows[1:]), 1)
+
     def test_provenance(self):
         files = self.corpus(); inv = self.path("inv.json"); self.inv(inv, *files)
         m, _ = self.manifest(files)
         done = run("provenance", inv, "--manifest", m); self.assertEqual(done.returncode, 0, done.stderr)
         got = {l.split(":")[0]: int(l.split(":")[1]) for l in done.stdout.splitlines() if not l.startswith(" ") and ":" in l
                and l.split(":")[1].strip().isdigit()}
-        self.assertEqual(got, {"no-provenance": 1, "missing": 1, "failed-rows": 1, "sha256-mismatch": 1, "bios-version": 1,
+        self.assertEqual(got, {"identity-conflict": 0, "no-provenance": 1, "missing": 1, "failed-rows": 1, "sha256-mismatch": 1, "bios-version": 1,
                                "bios-version-not-comparable": 1, "chip": 2})
         self.assertIn("listed GP104, catalogue GP107", done.stdout)
         self.assertIn("listed GP102, catalogue GM107", done.stdout)          # the model names a chip

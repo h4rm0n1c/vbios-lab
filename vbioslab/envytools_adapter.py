@@ -14,6 +14,7 @@ count and the set of init-script register targets (hash and size).
 import csv, hashlib, os, re, sys, collections
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from corpuslib import _records, unique
+import identity
 
 def frame(t, r):
     m = re.search(r"^BIOS size 0x[0-9a-f]+ \[orig: 0x([0-9a-f]+)\]", t, re.M)
@@ -44,7 +45,8 @@ def main(argv=None):
         regs = sorted(set(re.findall(r"R\[0x([0-9a-f]{6})\]", t)))
         m = re.search(r"Init script table at 0x[0-9a-f]+: (\d+) main scripts", t)
         v = re.search(r"DCB table at 0x[0-9a-f]+ version ([\d.]+)", t)
-        rows.append({"sha256": r["sha256"], "family_inferred": r["inferred"]["family"], "device": r["device"],
+        rows.append({"sha256": r["sha256"], "family_inferred": r["inferred"]["family"],
+                     "identity_conflict": bool(identity.conflict(r)), "device": r["device"],
                      "subsystem": r["subsystem_at_0x54"], "version": r["observed"].get("version_string"), "envytools_frame": fr,
                      "dcb_version": v.group(1) if v and usable else "", "dcb_outputs": "+".join(dcb) if usable else "",
                      "connectors": "+".join(conn) if usable else "", "i2c_ports": len(i2c) if usable else "",

@@ -27,6 +27,7 @@ import coverage as vcoverage  # noqa: E402
 import pairwise as vpairwise  # noqa: E402
 import registers  # noqa: E402
 import selection  # noqa: E402
+import identity  # noqa: E402
 from corpuslib import _records, unique  # noqa: E402
 from evidence import CITES  # noqa: E402
 from views import summary  # noqa: E402
@@ -71,11 +72,12 @@ def _hex(v):
 
 # ---- tools -----------------------------------------------------------------------------------
 
-def t_find(text="", device="", chip="", bios_version="", generation="", limit=25):
+def t_find(text="", device="", chip="", bios_version="", generation="", limit=25, identity_conflict=None):
     """Corpus images whose path, board name, device id, chip, generation or BIOS version match."""
     out = []
     for r in unique(records()):
         s = summary(r)
+        is_conflict = bool(identity.conflict(r))
         hay = " ".join(str(x) for x in (r.get("path"), s.get("pci_ids_name"), s.get("bios_version"))).lower()
         dev = str(s.get("device") or "").lower()
         if text and text.lower() not in hay:
@@ -86,12 +88,20 @@ def t_find(text="", device="", chip="", bios_version="", generation="", limit=25
             continue
         if generation and str(s.get("generation_inferred") or "").lower() != generation.lower():
             continue
+        if identity_conflict is not None and is_conflict != bool(identity_conflict):
+            continue
         if bios_version and bios_version.lower() not in str(s.get("bios_version") or "").lower():
             continue
         out.append({"sha256": r["sha256"], "path": r["path"], "device": s.get("device"), "chip": s.get("family_inferred"),
                     "generation": s.get("generation_inferred"), "board": s.get("pci_ids_name"),
-                    "bios_version": s.get("bios_version"), "file_kind": r.get("file_kind")})
-    return {"count": len(out), "images": out[:max(1, int(limit))]}
+                    "bios_version": s.get("bios_version"), "file_kind": r.get("file_kind"),
+                    "identity_conflict": is_conflict})
+    flagged = sum(x["identity_conflict"] for x in out)
+    result = {"count": len(out), "identity_conflict_count": flagged, "images": out[:max(1, int(limit))]}
+    if flagged:
+        result["warning"] = (f"{flagged} matching image(s) have identity conflicts, including results beyond limit; "
+                             "use identity_conflict=false to exclude or true to select them.")
+    return result
 
 
 def t_profile(image, sections=None, strap=None, path=None):
@@ -246,7 +256,7 @@ def _unknown_fields(names, recs):
         known.update(s)
         for n in names:
             if not seen[n]:
-                v = selection.lookup(r, n, s)
+                v = selection.lookup(r, selection.ALIAS.get(n, n), s)
                 if v is selection.MISSING and n.endswith(".version"):
                     v = (selection.section(r, n[:-8]) or {}).get("version", selection.MISSING)
                 seen[n] = v is not selection.MISSING
@@ -261,10 +271,14 @@ def t_census(where=None, group_by=None, limit=40):
     ["generation=Pascal", "has:memory", "version:bit.P=2"]), grouped by fields (e.g. ["chip",
     "file_kind", "bit.P.version"])."""
     conds = _conditions(where)
-    groups, total = {}, 0
+    groups, total, excluded = {}, 0, 0
+    explicit_identity = any(c[2] == "identity_conflict" for c in conds if c[1] in ("field", "in"))
     for r in unique(records()):
         s = summary(r)
         if not all(selection.holds(r, s, c) for c in conds):
+            continue
+        if not explicit_identity and identity.conflict(r):
+            excluded += 1
             continue
         total += 1
         key = []
@@ -275,8 +289,12 @@ def t_census(where=None, group_by=None, limit=40):
             key.append("(missing)" if v is selection.MISSING or v is None else str(_hex(v)))
         groups[" | ".join(key) or "all"] = groups.get(" | ".join(key) or "all", 0) + 1
     rows = sorted(groups.items(), key=lambda kv: -kv[1])
-    out = {"matched": total, "group_by": group_by or [], "groups": [{"key": k, "count": n} for k, n in rows[:int(limit)]],
+    out = {"matched": total, "excluded_identity_conflicts": excluded, "group_by": group_by or [],
+           "groups": [{"key": k, "count": n} for k, n in rows[:int(limit)]],
            "more_groups": max(0, len(rows) - int(limit))}
+    if excluded:
+        out["warning"] = (f"{excluded} identity-conflict image(s) were excluded by default. Add identity_conflict=true "
+                          "to examine them explicitly.")
     warn = _unknown_fields([c[2] for c in conds if c[1] in ("field", "in")] + list(group_by or []), unique(records()))
     if warn:
         raise ValueError("unknown field name(s): " + ", ".join(w["field"] for w in warn))
@@ -288,7 +306,12 @@ def t_select(where, limit=50):
     conds = _conditions(where)
     recs = unique(records())
     hits = [r for r in recs if (lambda s: all(selection.holds(r, s, c) for c in conds))(summary(r))]
-    out = {"count": len(hits), "images": [{"sha256": r["sha256"], "path": r["path"]} for r in hits[:int(limit)]]}
+    flagged = sum(bool(identity.conflict(r)) for r in hits)
+    out = {"count": len(hits), "identity_conflict_count": flagged, "images": [{"sha256": r["sha256"], "path": r["path"],
+             "identity_conflict": bool(identity.conflict(r))} for r in hits[:int(limit)]]}
+    if flagged:
+        out["warning"] = (f"{flagged} matching image(s) have identity conflicts, including results beyond limit; "
+                           "add identity_conflict=false to exclude or identity_conflict=true to select them.")
     warn = _unknown_fields([c[2] for c in conds if c[1] in ("field", "in")], recs)
     if warn:
         out["warnings"] = warn
@@ -623,9 +646,9 @@ def t_nvrs_vbios(image, commands=None):
     return nvrs_vbios(image_path(image), commands)
 
 
-def t_nvrs_diff(chip=None):
+def t_nvrs_diff(chip=None, include_identity_conflicts=False):
     """Differential counts and every mismatch across the configured corpus index."""
-    return nvrs_diff(INDEX, chip)
+    return nvrs_diff(INDEX, chip, include_identity_conflicts)
 
 
 def t_initregs(image, role=None, register=None, block=None, kind=None, offset=0, limit=200, format="json", public_lengths=False):
@@ -686,9 +709,9 @@ def t_pairwise(image_a, image_b):
     return _captured(vpairwise.main, [INDEX, _sha(image_a), _sha(image_b)])
 
 
-def t_coverage():
+def t_coverage(include_identity_conflicts=False):
     """vbioslab coverage over the corpus index: counts, duplicates and wrapper variants."""
-    return _captured(vcoverage.main, [INDEX])
+    return _captured(vcoverage.main, [INDEX] + (["--include-identity-conflicts"] if include_identity_conflicts else []))
 
 
 S = {"type": "string"}
@@ -698,8 +721,8 @@ TOOLS = {
                        "differing offsets, different extent), then every decoded field that differs; moved pointers are counted "
                        "apart from changed values. Output is the `pairwise` command's text.",
                        {"image_a": S, "image_b": S}, ["image_a", "image_b"]),
-    "vbios_coverage": (t_coverage, "Corpus coverage of the index: images per source and family, duplicates, wrapper variants and "
-                       "which tables decode. Output is the `coverage` command's text.", {}, []),
+    "vbios_coverage": (t_coverage, "Corpus coverage by source, generation, chip, board and table. Identity conflicts are excluded by default and reported; set include_identity_conflicts=true to include them.",
+                       {"include_identity_conflicts": {"type": "boolean"}}, []),
     "vbios_initregs": (t_initregs, "Static register operands of an image's init scripts (devinit), never executed: role (write, masked "
                        "write, sequence write, strap-indexed write, read for condition), register, mask, data, whether an earlier "
                        "condition could skip it, plus the BIT 'I' condition table (kind=condition_table). Framing follows stock "
@@ -736,8 +759,9 @@ TOOLS = {
                      "format": {"type": "string", "enum": ["json", "tsv"]}}, []),
     "vbios_initregs_vs_trace": (t_initregs_vs_trace, "Compare static VBIOS devinit write records with observed stock BAR0 trace events. Rows preserve static firmware evidence, observed trace, and inference as separate layers; no script is evaluated.",
                                   {"image": S, "chip": S, "trace": S, "format": {"type": "string", "enum": ["json", "tsv"]}}, ["image", "chip"]),
-    "vbios_find": (t_find, "Find corpus VBIOS images by text (path/board), device id, chip (e.g. GP102), generation or BIOS version.",
-                   {"text": S, "device": S, "chip": S, "generation": S, "bios_version": S, "limit": {"type": "integer"}}, []),
+    "vbios_find": (t_find, "Find corpus images by text, device id, chip, generation or BIOS version. Results carry identity_conflict and aggregate counts include matches beyond limit; filter with identity_conflict=false/true.",
+                   {"text": S, "device": S, "chip": S, "generation": S, "bios_version": S, "limit": {"type": "integer"},
+                    "identity_conflict": {"type": "boolean"}}, []),
     "vbios_profile": (t_profile, "Decode one image (path or SHA-256 prefix). Default: identity, containers (IFR base, expansion delta), "
                       "BIT tokens, every table pointer in stored/image/file coordinates, section list. `sections` returns those sections "
                       "in full (e.g. memory_tables, operating_points, power_sensors, display, voltage_map). `strap` selects memory configs. "
@@ -746,8 +770,8 @@ TOOLS = {
                       {"image": S, "sections": {"type": "array", "items": S}, "strap": {"type": "integer"}, "path": S}, ["image"]),
     "nvrs_vbios": (t_nvrs_vbios, "Run nvdriver's own Rust transforms (devinit, rom, pmu-groups, volt-devices, thermal-table). Each result has the nvdriver commit and a separate evidence note; it never substitutes for vbios-lab's decode.",
                    {"image": S, "commands": {"type": "array", "items": {"type": "string", "enum": ["devinit", "rom", "pmu-groups", "volt-devices", "thermal-table"]}},}, ["image"]),
-    "nvrs_diff": (t_nvrs_diff, "Compare nvdriver Rust VBIOS transforms with vbios-lab decoders over the corpus index; returns per-field and family agreement counts plus every disagreement. No ROM bytes are returned.",
-                  {"chip": S}, []),
+    "nvrs_diff": (t_nvrs_diff, "Compare nvdriver Rust VBIOS transforms with vbios-lab decoders over the corpus. Identity conflicts are excluded by default with a count; set include_identity_conflicts=true to include them.",
+                  {"chip": S, "include_identity_conflicts": {"type": "boolean"}}, []),
     "vbios_locate": (t_locate, "Translate an address between space=pointer (value stored in the ROM), image and file coordinates, "
                      "applying the IFR prefix and the expansion-ROM delta as stock does, and name the decoded table at or below it.",
                      {"image": S, "offset": I, "space": {"type": "string", "enum": ["pointer", "image", "file"]}}, ["image", "offset"]),
@@ -759,7 +783,7 @@ TOOLS = {
                      {"where": {"type": "array", "items": S}, "group_by": {"type": "array", "items": S}, "limit": {"type": "integer"}}, []),
     "stock_address": (t_stock_address, "Translate a Ghidra stock .text address to ELF section offset and file offset, or reverse a section offset. Includes nearby relocation entries.",
                       {"address": S, "section": S, "offset": S}, []),
-    "vbios_select": (t_select, "Distinct corpus images matching vbioslab select conditions (field=value, has:SECTION, version:SECTION>=N).",
+    "vbios_select": (t_select, "Distinct corpus images matching vbioslab select conditions. Rows and aggregate counts mark identity conflicts, including those beyond limit.",
                      {"where": {"type": "array", "items": S}, "limit": {"type": "integer"}}, ["where"]),
     "vbios_cite": (t_cite, "Evidence keys behind decoded sections (the `evidence` lists in profile output): layer, nvdriver status, "
                    "stock function or PR. No keys: list all.", {"keys": {"type": "array", "items": S}}, []),

@@ -13,6 +13,7 @@ import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # -I drops the script directory
 from corpuslib import NAMES, window, _records, select
 from views import flatten, is_position
+import identity
 
 SHOW = 8
 
@@ -66,6 +67,9 @@ def main(argv=None):
     for tag, r in (("A", a), ("B", b)):
         print(f"{tag} {r['sha256']}  {r['device']}  {(r.get('subsystem') or {}).get('value')}  {r['observed'].get('version_string')}  "
               f"{r['inferred']['family']} (inferred)")
+        conflict = identity.conflict(r)
+        print(f"  identity_conflict={str(bool(conflict)).lower()}" +
+              (f"; older layout profile {conflict['structural_generation']}" if conflict else ""))
     if a["sha256"] == b["sha256"]:
         print("same image (same SHA-256)"); return 0
     print("-- raw (BIT 'P' tables, bytes to the next referenced structure)")

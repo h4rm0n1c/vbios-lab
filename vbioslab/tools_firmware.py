@@ -62,9 +62,9 @@ def fw_disasm(source="vbios", image=None, chip=None, offset=0, length=64):
     raise ValueError("source must be stock or vbios")
 
 
-def fw_vbios_ucodes(image=None, census=False):
+def fw_vbios_ucodes(image=None, census=False, include_identity_conflicts=False):
     if census:
-        return firmware.census_ucodes()
+        return firmware.census_ucodes(include_identity_conflicts)
     if not image:
         raise ValueError("give image or set census=true")
     return firmware.vbios_ucodes(image)
@@ -86,8 +86,8 @@ TOOLS = {
                 {"source": {"type": "string", "enum": ["stock", "vbios"]}, "image": S, "chip": S, "ucode": S}, ["image"]),
     "fw_disasm": (fw_disasm, "Disassemble a bounded range (maximum 512 bytes) from one extracted stock image or the VBIOS Devinit Falcon image using envytools envydis. Offset is relative to the image payload; ISA is returned explicitly.",
                   {"source": {"type": "string", "enum": ["stock", "vbios"]}, "image": S, "chip": S, "offset": I, "length": I}, ["image"]),
-    "fw_vbios_ucodes": (fw_vbios_ucodes, "List one VBIOS BIT 'p' Falcon ucode table with per-image app/target ids, sizes, hashes and IMEM/DMEM descriptor fields, or set census=true to count app ids and distinct payloads by family across the configured corpus.",
-                         {"image": S, "census": {"type": "boolean"}}, []),
+    "fw_vbios_ucodes": (fw_vbios_ucodes, "List one VBIOS BIT 'p' Falcon ucode table, or set census=true to count by family. Census excludes identity conflicts by default and reports the count; set include_identity_conflicts=true to include them.",
+                         {"image": S, "census": {"type": "boolean"}, "include_identity_conflicts": {"type": "boolean"}}, []),
     "fw_index": (fw_index, "Build/read a sha256-cached full-image Falcon code index: direct call/branch graph, function starts, DMEM accesses (literal bases resolved within a basic block; unresolved expressions and known base values retained), immediate loads and data words equal to code starts. PCs are hex byte offsets into decoded image. GP104 defaults explicitly to fuc5; isa may be fuc5 or fuc6.",
                  {"chip": S, "image": S, "isa": S}, ["chip", "image"]),
     "fw_xref": (fw_xref, "Query a full Falcon index for references/constants/data words at an address, or DMEM accesses in [start,end), including unresolved indexed operands with a known base in range. Addresses are hex byte offsets (instruction PCs) or DMEM byte addresses.",
