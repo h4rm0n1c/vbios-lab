@@ -135,6 +135,31 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(out["dossier"]["source_locations"][0]["path"], os.path.join(tmp, "gpu.rs"))
         self.assertIsNotNone(out["dossier"]["github_cache_age_hours"])
 
+    def test_stock_field_writers_accepts_caller_and_instruction_filters(self):
+        index = {"field_writers": [
+            {"caller": "_nv000001rm", "instruction": 0x100, "displacement": 0x20, "width": 4},
+            {"caller": "_nv000002rm", "instruction": 0x200, "displacement": 0x20, "width": 4},
+        ]}
+        with mock.patch("tools_callsites._index", return_value=index):
+            result = __import__("tools_callsites").t_stock_field_writers("0x20", caller="_NV000001RM", address="0x100")
+        self.assertEqual(len(result["writers"]), 1)
+        self.assertEqual(result["writers"][0]["caller"], "_nv000001rm")
+
+    def test_stock_hal_compact_fields_omits_full_binding_dump(self):
+        import stockhal
+        payload = {"object": "MemorySystem", "binders": ["_nv005937rm"],
+                   "tags": {"GM107": {"slots": {"16": "_nv044610rm"}, "properties": []}}}
+        with tempfile.NamedTemporaryFile() as obj:
+            run = mock.Mock(return_value=mock.Mock(returncode=0, stdout=json.dumps(payload), stderr=""))
+            with mock.patch.object(stockhal, "configured", return_value={"unicorn_python": sys.executable,
+                                                                            "stock_object": obj.name}), \
+                 mock.patch.object(mcp_server.subprocess, "run", run):
+                mcp_server._stock_hal_results.clear()
+                result = mcp_server.t_stock_hal(object="MemorySystem", tags=["GM107"], fields=["0x10"], compact=True)
+        self.assertNotIn("slots", result)
+        self.assertNotIn("properties", result)
+        self.assertIn("fields", result["tags"]["GM107"])
+
     def test_objvbios_says_why_a_field_is_absent(self):
         import objvbios
         rows = [r for r in objvbios.MAP if r["token"] == "P" and r["version"] == 2 and r["field_index"] == 80]
