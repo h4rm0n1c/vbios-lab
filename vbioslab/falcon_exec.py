@@ -21,6 +21,7 @@ class Falcon:
         self.stack = []
         self.dmem = bytearray(dmem_size)
         self.known = bytearray(dmem_size)
+        self.sp_mask = dmem_size - 1 if dmem_size and dmem_size & (dmem_size - 1) == 0 else 0xffffffff
         self.io = io or {}
         self.trace = {"pcs": [], "calls": [], "dmem": [], "io": []}
         if dmem:
@@ -75,13 +76,13 @@ class Falcon:
             self.regs[int(m[1][1:])] = self.regs[int(m[2][1:])]; return
         m = re.fullmatch(r"mov \$sp \$(r\d+)", asm)
         if m:
-            self.sp = self.regs[int(m[1][1:])]; return
+            self.sp = self.regs[int(m[1][1:])] & self.sp_mask; return
         m = re.fullmatch(r"mov \$(r\d+) \$sp", asm)
         if m:
             self.regs[int(m[1][1:])] = self.sp; return
         m = re.fullmatch(r"mov \$(r\d+) (-?0x[0-9a-f]+)", asm)
         if m:
-            self.regs[int(m[1][1:])] = int(m[2], 16); return
+            self.regs[int(m[1][1:])] = int(m[2], 16) & 0xffffffff; return
         m = re.fullmatch(r"sethi \$(r\d+) (0x[0-9a-f]+)", asm)
         if m:
             i=int(m[1][1:]); self.regs[i]=(self.regs[i]&0xffff)|((int(m[2],16)&0xffff)<<16); return
@@ -104,6 +105,15 @@ class Falcon:
             else:
                 if reg is None: raise Stop(f"unsupported store form at PC 0x{pc:x}: {asm}")
                 self.write(addr,w,self.regs[int(reg[1:])],pc)
+            return
+        # Common ALU forms from Falcon arith.rst. Immediate arithmetic on SP
+        # is used for the stack and does not affect the GPR bank.
+        # Falcon data.rst: SP arithmetic wraps to the addressable DMEM span.
+        m = re.fullmatch(r"add \$sp (-?0x[0-9a-f]+)", asm)
+        if m:
+            value = int(m[1], 16)
+            if m[1].startswith("-"): value = -int(m[1][1:], 16)
+            self.sp = (self.sp + value) & self.sp_mask
             return
         m = re.fullmatch(r"(lcall|call|lbra|bra) (?:.* )?0x([0-9a-f]+)", asm)
         if m:

@@ -41,6 +41,14 @@ class FalconExecTests(unittest.TestCase):
         self.assertEqual(result["reason"], "unsupported exit at PC 0x4: exit")
         self.assertEqual(result["trace"]["calls"], [{"pc": 0, "target": 8}])
 
+    def test_stack_pointer_add_wraps_to_dmem_span(self):
+        rows = [{"pc": 0, "size": 3, "asm": "add $sp -0x4"}]
+        emu = Falcon(rows, dmem_size=0x4000)
+        emu.sp = 0x2000
+        result = emu.run()
+        self.assertEqual(emu.sp, 0x1ffc)
+        self.assertEqual(result["reason"], "no instruction row at PC 0x3")
+
 
 if __name__ == "__main__":
     unittest.main()
