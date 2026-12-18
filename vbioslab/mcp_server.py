@@ -702,7 +702,7 @@ TOOLS = {
                       {"query": {"type": ["integer", "string"]}, "dossier": {"type": "boolean"}}, ["query"]),
     "nv_register": (t_register, "Register address(es) -> envytools rnndb name and block (field decode when `value` is given; names "
                     "on older chips when rnndb has none), NVIDIA swref names, nvdriver master references (src/kernel-open by default; "
-                    "tools/tests opt-in), stock_static readers/writers from constant stock register-helper arguments, and stock BAR0 trace accesses: reads, writes, first/last {line, value, MARK phase}, writes in order, "
+                    "tools/tests opt-in), stock_static readers/writers from constant stock register-helper arguments, and stock BAR0 trace accesses: reads, writes, first-read and first/last {line, value, MARK phase}, writes in order; query=all_access returns ordered accesses, "
                     "lost events between first and last; trace metadata (contiguous lost-event spans) once per reply. Up to 256 "
                     "addresses; format=tsv returns one flat row per register and trace. The same from python3: "
                     "sys.path.insert(0, '<vbios-lab>/vbioslab'); import registers; registers.registers(chip, addrs) / registers.rows(). "
