@@ -525,10 +525,16 @@ def t_stock_control(query, dossier=False):
     repo = os.environ.get("VBIOSLAB_GITHUB_REPO") or ei.CFG.get("github_repo")
     cache = ei._github_cache_path(repo) if repo else None
     updated = None
+    cache_age_hours = None
     if cache and cache.is_file():
         try:
             payload = json.loads(cache.read_text())
             updated = payload.get("updated_at")
+            if updated:
+                stamp = ei._dt.datetime.fromisoformat(updated.replace("Z", "+00:00"))
+                if stamp.tzinfo is None:
+                    stamp = stamp.replace(tzinfo=ei._dt.timezone.utc)
+                cache_age_hours = max(0, round((ei._dt.datetime.now(ei._dt.timezone.utc) - stamp).total_seconds() / 3600, 1))
             ids = {str(row.get("id", "")).lower() for row in result.get("controls", [])}
             needles = ids | {str(row.get("handler", "")).lower() for row in result.get("controls", [])}
             for item in payload.get("items", []):
@@ -540,8 +546,9 @@ def t_stock_control(query, dossier=False):
         except (OSError, ValueError):
             pass
     result["dossier"] = {"handlers": handlers, "source_locations": locations, "open_prs_cached_diffs": pr_hits,
-                         "github_cache_updated_at": updated,
-                         "note": "PR matches require cached diff/patch text; no live GitHub request was made."}
+                         "github_cache_updated_at": updated, "github_cache_age_hours": cache_age_hours,
+                         "github_cache_stale": None if cache_age_hours is None else cache_age_hours > 168,
+                         "note": "Open PR matches require cached diff/patch text; no live GitHub request was made."}
     return result
 
 def t_stock_address(address=None, section=None, offset=None):
@@ -563,7 +570,7 @@ def t_stock_address(address=None, section=None, offset=None):
     if address is not None:
         gh = int(address, 0) if isinstance(address, str) else int(address)
         rel = gh - smap["image_base"]
-        idx, hdr = sections[".text"]
+        _idx, hdr = sections[".text"]
         if rel < 0 or rel >= hdr[5]:
             raise ValueError("Ghidra address is outside .text")
         relocs = []
@@ -575,7 +582,7 @@ def t_stock_address(address=None, section=None, offset=None):
                 "image_base": f"0x{smap['image_base']:x}"}
     if section not in sections or offset is None:
         raise ValueError("provide address or both section and offset")
-    idx, hdr = sections[section]
+    _idx, hdr = sections[section]
     off = int(offset, 0) if isinstance(offset, str) else int(offset)
     if off < 0 or off >= hdr[5]:
         raise ValueError("section offset out of range")
