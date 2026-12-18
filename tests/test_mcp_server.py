@@ -1,5 +1,6 @@
 """vbioslab.mcp_server: the MCP tools over the existing decoders. All fixtures are synthetic (synth.py)."""
 import json, os, subprocess, sys, tempfile, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "vbioslab"))
@@ -86,6 +87,24 @@ class ServerTests(unittest.TestCase):
             mcp_server.t_census(where=["not a condition!!"])
         with self.assertRaisesRegex(ValueError, "file_knd"):
             mcp_server.t_census(where=["file_knd=raw-ifr"])
+
+    def test_stock_address_maps_text_and_lists_relocations(self):
+        import stockhal, evidence_index
+        with tempfile.NamedTemporaryFile() as obj:
+            header = [0, 0, 0, 0, 0x100, 0x40]
+            parsed = {"sections": {".text": (1, header), ".rela.text": (2, header)},
+                      "iter_relocations": lambda name: iter([(0x10, 9, 4, -4)])}
+            parser = mock.Mock(parse_elf64_rm_object=mock.Mock(return_value=parsed))
+            with mock.patch.object(stockhal, "configured", return_value={"stock_object": obj.name, "nvdriver": "/fake"}), \
+                 mock.patch.object(evidence_index, "_nvdriver", return_value="/fake"), \
+                 mock.patch.object(evidence_index, "_symbol_map", return_value={"status": "available", "image_base": 0x616f810}), \
+                 mock.patch.dict(sys.modules, {"_pf_hal_channel_elf": parser}):
+                mapped = mcp_server.t_stock_address(address="0x616f820")
+                reverse = mcp_server.t_stock_address(section=".text", offset="0x10")
+        self.assertEqual(mapped["section_offset"], "0x10")
+        self.assertEqual(mapped["file_offset"], "0x110")
+        self.assertEqual(mapped["relocations_in_next_16_bytes"][0]["type"], 4)
+        self.assertEqual(reverse["ghidra_address"], "0x616f820")
 
     def test_objvbios_says_why_a_field_is_absent(self):
         import objvbios
