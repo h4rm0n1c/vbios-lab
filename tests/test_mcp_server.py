@@ -92,7 +92,9 @@ class ServerTests(unittest.TestCase):
         import stockhal, evidence_index
         with tempfile.NamedTemporaryFile() as obj:
             header = [0, 0, 0, 0, 0x100, 0x40]
-            parsed = {"sections": {".text": (1, header), ".rela.text": (2, header)},
+            rodata = [0, 0, 0, 0x2000, 0x200, 0x20]
+            parsed = {"sections": {".text": (1, header), ".rela.text": (2, header), ".rodata": (3, rodata),
+                                   ".rela.rodata": (4, header)},
                       "iter_relocations": lambda name: iter([(0x10, 9, 4, -4)])}
             parser = mock.Mock(parse_elf64_rm_object=mock.Mock(return_value=parsed))
             with mock.patch.object(stockhal, "configured", return_value={"stock_object": obj.name, "nvdriver": "/fake"}), \
@@ -101,10 +103,15 @@ class ServerTests(unittest.TestCase):
                  mock.patch.dict(sys.modules, {"_pf_hal_channel_elf": parser}):
                 mapped = mcp_server.t_stock_address(address="0x616f820")
                 reverse = mcp_server.t_stock_address(section=".text", offset="0x10")
+                ro_map = mcp_server.t_stock_address(address="0x6171820")
+                ro_reverse = mcp_server.t_stock_address(section=".rodata", offset="0x10")
         self.assertEqual(mapped["section_offset"], "0x10")
         self.assertEqual(mapped["file_offset"], "0x110")
         self.assertEqual(mapped["relocations_in_next_16_bytes"][0]["type"], 4)
         self.assertEqual(reverse["ghidra_address"], "0x616f820")
+        self.assertEqual(ro_map["section"], ".rodata")
+        self.assertEqual(ro_map["file_offset"], "0x210")
+        self.assertEqual(ro_reverse["ghidra_address"], "0x6171820")
 
     def test_stock_control_dossier_uses_only_cached_open_pr_diffs(self):
         import stockhal, evidence_index

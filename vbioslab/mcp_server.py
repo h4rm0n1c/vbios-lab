@@ -569,15 +569,22 @@ def t_stock_address(address=None, section=None, offset=None):
     sections = parsed["sections"]
     if address is not None:
         gh = int(address, 0) if isinstance(address, str) else int(address)
-        rel = gh - smap["image_base"]
-        _idx, hdr = sections[".text"]
-        if rel < 0 or rel >= hdr[5]:
-            raise ValueError("Ghidra address is outside .text")
+        matches = []
+        for name, (_section_idx, candidate) in sections.items():
+            if name.startswith((".rela", ".rel")) or (name != ".text" and candidate[3] == 0):
+                continue
+            start = smap["image_base"] + candidate[3]
+            if start <= gh < start + candidate[5]:
+                matches.append((name, candidate, gh - start))
+        if len(matches) != 1:
+            raise ValueError(f"Ghidra address maps to {len(matches)} ELF sections")
+        name, hdr, rel = matches[0]
         relocs = []
-        if ".rela.text" in sections:
+        rela = ".rela" + name
+        if rela in sections:
             relocs = [{"section_offset": f"0x{x:x}", "type": typ, "symbol_index": sym, "addend": add}
-                      for x, sym, typ, add in parsed["iter_relocations"](".rela.text") if rel <= x < rel + 16]
-        return {"ghidra_address": f"0x{gh:x}", "section": ".text", "section_offset": f"0x{rel:x}",
+                      for x, sym, typ, add in parsed["iter_relocations"](rela) if rel <= x < rel + 16]
+        return {"ghidra_address": f"0x{gh:x}", "section": name, "section_offset": f"0x{rel:x}",
                 "file_offset": f"0x{hdr[4] + rel:x}", "relocations_in_next_16_bytes": relocs,
                 "image_base": f"0x{smap['image_base']:x}"}
     if section not in sections or offset is None:
@@ -587,7 +594,8 @@ def t_stock_address(address=None, section=None, offset=None):
     if off < 0 or off >= hdr[5]:
         raise ValueError("section offset out of range")
     out = {"section": section, "section_offset": f"0x{off:x}", "file_offset": f"0x{hdr[4] + off:x}"}
-    if section == ".text": out["ghidra_address"] = f"0x{smap['image_base'] + off:x}"
+    if section == ".text" or hdr[3]:
+        out["ghidra_address"] = f"0x{smap['image_base'] + hdr[3] + off:x}"
     return out
 
 def t_nvrs_vbios(image, commands=None):
