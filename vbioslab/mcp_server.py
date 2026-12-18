@@ -544,10 +544,44 @@ def t_stock_control(query, dossier=False):
                          "note": "PR matches require cached diff/patch text; no live GitHub request was made."}
     return result
 
-def t_stock_control(query):
+def t_stock_address(address=None, section=None, offset=None):
+    """Translate Ghidra text addresses and ELF section/file offsets for configured stock object."""
+    import evidence_index
     import stockhal
-    return stockhal.stock_controls(query)
-
+    paths = stockhal.configured()
+    obj = paths.get("stock_object")
+    if not obj or not os.path.isfile(obj):
+        raise RuntimeError("stock object is not configured")
+    nvdriver = evidence_index._nvdriver()
+    sys.path.insert(0, os.path.join(nvdriver or "", "tools"))
+    from _pf_hal_channel_elf import parse_elf64_rm_object
+    parsed = parse_elf64_rm_object(__import__("pathlib").Path(obj), verify_digest=False)
+    smap = evidence_index._symbol_map()
+    if smap.get("status") != "available":
+        raise RuntimeError("Ghidra image base unavailable: " + smap.get("status", "unknown"))
+    sections = parsed["sections"]
+    if address is not None:
+        gh = int(address, 0) if isinstance(address, str) else int(address)
+        rel = gh - smap["image_base"]
+        idx, hdr = sections[".text"]
+        if rel < 0 or rel >= hdr[5]:
+            raise ValueError("Ghidra address is outside .text")
+        relocs = []
+        if ".rela.text" in sections:
+            relocs = [{"section_offset": f"0x{x:x}", "type": typ, "symbol_index": sym, "addend": add}
+                      for x, sym, typ, add in parsed["iter_relocations"](".rela.text") if rel <= x < rel + 16]
+        return {"ghidra_address": f"0x{gh:x}", "section": ".text", "section_offset": f"0x{rel:x}",
+                "file_offset": f"0x{hdr[4] + rel:x}", "relocations_in_next_16_bytes": relocs,
+                "image_base": f"0x{smap['image_base']:x}"}
+    if section not in sections or offset is None:
+        raise ValueError("provide address or both section and offset")
+    idx, hdr = sections[section]
+    off = int(offset, 0) if isinstance(offset, str) else int(offset)
+    if off < 0 or off >= hdr[5]:
+        raise ValueError("section offset out of range")
+    out = {"section": section, "section_offset": f"0x{off:x}", "file_offset": f"0x{hdr[4] + off:x}"}
+    if section == ".text": out["ghidra_address"] = f"0x{smap['image_base'] + off:x}"
+    return out
 
 def t_nvrs_vbios(image, commands=None):
     """Run nvdriver's Rust VBIOS transforms; results are separate from vbios-lab's own decodes."""
@@ -685,6 +719,8 @@ TOOLS = {
     "vbios_census": (t_census, "Count distinct corpus images matching vbioslab select conditions, grouped by fields "
                      "(e.g. chip, generation, file_kind, bit.M.version, decoded.memory.clock.version).",
                      {"where": {"type": "array", "items": S}, "group_by": {"type": "array", "items": S}, "limit": {"type": "integer"}}, []),
+    "stock_address": (t_stock_address, "Translate a Ghidra stock .text address to ELF section offset and file offset, or reverse a section offset. Includes nearby relocation entries.",
+                      {"address": S, "section": S, "offset": S}, []),
     "vbios_select": (t_select, "Distinct corpus images matching vbioslab select conditions (field=value, has:SECTION, version:SECTION>=N).",
                      {"where": {"type": "array", "items": S}, "limit": {"type": "integer"}}, ["where"]),
     "vbios_cite": (t_cite, "Evidence keys behind decoded sections (the `evidence` lists in profile output): layer, nvdriver status, "
