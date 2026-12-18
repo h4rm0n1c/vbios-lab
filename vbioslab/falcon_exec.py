@@ -19,6 +19,7 @@ class Falcon:
         self.sp = 0
         self.pc = min(self.rows) if self.rows else 0
         self.stack = []
+        self.call_frames = []
         self.dmem = bytearray(dmem_size)
         self.known = bytearray(dmem_size)
         self.sp_mask = dmem_size - 1 if dmem_size and dmem_size & (dmem_size - 1) == 0 else 0xffffffff
@@ -74,6 +75,35 @@ class Falcon:
         m = re.fullmatch(r"mov \$(r\d+) \$(r\d+)", asm)
         if m:
             self.regs[int(m[1][1:])] = self.regs[int(m[2][1:])]; return
+        m = re.fullmatch(r"mov b(8|16|32) \$(r\d+) \$(r\d+)", asm)
+        if m:
+            width, dst, src = int(m[1]), int(m[2][1:]), int(m[3][1:])
+            mask = (1 << width) - 1
+            self.regs[dst] = ((self.regs[dst] & ~mask) | (self.regs[src] & mask)) & 0xffffffff
+            return
+        m = re.fullmatch(r"(shl|shr|sar) b(8|16|32) \$(r\d+) (-?0x[0-9a-f]+)", asm)
+        if m:
+            op, width, reg, count = m[1], int(m[2]), int(m[3][1:]), int(m[4], 16)
+            if m[4].startswith("-"): count = -int(m[4][1:], 16)
+            bits = self.regs[reg] & ((1 << width) - 1)
+            count &= {8: 7, 16: 15, 32: 31}[width]
+            if op == "shl": value = bits << count
+            elif op == "shr": value = bits >> count
+            else:
+                sign = 1 << (width - 1)
+                signed = bits - (1 << width) if bits & sign else bits
+                value = signed >> count
+            mask = (1 << width) - 1
+            self.regs[reg] = ((self.regs[reg] & ~mask) | (value & mask)) & 0xffffffff
+            return
+        m = re.fullmatch(r"(and|or|xor) \$(r\d+) (\$(r\d+)|0x[0-9a-f]+)", asm)
+        if m:
+            dst = int(m[2][1:]); src = self.regs[int(m[4][1:])] if m[4] else int(m[3], 16)
+            if m[1] == "and": value = self.regs[dst] & src
+            elif m[1] == "or": value = self.regs[dst] | src
+            else: value = self.regs[dst] ^ src
+            self.regs[dst] = value & 0xffffffff
+            return
         m = re.fullmatch(r"mov \$sp \$(r\d+)", asm)
         if m:
             self.sp = self.regs[int(m[1][1:])] & self.sp_mask; return
@@ -115,23 +145,60 @@ class Falcon:
             if m[1].startswith("-"): value = -int(m[1][1:], 16)
             self.sp = (self.sp + value) & self.sp_mask
             return
+        # Stack-multiple semantics were rederived from local GP102 PMU LS
+        # prologue/epilogue pairs. External rule source: xpu-forge/ghidra-falcon,
+        # data/languages/falcon_stack.sinc, commit 8e4c9493 (AGPL-3.0); no
+        # source code or text from that file is reproduced here.
+        m = re.fullmatch(r"mpush \$r(\d+)", asm)
+        if m:
+            high = int(m[1])
+            if high > 15: raise Stop(f"invalid mpush register at PC 0x{pc:x}: {asm}")
+            self.sp = (self.sp - 4 * (high + 1)) & self.sp_mask
+            for i in range(high + 1): self.write(self.sp + 4 * i, 32, self.regs[i], pc)
+            return
+        m = re.fullmatch(r"mpop(?:add(ret)?|ret)? \$r(\d+)(?: (-?0x[0-9a-f]+))?", asm)
+        if m:
+            ret, high = (m[1] is not None or asm.startswith("mpopret")), int(m[2])
+            if high > 15: raise Stop(f"invalid mpop register at PC 0x{pc:x}: {asm}")
+            for i in range(high + 1): self.regs[i] = self.read(self.sp + 4 * i, 32, pc)
+            self.sp = (self.sp + 4 * (high + 1)) & self.sp_mask
+            if m[3]:
+                amount = int(m[3], 16)
+                if m[3].startswith("-"): amount = -int(m[3][1:], 16)
+                self.sp = (self.sp + amount) & self.sp_mask
+            if ret: self._return(pc)
+            return
         m = re.fullmatch(r"(lcall|call|lbra|bra) (?:.* )?0x([0-9a-f]+)", asm)
         if m:
             op,target=m[1],int(m[2],16)
             if op in ("lcall","call"):
-                self.stack.append(self.pc); self.trace["calls"].append({"pc":pc,"target":target}); self.pc=target
+                return_pc = self.pc
+                self.sp = (self.sp - 4) & self.sp_mask
+                self.write(self.sp, 32, return_pc, pc)
+                self.stack.append(return_pc)
+                self.call_frames.append({"call_pc": pc, "return_pc": return_pc})
+                self.trace["calls"].append({"pc":pc,"target":target}); self.pc=target
             else: self.pc=target
             return
         if asm in ("ret", "lret"):
-            if not self.stack: raise Stop(f"return with empty call stack at PC 0x{pc:x}")
-            self.pc=self.stack.pop(); return
+            self._return(pc); return
         if asm.startswith(("iord ","iords ")):
-            m=re.fullmatch(r"iords? \$(r\d+) (0x[0-9a-f]+)",asm)
+            m=re.fullmatch(r"iords? \$(r\d+) (?:0x([0-9a-f]+)|I\[\$(r\d+)\])",asm)
             if not m: raise Stop(f"unsupported I/O read form at PC 0x{pc:x}: {asm}")
-            reg,port=int(m[1][1:]),int(m[2],16)
+            reg=int(m[1][1:]); port=int(m[2],16) if m[2] else self.regs[int(m[3][1:])]
             if port not in self.io: raise Stop(f"unknown I/O port 0x{port:x} at PC 0x{pc:x}")
             value=self.io[port]; self.regs[reg]=value; self.trace["io"].append({"pc":pc,"op":"R","port":port,"value":value}); return
         m=re.fullmatch(r"iowrs? (0x[0-9a-f]+) \$(r\d+)",asm)
         if m:
             self.trace["io"].append({"pc":pc,"op":"W","port":int(m[1],16),"value":self.regs[int(m[2][1:])]}); return
         raise Stop(f"unsupported {asm.split()[0] if asm else 'empty'} at PC 0x{pc:x}: {asm}")
+
+    def _return(self, pc):
+        if not self.call_frames: raise Stop(f"return with empty call stack at PC 0x{pc:x}")
+        target = self.read(self.sp, 32, pc)
+        frame = self.call_frames.pop()
+        self.sp = (self.sp + 4) & self.sp_mask
+        self.stack.pop()
+        if target != frame["return_pc"] or target != frame["call_pc"] + self.rows[frame["call_pc"]]["size"]:
+            raise Stop(f"return invariant failed at PC 0x{pc:x}: target 0x{target:x} is not immediately after call at PC 0x{frame['call_pc']:x} (expected 0x{frame['return_pc']:x})")
+        self.pc = target
