@@ -395,22 +395,28 @@ def t_stock_callsites(slot=None, function=None, caller=None, object=None):
             "evidence": index["evidence"]}
 
 
-def t_stock_field_writers(offset, width=None):
+def t_stock_field_writers(offset, width=None, caller=None, address=None):
     """Candidate stores to a byte range overlapping offset; receiver type is unresolved."""
     target = _offset(offset)
     wanted = None if width is None else int(width)
     index = _index()
+    caller_key = caller.casefold() if caller else None
+    address_key = _offset(address) if address is not None else None
     rows = []
     for r in index.get("field_writers", []):
         disp, size = r["displacement"], r["width"]
         if disp <= target < disp + size and (wanted is None or size == wanted):
+            if caller_key and r.get("caller", "").casefold() != caller_key:
+                continue
+            if address_key is not None and r.get("instruction") != address_key:
+                continue
             q = dict(r)
             q["instruction"] = f"0x{q['instruction']:x}"
             q["displacement"] = f"0x{disp:x}"
             q["element"] = "indexed element" if q.get("index") else "scalar"
             q["base_object"] = "unproven"
             rows.append(q)
-    return {"offset": f"0x{target:x}", "width": wanted, "writers": rows,
+    return {"offset": f"0x{target:x}", "width": wanted, "caller": caller, "address": f"0x{address_key:x}" if address_key is not None else None, "writers": rows,
             "uncertainty": "candidate store by displacement/range; base register's object type is not proven"}
 
 
@@ -443,7 +449,7 @@ TOOLS = {
         {"slot": {"type": "string"}, "function": {"type": "string"}, "caller": {"type": "string"}, "object": {"type": "string"}}, []),
     "stock_field_writers": (t_stock_field_writers,
         "Find candidate stock stores to [base+disp] overlapping an object offset. Indexed forms are labeled; base object type remains unproven.",
-        {"offset": {"type": "string"}, "width": {"type": "integer"}}, ["offset"]),
+        {"offset": {"type": "string"}, "width": {"type": "integer"}, "caller": {"type": "string"}, "address": {"type": "string"}}, ["offset"]),
     "stock_register_refs": (t_stock_register_refs,
         "Find known stock register-access helper calls with this constant register argument. Returns reader and writer functions; other argument forms remain unclassified.",
         {"address": {"type": "string"}}, ["address"]),

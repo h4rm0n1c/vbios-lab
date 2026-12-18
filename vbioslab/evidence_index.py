@@ -658,7 +658,21 @@ def lookup(query, limit=20, rebuild=False):
     elif not gh_cache.is_file():
         groups["github"]["error"] = f"GitHub cache missing: {gh_cache}"
     else:
-        groups["github"].update({"repo": gh_repo, "updated_at": metadata.get("github_updated_at")})
+        stamp = metadata.get("github_updated_at")
+        age_hours = None
+        stale = None
+        if stamp:
+            try:
+                updated = _dt.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+                if updated.tzinfo is None:
+                    updated = updated.replace(tzinfo=_dt.timezone.utc)
+                age_hours = round(( _dt.datetime.now(_dt.timezone.utc) - updated).total_seconds() / 3600, 1)
+                stale = age_hours > 24 * 7
+            except ValueError:
+                pass
+        groups["github"].update({"repo": gh_repo, "updated_at": stamp, "age_hours": age_hours, "stale": stale})
+        if stale:
+            warnings.append(f"GitHub evidence cache is {age_hours} hours old; refresh with evidence_refresh")
     for ref, rank in selected:
         kind = ref["kind"]
         if kind == "github":

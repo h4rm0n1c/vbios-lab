@@ -274,7 +274,7 @@ def t_census(where=None, group_by=None, limit=40):
            "more_groups": max(0, len(rows) - int(limit))}
     warn = _unknown_fields([c[2] for c in conds if c[1] in ("field", "in")] + list(group_by or []), unique(records()))
     if warn:
-        out["warnings"] = warn
+        raise ValueError("unknown field name(s): " + ", ".join(w["field"] for w in warn))
     return out
 
 
@@ -373,7 +373,7 @@ def _chip_sensitivity(result, selected):
     return out
 
 
-def t_stock_hal(object=None, binder=None, form=None, tags=None, slot=None, function=None, diff=None, fields=None):
+def t_stock_hal(object=None, binder=None, form=None, tags=None, slot=None, function=None, diff=None, fields=None, compact=False):
     """Query cached stock HAL bindings produced by the configured Unicorn Python."""
     import stockhal
     if not object and not binder and not function:
@@ -503,6 +503,9 @@ def t_stock_hal(object=None, binder=None, form=None, tags=None, slot=None, funct
                         "tags": {tag: normalized.get(tag, {}).get(off) for tag in selected}}
                        for off in offsets]
     result["chip_sensitivity"] = sensitivity
+    if compact and fields:
+        result = {k: v for k, v in result.items() if k not in ("binders", "properties", "slots")}
+        result["tags"] = {tag: {"fields": rec.get("fields", [])} for tag, rec in result.get("tags", {}).items()}
     return result
 
 def t_stock_control(query):
@@ -612,7 +615,7 @@ TOOLS = {
                        {"query": S, "image": S}, ["query"]),
     "stock_hal": (t_stock_hal, "Query stock 580.178.04 HAL bindings per chip. `object` selects a recorded class; `binder` selects a function and optional verified `form`; `fields` returns requested offsets and widths with executed-binder write evidence. `function` reverse-searches runnable class binders; `slot` and `diff` select bindings. Classes without a recorded form try the three verified forms and are accepted only after successful execution writes pointers. Failed forms are reported as not executed. Requires stock object and Unicorn Python.",
                    {"object": S, "binder": S, "tags": {"type": "array", "items": S}, "slot": I,
-                    "function": S, "form": S, "fields": {"type": "array", "items": {"oneOf": [I, {"type": "object", "properties": {"offset": I, "width": {"type": "integer"}}, "required": ["offset"]}]}},
+                    "function": S, "form": S, "compact": {"type": "boolean"}, "fields": {"type": "array", "items": {"oneOf": [I, {"type": "object", "properties": {"offset": I, "width": {"type": "integer"}}, "required": ["offset"]}]}},
                     "diff": {"type": "array", "items": S}}, []),
     "stock_control": (t_stock_control, "Query stock 580.178.04 RM controls by id, handler symbol, or owner class, using nvdriver's decode_rmapi_tables.py. Cached by stock object hash.",
                       {"query": {"type": ["integer", "string"]}}, ["query"]),

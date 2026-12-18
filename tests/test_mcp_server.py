@@ -84,9 +84,8 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(one["matched"], 2)  # the index holds plain + wrapped
         with self.assertRaises(ValueError):
             mcp_server.t_census(where=["not a condition!!"])
-        warn = mcp_server.t_census(where=["file_knd=raw-ifr"])["warnings"]
-        self.assertEqual(warn[0]["field"], "file_knd")
-        self.assertIn("file_kind", warn[0]["close_names"])
+        with self.assertRaisesRegex(ValueError, "file_knd"):
+            mcp_server.t_census(where=["file_knd=raw-ifr"])
 
     def test_objvbios_says_why_a_field_is_absent(self):
         import objvbios
