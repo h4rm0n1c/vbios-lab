@@ -504,10 +504,23 @@ def _falcon_index_data(data, sha256, isa="fuc5"):
             accesses.append({"pc":pc,"op":"read" if op=="ld" else "write","width":int(width[1:]),
                 "register":"$"+reg if reg else None,"base":"$"+base,"displacement":disp,
                 "address":bases.get(base,0)+disp if resolved else None,"resolved":resolved,
-                "function":None})
+                "base_value":bases.get(base),"memory_operand":re.search(r"D\[[^]]+\]",asm).group(0),"function":None})
         elif re.search(r"\b(?:ld|st)\s+.*D\[", asm):
+            operand=re.search(r"D\[([^]]+)\]",asm).group(1)
+            regs=re.findall(r"\$(r\d+)",operand)
+            base_value=bases.get(regs[0]) if regs else None
             accesses.append({"pc":pc,"op":"write" if re.search(r"\bst\s",asm) else "read",
-                "width":8 if "b8" in asm else 16 if "b16" in asm else 32,"address":None,"resolved":False,"function":None})
+                "width":8 if "b8" in asm else 16 if "b16" in asm else 32,"address":None,"resolved":False,
+                "base":"$"+regs[0] if regs else None,"base_value":base_value,
+                "memory_operand":re.search(r"D\[[^]]+\]",asm).group(0),"function":None})
+        # Register values do not survive an arbitrary write or a call. Invalidate
+        # after memory resolution so ld rN, D[rN+disp] uses the old base correctly.
+        if "call" in asm and asm.startswith(branch_ops):
+            bases.clear()
+        else:
+            dest=re.match(r"(?:mov|sethi|clear|ld|shl|shr|add|sub|mul|and|or|xor|not|extr|xbit|neg|adc|bfi|bfe)(?:\s+b(?:8|16|32))?\s+\$(r\d+)\b",asm)
+            if dest and not (mov and dest.group(1)==mov.group(1)):
+                bases.pop(dest.group(1),None)
     starts=sorted(t for t in function_targets if t in bypc)
     for a in accesses:
         idx=__import__('bisect').bisect_right(starts,a["pc"])-1
@@ -524,7 +537,7 @@ def _falcon_index_data(data, sha256, isa="fuc5"):
         ci=bisect_right(calls,c["pc"]); ti=bisect_right(terms,c["pc"])
         c["next_call"]=(f"0x{calls[ci]:x}" if ci<len(calls) and
                         (ti==len(terms) or terms[ti]>calls[ci]) else None)
-    return {"sha256":sha256,"isa":isa,"address_unit":"hex byte offset into decoded image",
+    return {"schema":2,"sha256":sha256,"isa":isa,"address_unit":"hex byte offset into decoded image",
         "size":len(data),"instruction_count":len(ins),"functions":[f"0x{x:x}" for x in starts],
         "edges":edges,"references":refs,"constants":consts,"dmem_accesses":accesses,"pointer_words":tables}
 
@@ -535,7 +548,7 @@ def falcon_index(chip, image, isa=None):
     if len(hits)!=1: raise ValueError(f"image selector {image!r} matched {len(hits)} stock descriptors")
     row=hits[0]; variant=isa or ("fuc5" if row["chip"]=="GP104" else "fuc6")
     if variant not in ("fuc5","fuc6"): raise ValueError("isa must be fuc5 or fuc6")
-    cache=Path(tempfile.gettempdir())/"vbios-lab-firmware"/"index"/(row["sha256"]+"-"+variant+".json")
+    cache=Path(tempfile.gettempdir())/"vbios-lab-firmware"/"index"/(row["sha256"]+"-"+variant+"-v2.json")
     if cache.is_file(): return json.loads(cache.read_text())
     result=_falcon_index_data(row["_data"],row["sha256"],variant)
     cache.parent.mkdir(parents=True,exist_ok=True); cache.write_text(json.dumps(result,separators=(",",":")))
@@ -555,7 +568,9 @@ def falcon_xref(chip,image,address=None,start=None,end=None,isa=None):
             "data_words":[x for x in idx["pointer_words"] if x["value"]==a]}
     if lo is not None and hi is not None:
         return {"sha256":idx["sha256"],"range":[f"0x{lo:x}",f"0x{hi:x}"],
-            "accesses":[x for x in idx["dmem_accesses"] if x["address"] is not None and lo<=x["address"]<hi]}
+            "accesses":[x for x in idx["dmem_accesses"] if
+                (x["address"] is not None and lo<=x["address"]<hi) or
+                (x["address"] is None and x.get("base_value") is not None and lo<=x["base_value"]<hi)]}
     raise ValueError("give address or both start and end")
 
 

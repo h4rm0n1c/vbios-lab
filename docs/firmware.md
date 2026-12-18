@@ -34,7 +34,8 @@ range of at most 512 bytes.
   `fuc6`); pass `isa="fuc6"` to select the other decoder. The index records
   direct calls/branches, call-target function starts, literal DMEM accesses
   resolved from a base loaded by `mov` or `sethi` in the same straight-line block, unresolved
-  dynamic accesses, immediate loads and their next direct call, and aligned
+  dynamic accesses with their original memory expression and any known base,
+  immediate loads and their next direct call, and aligned
   data words equal to function starts. All PC values are hex byte offsets into
   the decoded image. This is a static index: dynamic dispatch and arbitrary
   pointer aliases remain unresolved.

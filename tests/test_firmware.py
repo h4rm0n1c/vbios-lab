@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 import shutil
+from unittest.mock import patch
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "vbioslab"))
@@ -96,6 +97,24 @@ class FirmwareSyntheticTests(unittest.TestCase):
     def test_falcon_listing_pc_is_hex_byte_offset(self):
         rows = firmware._parse_falcon_listing("00009936: 7e 10 5e 00           lcall 0x5e10\n")
         self.assertEqual(rows, [{"pc": 0x9936, "size": 4, "asm": "lcall 0x5e10"}])
+
+    def test_falcon_index_invalidates_overwritten_base_and_keeps_indexed_operand(self):
+        listing = (
+            "00000000: 89 98 13 00           mov $r9 0x1398\n"
+            "00000004: fe 49 01              mov $r9 $sp\n"
+            "00000007: bf 99                 ld b32 $r9 D[$r9]\n"
+            "00000009: 89 18 13 00           mov $r9 0x1318\n"
+            "0000000d: bc 9f a8              ld b32 $r10 D[$r9+$r15*0x4]\n"
+        )
+        with patch.object(firmware, "_envydis", return_value=listing):
+            index = firmware._falcon_index_data(bytes(16), "test-sha")
+        direct, indexed = index["dmem_accesses"]
+        self.assertFalse(direct["resolved"])
+        self.assertIsNone(direct["address"])
+        self.assertIsNone(direct["base_value"])
+        self.assertEqual(indexed["base_value"], 0x1318)
+        self.assertIsNone(indexed["address"])
+        self.assertEqual(indexed["memory_operand"], "D[$r9+$r15*0x4]")
 
     def test_stock_unconfigured_error_is_actionable(self):
         # This test is valid with or without a local config and does not read a source artifact.
