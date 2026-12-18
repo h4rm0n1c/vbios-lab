@@ -77,7 +77,36 @@ class FalconExecTests(unittest.TestCase):
         emu.regs[1], emu.regs[3] = 0x12340000, 0x108
         result = emu.run()
         self.assertEqual(emu.regs[1], 0x123508)
-        self.assertEqual(result["reason"], "unknown I/O port 0x108 at PC 0x6")
+        self.assertEqual(result["reason"], "unknown I/O port 0x420 at PC 0x6")
+
+    def test_indexed_io_uses_word_scaled_index_from_envytools_rule(self):
+        # envytools/docs/hw/falcon/io.rst: IORD(BASE + IDX * 4, ...).
+        rows = [{"pc": 0, "size": 3, "asm": "iord $r2 I[$r3]"}]
+        emu = Falcon(rows, io={0x420: 0x12345678})
+        emu.regs[3] = 0x108
+        result = emu.run()
+        self.assertEqual(emu.regs[2], 0x12345678)
+        self.assertEqual(result["trace"]["io"], [
+            {"pc": 0, "op": "R", "port": 0x420, "value": 0x12345678}])
+
+    def test_shift_and_logic_set_falcon_v3_flags(self):
+        # envytools/docs/hw/falcon/arith.rst: sized shifts and v3 logical ops.
+        rows = [
+            {"pc": 0, "size": 3, "asm": "shr b8 $r1 0x1"},
+            {"pc": 3, "size": 3, "asm": "and $r1 0x0"},
+        ]
+        emu = Falcon(rows)
+        emu.regs[1] = 0x81
+        emu.run()
+        self.assertEqual(emu.regs[1], 0)
+        self.assertEqual(emu.flags, {"z": True, "c": False, "o": False, "s": False})
+
+    def test_unaligned_dmem_access_stops_per_envytools_rule(self):
+        # envytools/docs/hw/falcon/data.rst: unaligned multi-byte accesses are unsupported.
+        rows = [{"pc": 0, "size": 3, "asm": "ld b32 $r1 D[$r2]"}]
+        emu = Falcon(rows, dmem={0x10: 0x1234})
+        emu.regs[2] = 0x11
+        self.assertIn("unaligned DMEM read32", emu.run()["reason"])
 
     def test_mpush_mpopaddret_and_return_invariant(self):
         rows = [
@@ -132,6 +161,19 @@ class FalconExecTests(unittest.TestCase):
         result = emu.run()
         self.assertEqual(emu.sp, 0x1ffc)
         self.assertEqual(result["reason"], "no instruction row at PC 0x3")
+
+    def test_sp_forces_low_two_bits_clear_per_envytools_stack_rule(self):
+        rows = [{"pc": 0, "size": 3, "asm": "mov $sp $r1"}]
+        emu = Falcon(rows, dmem_size=0x100)
+        emu.regs[1] = 0x83
+        emu.run()
+        self.assertEqual(emu.sp, 0x80)
+
+    def test_conditional_branch_stops_instead_of_becoming_unconditional(self):
+        # envytools/docs/hw/falcon/branch.rst defines a condition operand.
+        rows = [{"pc": 0, "size": 4, "asm": "bra z 0x10"}]
+        result = Falcon(rows).run()
+        self.assertIn("unsupported bra", result["reason"])
 
 
 if __name__ == "__main__":
