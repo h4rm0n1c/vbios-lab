@@ -821,8 +821,7 @@ def handle(msg):
         return {"protocolVersion": PROTOCOL, "capabilities": {"tools": {}},
                 "serverInfo": {"name": "vbios-lab", "version": "0.8.0"},
                 "instructions": "Ask vbios-lab before parsing VBIOS bytes by hand: it applies container (IFR/NVGI) bases, "
-                                "the expansion-ROM pointer delta and the stock table gates. stock_hal records binder "
-                                "call forms and refuses conflicting forms or a binder of the wrong class. For stock_hal, "
+                                "the expansion-ROM pointer delta and the stock table gates. For stock_hal, "
                                 "runs use recorded call forms; forms that contradict verified rows and classes that "
                                 "contradict recorded class data are refused, and other forms are unverified or inferred. "
                                 "Read-only."}
