@@ -166,6 +166,7 @@ class AggregateOptIn(unittest.TestCase):
             seen.append(path)
             return {"status": "no_bit_header"}
         with mock.patch("corpuslib._records", return_value=[self.flagged()]), \
+             mock.patch.object(mcp_server, "require_index", return_value="index.json"), \
              mock.patch.object(firmware, "_falcon_table", side_effect=table):
             default = firmware.census_ucodes()
             self.assertEqual(seen, [])
