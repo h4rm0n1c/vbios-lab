@@ -306,7 +306,7 @@ def _index():
     paths = stockhal.configured()
     obj = paths.get("stock_object")
     if not obj or not os.path.isfile(obj):
-        raise RuntimeError("stock object is not configured or missing (set stock_object in %s)" % stockhal.CONFIG_FILE)
+        raise RuntimeError("stock object is not configured or missing (set VBIOSLAB_STOCK_OBJECT or 'stock_object' in %s)" % stockhal.CONFIG_FILE)
     digest = hashlib.sha256(Path(obj).read_bytes()).hexdigest()
     cache = _cache_path(digest)
     try:

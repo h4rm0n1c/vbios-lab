@@ -42,11 +42,16 @@ _stock_hal_results = {}
 _stock_object_digests = {}
 
 
-def records():
-    path = INDEX
-    if not os.path.isfile(path):
+def require_index():
+    """The corpus index path, or an error that says how to make one."""
+    if not os.path.isfile(INDEX):
         raise FileNotFoundError("corpus index not found: %s (build one with `python3 -m vbioslab inventory OUT.json DIR...` "
-                                "and point VBIOSLAB_INDEX at it)" % path)
+                                "and point VBIOSLAB_INDEX at it)" % INDEX)
+    return INDEX
+
+
+def records():
+    path = require_index()
     st = os.stat(path)
     key = (path, st.st_mtime_ns)
     if key not in _records_cache:
@@ -63,6 +68,9 @@ def image_path(ref):
     hits = {r["path"] for r in records() if str(r.get("sha256", "")).startswith(ref)} if len(ref) >= 8 else set()
     if len(hits) == 1:
         return hits.pop()
+    if len(ref) < 8:
+        raise ValueError(f"{ref!r} is not a file; an image can also be named by a SHA-256 prefix of at least 8 hex digits "
+                         "from the corpus index (VBIOSLAB_INDEX)")
     raise ValueError(f"{ref!r} is not a file, and matches {len(hits)} indexed images by SHA-256 prefix")
 
 
@@ -648,7 +656,7 @@ def t_nvrs_vbios(image, commands=None):
 
 def t_nvrs_diff(chip=None, include_identity_conflicts=False):
     """Differential counts and every mismatch across the configured corpus index."""
-    return nvrs_diff(INDEX, chip, include_identity_conflicts)
+    return nvrs_diff(require_index(), chip, include_identity_conflicts)
 
 
 def t_initregs(image, role=None, register=None, block=None, kind=None, offset=0, limit=200, format="json", public_lengths=False):
@@ -711,7 +719,7 @@ def t_pairwise(image_a, image_b):
 
 def t_coverage(include_identity_conflicts=False):
     """vbioslab coverage over the corpus index: counts, duplicates and wrapper variants."""
-    return _captured(vcoverage.main, [INDEX] + (["--include-identity-conflicts"] if include_identity_conflicts else []))
+    return _captured(vcoverage.main, [require_index()] + (["--include-identity-conflicts"] if include_identity_conflicts else []))
 
 
 S = {"type": "string"}

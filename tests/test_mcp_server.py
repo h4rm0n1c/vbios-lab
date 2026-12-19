@@ -187,6 +187,17 @@ class ServerTests(unittest.TestCase):
             with self.assertRaisesRegex(FileNotFoundError, "inventory OUT.json.*VBIOSLAB_INDEX"):
                 mcp_server.records()
 
+    def test_every_corpus_tool_names_the_missing_index(self):
+        import firmware
+        with mock.patch.object(mcp_server, "INDEX", "/nonexistent/index.json"):
+            for call in (lambda: mcp_server.t_coverage(), lambda: mcp_server.t_nvrs_diff(), lambda: mcp_server.t_find(),
+                         lambda: mcp_server.t_census(), lambda: mcp_server.t_select(["chip=GP104"]),
+                         lambda: firmware.census_ucodes()):
+                with self.assertRaisesRegex(FileNotFoundError, "corpus index not found.*VBIOSLAB_INDEX"):
+                    call()
+            with self.assertRaisesRegex(ValueError, "SHA-256 prefix of at least 8 hex digits"):
+                mcp_server.image_path("aa")
+
     def test_stock_field_writers_accepts_caller_and_instruction_filters(self):
         index = {"field_writers": [
             {"caller": "_nv000001rm", "instruction": 0x100, "displacement": 0x20, "width": 4},

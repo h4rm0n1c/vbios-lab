@@ -388,8 +388,9 @@ def vbios_ucodes(image):
 
 def census_ucodes(include_identity_conflicts=False):
     from corpuslib import _records, unique
-    from mcp_server import INDEX
+    from mcp_server import require_index
     import identity
+    INDEX = require_index()
     groups = {}
     errors = []
     corpus = unique(_records(INDEX))
