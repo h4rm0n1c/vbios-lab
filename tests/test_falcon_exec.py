@@ -395,6 +395,21 @@ class FalconExecTests(unittest.TestCase):
         emu.run()
         self.assertEqual(emu.regs[1], 0x12345678)
 
+    def test_shift_with_carry_instructions(self):
+        # envytools arith.rst: shlc/shrc shift in carry as the first bit, rest 0.
+        emu = Falcon([{"pc": 0, "size": 3, "asm": "shlc b32 $r1 0x1"}])
+        emu.regs[1] = 0x40000001
+        emu.flags["c"] = True
+        emu.run()
+        self.assertEqual(emu.regs[1], 0x80000003)
+        self.assertEqual(emu.flags, {"c": False, "o": False, "s": True, "z": False})
+        emu = Falcon([{"pc": 0, "size": 3, "asm": "shrc b16 $r4 0x1"}])
+        emu.regs[4] = 0x12348001
+        emu.flags["c"] = True
+        emu.run()
+        self.assertEqual(emu.regs[4], 0x1234c000)
+        self.assertEqual(emu.flags, {"c": True, "o": False, "s": True, "z": False})
+
     def test_shift_and_logic_set_falcon_v3_flags(self):
         # envytools/docs/hw/falcon/arith.rst: sized shifts and v3 logical ops.
         rows = [

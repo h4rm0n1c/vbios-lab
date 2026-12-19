@@ -345,9 +345,9 @@ CASES = [
          expect=dict(regs={1: 0x80000001}, flags=_flags(s=True))),
     dict(id="shl_b8_count_masked",
          expect=dict(regs={3: 0xaaaaaa02}, flags=_flags(c=True))),
-    dict(id="shlc_b32", xfail=True, setup=dict(flags=dict(c=True)),
+    dict(id="shlc_b32", setup=dict(flags=dict(c=True)),
          expect=dict(regs={1: 0x80000003}, flags=_flags(s=True))),
-    dict(id="shrc_b16", xfail=True, setup=dict(flags=dict(c=True)),
+    dict(id="shrc_b16", setup=dict(flags=dict(c=True)),
          expect=dict(regs={1: 0x1234c000}, flags=_flags(c=True, s=True))),
     # ---- compare (arith.rst) ----
     dict(id="cmpu_b32_equal", setup=dict(flags=dict(o=True, s=True)),

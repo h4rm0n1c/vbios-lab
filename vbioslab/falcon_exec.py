@@ -278,7 +278,7 @@ class Falcon:
             mask = (1 << width) - 1
             self.regs[dst] = ((self.regs[dst] & ~mask) | (self.regs[src] & mask)) & 0xffffffff
             return
-        m = re.fullmatch(r"(shl|shr|sar) b(8|16|32) \$(r\d+)(?: (\$(r\d+)))? (\$(r\d+)|-?0x[0-9a-f]+)", asm)
+        m = re.fullmatch(r"(shl|shr|sar|shlc|shrc) b(8|16|32) \$(r\d+)(?: (\$(r\d+)))? (\$(r\d+)|-?0x[0-9a-f]+)", asm)
         if m:
             op, width, reg = m[1], int(m[2]), int(m[3][1:])
             source = int(m[4][2:]) if m[4] else reg
@@ -289,8 +289,18 @@ class Falcon:
                 if count_text.startswith("-"): count = -int(count_text[1:], 16)
             bits = self.regs[source] & ((1 << width) - 1)
             count &= {8: 7, 16: 15, 32: 31}[width]
-            if op == "shl": value = bits << count
-            elif op == "shr": value = bits >> count
+            carry_in = int(bool(self.flags["c"]))
+            if op == "shl":
+                value = bits << count
+            elif op == "shlc":
+                # envytools arith.rst: the first shifted-in bit is carry, rest 0.
+                value = bits << count
+                if count: value |= carry_in << (count - 1)
+            elif op == "shr":
+                value = bits >> count
+            elif op == "shrc":
+                value = bits >> count
+                if count: value |= carry_in << (width - count)
             else:
                 sign = 1 << (width - 1)
                 signed = bits - (1 << width) if bits & sign else bits
@@ -298,7 +308,7 @@ class Falcon:
             mask = (1 << width) - 1
             if count == 0:
                 carry = 0
-            elif op == "shl":
+            elif op in ("shl", "shlc"):
                 carry = (bits >> (width - count)) & 1
             else:
                 carry = (bits >> (count - 1)) & 1
