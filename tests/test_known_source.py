@@ -414,20 +414,20 @@ CASES = [
     dict(id="call_ret_register", expect=dict(regs={0: 1, 1: 2}, sp=0x80)),
     dict(id="bra_register", expect=dict(regs={0: 2})),
     dict(id="branch_signed_l", expect=dict(regs={0: 2})),
-    dict(id="branch_predicate", xfail=True, setup=dict(preds={1: True}),
+    dict(id="branch_predicate", setup=dict(preds={1: True}),
          expect=dict(regs={0: 2})),
-    dict(id="branch_not_predicate", xfail=True, setup=dict(preds={1: False}),
+    dict(id="branch_not_predicate", setup=dict(preds={1: False}),
          expect=dict(regs={0: 2})),
     dict(id="ret_manual", xfail=True, expect=dict(regs={0: 5}, sp=0x80)),
     # ---- predicates, flags bits (isa.rst, arith.rst) ----
-    dict(id="bset_predicate", xfail=True, setup=dict(preds={2: False}),
+    dict(id="bset_predicate", setup=dict(preds={2: False}),
          expect=dict(preds=_preds(2))),
-    dict(id="bclr_predicate", xfail=True, setup=dict(preds={1: True}),
+    dict(id="bclr_predicate", setup=dict(preds={1: True}),
          expect=dict(preds=[False] * 8)),
     dict(id="bset_flag_c", expect=dict(flags=_flags(c=True))),
     dict(id="xbit_flag_z", setup=dict(flags=dict(z=True, s=True)),
          expect=dict(regs={1: 1}, flags=_flags())),
-    dict(id="xbit_predicate", xfail=True, setup=dict(preds={1: True}),
+    dict(id="xbit_predicate", setup=dict(preds={1: True}),
          expect=dict(regs={1: 1}, flags=_flags())),
     dict(id="xbit_register", xfail=True,
          expect=dict(regs={1: 1}, flags=_flags())),
@@ -575,15 +575,12 @@ class SourceDerivedRoutineTests(_KnownSourceBase):
                     self.assertEqual(emu.regs[14], t // ticks, res["reason"])
                     self.assertTrue(res["reason"].startswith("unsupported exit"), res["reason"])
 
-    @unittest.expectedFailure
     def test_source_find_table_walk_expected_from_source(self):
         # kernel.fuc:find starts at #proc_list_head (0x58 from the process data
         # layout in the header comments/symbols), tests D[$r8+#proc_id] against
         # $r14, advances by #proc_size (0x58), stops at #proc_list_tail (0x268),
         # sets $p1 on success and returns the entry pointer in $r14.
         # PROCESS order after proc_kern: host, memx, perf, i2c, test, idle.
-        # This currently fails at bset $flags $p1 (envydis prints $p1; the
-        # interpreter parser expects p1) - see REPORT finding.
         labels, _, _, _ = self._image("subdev/pmu/fuc/gf100.fuc3", "fuc3")
         head, tail, step = labels["proc_list_head"], labels["proc_list_tail"], 0x58
         expected = {

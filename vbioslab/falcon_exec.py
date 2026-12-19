@@ -430,15 +430,16 @@ class Falcon:
             quotient = 0xffffffff if rhs == 0 else lhs // rhs
             self.regs[int(m[2][1:])] = (quotient if m[1] == "div" else lhs - quotient * rhs) & 0xffffffff
             return
-        m = re.fullmatch(r"xbit \$(r\d+) \$flags (p\d|c|o|s|z)", asm)
+        m = re.fullmatch(r"xbit \$(r\d+) \$flags (\$?(?:p\d|c|o|s|z))", asm)
         if m:
-            bit = self.predicates[int(m[2][1:])] if m[2].startswith("p") else self.flags[m[2]]
+            name = m[2].lstrip("$")
+            bit = self.predicates[int(name[1:])] if name.startswith("p") else self.flags[name]
             self.regs[int(m[1][1:])] = int(bool(bit))
             self.flags["s"], self.flags["z"] = False, not bit
             return
-        m = re.fullmatch(r"(bset|bclr|btgl) \$flags (p[0-7]|c|o|s|z|ie[012]|is[012]|ta)", asm)
+        m = re.fullmatch(r"(bset|bclr|btgl) \$flags (\$?(?:p[0-7]|c|o|s|z|ie[012]|is[012]|ta))", asm)
         if m:
-            op, name = m[1], m[2]
+            op, name = m[1], m[2].lstrip("$")
             if name.startswith("p"):
                 old = self.predicates[int(name[1:])]
             elif name in self.flags:
@@ -588,9 +589,15 @@ class Falcon:
             equal = (self.regs[int(m[2][1:])] & mask) == (int(m[3], 16) & mask)
             if equal == (m[4] == "e"): self.pc = int(m[5], 16)
             return
-        m = re.fullmatch(r"bra(?: (p\d|np\d|c|b|o|s|z|e|a|na|be|nc|nb|ae|no|ns|nz|ne|g|le|l|ge))? 0x([0-9a-f]+)", asm)
+        m = re.fullmatch(r"bra(?: ((?:not )?\$?p\d|\$?np\d|c|b|o|s|z|e|a|na|be|nc|nb|ae|no|ns|nz|ne|g|le|l|ge))? 0x([0-9a-f]+)", asm)
         if m:
-            cc, target = m[1], int(m[2], 16)
+            cc_raw, target = m[1], int(m[2], 16)
+            if cc_raw and cc_raw.startswith("not "):
+                cc = "np" + cc_raw[4:].lstrip("$")[1:]
+            elif cc_raw:
+                cc = cc_raw.lstrip("$")
+            else:
+                cc = None
             f = self.flags
             take = {
                 None: True, "c": f["c"], "b": f["c"], "o": f["o"], "s": f["s"],

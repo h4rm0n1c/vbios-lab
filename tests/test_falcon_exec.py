@@ -510,6 +510,32 @@ class FalconExecTests(unittest.TestCase):
         emu.run()
         self.assertEqual(emu.sp, 0x80)
 
+    def test_envydis_predicate_operand_spellings(self):
+        # envydis prints predicate operands as $pN and inverted branches as
+        # "bra not $pX" (envytools branch.rst/isa.rst); bare pN stays accepted.
+        emu = Falcon([
+            {"pc": 0, "size": 3, "asm": "bset $flags $p2"},
+            {"pc": 3, "size": 3, "asm": "xbit $r1 $flags $p2"},
+            {"pc": 6, "size": 3, "asm": "bclr $flags $p2"},
+            {"pc": 9, "size": 3, "asm": "xbit $r2 $flags $p2"},
+        ])
+        emu.run()
+        self.assertEqual((emu.regs[1], emu.regs[2], emu.predicates[2]), (1, 0, False))
+        for asm, preds, expected in (
+                ("bra $p1 0x7", {1: True}, 2),
+                ("bra not $p1 0x7", {1: False}, 2),
+                ("bra not $p1 0x7", {1: True}, 1),
+                ("bra $p1 0x7", {1: False}, 1)):
+            emu = Falcon([
+                {"pc": 0, "size": 4, "asm": asm},
+                {"pc": 4, "size": 3, "asm": "mov $r0 0x1"},
+                {"pc": 7, "size": 3, "asm": "mov $r0 0x2"},
+            ])
+            for i, v in preds.items():
+                emu.predicates[i] = v
+            emu.run(budget=2)
+            self.assertEqual(emu.regs[0], expected, asm)
+
     def test_conditional_branch_obeys_zero_flag(self):
         # envytools/docs/hw/falcon/branch.rst defines a condition operand.
         rows = [
