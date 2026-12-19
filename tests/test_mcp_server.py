@@ -331,6 +331,11 @@ class ServerTests(unittest.TestCase):
                              capture_output=True, text=True, timeout=60, env={**os.environ, "VBIOSLAB_INDEX": self.index})
         replies = {m["id"]: m for m in map(json.loads, out.stdout.splitlines())}
         self.assertEqual(sorted(replies), [1, 2, 3, 4])  # no reply to the notification
+        instructions = replies[1]["result"]["instructions"]
+        self.assertIn("runs use recorded call forms", instructions)
+        self.assertIn("contradict verified rows", instructions)
+        self.assertIn("contradict recorded class data", instructions)
+        self.assertIn("unverified or inferred", instructions)
         self.assertTrue(all(t["annotations"]["readOnlyHint"] for t in replies[2]["result"]["tools"]))
         self.assertIn("raw-ifr", replies[3]["result"]["content"][0]["text"])
         self.assertIn("error", replies[4])
