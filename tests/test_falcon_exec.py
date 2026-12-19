@@ -135,6 +135,47 @@ class FalconExecTests(unittest.TestCase):
         self.assertIn("unsupported exit", out["reason"])
         self.assertEqual(emu.code_tlb[1], (2, 1))
 
+    def test_mid_page_decode_uses_virtual_pc_for_relative_targets(self):
+        # Physical page 1 holds virtual page 2. A PC-relative branch decoded
+        # there must target virtual addresses (envydis computes POS + offset).
+        rows = [{"pc": 0, "size": 4, "asm": "bra 0x203"}]
+        code = bytearray(0x300)
+        bases = []
+        def decode_page(page, base):
+            bases.append(base)
+            # Stand-in decoder for "bra <POS + 0x10>" at every requested start.
+            return [{"pc": base, "size": 3, "asm": f"bra 0x{base + 0x10:x}"}]
+        emu = Falcon(rows, decode_code_page=decode_page, initial_code=bytes(code),
+                     tlb_pages={1: (2, 1)})
+        out = emu.run(start=0, budget=2)
+        self.assertEqual(bases, [0x203])
+        self.assertEqual(out["trace"]["pcs"], [0, 0x203])
+        self.assertEqual(out["pc"], 0x213)
+
+    def test_xcld_reload_drops_rows_of_previous_page_contents(self):
+        rows = [
+            {"pc": 0, "size": 3, "asm": "mov $r1 0x200"},
+            {"pc": 3, "size": 3, "asm": "mov $r2 0x100"},
+            {"pc": 6, "size": 3, "asm": "xcld $r1 $r2"},
+            {"pc": 9, "size": 1, "asm": "xcwait"},
+            {"pc": 10, "size": 4, "asm": "bra 0x205"},
+        ]
+        def decode_page(_page, base):
+            return [{"pc": base, "size": 1, "asm": "exit"}]
+        emu = Falcon(rows, external_code=bytes(0x300), decode_code_page=decode_page)
+        # A row left from whatever the physical page held before the load.
+        emu.physical_rows[0x105] = {"pc": 0x105, "size": 3, "asm": "mov $r0 0x7"}
+        out = emu.run(start=0)
+        self.assertNotIn(0x105, [k for k, v in emu.physical_rows.items() if v["asm"] == "mov $r0 0x7"])
+        self.assertEqual(emu.regs[0], 0)
+        self.assertIn("unsupported exit at PC 0x205", out["reason"])
+
+    def test_incomplete_decode_stops(self):
+        rows = [{"pc": 0, "size": 3, "asm": "?? ?? B bra b32 $r10 0x0 e 0x0 [incomplete]"}]
+        out = Falcon(rows).run()
+        self.assertIn("incomplete instruction decode at PC 0x0", out["reason"])
+        self.assertEqual(out["trace"]["pcs"], [])
+
     def test_code_fetch_unmapped_page_reports_vm_no_hit(self):
         rows = [
             {"pc": 0, "size": 4, "asm": "bra 0x100"},

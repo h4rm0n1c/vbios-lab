@@ -100,15 +100,22 @@ class Falcon:
             physical_pc = (phys << 8) | offset
             if row is None and self.decode_code_page is not None and physical_pc < len(self.physical_code):
                 end = min((phys << 8) + 0x100, len(self.physical_code))
-                decoded = self.decode_code_page(self.physical_code[physical_pc:end], physical_pc)
-                row = next((item for item in decoded if int(item["pc"]) == physical_pc), None)
+                # Branch targets are virtual addresses and envydis computes
+                # PC-relative targets from the base it is given, so decode at
+                # the virtual PC, not at the physical page address.
+                decoded = self.decode_code_page(self.physical_code[physical_pc:end], pc)
+                row = next((item for item in decoded if int(item["pc"]) == pc), None)
                 if row is not None:
+                    row = {**row, "pc": physical_pc}
                     self.physical_rows[physical_pc] = row
             if row is None:
                 reason = (f"no instruction row at PC 0x{pc:x}" if physical_pc == pc else
                           f"no instruction row at translated PC 0x{physical_pc:x} for virtual PC 0x{pc:x}")
                 break
             asm = row["asm"].strip()
+            if "[incomplete]" in asm or "??" in asm:
+                reason = f"incomplete instruction decode at PC 0x{pc:x}: {asm}"
+                break
             self.trace["pcs"].append(pc)
             self.pc += row["size"]
             self._current_row_size = row["size"]
@@ -456,6 +463,9 @@ class Falcon:
                 raise Stop(f"invalid code page source/destination at PC 0x{pc:x}: ext 0x{ext_offset:x}, local 0x{local:x}")
             page_rows = self.decode_code_page(self.external_code[ext_offset:ext_offset + 0x100], ext_offset)
             phys_page, virt_page = local >> 8, ext_offset >> 8
+            # The page's previous contents no longer exist; drop their rows.
+            for ppc in [ppc for ppc in self.physical_rows if ppc >> 8 == phys_page]:
+                del self.physical_rows[ppc]
             for item in page_rows:
                 vpc = int(item["pc"])
                 if vpc >> 8 == virt_page:
