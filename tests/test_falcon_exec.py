@@ -564,6 +564,13 @@ class FalconExecTests(unittest.TestCase):
         self.assertEqual(emu.sp, 0x1ffc)
         self.assertEqual(result["reason"], "no instruction row at PC 0x3")
 
+    def test_stack_pointer_add_register_form(self):
+        # envytools data.rst add $sp, R2: $sp += SRC, stack pointer aligned.
+        emu = Falcon([{"pc": 0, "size": 2, "asm": "add $sp $r1"}])
+        emu.sp, emu.regs[1] = 0x80, 0x7
+        emu.run()
+        self.assertEqual(emu.sp, 0x84)
+
     def test_sp_forces_low_two_bits_clear_per_envytools_stack_rule(self):
         rows = [{"pc": 0, "size": 3, "asm": "mov $sp $r1"}]
         emu = Falcon(rows, dmem_size=0x100)

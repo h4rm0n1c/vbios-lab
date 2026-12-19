@@ -595,6 +595,11 @@ class Falcon:
             if m[1].startswith("-"): value = -int(m[1][1:], 16)
             self.sp = (self.sp + value) & self.sp_mask & ~3
             return
+        m = re.fullmatch(r"add \$sp \$(r\d+)", asm)
+        if m:
+            # envytools data.rst add $sp, R2 (opcode f9): $sp += SRC.
+            self.sp = (self.sp + self.regs[int(m[1][1:])]) & self.sp_mask & ~3
+            return
         m = re.fullmatch(r"push \$(r\d+)", asm)
         if m:
             self.sp = (self.sp - 4) & self.sp_mask

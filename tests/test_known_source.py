@@ -446,7 +446,7 @@ CASES = [
     dict(id="mov_reg_to_flags",
          expect=dict(flags=_flags(c=True))),
     # ---- stack (data.rst) ----
-    dict(id="add_sp_reg", xfail=True, expect=dict(sp=0x84)),
+    dict(id="add_sp_reg", expect=dict(sp=0x84)),
     dict(id="add_sp_imm", expect=dict(sp=0x7c)),
     dict(id="push_pop",
          expect=dict(regs={1: 0x12345678, 2: 0x12345678}, sp=0x80,
