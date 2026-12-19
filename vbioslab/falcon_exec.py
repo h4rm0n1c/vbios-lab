@@ -75,38 +75,65 @@ class Falcon:
         self.known[addr:addr+n] = b"\1" * n
         self.trace["dmem"].append({"pc": pc, "op": "W", "address": addr, "width": width, "value": value & ((1 << width)-1)})
 
+    def _translate(self, pc):
+        """VTLB lookup for a code fetch (envytools vm.rst): (physical page, stop reason)."""
+        vpage = pc >> 8
+        matches = [(phys, flags) for phys, (virt, flags) in self.code_tlb.items()
+                   if virt == vpage and flags]
+        if len(matches) != 1:
+            return None, (f"code TLB fetch trap at PC 0x{pc:x}: "
+                          f"{'no hit' if not matches else 'multiple hits'} "
+                          f"(tstatus 0x{10 if not matches else 11:x})")
+        phys, flags = matches[0]
+        if flags & 2:
+            return None, f"code fetch waits on busy page at PC 0x{pc:x}"
+        if not flags & 1:
+            return None, f"code fetch from non-usable page at PC 0x{pc:x}"
+        return phys, None
+
+    def _decode_at(self, pc, physical_pc):
+        """Decode the instruction at virtual `pc`, fetching each byte through
+        the code TLB: vm.rst allows an instruction to cross a page boundary,
+        with the second page translated (and able to fault) on its own."""
+        data, fault = bytearray(), None
+        for vpc in range(pc, pc + 8):
+            phys, reason = self._translate(vpc) if vpc >> 8 != pc >> 8 else (physical_pc >> 8, None)
+            if reason:
+                fault = reason
+                break
+            address = (phys << 8) | (vpc & 0xff)
+            if address >= len(self.physical_code):
+                break
+            data.append(self.physical_code[address])
+        # Branch targets are virtual addresses and envydis computes
+        # PC-relative targets from the base it is given, so decode at the
+        # virtual PC, not at the physical page address.
+        decoded = self.decode_code_page(bytes(data), pc)
+        row = next((item for item in decoded if int(item["pc"]) == pc), None)
+        if row is not None:
+            row = {**row, "pc": physical_pc}
+        return row, fault
+
     def run(self, start=None, budget=10000):
         if start is not None:
             self.pc = start
         reason = "step budget"
         for _ in range(budget):
             pc = self.pc
-            vpage, offset = pc >> 8, pc & 0xff
-            matches = [(phys, flags) for phys, (virt, flags) in self.code_tlb.items()
-                       if virt == vpage and flags]
-            if len(matches) != 1:
-                reason = (f"code TLB fetch trap at PC 0x{pc:x}: "
-                          f"{'no hit' if not matches else 'multiple hits'} "
-                          f"(tstatus 0x{10 if not matches else 11:x})")
+            phys, reason_ = self._translate(pc)
+            if reason_:
+                reason = reason_
                 break
-            phys, flags = matches[0]
-            if flags & 2:
-                reason = f"code fetch waits on busy page at PC 0x{pc:x}"
-                break
-            if not flags & 1:
-                reason = f"code fetch from non-usable page at PC 0x{pc:x}"
-                break
-            row = self.physical_rows.get((phys << 8) | offset)
-            physical_pc = (phys << 8) | offset
-            if row is None and self.decode_code_page is not None and physical_pc < len(self.physical_code):
-                end = min((phys << 8) + 0x100, len(self.physical_code))
-                # Branch targets are virtual addresses and envydis computes
-                # PC-relative targets from the base it is given, so decode at
-                # the virtual PC, not at the physical page address.
-                decoded = self.decode_code_page(self.physical_code[physical_pc:end], pc)
-                row = next((item for item in decoded if int(item["pc"]) == pc), None)
-                if row is not None:
-                    row = {**row, "pc": physical_pc}
+            physical_pc = (phys << 8) | (pc & 0xff)
+            row = self.physical_rows.get(physical_pc)
+            incomplete = row is not None and ("[incomplete]" in row["asm"] or "??" in row["asm"])
+            if (row is None or incomplete) and self.decode_code_page is not None \
+                    and physical_pc < len(self.physical_code):
+                row, fault = self._decode_at(pc, physical_pc)
+                if row is not None and "[incomplete]" in row["asm"] and fault:
+                    reason = f"{fault} (instruction at PC 0x{pc:x} crosses into the faulting page)"
+                    break
+                if row is not None and (pc & 0xff) + row["size"] <= 0x100:
                     self.physical_rows[physical_pc] = row
             if row is None:
                 reason = (f"no instruction row at PC 0x{pc:x}" if physical_pc == pc else

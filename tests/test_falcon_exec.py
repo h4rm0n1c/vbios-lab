@@ -170,6 +170,31 @@ class FalconExecTests(unittest.TestCase):
         self.assertEqual(emu.regs[0], 0)
         self.assertIn("unsupported exit at PC 0x205", out["reason"])
 
+    def test_instruction_crossing_page_fetches_second_page_through_tlb(self):
+        # envytools vm.rst: an instruction may cross a page boundary; each page
+        # is translated separately. Virtual pages 2,3 live in physical pages 5,1.
+        code = bytearray(0x600)
+        code[0x5fe:0x600] = b"\xaa\xbb"
+        code[0x100:0x102] = b"\xcc\xdd"
+        seen = []
+        def decode(data, base):
+            seen.append((bytes(data[:4]), base))
+            if len(data) >= 4:
+                return [{"pc": base, "size": 4, "asm": "mov $r1 0x4"}]
+            return [{"pc": base, "size": 4, "asm": "?? ?? mov $r1 0x4 [incomplete]"}]
+        rows = [{"pc": 0, "size": 4, "asm": "bra 0x2fe"}]
+        emu = Falcon(rows, decode_code_page=decode, initial_code=bytes(code),
+                     tlb_pages={5: (2, 1), 1: (3, 1)})
+        out = emu.run(start=0, budget=2)
+        self.assertEqual(seen[0], (b"\xaa\xbb\xcc\xdd", 0x2fe))
+        self.assertEqual(emu.regs[1], 4)
+        self.assertEqual(out["trace"]["pcs"], [0, 0x2fe])
+        # Same instruction with the second page unmapped: fetch trap on that page.
+        emu = Falcon(rows, decode_code_page=decode, initial_code=bytes(code), tlb_pages={5: (2, 1), 1: (0, 0)})
+        out = emu.run(start=0, budget=2)
+        self.assertIn("code TLB fetch trap at PC 0x300: no hit", out["reason"])
+        self.assertIn("crosses into the faulting page", out["reason"])
+
     def test_incomplete_decode_stops(self):
         rows = [{"pc": 0, "size": 3, "asm": "?? ?? B bra b32 $r10 0x0 e 0x0 [incomplete]"}]
         out = Falcon(rows).run()
