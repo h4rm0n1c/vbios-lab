@@ -409,6 +409,46 @@ class FalconExecTests(unittest.TestCase):
         self.assertIn("external register access through the aperture", out["reason"])
         self.assertIn("non-32-bit high-aperture access is unestablished", out["reason"])
 
+    def test_gv100_trace_inputs_opt_in_serves_only_observed_reads(self):
+        # OPT-IN experiment: supply only the held-trace static GV100 reads and
+        # stop at the first unsupported aperture access (PBUS+0x70).
+        rows = [
+            {"pc": 0, "size": 3, "asm": "mov $r1 0x14000a00"},
+            {"pc": 3, "size": 3, "asm": "mov $r2 0x164"},
+            {"pc": 6, "size": 3, "asm": "mov $r3 0x107a6"},
+            {"pc": 9, "size": 3, "asm": "iowrs I[$r2] $r3"},
+            {"pc": 12, "size": 3, "asm": "ld b32 $r4 D[$r1]"},
+            {"pc": 15, "size": 3, "asm": "mov $r1 0x14001070"},
+            {"pc": 18, "size": 3, "asm": "ld b32 $r5 D[$r1]"},
+        ]
+        out = Falcon(rows, inferred_fuc6_dmem_vm="tag-only").run(start=0, budget=10)
+        self.assertIn("read32 D[0x14000a00]", out["reason"])
+        self.assertNotIn("aperture_inputs", out["trace"])
+        out = Falcon(rows, inferred_fuc6_dmem_vm="tag-only",
+                     gv100_trace_inputs=True).run(start=0, budget=10)
+        self.assertEqual(out["steps"], 7)
+        self.assertIn("read32 D[0x14001070]", out["reason"])
+        self.assertIn("external register access through the aperture", out["reason"])
+        self.assertIn("gv100_trace_inputs", out)
+        events = out["trace"]["aperture_inputs"]
+        self.assertEqual(len(events), 1)
+        self.assertEqual((events[0]["pc"], events[0]["address"], events[0]["value"],
+                          events[0]["register"], events[0]["trace_lines"]),
+                         (12, 0x14000a00, 0x140a1000, "PMC.NEW_ID (NV_PMC_BOOT_42)", [5, 8]))
+        rows_pci = rows[:4] + [{"pc": 12, "size": 3, "asm": "ld b32 $r4 D[$r1]"}]
+        rows_pci[0] = {"pc": 0, "size": 3, "asm": "mov $r1 0x14088000"}
+        out = Falcon(rows_pci, inferred_fuc6_dmem_vm="tag-only",
+                     gv100_trace_inputs=True).run(start=0, budget=10)
+        self.assertEqual(out["trace"]["aperture_inputs"][0]["value"], 0x1db510de)
+        # Writes are never supplied; enabling without the inferred model is an error.
+        write_rows = rows[:4] + [{"pc": 12, "size": 3, "asm": "st b32 D[$r1] $r4"}]
+        out = Falcon(write_rows, inferred_fuc6_dmem_vm="tag-only",
+                     gv100_trace_inputs=True).run(start=0, budget=10)
+        self.assertIn("write32 D[0x14000a00]", out["reason"])
+        self.assertNotIn("aperture_inputs", out["trace"])
+        with self.assertRaises(ValueError):
+            Falcon(rows, gv100_trace_inputs=True)
+
     def test_incomplete_decode_stops(self):
         rows = [{"pc": 0, "size": 3, "asm": "?? ?? B bra b32 $r10 0x0 e 0x0 [incomplete]"}]
         out = Falcon(rows).run()

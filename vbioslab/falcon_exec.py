@@ -30,11 +30,51 @@ class Falcon:
     # nor the tag width is directly observed on hardware here.
     INFERRED_FUC6_DMEM_TAG_WIDTH = 16
     INFERRED_FUC6_DMEM_VA_MAX = 1 << (INFERRED_FUC6_DMEM_TAG_WIDTH + 8)
+    # OPT-IN EXPERIMENT (off by default): GV100 aperture read values that are
+    # independently observed in the held host BAR0 trace v100-sxm2-b3-stock-580
+    # (nvdriver origin/master:reports/original-mmiotrace-b3-first/b3-bar0.txt).
+    # Only static identity reads normally observed on the same board/boot are
+    # listed.  Any other aperture access still stops in the inferred model.
+    GV100_TRACE_APERTURE_READS = {
+        0x14000a00: {
+            "register": "PMC.NEW_ID (NV_PMC_BOOT_42)",
+            "value": 0x140a1000,
+            "trace": "v100-sxm2-b3-stock-580",
+            "source": "reports/original-mmiotrace-b3-first/b3-bar0.txt",
+            "trace_lines": [5, 8],
+            "observed_mark": "nv_rs bind 0000:b3:00.0",
+            "timing": "read at lines 5 and 8 (timestamps 217259.472087/217259.472119), "
+                      "before the PMU STARTCPU write UC_CTRL=0x52 at line 147449 "
+                      "(217506.073096) and before the first lost-event span (lines 10-197)",
+            "state_dependence": "static boot identity value: 2 reads both 0x140a1000, "
+                                "0 writes in the trace; writes during lost spans are not observable",
+            "why_applies": "the GV100 PMU loads D[0x14000a00] (space 1, offset 0xa00) at PC 0x4879 "
+                           "after writing I/O 0x164 bit 16; the same board/boot host read observed "
+                           "this static identity register before PMU start and never wrote it",
+        },
+        0x14088000: {
+            "register": "PPCI.PCIID",
+            "value": 0x1db510de,
+            "trace": "v100-sxm2-b3-stock-580",
+            "source": "reports/original-mmiotrace-b3-first/b3-bar0.txt",
+            "trace_lines": [138920, 165436],
+            "observed_mark": "nv_rs workload start",
+            "timing": "read at line 138920 (217502.892800), 8529 lines / 3.180296 trace-time "
+                      "units before PMU STARTCPU line 147449 (217506.073096), and again at line "
+                      "165436 (217520.468559), 17987 lines / 14.395463 units after start",
+            "state_dependence": "static PCI identity value (device/vendor ID): 2 reads both "
+                                "0x1db510de, 0 writes; no lost-event span between lines 138920 and "
+                                "165436 (last lost span at line 138662)",
+            "why_applies": "the GV100 PMU loads D[0x14088000] (space 1, offset 0x88000) at PC 0x4887 "
+                           "if reached; observed pre-start and unchanged post-start on the same "
+                           "board/boot, consistent with a static PCI ID register",
+        },
+    }
 
     def __init__(self, rows, dmem_size=0x10000, dmem=None, io=None,
                  external_code=None, decode_code_page=None, initial_code=None,
                  tlb_pages=None, mpush_count_delta=0, mpush_reverse=False,
-                 uc_caps=None, inferred_fuc6_dmem_vm=None):
+                 uc_caps=None, inferred_fuc6_dmem_vm=None, gv100_trace_inputs=False):
         self.rows = {int(x["pc"]): x for x in rows}
         self.physical_rows = dict(self.rows)
         self.external_code = external_code
@@ -69,6 +109,11 @@ class Falcon:
         if inferred_fuc6_dmem_vm not in (None,) + tuple(self.INFERRED_FUC6_DMEM_VM):
             raise ValueError(f"unknown inferred_fuc6_dmem_vm candidate {inferred_fuc6_dmem_vm!r}")
         self.inferred_fuc6_dmem_vm = inferred_fuc6_dmem_vm
+        if gv100_trace_inputs and not inferred_fuc6_dmem_vm:
+            raise ValueError("gv100_trace_inputs requires an inferred_fuc6_dmem_vm aperture candidate")
+        # OPT-IN EXPERIMENT, off by default: serve only the trace-observed
+        # static GV100 aperture read values listed in GV100_TRACE_APERTURE_READS.
+        self.gv100_trace_inputs = bool(gv100_trace_inputs)
         self.dmem_tags = {}
         self.dmem_translation = False
         # Inferred model state: reset aperture state is not observed; only a
@@ -85,8 +130,31 @@ class Falcon:
                 self.write(addr, 32, value, self.pc)
         self.trace["dmem"].clear()
 
+    def _observed_aperture_read(self, addr, width, pc):
+        """Return a trace-observed GV100 aperture value when the opt-in option is on."""
+        if not self.gv100_trace_inputs or not self.inferred_fuc6_dmem_vm:
+            return None
+        if width != 32 or not (addr & 0x10000000) or not self.inferred_aperture_enabled:
+            return None
+        entry = self.GV100_TRACE_APERTURE_READS.get(addr)
+        if entry is None:
+            return None
+        self.trace.setdefault("aperture_inputs", []).append({
+            "pc": pc, "address": addr, "width": width,
+            "register": entry["register"], "value": entry["value"],
+            "trace": entry["trace"], "source": entry["source"],
+            "trace_lines": list(entry["trace_lines"]),
+            "observed_mark": entry["observed_mark"], "timing": entry["timing"],
+            "state_dependence": entry["state_dependence"],
+            "why_applies": entry["why_applies"],
+        })
+        return entry["value"]
+
     def read(self, addr, width, pc):
         n = width // 8
+        observed = self._observed_aperture_read(addr, width, pc)
+        if observed is not None:
+            return observed
         high = self._inferred_high_address_stop(addr, width, pc, "read")
         if high is not None:
             raise Stop(high)
@@ -263,6 +331,10 @@ class Falcon:
             result["inferred_semantics"] = (f"INFERRED, NOT ESTABLISHED: {self.inferred_fuc6_dmem_vm}: "
                                             f"{self.INFERRED_FUC6_DMEM_VM[self.inferred_fuc6_dmem_vm]}")
             result["reason"] = f"[inferred {self.inferred_fuc6_dmem_vm}] {reason}"
+        if self.gv100_trace_inputs:
+            result["gv100_trace_inputs"] = (
+                "OPT-IN EXPERIMENT: only trace-observed static GV100 aperture read inputs "
+                "from held trace v100-sxm2-b3-stock-580 are supplied; other aperture accesses stop")
         return result
 
     FLAG_BITS = (("c", 8), ("o", 9), ("s", 10), ("z", 11),
