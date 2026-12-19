@@ -451,7 +451,7 @@ CASES = [
     dict(id="push_pop",
          expect=dict(regs={1: 0x12345678, 2: 0x12345678}, sp=0x80,
                      dmem_bytes={0x7c: bytes.fromhex("78563412")})),
-    dict(id="ins_bitfield", xfail=True, expect=dict(regs={1: 0x12345638})),
+    dict(id="ins_bitfield", expect=dict(regs={1: 0x12345638})),
     # ---- mpop/mpush: documented gap, not a semantic expectation (skipped test) ----
 ]
 

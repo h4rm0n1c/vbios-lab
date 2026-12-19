@@ -237,6 +237,15 @@ class FalconExecTests(unittest.TestCase):
         self.assertEqual(emu.regs[14], 0x7f)   # bit 0x27 & 0x1f = 7 is clear
         self.assertEqual((emu.flags["s"], emu.flags["z"]), (False, False))
 
+    def test_ins_bitfield_sets_no_flags(self):
+        # envytools arith.rst ins: insert SRC1 low bits into DST field low..high.
+        emu = Falcon([{"pc": 0, "size": 3, "asm": "ins $r1 $r2 0x3:0x7"}])
+        emu.regs[1], emu.regs[2] = 0x12345678, 0x7
+        emu.flags.update(c=True, o=True, s=True, z=True)
+        emu.run()
+        self.assertEqual(emu.regs[1], 0x12345638)
+        self.assertEqual(emu.flags, {"c": True, "o": True, "s": True, "z": True})
+
     def test_setf_flags_from_value(self):
         # envytools arith.rst setf: o=0, s/z from SRC; carry is unchanged.
         emu = Falcon([{"pc": 0, "size": 2, "asm": "setf b32 $r1"}])

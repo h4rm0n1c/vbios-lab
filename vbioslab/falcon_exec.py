@@ -406,6 +406,17 @@ class Falcon:
             self.regs[int(m[2][1:])] = value
             self.flags["s"], self.flags["z"] = sign, value == 0
             return
+        m = re.fullmatch(r"ins \$(r\d+) \$(r\d+) (0x[0-9a-f]+):(0x[0-9a-f]+)", asm)
+        if m:
+            # envytools arith.rst ins: insert SRC1 low bits at low..high; sets no flags.
+            dst, src = int(m[1][1:]), int(m[2][1:])
+            low, high = int(m[3], 16), int(m[4], 16)
+            if high >= low and high < 32:
+                size = high - low + 1
+                mask = ((1 << size) - 1) << low
+                bf = self.regs[src] & ((1 << size) - 1)
+                self.regs[dst] = ((self.regs[dst] & ~mask) | (bf << low)) & 0xffffffff
+            return
         m = re.fullmatch(r"setf b(8|16|32) \$(r\d+)", asm)
         if m:
             # envytools arith.rst: setf sets z and s from SRC, o to 0, leaves c.
