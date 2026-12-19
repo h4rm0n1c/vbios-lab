@@ -9,6 +9,13 @@ import stockhal  # noqa: E402
 from tools_callsites import _scan_bytes, t_stock_callsites  # noqa: E402
 
 
+try:
+    import capstone  # noqa: F401
+except ImportError:
+    capstone = None
+
+
+@unittest.skipIf(capstone is None, "Capstone is not installed (optional; needed by the stock call-site scanner)")
 class ScannerTests(unittest.TestCase):
     def test_calls_and_tail_jumps_record_displacement_and_caller(self):
         code = bytes.fromhex("ff 90 f8 0e 00 00 41 ff a4 24 38 01 00 00 c3")
