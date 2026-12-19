@@ -485,6 +485,20 @@ class Falcon:
             quotient = 0xffffffff if rhs == 0 else lhs // rhs
             self.regs[int(m[2][1:])] = (quotient if m[1] == "div" else lhs - quotient * rhs) & 0xffffffff
             return
+        m = re.fullmatch(r"(bset|bclr|btgl) \$(r\d+) (\$(r\d+)|-?0x[0-9a-f]+)", asm)
+        if m:
+            # envytools arith.rst bit manipulation register forms (opcodes f0/fd):
+            # bit index masked to 5 bits; sets no flags.
+            op, dst = m[1], int(m[2][1:])
+            bit = (self.regs[int(m[3][2:])] if m[3].startswith("$r") else int(m[3], 16)) & 0x1f
+            if op == "bset":
+                self.regs[dst] |= 1 << bit
+            elif op == "bclr":
+                self.regs[dst] &= ~(1 << bit)
+            else:
+                self.regs[dst] ^= 1 << bit
+            self.regs[dst] &= 0xffffffff
+            return
         m = re.fullmatch(r"xbit \$(r\d+) \$flags (\$?(?:p\d|c|o|s|z))", asm)
         if m:
             name = m[2].lstrip("$")

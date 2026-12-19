@@ -495,6 +495,21 @@ class FalconExecTests(unittest.TestCase):
         emu.run()
         self.assertEqual(emu.regs[0], 1)
 
+    def test_bit_manipulation_register_and_immediate_forms(self):
+        # envytools arith.rst bset/bclr/btgl register/immediate forms.
+        emu = Falcon([
+            {"pc": 0, "size": 3, "asm": "bset $r1 $r2"},
+            {"pc": 3, "size": 3, "asm": "bclr $r1 0x2"},
+            {"pc": 6, "size": 3, "asm": "btgl $r1 $r2"},
+        ])
+        emu.regs[1], emu.regs[2] = 0x0, 0x3
+        emu.run()
+        self.assertEqual(emu.regs[1], 0x0)  # 0x8 -> clear bit2 -> btgl bit3 -> 0
+        emu = Falcon([{"pc": 0, "size": 3, "asm": "btgl $r1 0x4"}])
+        emu.regs[1] = 0x0
+        emu.run()
+        self.assertEqual(emu.regs[1], 0x10)
+
     def test_xbit_reads_named_flag(self):
         # envytools arith.rst: xbit from $flags writes bit 0 to DST.
         emu = Falcon([{"pc": 0, "size": 3, "asm": "xbit $r1 $flags z"}])
