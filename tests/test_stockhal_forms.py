@@ -72,6 +72,34 @@ class TableTests(unittest.TestCase):
         self.assertEqual(stockhal.FORM_ROWS["_nv005859rm"]["classes"], ["Therm"])
 
 
+class PrerequisiteDataTests(unittest.TestCase):
+    def test_rows_have_status_evidence_and_no_private_path(self):
+        path = os.path.join(HERE, "..", "vbioslab", "stock_prerequisites.json")
+        with open(path) as f:
+            text = f.read()
+        facts = json.loads(text)["facts"]
+        ids = [r["id"] for r in facts]
+        self.assertEqual(len(ids), len(set(ids)))
+        for r in facts:
+            self.assertIn(r["status"], ("verified", "reported", "open"), r["id"])
+            self.assertIn(r["kind"], ("requires-object", "requires-field", "external-input", "order", "open"), r["id"])
+            for key in ("subject", "statement", "evidence", "source"):
+                self.assertTrue(r.get(key), (r["id"], key))
+            if r["status"] == "open":
+                self.assertTrue(r.get("unresolved"), r["id"])
+        for forbidden in ("/home/", "/tmp/", "wk/", ".out"):
+            self.assertNotIn(forbidden, text)
+
+    def test_named_child_offsets_agree_with_the_nvoc_table(self):
+        # The prerequisites file does not copy offsets; the statements it makes must still be true of the table.
+        with open(os.path.join(HERE, "..", "vbioslab", "nvoc_classes.json")) as f:
+            by_name = {r["name"]: r for r in json.load(f)}
+        for name, off, ctor in (("OBJBUS", 0x1f78, "_nv006246rm"), ("GraphicsManager", 0x1fb8, "_nv006136rm"),
+                                ("Jtag", 0x1e70, "_nv006158rm"), ("OBJFUSE", 0x1e78, "_nv006265rm"),
+                                ("OBJBIF", 0x1e88, "_nv006243rm"), ("Therm", 0x2078, "_nv006413rm")):
+            self.assertEqual((by_name[name]["gpu_offset"], by_name[name]["constructor"]), (off, ctor), name)
+
+
 class RefusalTests(unittest.TestCase):
     def test_wrong_class_is_refused(self):
         with self.assertRaisesRegex(ValueError, "binder of Perf, not of Therm"):
