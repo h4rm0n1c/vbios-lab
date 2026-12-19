@@ -13,11 +13,22 @@ class Stop(Exception):
 
 class Falcon:
     IO_PORT_NAMES = {0x108: "UC_CAPS"}
+    # Candidate meanings for fuc6 `fa/7 REG1, REG2` and `f9/3 REG1`. None is
+    # established; a run that selects one is labelled as resting on inferred
+    # semantics. All three read fa/7 as "tag physical DMEM page REG2 with the
+    # virtual page REG1 >> 8"; they differ in f9/3 and in whether DMEM
+    # accesses are translated afterwards.
+    INFERRED_FUC6_DMEM_VM = {
+        "tag-only": "fa/7 tags a DMEM page; f9/3 has no modelled effect; DMEM stays physical",
+        "tag-translate": "fa/7 tags a DMEM page; f9/3 turns on DMEM translation; an untagged page misses",
+        "tag-invalidate-translate": "fa/7 tags a DMEM page; f9/3 drops the tag of physical page REG1 and "
+                                    "turns on DMEM translation; an untagged page misses",
+    }
 
     def __init__(self, rows, dmem_size=0x10000, dmem=None, io=None,
                  external_code=None, decode_code_page=None, initial_code=None,
                  tlb_pages=None, mpush_count_delta=0, mpush_reverse=False,
-                 uc_caps=None):
+                 uc_caps=None, inferred_fuc6_dmem_vm=None):
         self.rows = {int(x["pc"]): x for x in rows}
         self.physical_rows = dict(self.rows)
         self.external_code = external_code
@@ -47,6 +58,13 @@ class Falcon:
         self.sp_mask = dmem_size - 1 if dmem_size and dmem_size & (dmem_size - 1) == 0 else 0xffffffff
         self.io = {port: list(value) if isinstance(value, list) else value for port, value in (io or {}).items()}
         self.uc_caps = uc_caps
+        # INFERRED, off by default: candidate meanings for the fuc6 encodings
+        # fa/7 and f9/3 that no document defines (see INFERRED_FUC6_DMEM_VM).
+        if inferred_fuc6_dmem_vm not in (None,) + tuple(self.INFERRED_FUC6_DMEM_VM):
+            raise ValueError(f"unknown inferred_fuc6_dmem_vm candidate {inferred_fuc6_dmem_vm!r}")
+        self.inferred_fuc6_dmem_vm = inferred_fuc6_dmem_vm
+        self.dmem_tags = {}
+        self.dmem_translation = False
         if uc_caps is not None:
             self.io[0x108] = uc_caps
         # Vector registers are stored only; no interrupt or trap is ever delivered
@@ -60,6 +78,7 @@ class Falcon:
 
     def read(self, addr, width, pc):
         n = width // 8
+        addr = self._dmem_address(addr, pc)
         if addr % n:
             raise Stop(f"unaligned DMEM read{width} at 0x{pc:x}: D[0x{addr:x}]")
         if addr < 0 or addr + n > len(self.dmem):
@@ -72,6 +91,7 @@ class Falcon:
 
     def write(self, addr, width, value, pc):
         n = width // 8
+        addr = self._dmem_address(addr, pc)
         if addr % n:
             raise Stop(f"unaligned DMEM write{width} at 0x{pc:x}: D[0x{addr:x}]")
         if addr < 0 or addr + n > len(self.dmem):
@@ -79,6 +99,38 @@ class Falcon:
         self.dmem[addr:addr+n] = int(value & ((1 << width)-1)).to_bytes(n, "little")
         self.known[addr:addr+n] = b"\1" * n
         self.trace["dmem"].append({"pc": pc, "op": "W", "address": addr, "width": width, "value": value & ((1 << width)-1)})
+
+    def _dmem_address(self, addr, pc):
+        if not self.dmem_translation:
+            return addr
+        hits = [phys for phys, virt in self.dmem_tags.items() if virt == addr >> 8]
+        if len(hits) != 1:
+            raise Stop(f"DMEM translation "
+                       f"{'miss' if not hits else 'multiple hits'} at PC 0x{pc:x}: D[0x{addr:x}]")
+        return (hits[0] << 8) | (addr & 0xff)
+
+    def _inferred_fuc6(self, pc, physical_pc):
+        """Execute fa/7 or f9/3 under the selected candidate; False if not one of them."""
+        code = self.physical_code[physical_pc:physical_pc + 3]
+        if len(code) >= 3 and code[0] == 0xfa and code[2] == 0x07:
+            virt, phys = self.regs[code[1] >> 4], self.regs[code[1] & 0xf]
+            self.dmem_tags[phys & 0xff] = (virt >> 8) & 0xffff
+            event = {"pc": pc, "op": "fa/7", "physical_page": phys & 0xff, "virtual_page": (virt >> 8) & 0xffff}
+            size = 3
+        elif len(code) >= 2 and code[0] == 0xf9 and code[1] & 0xf == 3:
+            value = self.regs[code[1] >> 4]
+            if self.inferred_fuc6_dmem_vm == "tag-invalidate-translate":
+                self.dmem_tags.pop(value & 0xff, None)
+            if self.inferred_fuc6_dmem_vm != "tag-only":
+                self.dmem_translation = True
+            event = {"pc": pc, "op": "f9/3", "operand": value}
+            size = 2
+        else:
+            return False
+        self.trace.setdefault("inferred", []).append(event)
+        self.trace["pcs"].append(pc)
+        self.pc = pc + size
+        return True
 
     def _translate(self, pc):
         """VTLB lookup for a code fetch (envytools vm.rst): (physical page, stop reason)."""
@@ -145,6 +197,13 @@ class Falcon:
                           f"no instruction row at translated PC 0x{physical_pc:x} for virtual PC 0x{pc:x}")
                 break
             asm = row["asm"].strip()
+            if "[unknown instruction]" in asm and self.inferred_fuc6_dmem_vm:
+                try:
+                    if self._inferred_fuc6(pc, physical_pc):
+                        continue
+                except Stop as e:
+                    reason = str(e)
+                    break
             if "[unknown instruction]" in asm:
                 reason = f"opcode without known semantics (envydis has no named row) at PC 0x{pc:x}: {asm}"
                 break
@@ -159,7 +218,12 @@ class Falcon:
             except Stop as e:
                 reason = str(e)
                 break
-        return {"reason": reason, "pc": self.pc, "steps": len(self.trace["pcs"]), "trace": self.trace}
+        result = {"reason": reason, "pc": self.pc, "steps": len(self.trace["pcs"]), "trace": self.trace}
+        if self.inferred_fuc6_dmem_vm:
+            result["inferred_semantics"] = (f"INFERRED, NOT ESTABLISHED: {self.inferred_fuc6_dmem_vm}: "
+                                            f"{self.INFERRED_FUC6_DMEM_VM[self.inferred_fuc6_dmem_vm]}")
+            result["reason"] = f"[inferred {self.inferred_fuc6_dmem_vm}] {reason}"
+        return result
 
     def _step(self, pc, asm):
         m = re.fullmatch(r"clear(?: b(?:8|16|32))? \$(r\d+)", asm)

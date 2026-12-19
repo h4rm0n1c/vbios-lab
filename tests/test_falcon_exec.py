@@ -268,6 +268,41 @@ class FalconExecTests(unittest.TestCase):
         self.assertIn("opcode without known semantics", out["reason"])
         self.assertEqual(out["trace"]["pcs"], [])
 
+    def _fuc6_rows(self):
+        # fa/7 $r9 $r14 (bytes fa 9e 07) then f9/3 $r9 (bytes f9 93), then a load.
+        code = bytes([0xfa, 0x9e, 0x07, 0xf9, 0x93]) + bytes(0x100 - 5)
+        rows = [{"pc": 0, "size": 3, "asm": "??? $r9 $r14 [unknown: 00 00 07] [unknown instruction]"},
+                {"pc": 3, "size": 2, "asm": "??? $r9 [unknown: 00 03] [unknown instruction]"},
+                {"pc": 5, "size": 3, "asm": "ld b32 $r1 D[$r2]"}]
+        return rows, code
+
+    def test_fuc6_encodings_stop_unless_an_inferred_candidate_is_selected(self):
+        rows, code = self._fuc6_rows()
+        out = Falcon(rows, initial_code=code).run()
+        self.assertIn("opcode without known semantics", out["reason"])
+        self.assertNotIn("inferred_semantics", out)
+        with self.assertRaises(ValueError):
+            Falcon(rows, initial_code=code, inferred_fuc6_dmem_vm="established")
+
+    def test_inferred_fuc6_candidates_are_labelled_and_differ_only_in_translation(self):
+        rows, code = self._fuc6_rows()
+        results = {}
+        for candidate in Falcon.INFERRED_FUC6_DMEM_VM:
+            emu = Falcon(rows, initial_code=code, dmem={0x300: 0x11, 0x500: 0x22},
+                         inferred_fuc6_dmem_vm=candidate)
+            emu.regs[9], emu.regs[14], emu.regs[2] = 0x500, 3, 0x500
+            out = emu.run(budget=3)
+            self.assertTrue(out["inferred_semantics"].startswith("INFERRED, NOT ESTABLISHED"))
+            self.assertTrue(out["reason"].startswith(f"[inferred {candidate}]"))
+            self.assertEqual(emu.dmem_tags.get(3), 5 if candidate != "tag-invalidate-translate" else 5)
+            results[candidate] = (emu.regs[1], out["reason"])
+        # tag-only: physical D[0x500]; translate: virtual page 5 -> physical page 3.
+        self.assertEqual(results["tag-only"][0], 0x22)
+        self.assertEqual(results["tag-translate"][0], 0x11)
+        emu = Falcon(rows, initial_code=code, dmem={0x300: 0x11}, inferred_fuc6_dmem_vm="tag-translate")
+        emu.regs[9], emu.regs[14], emu.regs[2] = 0x500, 3, 0x600
+        self.assertIn("DMEM translation miss at PC 0x5: D[0x600]", emu.run(budget=3)["reason"])
+
     def test_incomplete_decode_stops(self):
         rows = [{"pc": 0, "size": 3, "asm": "?? ?? B bra b32 $r10 0x0 e 0x0 [incomplete]"}]
         out = Falcon(rows).run()
