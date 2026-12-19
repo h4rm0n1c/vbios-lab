@@ -12,8 +12,26 @@ class Stop(Exception):
 
 
 class Falcon:
-    def __init__(self, rows, dmem_size=0x10000, dmem=None, io=None):
+    IO_PORT_NAMES = {0x108: "UC_CAPS"}
+
+    def __init__(self, rows, dmem_size=0x10000, dmem=None, io=None,
+                 external_code=None, decode_code_page=None, initial_code=None,
+                 tlb_pages=None, mpush_count_delta=0, mpush_reverse=False,
+                 uc_caps=None):
         self.rows = {int(x["pc"]): x for x in rows}
+        self.physical_rows = dict(self.rows)
+        self.external_code = external_code
+        self.decode_code_page = decode_code_page
+        self.mpush_count_delta = mpush_count_delta
+        self.mpush_reverse = mpush_reverse
+        self.physical_code = bytearray(0x10000)
+        if initial_code is not None:
+            ncode = min(len(initial_code), len(self.physical_code))
+            self.physical_code[:ncode] = initial_code[:ncode]
+        # Physical page -> (virtual page, flags), matching envytools vm.rst.
+        self.code_tlb = {pc >> 8: (pc >> 8, 1) for pc in self.rows}
+        if tlb_pages:
+            self.code_tlb.update(tlb_pages)
         self.regs = [0] * 16
         self.flags = {"z": False, "c": False, "o": False, "s": False}
         self.predicates = [False] * 8
@@ -25,6 +43,9 @@ class Falcon:
         self.known = bytearray(dmem_size)
         self.sp_mask = dmem_size - 1 if dmem_size and dmem_size & (dmem_size - 1) == 0 else 0xffffffff
         self.io = {port: list(value) if isinstance(value, list) else value for port, value in (io or {}).items()}
+        self.uc_caps = uc_caps
+        if uc_caps is not None:
+            self.io[0x108] = uc_caps
         self.special = {"xcbase": 0, "xdbase": 0, "xtargets": 0}
         self.trace = {"pcs": [], "calls": [], "dmem": [], "io": [], "xfer": []}
         if dmem:
@@ -60,13 +81,37 @@ class Falcon:
         reason = "step budget"
         for _ in range(budget):
             pc = self.pc
-            row = self.rows.get(pc)
+            vpage, offset = pc >> 8, pc & 0xff
+            matches = [(phys, flags) for phys, (virt, flags) in self.code_tlb.items()
+                       if virt == vpage and flags]
+            if len(matches) != 1:
+                reason = (f"code TLB fetch trap at PC 0x{pc:x}: "
+                          f"{'no hit' if not matches else 'multiple hits'} "
+                          f"(tstatus 0x{10 if not matches else 11:x})")
+                break
+            phys, flags = matches[0]
+            if flags & 2:
+                reason = f"code fetch waits on busy page at PC 0x{pc:x}"
+                break
+            if not flags & 1:
+                reason = f"code fetch from non-usable page at PC 0x{pc:x}"
+                break
+            row = self.physical_rows.get((phys << 8) | offset)
+            physical_pc = (phys << 8) | offset
+            if row is None and self.decode_code_page is not None and physical_pc < len(self.physical_code):
+                end = min((phys << 8) + 0x100, len(self.physical_code))
+                decoded = self.decode_code_page(self.physical_code[physical_pc:end], physical_pc)
+                row = next((item for item in decoded if int(item["pc"]) == physical_pc), None)
+                if row is not None:
+                    self.physical_rows[physical_pc] = row
             if row is None:
-                reason = f"no instruction row at PC 0x{pc:x}"
+                reason = (f"no instruction row at PC 0x{pc:x}" if physical_pc == pc else
+                          f"no instruction row at translated PC 0x{physical_pc:x} for virtual PC 0x{pc:x}")
                 break
             asm = row["asm"].strip()
             self.trace["pcs"].append(pc)
             self.pc += row["size"]
+            self._current_row_size = row["size"]
             try:
                 self._step(pc, asm)
             except Stop as e:
@@ -283,15 +328,21 @@ class Falcon:
         if m:
             high = int(m[1])
             if high > 15: raise Stop(f"invalid mpush register at PC 0x{pc:x}: {asm}")
-            self.sp = (self.sp - 4 * (high + 1)) & self.sp_mask
-            for i in range(high + 1): self.write(self.sp + 4 * i, 32, self.regs[i], pc)
+            count = max(0, min(16, high + 1 + self.mpush_count_delta))
+            regs = list(range(count))
+            if self.mpush_reverse: regs.reverse()
+            self.sp = (self.sp - 4 * count) & self.sp_mask
+            for i, reg in enumerate(regs): self.write(self.sp + 4 * i, 32, self.regs[reg], pc)
             return
         m = re.fullmatch(r"mpop(?:add(ret)?|ret)? \$r(\d+)(?: (-?0x[0-9a-f]+))?", asm)
         if m:
             ret, high = (m[1] is not None or asm.startswith("mpopret")), int(m[2])
             if high > 15: raise Stop(f"invalid mpop register at PC 0x{pc:x}: {asm}")
-            for i in range(high + 1): self.regs[i] = self.read(self.sp + 4 * i, 32, pc)
-            self.sp = (self.sp + 4 * (high + 1)) & self.sp_mask
+            count = max(0, min(16, high + 1 + self.mpush_count_delta))
+            regs = list(range(count))
+            if self.mpush_reverse: regs.reverse()
+            for i, reg in enumerate(regs): self.regs[reg] = self.read(self.sp + 4 * i, 32, pc)
+            self.sp = (self.sp + 4 * count) & self.sp_mask
             if m[3]:
                 amount = int(m[3], 16)
                 if m[3].startswith("-"): amount = -int(m[3][1:], 16)
@@ -308,7 +359,7 @@ class Falcon:
                 self.sp = (self.sp - 4) & self.sp_mask
                 self.write(self.sp, 32, return_pc, pc)
                 self.stack.append(return_pc)
-                self.call_frames.append({"call_pc": pc, "return_pc": return_pc})
+                self.call_frames.append({"call_pc": pc, "return_pc": return_pc, "call_size": self._current_row_size})
                 self.trace["calls"].append({"pc":pc,"target":target}); self.pc=target
             else: self.pc=target
             return
@@ -319,7 +370,7 @@ class Falcon:
             self.sp = (self.sp - 4) & self.sp_mask
             self.write(self.sp, 32, return_pc, pc)
             self.stack.append(return_pc)
-            self.call_frames.append({"call_pc": pc, "return_pc": return_pc})
+            self.call_frames.append({"call_pc": pc, "return_pc": return_pc, "call_size": self._current_row_size})
             self.trace["calls"].append({"pc": pc, "target": target})
             self.pc = target
             return
@@ -351,6 +402,10 @@ class Falcon:
                 take[cc] = not self.predicates[int(cc[2:])]
             if take.get(cc, False): self.pc = target
             return
+        m = re.fullmatch(r"bra \$(r\d+)", asm)
+        if m:
+            self.pc = self.regs[int(m[1][1:])]
+            return
         if asm.startswith(("iord ","iords ")):
             m=re.fullmatch(r"iords? \$(r\d+) (?:0x([0-9a-f]+)|I\[\$(r\d+)(?:\+\$(r\d+)\*0x4|\+(0x[0-9a-f]+))?\])",asm)
             if not m: raise Stop(f"unsupported I/O read form at PC 0x{pc:x}: {asm}")
@@ -360,7 +415,10 @@ class Falcon:
                 port=self.regs[int(m[3][1:])]
                 if m[4]: port += self.regs[int(m[4][1:])] * 4
                 if m[5]: port += int(m[5],16)
-            if port not in self.io: raise Stop(f"unknown I/O port 0x{port:x} at PC 0x{pc:x}")
+            if port not in self.io:
+                name = self.IO_PORT_NAMES.get(port)
+                label = f"{name} (0x{port:x})" if name else f"0x{port:x}"
+                raise Stop(f"unknown I/O port {label} at PC 0x{pc:x}")
             value=self.io[port]
             if isinstance(value,list):
                 if not value: raise Stop(f"I/O script exhausted at port 0x{port:x} at PC 0x{pc:x}")
@@ -376,20 +434,61 @@ class Falcon:
             value_reg = int(m[5][1:])
             self.trace["io"].append({"pc":pc,"op":"W","port":port,"value":self.regs[value_reg]}); return
         if asm in ("xcwait", "xdwait"):
+            if asm == "xcwait":
+                for phys, (virt, flags) in list(self.code_tlb.items()):
+                    if flags & 2:
+                        self.code_tlb[phys] = (virt, (flags & ~2) | 1)
             return
         m = re.fullmatch(r"(xcld|xdld|xdst) \$(r\d+) \$(r\d+)", asm)
         if m:
             mode = {"xcld": "code_load", "xdld": "data_load", "xdst": "data_store"}[m[1]]
             port_bits = {"code_load": 0, "data_load": 8, "data_store": 12}[mode]
+            ext_offset = self.regs[int(m[2][1:])]
+            local = self.regs[int(m[3][1:])] & 0xffff
+            external_base = self.special["xcbase"] if mode == "code_load" else self.special["xdbase"]
             self.trace["xfer"].append({"pc": pc, "mode": mode,
                 "port": (self.special["xtargets"] >> port_bits) & 7,
-                "external_base": self.special["xcbase"] if mode == "code_load" else self.special["xdbase"],
-                "external_offset": self.regs[int(m[2][1:])],
-                "local_address": self.regs[int(m[3][1:])] & 0xffff})
-            raise Stop(f"external memory input is not mapped for {mode} at PC 0x{pc:x}")
-        if asm.startswith(("vtlb ", "ptlb ", "itlb ")):
-            # PC rows are already supplied in the executor's chosen virtual
-            # address space; this model has no separate TLB state.
+                "external_base": external_base, "external_offset": ext_offset,
+                "local_address": local})
+            if mode != "code_load" or self.external_code is None or self.decode_code_page is None:
+                raise Stop(f"external memory input is not mapped for {mode} at PC 0x{pc:x}")
+            if (ext_offset & 0xff) or (local & 0xff) or ext_offset + 0x100 > len(self.external_code):
+                raise Stop(f"invalid code page source/destination at PC 0x{pc:x}: ext 0x{ext_offset:x}, local 0x{local:x}")
+            page_rows = self.decode_code_page(self.external_code[ext_offset:ext_offset + 0x100], ext_offset)
+            phys_page, virt_page = local >> 8, ext_offset >> 8
+            for item in page_rows:
+                vpc = int(item["pc"])
+                if vpc >> 8 == virt_page:
+                    ppc = (phys_page << 8) | (vpc & 0xff)
+                    self.physical_rows[ppc] = {**item, "pc": ppc}
+            self.physical_code[local:local + 0x100] = self.external_code[ext_offset:ext_offset + 0x100]
+            # xcld maps the page busy; xcwait marks it usable.
+            self.code_tlb[phys_page] = (virt_page, 2)
+            return
+        if asm.startswith(("vtlb ", "ptlb ")):
+            m = re.fullmatch(r"(vtlb|ptlb) \$(r\d+) \$(r\d+)", asm)
+            if not m: raise Stop(f"unsupported TLB read form at PC 0x{pc:x}: {asm}")
+            dst, arg = int(m[2][1:]), self.regs[int(m[3][1:])]
+            if m[1] == "ptlb":
+                virt, flags = self.code_tlb.get(arg, (0, 0))
+                result = (virt << 8) | (flags << 24)
+            else:
+                virt_page = (arg >> 8) & 0xffff
+                hits = [(phys, flags) for phys, (virt, flags) in self.code_tlb.items()
+                        if flags and virt == virt_page]
+                flags = 0
+                for _, page_flags in hits: flags |= page_flags
+                result = ((hits[0][0] if hits else 0) | (flags << 24) |
+                          (0x80000000 if not hits else 0) |
+                          (0x40000000 if len(hits) > 1 else 0))
+            self.regs[dst] = result & 0xffffffff
+            return
+        if asm.startswith("itlb "):
+            m = re.fullmatch(r"itlb \$(r\d+)", asm)
+            if not m: raise Stop(f"unsupported ITLB form at PC 0x{pc:x}: {asm}")
+            phys = self.regs[int(m[1][1:])]
+            if not self.code_tlb.get(phys, (0, 0))[1] & 4:
+                self.code_tlb.pop(phys, None)
             return
         raise Stop(f"unsupported {asm.split()[0] if asm else 'empty'} at PC 0x{pc:x}: {asm}")
 
@@ -399,6 +498,6 @@ class Falcon:
         frame = self.call_frames.pop()
         self.sp = (self.sp + 4) & self.sp_mask
         self.stack.pop()
-        if target != frame["return_pc"] or target != frame["call_pc"] + self.rows[frame["call_pc"]]["size"]:
+        if target != frame["return_pc"] or target != frame["call_pc"] + frame["call_size"]:
             raise Stop(f"return invariant failed at PC 0x{pc:x}: target 0x{target:x} is not immediately after call at PC 0x{frame['call_pc']:x} (expected 0x{frame['return_pc']:x})")
         self.pc = target

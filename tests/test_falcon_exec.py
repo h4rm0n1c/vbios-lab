@@ -77,7 +77,7 @@ class FalconExecTests(unittest.TestCase):
         emu.regs[1], emu.regs[3] = 0x12340000, 0x108
         result = emu.run()
         self.assertEqual(emu.regs[1], 0x123508)
-        self.assertEqual(result["reason"], "unknown I/O port 0x108 at PC 0x6")
+        self.assertEqual(result["reason"], "unknown I/O port UC_CAPS (0x108) at PC 0x6")
 
     def test_iord_base_form_is_not_scaled(self):
         # Public fuc5 bytes cf 99 00 decode as IORI with BASE=$r9 and IDX=0.
@@ -88,6 +88,14 @@ class FalconExecTests(unittest.TestCase):
         self.assertEqual(emu.regs[9], 0x12345678)
         self.assertEqual(result["trace"]["io"], [
             {"pc": 0, "op": "R", "port": 0x108, "value": 0x12345678}])
+
+    def test_uc_caps_is_a_named_io_input(self):
+        rows = [{"pc": 0, "size": 3, "asm": "iord $r1 I[$r2]"}]
+        emu = Falcon(rows, uc_caps=0x400e0100)
+        emu.regs[2] = 0x108
+        out = emu.run()
+        self.assertEqual(emu.regs[1], 0x400e0100)
+        self.assertEqual(out["trace"]["io"][0]["port"], 0x108)
 
     def test_iord_register_index_form_scales_only_index(self):
         # envytools envydis IORR operand syntax and io.rst BASE + IDX * 4.
@@ -107,6 +115,33 @@ class FalconExecTests(unittest.TestCase):
         emu.regs[2] = 0x108
         out = emu.run()
         self.assertEqual([x["value"] for x in out["trace"]["io"]], [0x1000, 0])
+
+    def test_xcld_page_tags_and_translated_instruction_fetch(self):
+        # envytools xfer.rst + vm.rst: xcld maps ext_offset>>8 to local/0x100,
+        # then xcwait completes it and fetch resolves virtual to physical page.
+        rows = [
+            {"pc": 0, "size": 3, "asm": "mov $r1 0x200"},
+            {"pc": 3, "size": 3, "asm": "mov $r2 0x100"},
+            {"pc": 6, "size": 3, "asm": "xcld $r1 $r2"},
+            {"pc": 9, "size": 1, "asm": "xcwait"},
+            {"pc": 10, "size": 4, "asm": "bra 0x200"},
+        ]
+        def decode_page(_page, base):
+            return [{"pc": base, "size": 3, "asm": "mov $r0 0x5"},
+                    {"pc": base + 3, "size": 1, "asm": "exit"}]
+        emu = Falcon(rows, external_code=bytes(0x300), decode_code_page=decode_page)
+        out = emu.run(start=0)
+        self.assertEqual(emu.regs[0], 5)
+        self.assertIn("unsupported exit", out["reason"])
+        self.assertEqual(emu.code_tlb[1], (2, 1))
+
+    def test_code_fetch_unmapped_page_reports_vm_no_hit(self):
+        rows = [
+            {"pc": 0, "size": 4, "asm": "bra 0x100"},
+            {"pc": 0x100, "size": 3, "asm": "mov $r0 0x1"},
+        ]
+        out = Falcon(rows, tlb_pages={1: (0, 0)}).run(start=0)
+        self.assertIn("no hit (tstatus 0xa)", out["reason"])
 
     def test_division_zero_and_unsigned_quotient(self):
         # envytools arith.rst and nouveau kernel.fuc:ticks_to_us.
