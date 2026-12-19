@@ -365,8 +365,18 @@ class Falcon:
             b &= mask
             diff = (a - b) & mask
             borrow = a < b
-            self.flags["c"], self.flags["z"] = borrow, diff == 0
-            if m[1] != "cmpu":
+            self.flags["z"] = diff == 0
+            if m[1] == "cmps":
+                # envytools arith.rst: cmps sets only c and z; c is set iff
+                # SRC1 is less than SRC2 when both are treated as signed.
+                signbit = 1 << (width - 1)
+                sa = a - (1 << width) if a & signbit else a
+                sb = b - (1 << width) if b & signbit else b
+                self.flags["c"] = sa < sb
+            elif m[1] == "cmpu":
+                self.flags["c"] = borrow
+            else:
+                self.flags["c"] = borrow
                 signbit = 1 << (width - 1)
                 sa = a - (1 << width) if a & signbit else a
                 sb = b - (1 << width) if b & signbit else b
