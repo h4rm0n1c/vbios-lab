@@ -35,6 +35,9 @@ class Falcon:
         self.regs = [0] * 16
         self.flags = {"z": False, "c": False, "o": False, "s": False}
         self.predicates = [False] * 8
+        # $flags interrupt/trap state bits (envytools isa.rst $flags table).
+        self.control_flags = {"ie0": False, "ie1": False, "ie2": False, "is0": False,
+                              "is1": False, "is2": False, "ta": False}
         self.sp = 0
         self.pc = min(self.rows) if self.rows else 0
         self.stack = []
@@ -46,7 +49,9 @@ class Falcon:
         self.uc_caps = uc_caps
         if uc_caps is not None:
             self.io[0x108] = uc_caps
-        self.special = {"xcbase": 0, "xdbase": 0, "xtargets": 0}
+        # Vector registers are stored only; no interrupt or trap is ever delivered
+        # (envytools intr.rst): an enable of delivery through $flags still stops.
+        self.special = {"xcbase": 0, "xdbase": 0, "xtargets": 0, "iv0": 0, "iv1": 0, "tv": 0}
         self.trace = {"pcs": [], "calls": [], "dmem": [], "io": [], "xfer": []}
         if dmem:
             for addr, value in dmem.items():
@@ -140,6 +145,9 @@ class Falcon:
                           f"no instruction row at translated PC 0x{physical_pc:x} for virtual PC 0x{pc:x}")
                 break
             asm = row["asm"].strip()
+            if "[unknown instruction]" in asm:
+                reason = f"opcode without known semantics (envydis has no named row) at PC 0x{pc:x}: {asm}"
+                break
             if "[incomplete]" in asm or "??" in asm:
                 reason = f"incomplete instruction decode at PC 0x{pc:x}: {asm}"
                 break
@@ -274,6 +282,33 @@ class Falcon:
             self.regs[int(m[2][1:])] = value
             self.flags["s"], self.flags["z"] = sign, value == 0
             return
+        m = re.fullmatch(r"(not|neg|hswap) b(8|16|32) \$(r\d+)(?: \$(r\d+))?", asm)
+        if m:
+            # envytools arith.rst unary operations (sized: high DST bits kept).
+            op, width, dst = m[1], int(m[2]), int(m[3][1:])
+            mask = (1 << width) - 1
+            src = self.regs[int(m[4][1:])] if m[4] else self.regs[dst]
+            src &= mask
+            if op == "not": value, overflow = ~src & mask, False
+            elif op == "neg":
+                value = -src & mask
+                overflow = value == 1 << (width - 1)
+            else:
+                half = width // 2
+                value, overflow = ((src >> half) | (src << half)) & mask, False
+            self.regs[dst] = ((self.regs[dst] & ~mask) | value) & 0xffffffff
+            self.flags.update(o=overflow, s=bool(value & (1 << (width - 1))), z=value == 0)
+            return
+        m = re.fullmatch(r"sext \$(r\d+)(?: \$(r\d+))? (\$(r\d+)|0x[0-9a-f]+)", asm)
+        if m:
+            # envytools arith.rst sext: bit = SRC2 & 0x1f; copy bit `bit` upwards; sets s and z.
+            dst = int(m[1][1:]); src1 = self.regs[int(m[2][1:])] if m[2] else self.regs[dst]
+            bit = (self.regs[int(m[4][1:])] if m[4] else int(m[3], 16)) & 0x1f
+            if src1 & (1 << bit): value = (src1 & ((1 << bit) - 1)) | (-(1 << bit) & 0xffffffff)
+            else: value = src1 & ((1 << bit) - 1)
+            self.regs[dst] = value
+            self.flags["s"], self.flags["z"] = bool(value & 0x80000000), value == 0
+            return
         m = re.fullmatch(r"(div|mod) \$(r\d+) \$(r\d+) (\$(r\d+)|0x[0-9a-f]+)", asm)
         if m:
             lhs = self.regs[int(m[3][1:])]
@@ -287,16 +322,37 @@ class Falcon:
             self.regs[int(m[1][1:])] = int(bool(bit))
             self.flags["s"], self.flags["z"] = False, not bit
             return
+        m = re.fullmatch(r"(bset|bclr|btgl) \$flags (p[0-7]|c|o|s|z|ie[012]|is[012]|ta)", asm)
+        if m:
+            op, name = m[1], m[2]
+            if name.startswith("p"):
+                old = self.predicates[int(name[1:])]
+            elif name in self.flags:
+                old = self.flags[name]
+            else:
+                old = self.control_flags[name]
+            value = True if op == "bset" else False if op == "bclr" else not old
+            if name in ("ie0", "ie1", "ie2", "ta") and value:
+                # intr.rst: with ieX set, any active enabled interrupt routed to
+                # vector X is taken; delivery is not modelled, so stop here.
+                raise Stop(f"{op} $flags {name} at PC 0x{pc:x} enables interrupt/trap delivery, which is not modelled")
+            if name.startswith("p"):
+                self.predicates[int(name[1:])] = value
+            elif name in self.flags:
+                self.flags[name] = value
+            else:
+                self.control_flags[name] = value
+            return
         m = re.fullmatch(r"mov \$sp \$(r\d+)", asm)
         if m:
             self.sp = self.regs[int(m[1][1:])] & self.sp_mask & ~3; return
         m = re.fullmatch(r"mov \$(r\d+) \$sp", asm)
         if m:
             self.regs[int(m[1][1:])] = self.sp; return
-        m = re.fullmatch(r"mov \$(xcbase|xdbase|xtargets) \$(r\d+)", asm)
+        m = re.fullmatch(r"mov \$(xcbase|xdbase|xtargets|iv0|iv1|tv) \$(r\d+)", asm)
         if m:
             self.special[m[1]] = self.regs[int(m[2][1:])]; return
-        m = re.fullmatch(r"mov \$(r\d+) \$(xcbase|xdbase|xtargets)", asm)
+        m = re.fullmatch(r"mov \$(r\d+) \$(xcbase|xdbase|xtargets|iv0|iv1|tv)", asm)
         if m:
             self.regs[int(m[1][1:])] = self.special[m[2]]; return
         m = re.fullmatch(r"mov \$(r\d+) (-?0x[0-9a-f]+)", asm)
@@ -315,10 +371,10 @@ class Falcon:
             width=int(m[1]); scale=int(m[4],16) if m[4] else width//8
             addr=(self.regs[int(m[2][1:])] + self.regs[int(m[3][1:])] * scale) & 0xffffffff
             self.write(addr,width,self.regs[int(m[5][1:])],pc); return
-        m = re.fullmatch(r"(ld|st) b(8|16|32)(?: \$(r\d+))? D\[\$(r\d+)(?:\+(0x[0-9a-f]+))?\]", asm)
+        m = re.fullmatch(r"(ld|st) b(8|16|32)(?: \$(r\d+))? D\[\$(r\d+|sp)(?:\+(0x[0-9a-f]+))?\]", asm)
         if not m:
             # envydis prints stores as `st b32 D[$rN] $rM`.
-            m = re.fullmatch(r"st b(8|16|32) D\[\$(r\d+)(?:\+(0x[0-9a-f]+))?\] \$(r\d+)", asm)
+            m = re.fullmatch(r"st b(8|16|32) D\[\$(r\d+|sp)(?:\+(0x[0-9a-f]+))?\] \$(r\d+)", asm)
             if m:
                 width, base, disp, reg = m.groups()
                 m = ("st", width, reg, base, disp)
@@ -327,7 +383,9 @@ class Falcon:
                 op,w,reg,base,disp=m
             else:
                 op,w,reg,base,disp=m.groups()
-            w=int(w); addr=(self.regs[int(base[1:])]+(int(disp,16) if disp else 0))&0xffffffff
+            # envytools data.rst: $sp is also a base for the immediate-displacement forms.
+            base_value = self.sp if base == "sp" else self.regs[int(base[1:])]
+            w=int(w); addr=(base_value+(int(disp,16) if disp else 0))&0xffffffff
             if op == "ld":
                 if reg is None: raise Stop(f"unsupported load form at PC 0x{pc:x}: {asm}")
                 self.regs[int(reg[1:])] = self.read(addr,w,pc)

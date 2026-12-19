@@ -195,6 +195,79 @@ class FalconExecTests(unittest.TestCase):
         self.assertIn("code TLB fetch trap at PC 0x300: no hit", out["reason"])
         self.assertIn("crosses into the faulting page", out["reason"])
 
+    def test_vector_registers_are_stored_without_delivery(self):
+        # envytools isa.rst/intr.rst: $iv0, $iv1 and $tv hold vector addresses;
+        # delivery also needs $flags ie/ta, which stays unsupported here.
+        rows = [
+            {"pc": 0, "size": 4, "asm": "mov $r9 0x5ad8"},
+            {"pc": 4, "size": 3, "asm": "mov $tv $r9"},
+            {"pc": 7, "size": 3, "asm": "mov $iv0 $r9"},
+            {"pc": 10, "size": 3, "asm": "mov $r1 $tv"},
+            {"pc": 13, "size": 3, "asm": "mov $flags $r9"},
+        ]
+        emu = Falcon(rows)
+        out = emu.run()
+        self.assertEqual((emu.special["tv"], emu.special["iv0"], emu.regs[1]), (0x5ad8, 0x5ad8, 0x5ad8))
+        self.assertEqual(out["reason"], "unsupported mov at PC 0xd: mov $flags $r9")
+
+    def test_flag_bit_clear_and_interrupt_enable_stop(self):
+        # envytools isa.rst $flags bits; intr.rst: setting ie0/ie1 enables delivery.
+        rows = [
+            {"pc": 0, "size": 3, "asm": "bset $flags p3"},
+            {"pc": 3, "size": 3, "asm": "bclr $flags ie0"},
+            {"pc": 6, "size": 3, "asm": "btgl $flags z"},
+            {"pc": 9, "size": 3, "asm": "bset $flags ie1"},
+        ]
+        emu = Falcon(rows)
+        out = emu.run()
+        self.assertTrue(emu.predicates[3])
+        self.assertFalse(emu.control_flags["ie0"])
+        self.assertTrue(emu.flags["z"])
+        self.assertIn("bset $flags ie1 at PC 0x9 enables interrupt/trap delivery", out["reason"])
+        self.assertEqual(out["trace"]["pcs"], [0, 3, 6, 9])
+
+    def test_sext_follows_arith_rst(self):
+        # envytools arith.rst sext: sign bit index SRC2 & 0x1f; sets s and z.
+        rows = [{"pc": 0, "size": 3, "asm": "sext $r15 $r0 0xf"},
+                {"pc": 3, "size": 3, "asm": "sext $r14 $r1 0x27"}]
+        emu = Falcon(rows)
+        emu.regs[0], emu.regs[1] = 0x12348001, 0xff7f
+        emu.run()
+        self.assertEqual(emu.regs[15], 0xffff8001)
+        self.assertEqual(emu.regs[14], 0x7f)   # bit 0x27 & 0x1f = 7 is clear
+        self.assertEqual((emu.flags["s"], emu.flags["z"]), (False, False))
+
+    def test_unary_sized_ops_follow_arith_rst(self):
+        # envytools arith.rst not/neg/hswap: sized, set o, s, z; neg o on 1 << (sz-1).
+        rows = [{"pc": 0, "size": 2, "asm": "neg b16 $r15 $r15"},
+                {"pc": 2, "size": 2, "asm": "not b8 $r1 $r2"},
+                {"pc": 4, "size": 2, "asm": "hswap b32 $r3 $r3"},
+                {"pc": 6, "size": 2, "asm": "neg b8 $r4 $r4"}]
+        emu = Falcon(rows)
+        emu.regs[15], emu.regs[1], emu.regs[2], emu.regs[3], emu.regs[4] = 0xabcd0001, 0x11223344, 0x0f, 0x12345678, 0x80
+        emu.run()
+        self.assertEqual(emu.regs[15], 0xabcdffff)
+        self.assertEqual(emu.regs[1], 0x112233f0)
+        self.assertEqual(emu.regs[3], 0x56781234)
+        self.assertEqual(emu.regs[4], 0x80)
+        self.assertEqual((emu.flags["o"], emu.flags["s"], emu.flags["z"]), (True, True, False))
+
+    def test_sp_based_load_and_store(self):
+        # envytools data.rst / envydis DATA*SP operands: D[$sp+imm].
+        rows = [{"pc": 0, "size": 3, "asm": "st b32 D[$sp+0x24] $r10"},
+                {"pc": 3, "size": 3, "asm": "ld b16 $r1 D[$sp+0x24]"}]
+        emu = Falcon(rows)
+        emu.sp, emu.regs[10] = 0x6000, 0x12345678
+        emu.run()
+        self.assertEqual(emu.trace["dmem"][0]["address"], 0x6024)
+        self.assertEqual(emu.regs[1], 0x5678)
+
+    def test_unknown_opcode_stops_with_its_own_reason(self):
+        rows = [{"pc": 0, "size": 3, "asm": "??? $r9 $r14 [unknown: 00 00 07] [unknown instruction]"}]
+        out = Falcon(rows).run()
+        self.assertIn("opcode without known semantics", out["reason"])
+        self.assertEqual(out["trace"]["pcs"], [])
+
     def test_incomplete_decode_stops(self):
         rows = [{"pc": 0, "size": 3, "asm": "?? ?? B bra b32 $r10 0x0 e 0x0 [incomplete]"}]
         out = Falcon(rows).run()
