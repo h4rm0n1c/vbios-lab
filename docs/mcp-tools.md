@@ -217,3 +217,6 @@ the configured NVIDIA nvgpu hardware headers; every match gives chip, unit, head
 field or value), value and expression. `nv_names_check` inputs: `paths` (required), `chips`. Compares Rust and
 C numeric constants in the paths with those headers and returns `source_constants` (how many it read),
 `findings` (conflicts), `ambiguous` and `unknown_count` with `unknown_sample` (the first 100) apart. Both need `nvgpu_hw` configured. See [nvgpu-hw.md](nvgpu-hw.md).
+
+### `fw_program_census`
+Inputs: `program_id`, `family`, `opcode_form`, `io_register`, `high_part`, `limit`, `sources`, `index_path`, `chips`, and `firmware_root`. It builds (or reads a tool/input-keyed cache of) deduplicated Falcon code sections from the selected VBIOS, stock, and Linux firmware sources, then returns provenance, descriptor boundaries, decoder version/method, reachability, opcode/site information, ancestry families, and matching programs/sites. Without filters it returns the census; with filters it returns both the programs containing the value and their site listings. Whole-image hashes and firmware bytes are omitted.
