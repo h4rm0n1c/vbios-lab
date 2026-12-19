@@ -843,6 +843,7 @@ GM107	2	tgp_rated_mw	41000	2
 ```
 
 ```
+$ mkdir -p /tmp/x
 $ python3 -m vbioslab synth /tmp/x/a.rom; cp /tmp/x/a.rom /tmp/x/a-copy.rom
 $ python3 -m vbioslab synth /tmp/x/b.rom --pascal --nvgi; python3 -m vbioslab synth /tmp/x/c.rom --pp30
 $ python3 -m vbioslab inventory /tmp/inv.json /tmp/x
