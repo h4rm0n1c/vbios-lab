@@ -1,4 +1,4 @@
-"""Reproductions for the review of the binder-form change. Synthetic: no stock object."""
+"""Regression tests for the binder-form resolver, cache and data-file validation. Synthetic: no stock object."""
 import copy
 import hashlib
 import json
