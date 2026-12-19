@@ -1,0 +1,4 @@
+mov $r2 0x10
+mov $r1 0xab
+st b8 D[$r2+0x1] $r1
+exit

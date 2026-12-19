@@ -1,0 +1,2 @@
+bset $flags c
+exit

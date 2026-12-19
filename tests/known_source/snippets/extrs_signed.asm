@@ -1,0 +1,3 @@
+mov $r2 0xffff04a8
+extrs $r1 $r2 0x3:0xa
+exit
