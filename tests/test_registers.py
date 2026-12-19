@@ -165,6 +165,78 @@ class TraceTests(unittest.TestCase):
         self.assertEqual(result["register_counts"]["synthetic"], {"not_seen": 1, "read_only": 1, "written_diff": 1, "written_match": 4})
 
 
+class FalconNameTests(unittest.TestCase):
+    def test_attributed_names_do_not_overwrite_envytools_name(self):
+        with patch.object(registers, "name", return_value="PDAEMON.CAPS2"):
+            r = registers.register("GP104", 0x10a12c, sources=("name",))
+        self.assertEqual(r["name"], "PDAEMON.CAPS2")
+        fn = r["falcon_names"]
+        self.assertEqual((fn["address"], fn["base"], fn["offset"], fn["block"]),
+                         ("0x10a12c", "0x10a000", "0x12c", "PDAEMON/PMU"))
+        self.assertIn("separate from envytools rnndb", fn["name_layer"])
+        names = {n["name"]: n for n in fn["names"]}
+        self.assertIn("CAPS2", names)
+        self.assertIn("HWCFG1", names)
+        self.assertEqual({f["name"] for f in names["CAPS2"]["fields"]},
+                         {"VERSION", "CRYPT", "SUBVERSION", "CODE_PORTS", "DATA_PORTS",
+                          "VM_PAGES_LOG2", "UNK27", "IO_ADDR_TYPE", "UAS", "UNK31"})
+        self.assertTrue(any("IO_ADDR_TYPE" in c and "PRIV_DIRECT" in c for c in fn["conflicts"]))
+        for entry in fn["names"]:
+            for key in ("source", "author", "licence", "version", "where", "applicability",
+                        "confidence", "evidence_status", "fields"):
+                self.assertTrue(entry.get(key), (entry.get("name"), key))
+
+    def test_falcon_name_entries_cover_conflicts_and_unidentified_register(self):
+        cases = {
+            0x10a160: ["UAS_IO_WINDOW", "TSEC_FALCON_CMEMBASE"],
+            0x10a164: ["UAS_CONFIG", "TSEC_FALCON_DMEMAPERT"],
+            0x10a168: ["UAS_FAULT_ADDR", "EXTERRADDR", "TSEC_FALCON_EXTERRADDR"],
+            0x10a16c: ["UAS_FAULT_STATUS", "EXTERRSTAT", "TSEC_FALCON_EXTERRSTAT"],
+            0x10a240: ["UNK240", "SCTL"],
+            0x10a244: ["TSEC_FALCON_SSTAT", "SERRSTAT"],
+            0x10a268: ["DMEM_BOUNDARY"],
+        }
+        for address, expected in cases.items():
+            with patch.object(registers, "name", return_value=None), patch.object(registers, "nvidia_names", return_value=[]):
+                r = registers.register("GP104", address, sources=("name",))
+            file_entry = r["falcon_names"]
+            self.assertEqual([n["name"] for n in file_entry["names"]], expected)
+            self.assertTrue(file_entry["conflicts"], address)
+            for entry in file_entry["names"]:
+                self.assertIn("licence", entry)
+                self.assertIn("evidence_status", entry)
+                self.assertIn("confidence", entry)
+                self.assertIn("applicability", entry)
+        with patch.object(registers, "name", return_value=None), patch.object(registers, "nvidia_names", return_value=[]):
+            r = registers.register("GP104", 0x10a26c, sources=("name",))
+        self.assertTrue(r["falcon_names"]["unidentified"])
+        self.assertEqual(r["falcon_names"]["names"], [])
+        self.assertIn("unidentified", r["falcon_names"]["note"])
+        # Fields in the two names for 0x164 both expose ENABLE at bit 16.
+        with patch.object(registers, "name", return_value=None), patch.object(registers, "nvidia_names", return_value=[]):
+            r = registers.register("GP104", 0x10a164, sources=("name",))
+        for entry in r["falcon_names"]["names"]:
+            self.assertIn({"name": "ENABLE", "bits": "16"}, entry["fields"])
+
+    def test_names_available_without_envytools_and_only_in_the_falcon_block(self):
+        with patch.object(registers, "name", return_value={"error": "envytools not configured"}):
+            r = registers.register("GP104", 0x10a164, sources=("name",))
+        self.assertIn("name_error", r)
+        self.assertIn("falcon_names", r)
+        with patch.object(registers, "name", return_value="OTHER"), patch.object(registers, "nvidia_names", return_value=[]):
+            r = registers.register("GP104", 0x101000, sources=("name",))
+        self.assertNotIn("falcon_names", r)
+        with patch.object(registers, "name", return_value=None), patch.object(registers, "nvidia_names", return_value=[]):
+            batch = registers.registers("GP104", ["0x10a12c", "0x10a26c"], sources=("name",))
+        self.assertIn("falcon_name_layer", batch)
+        self.assertEqual(batch["registers"][0]["falcon_names"]["offset"], "0x12c")
+        self.assertTrue(batch["registers"][1]["falcon_names"]["unidentified"])
+        # Unknown offsets inside the block have no fabricated entry.
+        import falcon_registers
+        self.assertIsNone(falcon_registers.falcon_names(0x10a130))
+        self.assertIsNone(falcon_registers.falcon_names(0x1012c))
+
+
 @unittest.skipUnless(registers.ENVY and os.path.exists(os.path.join(registers.ENVY, "build", "rnn", "lookup")), "envytools not configured or lookup not built")
 class NameTests(unittest.TestCase):
     def test_name_only_without_value_and_fields_with_value(self):

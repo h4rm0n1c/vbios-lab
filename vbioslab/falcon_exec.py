@@ -24,6 +24,12 @@ class Falcon:
         "tag-invalidate-translate": "fa/7 tags a DMEM page; f9/3 drops the tag of physical page REG1 and "
                                     "turns on DMEM translation; an untagged page misses",
     }
+    # INFERRED, used only when an inferred_fuc6_dmem_vm candidate is selected:
+    # GP104/GV100 fuc6 fa/7 operands are 16-bit-masked and NVIDIA documents
+    # DMEM_VA_MAX = 2^(DMEM_TAG_WIDTH + 8) (SOE). Neither the PMU HWCFG1 value
+    # nor the tag width is directly observed on hardware here.
+    INFERRED_FUC6_DMEM_TAG_WIDTH = 16
+    INFERRED_FUC6_DMEM_VA_MAX = 1 << (INFERRED_FUC6_DMEM_TAG_WIDTH + 8)
 
     def __init__(self, rows, dmem_size=0x10000, dmem=None, io=None,
                  external_code=None, decode_code_page=None, initial_code=None,
@@ -65,6 +71,9 @@ class Falcon:
         self.inferred_fuc6_dmem_vm = inferred_fuc6_dmem_vm
         self.dmem_tags = {}
         self.dmem_translation = False
+        # Inferred model state: reset aperture state is not observed; only a
+        # firmware write to I/O 0x164 bit 16 enables the external aperture.
+        self.inferred_aperture_enabled = False
         if uc_caps is not None:
             self.io[0x108] = uc_caps
         # Vector registers are stored only; no interrupt or trap is ever delivered
@@ -78,6 +87,9 @@ class Falcon:
 
     def read(self, addr, width, pc):
         n = width // 8
+        high = self._inferred_high_address_stop(addr, width, pc, "read")
+        if high is not None:
+            raise Stop(high)
         addr = self._dmem_address(addr, pc)
         if addr % n:
             raise Stop(f"unaligned DMEM read{width} at 0x{pc:x}: D[0x{addr:x}]")
@@ -91,6 +103,9 @@ class Falcon:
 
     def write(self, addr, width, value, pc):
         n = width // 8
+        high = self._inferred_high_address_stop(addr, width, pc, "write")
+        if high is not None:
+            raise Stop(high)
         addr = self._dmem_address(addr, pc)
         if addr % n:
             raise Stop(f"unaligned DMEM write{width} at 0x{pc:x}: D[0x{addr:x}]")
@@ -99,6 +114,31 @@ class Falcon:
         self.dmem[addr:addr+n] = int(value & ((1 << width)-1)).to_bytes(n, "little")
         self.known[addr:addr+n] = b"\1" * n
         self.trace["dmem"].append({"pc": pc, "op": "W", "address": addr, "width": width, "value": value & ((1 << width)-1)})
+
+    def _inferred_high_address_stop(self, addr, width, pc, op):
+        """Classify addresses above the inferred DMEM VA bound (inferred mode only).
+
+        High-aperture data accesses are reported as external register accesses
+        and always STOP: the aperture data path and register values are not
+        modelled. Default (non-inferred) execution is unchanged.
+        """
+        if not self.inferred_fuc6_dmem_vm or addr < self.INFERRED_FUC6_DMEM_VA_MAX:
+            return None
+        access = f"{op}{width} D[0x{addr:x}]"
+        if addr & 0x10000000:
+            space = (addr >> 26) & 3
+            offset = addr & 0xffffff
+            enabled = "1" if self.inferred_aperture_enabled else "0"
+            message = (f"external register access through the aperture at PC 0x{pc:x}: {access} "
+                       f"(I/O 0x164 bit 16 is {enabled}; address bit28 set, space {space}, "
+                       f"offset 0x{offset:x}; aperture data path not modelled, "
+                       f"no register value supplied)")
+            if width != 32:
+                message += "; non-32-bit high-aperture access is unestablished"
+            return message
+        return (f"DMEM virtual address above inferred VA bound 0x{self.INFERRED_FUC6_DMEM_VA_MAX:x} "
+                f"at PC 0x{pc:x}: {access} "
+                f"(tag width {self.INFERRED_FUC6_DMEM_TAG_WIDTH}; not modelled)")
 
     def _dmem_address(self, addr, pc):
         if not self.dmem_translation:
@@ -588,7 +628,11 @@ class Falcon:
                 if m[3]: port += self.regs[int(m[3][1:])] * 4
                 if m[4]: port += int(m[4],16)
             value_reg = int(m[5][1:])
-            self.trace["io"].append({"pc":pc,"op":"W","port":port,"value":self.regs[value_reg]}); return
+            value = self.regs[value_reg]
+            self.trace["io"].append({"pc":pc,"op":"W","port":port,"value":value})
+            if self.inferred_fuc6_dmem_vm and port == 0x164:
+                self.inferred_aperture_enabled = bool(value & 0x10000)
+            return
         if asm in ("xcwait", "xdwait"):
             if asm == "xcwait":
                 for phys, (virt, flags) in list(self.code_tlb.items()):

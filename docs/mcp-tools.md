@@ -192,7 +192,10 @@ NVIDIA swref names, nvdriver references, stock BAR0 trace accesses (`first_read`
 access, lost-event spans) and `stock_static` (stock helper calls with the constant address). The name needs an
 envytools build and the references need an nvdriver checkout; an unconfigured source is named in
 `name_error` / `error` and the rest of the reply stays. Names on older chips are `name_on_other_chips`
-and are not claims about this chip. `stock_static` is `unavailable` with a reason when the stock object is
+and are not claims about this chip. For the PMU/PDAEMON Falcon block (`0x10a000+offset`), `falcon_names` is a
+separate attributed name layer from public/community sources, with source, licence, version, applicability,
+confidence, evidence status, fields and conflicts; it never overwrites `name`, needs no configured source, and
+reports `0x26c` as unidentified. `stock_static` is `unavailable` with a reason when the stock object is
 not configured.
 
 ### `evidence_lookup`, `evidence_refresh`

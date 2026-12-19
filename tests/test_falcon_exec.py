@@ -303,6 +303,64 @@ class FalconExecTests(unittest.TestCase):
         emu.regs[9], emu.regs[14], emu.regs[2] = 0x500, 3, 0x600
         self.assertIn("DMEM translation miss at PC 0x5: D[0x600]", emu.run(budget=3)["reason"])
 
+    def test_inferred_high_address_requires_aperture_enable_and_stops(self):
+        base = [
+            {"pc": 0, "size": 3, "asm": "mov $r1 0x14000a00"},
+            {"pc": 3, "size": 3, "asm": "mov $r2 0x164"},
+            {"pc": 6, "size": 3, "asm": "mov $r3 0x107a6"},
+            {"pc": 9, "size": 3, "asm": "iowrs I[$r2] $r3"},
+            {"pc": 12, "size": 3, "asm": "ld b32 $r4 D[$r1]"},
+        ]
+        emu = Falcon(base, inferred_fuc6_dmem_vm="tag-translate")
+        out = emu.run(start=0, budget=10)
+        self.assertEqual(out["steps"], 5)
+        self.assertTrue(emu.inferred_aperture_enabled)
+        self.assertTrue(out["reason"].startswith("[inferred tag-translate] "))
+        for text in ("external register access through the aperture",
+                     "I/O 0x164 bit 16 is 1", "read32 D[0x14000a00]",
+                     "bit28 set, space 1, offset 0xa00",
+                     "aperture data path not modelled", "no register value supplied"):
+            self.assertIn(text, out["reason"])
+        self.assertEqual(out["trace"]["dmem"], [])
+        write_rows = [
+            {"pc": 0, "size": 3, "asm": "mov $r1 0x14000a00"},
+            {"pc": 3, "size": 3, "asm": "mov $r2 0x164"},
+            {"pc": 6, "size": 3, "asm": "mov $r3 0x10000"},
+            {"pc": 9, "size": 3, "asm": "iowrs I[$r2] $r3"},
+            {"pc": 12, "size": 3, "asm": "st b32 D[$r1] $r4"},
+        ]
+        out = Falcon(write_rows, inferred_fuc6_dmem_vm="tag-only").run(start=0, budget=10)
+        self.assertIn("external register access through the aperture", out["reason"])
+        self.assertIn("write32 D[0x14000a00]", out["reason"])
+        self.assertIn("I/O 0x164 bit 16 is 1", out["reason"])
+        self.assertEqual(out["trace"]["dmem"], [])
+        # Disabled aperture: same stop classification, with bit16 reported clear.
+        disabled = [{"pc": 0, "size": 3, "asm": "mov $r1 0x14000a00"},
+                    {"pc": 3, "size": 3, "asm": "ld b32 $r4 D[$r1]"}]
+        out = Falcon(disabled, inferred_fuc6_dmem_vm="tag-only").run(start=0, budget=10)
+        self.assertIn("I/O 0x164 bit 16 is 0", out["reason"])
+        self.assertIn("external register access through the aperture", out["reason"])
+        self.assertEqual(out["steps"], 2)
+        # The default option keeps its original non-inferred DMEM fault.
+        out = Falcon(disabled).run(start=0, budget=10)
+        self.assertIn("DMEM fault", out["reason"])
+        self.assertNotIn("aperture", out["reason"])
+
+    def test_inferred_va_bound_and_width_classification(self):
+        high = [{"pc": 0, "size": 3, "asm": "mov $r1 0x1000000"},
+                {"pc": 3, "size": 3, "asm": "ld b32 $r4 D[$r1]"}]
+        out = Falcon(high, inferred_fuc6_dmem_vm="tag-translate").run(start=0, budget=5)
+        self.assertIn("DMEM virtual address above inferred VA bound 0x1000000", out["reason"])
+        self.assertIn("read32 D[0x1000000]", out["reason"])
+        narrow = [{"pc": 0, "size": 3, "asm": "mov $r1 0x14000a00"},
+                  {"pc": 3, "size": 3, "asm": "mov $r2 0x164"},
+                  {"pc": 6, "size": 3, "asm": "mov $r3 0x10000"},
+                  {"pc": 9, "size": 3, "asm": "iowrs I[$r2] $r3"},
+                  {"pc": 12, "size": 3, "asm": "ld b8 $r4 D[$r1]"}]
+        out = Falcon(narrow, inferred_fuc6_dmem_vm="tag-translate").run(start=0, budget=10)
+        self.assertIn("external register access through the aperture", out["reason"])
+        self.assertIn("non-32-bit high-aperture access is unestablished", out["reason"])
+
     def test_incomplete_decode_stops(self):
         rows = [{"pc": 0, "size": 3, "asm": "?? ?? B bra b32 $r10 0x0 e 0x0 [incomplete]"}]
         out = Falcon(rows).run()
