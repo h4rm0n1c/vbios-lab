@@ -13,7 +13,7 @@ import pathlib
 import struct
 import sys
 
-from stockhal import ALL_TAGS, TAGS, Runner, configured, tag_name
+from stockhal import ALL_TAGS, CONFIG_FILE, TAGS, Runner, configured, tag_name
 
 _DATA = pathlib.Path(__file__).with_name("nvoc_classes.json")
 _CLASS_ROWS = json.loads(_DATA.read_text())
@@ -133,10 +133,10 @@ def gpu_children(tags=None):
         raise ValueError("unknown chip tag(s): " + ", ".join(unknown))
     paths = configured()
     if not paths.get("unicorn_python"):
-        raise RuntimeError("Unicorn Python is not configured; set unicorn_python in the vbios-lab config")
+        raise RuntimeError("Unicorn Python is not configured (set VBIOSLAB_UNICORN_PYTHON or 'unicorn_python' in %s)" % CONFIG_FILE)
     obj = paths.get("stock_object")
     if not obj or not os.path.isfile(obj):
-        raise RuntimeError("stock object is not configured or missing")
+        raise RuntimeError("stock object is not configured or missing (set VBIOSLAB_STOCK_OBJECT or 'stock_object' in %s)" % CONFIG_FILE)
     object_hash = hashlib.sha256(pathlib.Path(obj).read_bytes()).hexdigest()
     cache_file = _children_cache_file(object_hash)
     try:

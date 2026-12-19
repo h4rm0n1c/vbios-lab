@@ -128,12 +128,30 @@ class ServerTests(unittest.TestCase):
                  mock.patch.object(stockhal, "configured", return_value={"nvdriver_src": tmp}), \
                  mock.patch.object(evidence_index, "_github_cache_path", return_value=__import__("pathlib").Path(cache)), \
                  mock.patch.object(evidence_index, "CFG", {"github_repo": "org/repo"}), \
+                 mock.patch.object(mcp_server.shutil, "which", return_value="/usr/bin/rg"), \
                  mock.patch.object(mcp_server.subprocess, "run", return_value=mock.Mock(stdout=os.path.join(tmp, "gpu.rs"))):
                 out = mcp_server.t_stock_control("0x20809001", dossier=True)
         self.assertEqual(out["dossier"]["handlers"], ["_nv057541rm"])
         self.assertEqual([p["number"] for p in out["dossier"]["open_prs_cached_diffs"]], [17])
         self.assertEqual(out["dossier"]["source_locations"][0]["path"], os.path.join(tmp, "gpu.rs"))
         self.assertIsNotNone(out["dossier"]["github_cache_age_hours"])
+
+    def test_stock_control_dossier_says_when_source_search_is_unavailable(self):
+        import stockhal
+        stock_result = {"query": "0x20809001", "controls": [{"id": 545849345, "handler": "_nv057541rm"}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            for cfg, which, word in (({}, "/usr/bin/rg", "nvdriver_src"), ({"nvdriver_src": tmp}, None, "ripgrep")):
+                with mock.patch.object(stockhal, "stock_controls", return_value=dict(stock_result)), \
+                     mock.patch.object(stockhal, "configured", return_value=cfg), \
+                     mock.patch.object(mcp_server.shutil, "which", return_value=which):
+                    out = mcp_server.t_stock_control("0x20809001", dossier=True)
+                self.assertEqual(out["dossier"]["source_locations"], [])
+                self.assertIn(word, out["dossier"]["source_locations_note"])
+
+    def test_missing_corpus_index_names_how_to_build_it(self):
+        with mock.patch.object(mcp_server, "INDEX", "/nonexistent/index.json"):
+            with self.assertRaisesRegex(FileNotFoundError, "inventory OUT.json.*VBIOSLAB_INDEX"):
+                mcp_server.records()
 
     def test_stock_field_writers_accepts_caller_and_instruction_filters(self):
         index = {"field_writers": [

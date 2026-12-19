@@ -9,7 +9,7 @@
    "statement": "Needs OBJBUS (GPU+0x1f78, create function _nv006246rm) and GraphicsManager (GPU+0x1fb8, _nv006136rm) constructed first.",
    "evidence": "First failure of the probe was a read through the missing objects; constructing them with the stock constructors and their listed binders moved the failure on.",
    "status": "reported",
-   "source": "ClockManager/Perf lifecycle probe, round 2 (2026-12-19)",
+   "source": "ClockManager/Perf lifecycle probe (2026-12-19)",
    "note": "The offsets, classes, create functions and stage bodies are in nvoc_classes.json and match this statement."
   },
   {
@@ -19,7 +19,7 @@
    "statement": "Reads Jtag at GPU+0x1e70 (create function _nv006158rm) and calls the OBJFUSE slot at GPU+0x1e78+0x118 (OBJFUSE create function _nv006265rm).",
    "evidence": "Static read of _nv018499rm; the probe constructed both objects and the failure moved on.",
    "status": "reported",
-   "source": "ClockManager/Perf lifecycle probe, round 2 (2026-12-19)"
+   "source": "ClockManager/Perf lifecycle probe (2026-12-19)"
   },
   {
    "id": "objfuse-constructengine-0x1f",
@@ -28,7 +28,7 @@
    "statement": "Returns 0x1f in the probe. The cause is not known.",
    "evidence": "Return value observed after OBJFUSE was built with _nv006265rm; no trace of the failing branch.",
    "status": "open",
-   "source": "ClockManager/Perf lifecycle probe, round 2 (2026-12-19)",
+   "source": "ClockManager/Perf lifecycle probe (2026-12-19)",
    "unresolved": "Which input _nv028937rm needs (FUSE callback state is suspected, not shown)."
   },
   {
@@ -38,7 +38,7 @@
    "statement": "_nv033999rm faults at +0xf during ClockManager InitUnlocked. GraphicsManager's own ConstructEngine wrapper _nv003636rm faults at the same offset +0xf when called.",
    "evidence": "Unmapped read at function+0xf, twice. Observed afterwards in the probe: _nv000258rm(GPU) returns 0x3d and the BIT C row iterator is empty, so no ClockManager domains are built.",
    "status": "open",
-   "source": "ClockManager/Perf lifecycle probe, round 2 (2026-12-19)",
+   "source": "ClockManager/Perf lifecycle probe (2026-12-19)",
    "unresolved": "What _nv033999rm reads at +0xf and which stock path writes it. Jtag existing alone is not enough."
   },
   {
@@ -48,7 +48,7 @@
    "statement": "Reads a pointer at GPU+0x1ec0 and then field +0x4384 of what it points to; with the pointer null this faults. The probe worked around it by storing the GPU pointer there, copying the store at 0x06356b93 in _nv020150rm, and called it the GPU self pointer.",
    "evidence": "A store 'mov [GPU+0x1ec0], rdi' exists at 0x06356b93 in _nv020150rm (checked when this row was written). The register's value at that store was not traced.",
    "status": "open",
-   "source": "ClockManager/Perf lifecycle probe, round 2 (2026-12-19)",
+   "source": "ClockManager/Perf lifecycle probe (2026-12-19)",
    "unresolved": "CONFLICT: nvoc_classes.json lists MemorySystem (create function _nv006224rm) at GPU+0x1ec0, so the slot may be the MemorySystem child pointer and the 'self pointer' reading may be wrong. Trace RDI at 0x06356b93 before relying on either."
   },
   {
@@ -58,7 +58,7 @@
    "statement": "Gates on _nv054113rm, the OS thread-group affinity predicate (gate value 0x2f). The probe returned true for the locked phase and false for the unlocked phase.",
    "evidence": "Modelled value, not a measurement; with it InitLocked passes the gate and then reads unmapped memory at _nv020158rm+0x4d.",
    "status": "reported",
-   "source": "ClockManager/Perf lifecycle probe, round 2 (2026-12-19)"
+   "source": "ClockManager/Perf lifecycle probe (2026-12-19)"
   },
   {
    "id": "bar0-read-leaf",
@@ -67,7 +67,7 @@
    "statement": "BAR0 register read leaf. The probe returned zero for every read it reached.",
    "evidence": "Modelled value; it cannot stand in for object callbacks or VBIOS parsing.",
    "status": "reported",
-   "source": "ClockManager/Perf lifecycle probe, round 2 (2026-12-19)"
+   "source": "ClockManager/Perf lifecycle probe (2026-12-19)"
   },
   {
    "id": "perf-initlocked-needs-pmu-228",
@@ -76,7 +76,7 @@
    "statement": "Dereferences the nested pointer at Pmu+0x228. The writer of Pmu+0x228 is not known; the probe left it missing.",
    "evidence": "Unmapped read at _nv050986rm+0x4ee.",
    "status": "open",
-   "source": "ClockManager/Perf lifecycle probe, round 2 (2026-12-19)",
+   "source": "ClockManager/Perf lifecycle probe (2026-12-19)",
    "unresolved": "The stock constructor or writer of Pmu+0x228."
   },
   {
@@ -86,7 +86,7 @@
    "statement": "Pmu+0x71a is 1 on GP102, GP104 and GP106 when the tag-selected Pmu property method (the function at Pmu+0x330) runs after _nv006035rm.",
    "evidence": "Executed stock property method, run after _nv006035rm in the probe; the method's call form is not in binder_forms.json.",
    "status": "reported",
-   "source": "ClockManager/Perf lifecycle probe, round 2 (2026-12-19)"
+   "source": "ClockManager/Perf lifecycle probe (2026-12-19)"
   },
   {
    "id": "pmu-4c9-hand-set",
@@ -95,7 +95,7 @@
    "statement": "Set to 1 by hand in the probe to reach ClockManager table setup. Its stock writer is not known.",
    "evidence": "Probe assumption, listed as a model value.",
    "status": "open",
-   "source": "ClockManager/Perf lifecycle probe, round 2 (2026-12-19)",
+   "source": "ClockManager/Perf lifecycle probe (2026-12-19)",
    "unresolved": "The stock writer of Pmu+0x4c9."
   },
   {
@@ -105,7 +105,7 @@
    "statement": "Tests byte +0x958 of OBJBIF (GPU+0x1e88). OBJBIF must be constructed with its stock constructor (_nv006243rm) and binders first.",
    "evidence": "Static trace of the tested object; Load was not run after a valid InitLocked.",
    "status": "reported",
-   "source": "ClockManager/Perf lifecycle probe, round 2 (2026-12-19)",
+   "source": "ClockManager/Perf lifecycle probe (2026-12-19)",
    "unresolved": "OBJBIF binder call order at its create site (not read)."
   },
   {
@@ -115,7 +115,7 @@
    "statement": "Reads the Therm child pointer at GPU+0x2078 and then byte Therm+0x353. Therm+0x353 is set by Therm's own property binder _nv005859rm (not Perf's _nv005850rm); see binder_forms.json.",
    "evidence": "Binder form verified at call site 0x06e18562; the reader is as reported by the study.",
    "status": "reported",
-   "source": "VOLT/Therm stock study, rounds 1-5 (2026-12-17..19)",
+   "source": "VOLT/Therm stock study (2026-12-17..19)",
    "note": "Executed through stock_hal when this row was written: Therm+0x353 is 0 on GM107..GP100 and 1 on GP102..GV100."
   },
   {
@@ -125,17 +125,17 @@
    "statement": "An independent readiness bit: _nv027263rm sets (*(Pmu+0xb08)+0x50)+0x583 = 1 only after sequencer command 0x11 through GPU+0x4118 returns zero. The queried object's byte +0x48 must also be zero.",
    "evidence": "Static reads of _nv027263rm and _nv052313rm.",
    "status": "reported",
-   "source": "VOLT/Therm stock study, rounds 1-5 (2026-12-17..19)",
+   "source": "VOLT/Therm stock study (2026-12-17..19)",
    "unresolved": "No writer proven to target that object's +0x48; later changes and exact lifecycle time are open."
   },
   {
    "id": "stage-order",
    "kind": "order",
    "subject": "Engine lifecycle stages",
-   "statement": "It has been stated that InitUnlocked runs before InitLocked, all InitLocked before Load, with per-engine positions from a stage table. That ordering was not found in either study's write-up.",
-   "evidence": "Not found in the two write-ups; nvoc_classes.json lists each class's stage bodies and meta slots but no cross-class order.",
+   "statement": "Whether every InitUnlocked stage runs before InitLocked, and every InitLocked before Load, with per-engine positions from a stage table, has not been read from the stock code.",
+   "evidence": "No cross-class order is recorded: nvoc_classes.json lists each class's stage bodies and meta slots but no cross-class order.",
    "status": "open",
-   "source": "stated in a request; not found in the two studies' write-ups",
+   "source": "none (no source read)",
    "unresolved": "Source of the order and the stage table it comes from."
   }
  ]

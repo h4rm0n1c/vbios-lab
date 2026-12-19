@@ -260,10 +260,9 @@ class HygieneTests(unittest.TestCase):
                 for n, line in enumerate(f, 1):
                     for rx in self.WORDS:
                         self.assertIsNone(rx.search(line), (os.path.basename(p), n, line.strip()[:80]))
-                    if not p.endswith("stock-hal.md"):   # one older line there names a /tmp path
-                        for bad in self.PATHS:
-                            if bad in line and not p.endswith(".py"):
-                                self.fail((os.path.basename(p), n, bad))
+                    for bad in self.PATHS:
+                        if bad in line and not p.endswith(".py"):
+                            self.fail((os.path.basename(p), n, bad))
 
 
 class DiscoveryScoringTests(Env):

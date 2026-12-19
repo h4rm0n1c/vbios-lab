@@ -1,5 +1,5 @@
 # nvdriver GV100 gating table rows (nvdriver master 297b1eeaa); facts only
-# source: nvdriver-re research gv100-gating-trace-xref-2026-12-17
+# source: local research note gv100-gating-trace-xref-2026-12-17
 kind	table	row	reg	nvdriver_primary_value
 BLCG	0x1000	0	0x1c00	0x42
 BLCG	0x104000	0	0x104200	0xc242

@@ -214,7 +214,7 @@
     "stock_object",
     "unicorn_python"
    ],
-   "evidence": "2026-12-17 coordinator: MemorySystem binders run with (obj, rm, gpu) completed but bound GM204/GP104/GV100 identically; (obj, gpu, rm) gives per-chip bindings matching the trace-derived GV100 call chain (+0x3d8 _nv045690rm).",
+   "evidence": "2026-12-17 observation: MemorySystem binders run with (obj, rm, gpu) completed but bound GM204/GP104/GV100 identically; (obj, gpu, rm) gives per-chip bindings matching the trace-derived GV100 call chain (+0x3d8 _nv045690rm).",
    "expected": {
     "object": "MemorySystem",
     "slots": {
@@ -235,7 +235,7 @@
     "stock_object",
     "unicorn_python"
    ],
-   "evidence": "traversal-resistance-assessment-2026-12-17.md; established coordinator observation 2026-12-17",
+   "evidence": "traversal-resistance-assessment-2026-12-17.md; observation of 2026-12-17",
    "expected": {
     "control": "0x20809064",
     "handler": "_nv057548rm",
@@ -267,7 +267,7 @@
    "sources": [
     "corpus_index"
    ],
-   "evidence": "Coordinator raw-byte census 2026-12-17 (77 unique GM200 images); BIT C / stock _nv000280rm, _nv037435rm.",
+   "evidence": "Raw-byte census of 2026-12-17 (77 unique GM200 images); BIT C / stock _nv000280rm, _nv037435rm.",
    "expected": {
     "images": 77,
     "memory": [

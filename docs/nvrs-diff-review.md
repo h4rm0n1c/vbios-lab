@@ -2,7 +2,7 @@
 
 Corpus index: `~/.cache/vbios-lab/corpus-inventory.json`; 1,210 unique images; 0 processing errors. 
 nvdriver checkout commit: `297b1eeaac9d2ad39a59b4c6315a3a4c2221cfd9`.
-Generated after normalizing the IFR prefix and comparing matching coordinates and quantities. The full JSON report is `/tmp/nvrs-diff-review2/nvrs-diff.json`.
+Generated after normalizing the IFR prefix and comparing matching coordinates and quantities. The full JSON report is produced by `nvrs_diff` (`docs/nvrs-bridge.md`).
 
 ## Per-field agreement table
 

@@ -36,7 +36,7 @@ overridden with `VBIOSLAB_CONFIG`. Example:
 {
   "nvdriver": "/home/me/src/nvdriver-master-ro",
   "nvdriver_rev": "origin/master",
-  "research_dirs": ["/home/me/nvdriver-re/state/research"],
+  "research_dirs": ["/home/me/research-notes"],
   "github_repo": "nvdriver/nvdriver"
 }
 ```

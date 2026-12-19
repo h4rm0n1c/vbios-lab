@@ -616,7 +616,7 @@ def stock_controls(query):
     """Use nvdriver's decoder; cache its stock-object-hash keyed JSON output."""
     paths = configured()
     obj, source = paths.get("stock_object"), paths.get("nvdriver_src") or paths.get("nvdriver")
-    if not obj or not os.path.isfile(obj): raise RuntimeError("stock object is not configured or missing")
+    if not obj or not os.path.isfile(obj): raise RuntimeError("stock object is not configured or missing (set VBIOSLAB_STOCK_OBJECT or 'stock_object' in %s)" % CONFIG_FILE)
     script = os.path.join(source or "", "tools", "decode_rmapi_tables.py")
     if not os.path.isfile(script): raise RuntimeError("configured nvdriver_src lacks tools/decode_rmapi_tables.py")
     digest = hashlib.sha256(pathlib.Path(obj).read_bytes()).hexdigest()

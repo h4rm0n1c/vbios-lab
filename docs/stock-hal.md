@@ -64,4 +64,4 @@ Examples:
 
 The first answer gives each requested tag's function at the slot. A `function` query scans the seeded binders and reports each `(object, slot, tags)` binding. A `diff` query returns only slots whose functions differ, including a missing binding on one side. By default, slot tables cover all 12 supported tags: GM107, GM108, GM200, GM204, GM206, GP100, GP102, GP104, GP106, GP107, GP108 and GV100.
 
-`/tmp/pascal-mclk-inputs/cm_slots.txt` is an independent C-evaluator cross-check for ClockManager. The committed test suite covers table and diff behavior without requiring local configuration; a real ClockManager test runs when all three paths are configured.
+`regress/clockmanager-c-evaluator-slots.txt` holds the slot table of nvdriver's C evaluator for ClockManager (2,568 entries), an independent cross-check; the `stock-hal-clockmanager` regression case compares it with the executed binders. The committed test suite covers table and diff behavior without requiring local configuration; a real ClockManager test runs when all three paths are configured.

@@ -17,7 +17,7 @@ def get(url):
 
 def main():
     if len(sys.argv) != 3:
-        raise SystemExit("usage: fetch_nvgpu_hw.py COMMIT REFERENCE_ROOT (e.g. .../nvdriver-re/reference)")
+        raise SystemExit("usage: fetch_nvgpu_hw.py COMMIT REFERENCE_ROOT (e.g. /path/to/reference)")
     commit, reference = sys.argv[1:]
     if len(commit) != 40 or any(c not in "0123456789abcdef" for c in commit.lower()):
         raise SystemExit("COMMIT must be a full 40-digit SHA")

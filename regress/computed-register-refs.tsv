@@ -1,5 +1,5 @@
 # GV100 stock-trace writes that nvdriver programs only through computed addresses
-# source: nvdriver-re research gv100-unreferenced-writes-2026-12-17 (code_check column); facts only
+# source: local research note gv100-unreferenced-writes-2026-12-17 (code_check column); facts only
 addr	code_check
 0x104494	covered_by_code: nvlink_gv100.rs CE_PCE_PIPELINED_BASE(0x104414)+pce*0x80
 0x104514	covered_by_code: nvlink_gv100.rs CE_PCE_PIPELINED_BASE(0x104414)+pce*0x80

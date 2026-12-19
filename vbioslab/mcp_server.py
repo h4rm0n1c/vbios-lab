@@ -13,6 +13,7 @@ VBIOSLAB_INDEX (default ~/.cache/vbios-lab/corpus-inventory.json).
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 
@@ -42,6 +43,9 @@ _stock_object_digests = {}
 
 def records():
     path = INDEX
+    if not os.path.isfile(path):
+        raise FileNotFoundError("corpus index not found: %s (build one with `python3 -m vbioslab inventory OUT.json DIR...` "
+                                "and point VBIOSLAB_INDEX at it)" % path)
     st = os.stat(path)
     key = (path, st.st_mtime_ns)
     if key not in _records_cache:
@@ -528,7 +532,12 @@ def t_stock_control(query, dossier=False):
     source = stockhal.configured().get("nvdriver_src") or stockhal.configured().get("nvdriver")
     handlers = sorted({row.get("handler") for row in result.get("controls", []) if row.get("handler")})
     locations = []
-    if source and os.path.isdir(source):
+    locations_note = None
+    if not (source and os.path.isdir(source)):
+        locations_note = "source locations not searched: nvdriver_src (or nvdriver) is not configured"
+    elif not shutil.which("rg"):
+        locations_note = "source locations not searched: ripgrep (rg) is not installed"
+    else:
         for handler in handlers:
             p = subprocess.run(["rg", "-l", "-F", handler, source], capture_output=True, text=True)
             locations.extend({"handler": handler, "path": path} for path in p.stdout.splitlines()[:20])
@@ -556,7 +565,7 @@ def t_stock_control(query, dossier=False):
                     pr_hits.append({"number": item.get("number"), "url": item.get("html_url"), "title": item.get("title")})
         except (OSError, ValueError):
             pass
-    result["dossier"] = {"handlers": handlers, "source_locations": locations, "open_prs_cached_diffs": pr_hits,
+    result["dossier"] = {"handlers": handlers, "source_locations": locations, "open_prs_cached_diffs": pr_hits, "source_locations_note": locations_note,
                          "github_cache_updated_at": updated, "github_cache_age_hours": cache_age_hours,
                          "github_cache_stale": None if cache_age_hours is None else cache_age_hours > 168,
                          "note": "Open PR matches require cached diff/patch text; no live GitHub request was made."}
@@ -569,7 +578,7 @@ def t_stock_address(address=None, section=None, offset=None):
     paths = stockhal.configured()
     obj = paths.get("stock_object")
     if not obj or not os.path.isfile(obj):
-        raise RuntimeError("stock object is not configured")
+        raise RuntimeError("stock object is not configured or missing (set VBIOSLAB_STOCK_OBJECT or 'stock_object' in %s)" % stockhal.CONFIG_FILE)
     nvdriver = evidence_index._nvdriver()
     sys.path.insert(0, os.path.join(nvdriver or "", "tools"))
     from _pf_hal_channel_elf import parse_elf64_rm_object
