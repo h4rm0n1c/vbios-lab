@@ -133,7 +133,8 @@ def _source_name_keys(name):
 def check(paths, chips=None):
     if isinstance(paths, str): paths=[paths]
     rows=records()
-    if not rows: return {"error":"nvgpu headers not configured","findings":[],"ambiguous":[],"unknown":[]}
+    if not rows: return {"error":"nvgpu headers not configured (set VBIOSLAB_NVGPU_HW or nvgpu_hw in %s)" % registers.CONFIG_FILE,
+                         "findings":[],"ambiguous":[],"unknown":[]}
     allowed={x.lower() for x in chips} if chips else None
     selected=[r for r in rows if allowed is None or r["chip"].lower() in allowed]
     by_chip={}

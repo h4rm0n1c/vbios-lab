@@ -63,5 +63,10 @@ const FECS_METHOD_DISCOVER_PM_IMAGE_SIZE: u32 = 0x25;
         self.assertIn("nvgpu_hw", mcp_server.TOOLS)
         self.assertIn("nv_names_check", mcp_server.TOOLS)
 
+    def test_missing_header_source_names_setting(self):
+        with mock.patch.object(nvgpu_hw, "configured_root", return_value=None):
+            result = nvgpu_hw.check([str(self.src)])
+        self.assertIn("VBIOSLAB_NVGPU_HW", result["error"])
+
 if __name__ == "__main__":
     unittest.main()
