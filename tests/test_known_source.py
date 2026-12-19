@@ -388,7 +388,7 @@ CASES = [
          expect=dict(regs={1: 0x12340080}, flags=_flags(c=True, o=True, s=True))),
     dict(id="hswap_b16", setup=dict(flags=_flags(True, True, False, True)),
          expect=dict(regs={1: 0x1234cdab}, flags=_flags(c=True, s=True))),
-    dict(id="setf_b32", xfail=True, setup=dict(flags=_flags(True, True, False, True)),
+    dict(id="setf_b32", setup=dict(flags=_flags(True, True, False, True)),
          expect=dict(regs={1: 0x80000000}, flags=_flags(c=True, s=True))),
     # ---- division / modulus (arith.rst) ----
     dict(id="div_mod_basic", setup=dict(flags=_flags(True, True, True, True)),

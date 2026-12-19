@@ -406,6 +406,15 @@ class Falcon:
             self.regs[int(m[2][1:])] = value
             self.flags["s"], self.flags["z"] = sign, value == 0
             return
+        m = re.fullmatch(r"setf b(8|16|32) \$(r\d+)", asm)
+        if m:
+            # envytools arith.rst: setf sets z and s from SRC, o to 0, leaves c.
+            width, reg = int(m[1]), int(m[2][1:])
+            src = self.regs[reg] & ((1 << width) - 1)
+            self.flags["o"] = False
+            self.flags["s"] = bool(src & (1 << (width - 1)))
+            self.flags["z"] = src == 0
+            return
         m = re.fullmatch(r"(not|neg|hswap) b(8|16|32) \$(r\d+)(?: \$(r\d+))?", asm)
         if m:
             # envytools arith.rst unary operations (sized: high DST bits kept).

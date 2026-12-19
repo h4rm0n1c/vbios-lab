@@ -237,6 +237,14 @@ class FalconExecTests(unittest.TestCase):
         self.assertEqual(emu.regs[14], 0x7f)   # bit 0x27 & 0x1f = 7 is clear
         self.assertEqual((emu.flags["s"], emu.flags["z"]), (False, False))
 
+    def test_setf_flags_from_value(self):
+        # envytools arith.rst setf: o=0, s/z from SRC; carry is unchanged.
+        emu = Falcon([{"pc": 0, "size": 2, "asm": "setf b32 $r1"}])
+        emu.regs[1] = 0x80000000
+        emu.flags.update(c=True, o=True, z=True)
+        emu.run()
+        self.assertEqual(emu.flags, {"c": True, "o": False, "s": True, "z": False})
+
     def test_unary_sized_ops_follow_arith_rst(self):
         # envytools arith.rst not/neg/hswap: sized, set o, s, z; neg o on 1 << (sz-1).
         rows = [{"pc": 0, "size": 2, "asm": "neg b16 $r15 $r15"},
