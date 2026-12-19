@@ -35,7 +35,7 @@ def source_status(source):
     sys.path.insert(0, str(ROOT / "vbioslab"))
     import mcp_server, nvrs, registers, stockhal
     if source == "corpus_index":
-        return None if os.path.isfile(mcp_server.INDEX) else f"corpus index missing: {mcp_server.INDEX}"
+        return None if os.path.isfile(mcp_server.INDEX) else f"corpus index missing: {mcp_server.INDEX} (build one with `inventory`, set VBIOSLAB_INDEX)"
     if source == "nvdriver_src":
         try:
             nvrs.nvdriver_source()

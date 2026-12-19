@@ -88,3 +88,24 @@ class DataFileDocumentationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CommandLineTests(unittest.TestCase):
+    def run_cli(self, *args):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("VBIOSLAB_")}
+        env["HOME"] = os.path.join(ROOT, "nonexistent-home")
+        return subprocess.run([sys.executable, "-m", "vbioslab", *args], cwd=ROOT, env=env, capture_output=True, text=True)
+
+    def test_a_missing_input_ends_with_one_line_not_a_traceback(self):
+        for args in (("nvrs-diff",), ("coverage", "/nonexistent.json"), ("profile", "/nonexistent.rom"),
+                     ("nvoc", "children", "--tags", "GP104")):
+            done = self.run_cli(*args)
+            self.assertEqual(done.returncode, 1, args)
+            self.assertNotIn("Traceback", done.stderr, args)
+            self.assertEqual(len(done.stderr.strip().splitlines()), 1, (args, done.stderr))
+
+    def test_the_documented_commands_exist(self):
+        import re
+        usage = read("vbioslab", "__main__.py")
+        for command in re.findall(r"python3 -m vbioslab ([a-z-]+)", read("docs", "nvoc.md") + read("docs", "firmware.md")):
+            self.assertIn("-m vbioslab " + command, usage, command)

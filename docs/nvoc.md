@@ -23,7 +23,7 @@ count. Results are cached by stock-object SHA-256 beneath
 
 `python3 -m vbioslab nvoc slot 0x2e0 --tags GP102 GP104` queries an aligned
 GPU-object HAL slot with the same per-chip stock binder. `stockhal` also exposes
-this binder as the `GPU` object, so `python3 -m vbioslab stock-hal` clients and
+this binder as the `GPU` object, so `python3 vbioslab/stockhal.py` and
 the existing `stock_hal` MCP tool can query its complete slot map.
 
 `python3 -m vbioslab nvoc vtable 0x894574 0x1c8` resolves an engine-stage

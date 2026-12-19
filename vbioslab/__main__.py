@@ -49,5 +49,16 @@ def main():
     runpy.run_path(script, run_name="__main__")
     return 0
 
+def run():
+    """Run main(). A missing file, an unconfigured source or a refused argument ends with one line naming it
+    (exit 1); set VBIOSLAB_DEBUG=1 for the traceback."""
+    try:
+        return main()
+    except (OSError, RuntimeError, ValueError) as exc:
+        if os.environ.get("VBIOSLAB_DEBUG"):
+            raise
+        print("vbios-lab: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
+        return 1
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run())
