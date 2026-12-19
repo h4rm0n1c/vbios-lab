@@ -22,7 +22,7 @@
      "rdx": "Gpu owner = lookup(0x05ec6fc0)"
     },
     "checked_on_object_sha256": "5269a23ffba19a17fe16f076463e7ad4151254659441d1711bee6c6221ff6f4b",
-    "verified_by": "vbl-binders job (Claude Sonnet 5.5), read-only Ghidra",
+    "verified_by": "call-site review in Ghidra (read-only)",
     "verified_on": "2026-12-19",
     "method": "re-disassembled the call site and traced each argument register to its source"
    }
@@ -46,7 +46,7 @@
      "rsi": "Gpu owner = lookup(0x05ec6fc0)"
     },
     "checked_on_object_sha256": "5269a23ffba19a17fe16f076463e7ad4151254659441d1711bee6c6221ff6f4b",
-    "verified_by": "vbl-binders job (Claude Sonnet 5.5), read-only Ghidra",
+    "verified_by": "call-site review in Ghidra (read-only)",
     "verified_on": "2026-12-19",
     "method": "re-disassembled the call site and traced each argument register to its source"
    }
@@ -71,7 +71,7 @@
      "rdx": "Gpu owner = lookup(0x05ec6fc0)"
     },
     "checked_on_object_sha256": "5269a23ffba19a17fe16f076463e7ad4151254659441d1711bee6c6221ff6f4b",
-    "verified_by": "vbl-binders job (Claude Sonnet 5.5), read-only Ghidra",
+    "verified_by": "call-site review in Ghidra (read-only)",
     "verified_on": "2026-12-19",
     "method": "re-disassembled the call site and traced each argument register to its source"
    }
@@ -96,7 +96,7 @@
      "rdx": "Gpu owner = lookup(0x05ec6fc0)"
     },
     "checked_on_object_sha256": "5269a23ffba19a17fe16f076463e7ad4151254659441d1711bee6c6221ff6f4b",
-    "verified_by": "vbl-binders job (Claude Sonnet 5.5), read-only Ghidra",
+    "verified_by": "call-site review in Ghidra (read-only)",
     "verified_on": "2026-12-19",
     "method": "re-disassembled the call site and traced each argument register to its source"
    }
@@ -120,7 +120,7 @@
      "rsi": "Gpu owner = lookup(0x05ec6fc0)"
     },
     "checked_on_object_sha256": "5269a23ffba19a17fe16f076463e7ad4151254659441d1711bee6c6221ff6f4b",
-    "verified_by": "vbl-binders job (Claude Sonnet 5.5), read-only Ghidra",
+    "verified_by": "call-site review in Ghidra (read-only)",
     "verified_on": "2026-12-19",
     "method": "re-disassembled the call site and traced each argument register to its source"
    }
@@ -145,7 +145,7 @@
      "rdx": "Gpu owner = lookup(0x05ec6fc0)"
     },
     "checked_on_object_sha256": "5269a23ffba19a17fe16f076463e7ad4151254659441d1711bee6c6221ff6f4b",
-    "verified_by": "vbl-binders job (Claude Sonnet 5.5), read-only Ghidra",
+    "verified_by": "call-site review in Ghidra (read-only)",
     "verified_on": "2026-12-19",
     "method": "re-disassembled the call site and traced each argument register to its source",
     "note": "Therm's own property binder (sets Therm+0x353). Perf's _nv005850rm is a different function for a different class."
@@ -170,7 +170,7 @@
      "rsi": "Gpu owner (inner function's third argument, passed on unchanged)"
     },
     "checked_on_object_sha256": "5269a23ffba19a17fe16f076463e7ad4151254659441d1711bee6c6221ff6f4b",
-    "verified_by": "vbl-binders job (Claude Sonnet 5.5), read-only Ghidra",
+    "verified_by": "call-site review in Ghidra (read-only)",
     "verified_on": "2026-12-19",
     "method": "re-disassembled the call site and traced each argument register to its source",
     "caller_of_create_function": {
@@ -202,7 +202,7 @@
      "rsi": "Gpu owner (second argument, passed on unchanged)"
     },
     "checked_on_object_sha256": "5269a23ffba19a17fe16f076463e7ad4151254659441d1711bee6c6221ff6f4b",
-    "verified_by": "vbl-binders job (Claude Sonnet 5.5), read-only Ghidra",
+    "verified_by": "call-site review in Ghidra (read-only)",
     "verified_on": "2026-12-19",
     "method": "re-disassembled the call site and traced each argument register to its source",
     "caller_of_create_function": {
@@ -234,7 +234,7 @@
      "rsi": "Gpu owner (second argument, passed on unchanged)"
     },
     "checked_on_object_sha256": "5269a23ffba19a17fe16f076463e7ad4151254659441d1711bee6c6221ff6f4b",
-    "verified_by": "vbl-binders job (Claude Sonnet 5.5), read-only Ghidra",
+    "verified_by": "call-site review in Ghidra (read-only)",
     "verified_on": "2026-12-19",
     "method": "re-disassembled the call site and traced each argument register to its source",
     "caller_of_create_function": {
@@ -266,7 +266,7 @@
      "rsi": "Gpu owner (second argument, passed on unchanged)"
     },
     "checked_on_object_sha256": "5269a23ffba19a17fe16f076463e7ad4151254659441d1711bee6c6221ff6f4b",
-    "verified_by": "vbl-binders job (Claude Sonnet 5.5), read-only Ghidra",
+    "verified_by": "call-site review in Ghidra (read-only)",
     "verified_on": "2026-12-19",
     "method": "re-disassembled the call site and traced each argument register to its source",
     "caller_of_create_function": {
@@ -299,7 +299,7 @@
      "rdx": "Rm owner (creator's third argument)"
     },
     "checked_on_object_sha256": "5269a23ffba19a17fe16f076463e7ad4151254659441d1711bee6c6221ff6f4b",
-    "verified_by": "vbl-binders job (Claude Sonnet 5.5), read-only Ghidra",
+    "verified_by": "call-site review in Ghidra (read-only)",
     "verified_on": "2026-12-19",
     "method": "re-disassembled the call site and traced each argument register to its source",
     "caller_of_create_function": {
@@ -332,10 +332,10 @@
      "rsi": "Gpu owner = lookup(0x05ec6fc0)"
     },
     "checked_on_object_sha256": "5269a23ffba19a17fe16f076463e7ad4151254659441d1711bee6c6221ff6f4b",
-    "verified_by": "vbl-binders job (Claude Sonnet 5.5), read-only Ghidra",
+    "verified_by": "call-site review in Ghidra (read-only)",
     "verified_on": "2026-12-19",
     "method": "re-disassembled the call site and traced each argument register to its source",
-    "note": "Not in the Round 5 audit table; added and verified by this job."
+    "note": "Not in the earlier audit of the create-function call sites; its call site was read and checked separately."
    }
   },
   {

@@ -380,6 +380,12 @@ def _chip_sensitivity(result, selected):
     return out
 
 
+def _form_provenance(result):
+    """How the binders' call forms were chosen, carried by every answer that depends on a binder run."""
+    keys = ("form", "forms", "form_status", "form_basis", "classes", "class_check", "form_warning")
+    return {k: result.get(k) for k in keys if k in result or k in ("form", "form_status", "form_basis", "classes")}
+
+
 def t_stock_hal(object=None, binder=None, form=None, tags=None, slot=None, function=None, diff=None, fields=None, compact=False, on_class=None):
     """Query cached stock HAL bindings produced by the configured Unicorn Python."""
     import stockhal
@@ -392,39 +398,11 @@ def t_stock_hal(object=None, binder=None, form=None, tags=None, slot=None, funct
     with open(os.path.join(os.path.dirname(__file__), "nvoc_classes.json")) as metadata_file:
         metadata = _json.load(metadata_file)
     class_binders = {r["name"]: r["hal_binders"] for r in metadata if r.get("hal_binders")}
-    sequence = stockhal._split_binders(target) if (binder and not function) else None
-    if on_class and not function:
-        # Refuse here, before any process starts, so the caller gets a plain error.
-        stockhal.check_classes(sequence or class_binders.get(target) or stockhal.SEEDS.get(target, {}).get("binders") or [target], on_class)
-    if function:
-        pass
-    elif sequence:
-        # Binders run in order on one object; the recorded row of each decides its form (stockhal.bind).
-        for name in sequence:
-            if stockhal.form_status(name) is None and form not in stockhal.FORMS:
-                raise ValueError("binder %r has no recorded call form; name one with form= (%s) and read "
-                                 "the result as unverified" % (name, ", ".join(stockhal.FORMS)))
-    elif target in class_binders:
-        form = form  # metadata class: recorded form, else discover (reported as inferred) unless caller supplied one
-    elif target in stockhal.SEEDS:
-        recorded = stockhal.SEEDS[target]["form"]
-        if form and form != recorded:
-            raise ValueError("%s requires recorded form %s, not %s" % (target, recorded, form))
-        form = recorded
-    elif target in stockhal.FUNCTIONS:
-        target = stockhal.FUNCTIONS[target]
-        form = stockhal.SEEDS[target]["form"]
-    elif target in stockhal.BINDER_FORMS:
-        recorded = stockhal.BINDER_FORMS[target]
-        if form and form != recorded:
-            raise ValueError("%s requires verified form %s, not %s: %s" %
-                             (target, recorded, form, stockhal.form_basis(target)))
-        form = recorded
-    elif binder and form in stockhal.FORMS:
-        pass
-    else:
-        raise ValueError("unknown seeded object/binder %r; known objects: %s. A binder without a recorded "
-                         "row needs form= and its result is unverified" % (target, ", ".join(stockhal.SEEDS)))
+    if not function:
+        # The same resolver the library and the command line use (class names, seeds, binders, sequences):
+        # a verified row decides the form, a conflicting caller form or a wrong class is refused here,
+        # before any process starts.
+        stockhal.plan(target, form, on_class)
     selected = [stockhal.tag_name(t) for t in (tags or stockhal.ALL_TAGS)]
     if diff:
         if len(diff) != 2:
@@ -438,12 +416,11 @@ def t_stock_hal(object=None, binder=None, form=None, tags=None, slot=None, funct
         raise RuntimeError("stock object is not configured or missing (set VBIOSLAB_STOCK_OBJECT or 'stock_object' in %s)" % stockhal.CONFIG_FILE)
 
     def run_one(name, chosen):
-        cache_key = (paths.get("stock_object"), name, form, on_class, tuple(chosen))
+        cache_key = (paths.get("stock_object"), name, form, on_class, stockhal.TABLE_SHA256, tuple(chosen))
         if cache_key in _stock_hal_results:
             return _stock_hal_results[cache_key]
-        chosen_form = form if name in class_binders else (form or (stockhal.SEEDS[name]["form"] if name in stockhal.SEEDS else stockhal.BINDER_FORMS.get(name)))
         cmd = [python, "-I", os.path.join(os.path.dirname(__file__), "stockhal.py"), name]
-        if chosen_form: cmd += ["--form", chosen_form]
+        if form: cmd += ["--form", form]     # only a form the caller named
         if on_class: cmd += ["--on-class", on_class]
         cmd += ["--tags", *chosen]
         out = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
@@ -464,13 +441,20 @@ def t_stock_hal(object=None, binder=None, form=None, tags=None, slot=None, funct
         objects = {name: seed["binders"] for name, seed in stockhal.SEEDS.items()}
         objects.update({name: binders for name, binders in class_binders.items()})
         indexed = stockhal.cached_bindings(needle, objects, selected, digest)
-        grouped = {}
+        grouped, how = {}, {}
         for row in indexed["bindings"]:
             grouped.setdefault((row["object"], int(row["slot"], 0)), set()).add(row["tag"])
+            how[row["object"]] = (row["form"], row["form_status"])
+        statuses = {st for _f, st in how.values()}
         return {"function": needle,
                 "bindings": [{"object": obj, "slot": f"0x{off:x}",
-                              "tags": [t for t in selected if t in hit_tags]}
+                              "tags": [t for t in selected if t in hit_tags],
+                              "form": how[obj][0], "form_status": how[obj][1]}
                              for (obj, off), hit_tags in sorted(grouped.items())],
+                "form_status": (next(iter(statuses)) if len(statuses) == 1 else "mixed") if statuses else None,
+                "form_note": "bindings come from cached runs; each names the form it was run on and how that form "
+                             "was chosen (verified, unverified or inferred). Cache entries written before the call "
+                             "forms were recorded are not read.",
                 "cached_objects": indexed["cached_objects"],
                 "uncached_objects": sorted(set(objects) - set(indexed["cached_objects"])),
                 "evidence": "inverted completed stock HAL bind-cache rows [D]"}
@@ -489,15 +473,15 @@ def t_stock_hal(object=None, binder=None, form=None, tags=None, slot=None, funct
         prow = [{"offset": f"0x{off:x}", "tag_a": props[a].get(off), "tag_b": props[b].get(off)}
                 for off in sorted(set(props[a]) | set(props[b])) if props[a].get(off) != props[b].get(off)]
         return {"object": result["object"], "diff": [a, b], "differing_slots": rows, "differing_properties": prow,
-                "chip_sensitivity": sensitivity, "form": result.get("form"), "form_status": result.get("form_status"),
-                "form_warning": result.get("form_warning"), "evidence": "executed stock binder in Unicorn [D]"}
+                "chip_sensitivity": sensitivity, **_form_provenance(result),
+                "evidence": "executed stock binder in Unicorn [D]"}
     if slot is not None:
         offset = int(slot, 0) if isinstance(slot, str) else int(slot)
         return {"object": result["object"], "slot": f"0x{offset:x}",
                 "tags": {tag: result["tags"][tag].get("slots", {}).get(str(offset)) for tag in selected},
                 "not_executed": {tag: result["tags"][tag]["not_executed"] for tag in selected if "not_executed" in result["tags"][tag]},
-                "chip_sensitivity": sensitivity, "form": result.get("form"), "form_status": result.get("form_status"),
-                "form_warning": result.get("form_warning"), "evidence": "executed stock binder in Unicorn [D]"}
+                "chip_sensitivity": sensitivity, **_form_provenance(result),
+                "evidence": "executed stock binder in Unicorn [D]"}
     if fields:
         requested = []
         for item in fields:
@@ -723,7 +707,7 @@ TOOLS = {
                        {"query": S, "image": S}, ["query"]),
     "stock_fields": (t_stock_fields, "Stock-derived NVOC field facts by exact object class and optional byte offset/chip. OBJVBIOS BIT-sourced fields are merged from the authoritative objvbios map.",
                      {"object": S, "offset": I, "chip": S}, []),
-    "stock_hal": (t_stock_hal, "Query stock 580.178.04 HAL bindings per chip. `object` selects a recorded class; `binder` selects a function and optional verified `form`; `fields` returns requested offsets and widths with executed-binder write evidence. `function` reverse-searches runnable class binders; `slot` and `diff` select bindings. Every answer carries `form_status` (verified | unverified | inferred) and `form_basis` (the create-function call site a verified form was read from). A binder with a verified row runs on that form and a different `form` is refused; a binder with no row needs `form` and is reported unverified; classes with no verified rows try three forms and the pick is reported `inferred`. `binder` may be a comma-separated list run in order on one object (e.g. a Therm HAL binder then its property binder); `on_class` refuses a binder recorded for another class. Failed forms are reported as not executed. Requires stock object and Unicorn Python.",
+    "stock_hal": (t_stock_hal, "Query stock 580.178.04 HAL bindings per chip. `object` selects a recorded class; `binder` selects a function and optional verified `form`; `fields` returns requested offsets and widths with executed-binder write evidence. `function` reverse-searches runnable class binders; `slot` and `diff` select bindings. Every answer from a binder run (the default answer, `slot`, `diff`, `fields`) carries `form_status` (verified | unverified | inferred), `form_basis` (the create-function call site a verified form was read from) and `classes`; a `function` answer names, per binding, the form it was run on and its `form_status`, and is `mixed` when they differ. A binder with a verified row runs on that form and a different `form` is refused; a binder with no row needs `form` and is reported unverified; a class name follows the same rule per binder, and only binders with no row at all go to discovery, whose pick is reported `inferred`. `binder` may be a comma-separated list run in order on one object (e.g. a Therm HAL binder then its property binder); `on_class` refuses a binder recorded for another class. Failed forms are reported as not executed. Requires stock object and Unicorn Python.",
                    {"object": S, "binder": S, "tags": {"type": "array", "items": S}, "slot": I,
                     "function": S, "form": S, "on_class": S, "compact": {"type": "boolean"}, "fields": {"type": "array", "items": {"oneOf": [I, {"type": "object", "properties": {"offset": I, "width": {"type": "integer"}}, "required": ["offset"]}]}},
                     "diff": {"type": "array", "items": S}}, []),

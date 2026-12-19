@@ -44,6 +44,7 @@ class StockHalTableTests(unittest.TestCase):
         class FakeRunner:
             addr2name = {0x1234: "_nv_test"}
             written = set()
+            def __init__(self, *a, **k): pass
             def execute(self, binders, form, tag):
                 calls.append(form)
                 if form != "obj_gpu_rm": raise RuntimeError("bad ABI")

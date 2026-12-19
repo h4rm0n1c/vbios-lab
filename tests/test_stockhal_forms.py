@@ -115,14 +115,14 @@ class RefusalTests(unittest.TestCase):
 
     def test_verified_form_cannot_be_overridden(self):
         with self.assertRaisesRegex(ValueError, "requires verified form obj_gpu_rm"):
-            stockhal._resolve_forms(["_nv005850rm"], "obj_rm_gpu")
+            stockhal.plan("_nv005850rm", "obj_rm_gpu")
 
     def test_binder_without_row_needs_a_form_and_is_unverified(self):
         with self.assertRaisesRegex(ValueError, "no recorded call form"):
-            stockhal._resolve_forms(["_nv_not_recorded"], None)
-        form, status, basis = stockhal._resolve_forms(["_nv_not_recorded"], "obj_gpu")["_nv_not_recorded"]
-        self.assertEqual((form, status), ("obj_gpu", "explicit-unverified"))
-        self.assertIn("no recorded row", basis)
+            stockhal.plan("_nv_not_recorded")
+        p = stockhal.plan("_nv_not_recorded", "obj_gpu")
+        self.assertEqual((p["form"], p["form_status"]), ("obj_gpu", "unverified"))
+        self.assertIn("no recorded row", p["form_basis"])
 
 
 class BindTests(unittest.TestCase):
@@ -187,32 +187,33 @@ class BindTests(unittest.TestCase):
     def test_class_with_verified_rows_skips_discovery(self):
         def boom(*a, **k):
             raise AssertionError("discover_seed must not run for a verified class")
-        saved = stockhal.discover_seed
-        stockhal.discover_seed = boom
+        saved = stockhal.discover_binders
+        stockhal.discover_binders = boom
         try:
             r = stockhal.bind("ClockManager", tags=["GM107"])
         finally:
-            stockhal.discover_seed = saved
+            stockhal.discover_binders = saved
         self.assertEqual((r["form"], r["form_status"]), ("obj_gpu", "verified"))
 
     def test_class_without_verified_rows_is_inferred(self):
-        saved = (stockhal.discover_seed, stockhal._metadata_seeds)
+        saved = (stockhal.discover_binders, stockhal._metadata_seeds)
         stockhal._metadata_seeds = lambda: {"Guess": ["_nv_guess"]}
-        stockhal.discover_seed = lambda name, tags=None: {
+        stockhal.discover_binders = lambda binders, fixed=None: {
             "binders": ["_nv_guess"], "form": "obj_gpu_rm", "form_status": "inferred",
             "evidence": "form obj_gpu_rm completed and wrote 1/1 function pointers; chosen by most chip variation [I]"}
         try:
             r = stockhal.bind("Guess", tags=["GM107"])
         finally:
-            stockhal.discover_seed, stockhal._metadata_seeds = saved
+            stockhal.discover_binders, stockhal._metadata_seeds = saved
         self.assertEqual(r["form_status"], "inferred")
         self.assertIn("heuristic", r["form_basis"])
         self.assertIn("form_warning", r)
 
-    def test_single_binder_cache_path_is_unchanged(self):
+    def test_single_binder_cache_entry_is_written(self):
         stockhal.bind("_nv006021rm", tags=["GM107"])
         digest = __import__("hashlib").sha256(b"synthetic").hexdigest()
-        self.assertTrue(os.path.isfile(stockhal._cache_file("_nv006021rm", "obj_gpu", digest)))
+        self.assertTrue(os.path.isfile(stockhal._cache_file("_nv006021rm", ["_nv006021rm"],
+                                                            {"_nv006021rm": "obj_gpu"}, digest)))
 
 
 class FakeMu:
@@ -314,7 +315,7 @@ class McpTests(unittest.TestCase):
         self.assertEqual(self.cmds, [])
 
     def test_unrecorded_binder_needs_a_form(self):
-        with self.assertRaisesRegex(ValueError, "needs form="):
+        with self.assertRaisesRegex(ValueError, "pass form="):
             self.m.t_stock_hal(binder="_nv_not_recorded", tags=["GM107"])
 
     def test_sequence_and_class_reach_the_runner_and_status_comes_back(self):

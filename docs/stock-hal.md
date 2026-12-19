@@ -12,7 +12,7 @@ Configure these paths with environment variables or `~/.config/vbios-lab/config.
 }
 ```
 
-The server uses the configured Unicorn Python with `-I`; `nvdriver/tools/_pf_hal_channel_elf.py` loads and relocates the stock ELF object. Results cache at `~/.cache/vbios-lab/stockhal/`, keyed by the binder, argument form and stock object SHA-256. `VBIOSLAB_STOCKHAL_CACHE` can select another cache directory for tests or isolated runs.
+The server uses the configured Unicorn Python with `-I`; `nvdriver/tools/_pf_hal_channel_elf.py` loads and relocates the stock ELF object. Results cache at `~/.cache/vbios-lab/stockhal/`. An entry is keyed by the binder list, the form of each binder, the stock object SHA-256, the SHA-256 of `binder_forms.json` and a cache format version, and the entry records the same facts. A cache written by an earlier version, or under a different data file, is never read, so a stored result is not shown with provenance it was not produced with. `VBIOSLAB_STOCKHAL_CACHE` can select another cache directory for tests or isolated runs.
 
 ## Binder call forms
 
@@ -29,11 +29,13 @@ The forms are `obj_gpu` = `(object, GpuHalspecOwner)`, `obj_rm_gpu` = `(object, 
 |---|---|
 | `verified` | every binder ran on a verified form; `form_basis` names the call sites |
 | `unverified` | a recorded but unverified form, or a form the caller named for a binder with no row; `form_warning` is set |
-| `inferred` | a class with no verified rows; `discover_seed` picked the form that gave the most chip variation. This is a heuristic, not a reading of the stock code |
+| `inferred` | at least one binder had no recorded form and discovery picked one by chip variation (slot and written property bytes). This is a heuristic, not a reading of the stock code |
 
-A `form` that differs from a verified row is refused. A binder with no row does not run unless the caller names a form. `on_class` names the class of the object the caller means to bind; a binder recorded for another class is refused (for example Perf's `_nv005850rm` on a Therm object). `binder` can be a comma-separated list that runs in order on one object, each on its own form, for example `_nv006048rm,_nv005859rm` for Therm; binders of different classes cannot share an object.
+One resolver (`stockhal.plan`) applies the same rules on every path: the library, the command line, the MCP tool, and class names, seed names, single binders and sequences alike. A binder with a verified row runs on that form, and a `form` that differs is refused, even when the binder is reached through a class name (`Pmu` with `_nv006035rm` verified as `obj_gpu` refuses `obj_rm_gpu`). Any other binder runs on the `form` the caller names, else on its recorded unverified form, else (class names only) on the form discovery picks while the verified binders stay fixed; a binder with none of these is refused. `on_class` names the class of the object the caller means to bind; a binder whose class is recorded (its row, else the NVOC `hal_binders` lists) for another class is refused, for example Perf's `_nv005850rm` on a Therm object. When a class cannot be checked the answer says so in `class_check`. `binder` can be a comma-separated list that runs in order on one object, each on its own form, for example `_nv006048rm,_nv005859rm` for Therm; binders of different classes cannot share an object.
 
-`python3 vbioslab/stockhal.py x --audit-discovery` (with the configured Unicorn Python) runs the discovery heuristic on each verified binder and compares its pick with the recorded form. Forms `obj_gpu` and `obj_gpu_rm` are the same call for a two-argument binder, so they tie and discovery takes the first.
+Which answers carry what: the default answer, `slot`, `diff` and `fields` answers carry `form`, `form_status`, `form_basis`, `classes` (and `forms`, `class_check`, `form_warning` when they apply). A `function` answer is built from cached runs and has no single form: each binding names the `form` it was run on and its `form_status`, and the top-level `form_status` is `mixed` when they differ.
+
+`python3 vbioslab/stockhal.py x --audit-discovery` (with the configured Unicorn Python) runs the discovery heuristic (the same scoring, without requiring function pointers) on each verified binder and compares its pick with the recorded form. Forms `obj_gpu` and `obj_gpu_rm` are the same call for a two-argument binder, so they tie and discovery takes the first.
 
 Seeded objects are `ClockManager`, `OBJVOLT`, `Pmgr`, `OBJGPIO` and `Pmu`; every binder with a verified row (also Therm and Perf) can be queried directly. ClockManager invokes `_nv005865rm`, `_nv005866rm` and `_nv005867rm` in order on the same object. The verified rows, read from the create-function call sites in Ghidra:
 

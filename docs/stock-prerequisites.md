@@ -19,10 +19,10 @@ The child offsets named in the two studies (OBJBUS `GPU+0x1f78`, GraphicsManager
 
 - `id`, `kind` (`requires-object`, `requires-field`, `external-input`, `order` or `open`), `subject` (the stock function or stage that needs it) and `statement`.
 - `evidence`: what faulted where, or which read showed it.
-- `status`: `verified` (re-checked against the stock object by the job that recorded it), `reported` (taken from a worker report and not re-checked) or `open` (a known gap or a conflict).
+- `status`: `verified` (re-checked against the stock object when it was recorded), `reported` (taken from a study's write-up and not re-checked) or `open` (a known gap or a conflict).
 - `source`: which study reported it; `unresolved` says what remains unknown.
 
-An `open` row is kept on purpose. It records a failure that is not explained yet, so the next job does not rediscover it as new, and does not work around it with a guessed value.
+An `open` row is kept on purpose. It records a failure that is not explained yet, so the next investigation does not rediscover it as new, and does not work around it with a guessed value.
 
 ## What would justify more
 

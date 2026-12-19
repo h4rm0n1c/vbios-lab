@@ -1,13 +1,13 @@
 {
  "schema": 1,
- "note": "Facts a stock-execution harness needed that were found by faulting and tracing. status: verified (re-checked against the stock object by the recording job), reported (taken from a worker report, not re-checked) or open (a known gap or conflict). Not a rule engine: nothing reads this file. GPU child offsets, classes, create functions, HAL binders and stage bodies are in nvoc_classes.json; call forms are in binder_forms.json.",
+ "note": "Facts a stock-execution harness needed that were found by faulting and tracing. status: verified (re-checked against the stock object when it was recorded), reported (taken from a study's write-up, not re-checked) or open (a known gap or conflict). Not a rule engine: nothing reads this file. GPU child offsets, classes, create functions, HAL binders and stage bodies are in nvoc_classes.json; call forms are in binder_forms.json.",
  "facts": [
   {
    "id": "cm-initunlocked-needs-bus-gfxmgr",
    "kind": "requires-object",
    "subject": "ClockManager InitUnlocked (_nv021153rm -> _nv019963rm)",
-   "statement": "Needs OBJBUS (GPU+0x1f78, create function _nv006246rm) and GraphicsManager (GPU+0x1fb8, _nv006136rm) constructed first, each with its HAL binders.",
-   "evidence": "First failure of the probe was a read through the missing objects; constructing them with the stock constructors moved the failure on.",
+   "statement": "Needs OBJBUS (GPU+0x1f78, create function _nv006246rm) and GraphicsManager (GPU+0x1fb8, _nv006136rm) constructed first.",
+   "evidence": "First failure of the probe was a read through the missing objects; constructing them with the stock constructors and their listed binders moved the failure on.",
    "status": "reported",
    "source": "ClockManager/Perf lifecycle probe, round 2 (2026-12-19)",
    "note": "The offsets, classes, create functions and stage bodies are in nvoc_classes.json and match this statement."
@@ -35,8 +35,8 @@
    "id": "gfxmgr-fault-nv033999rm",
    "kind": "open",
    "subject": "GraphicsManager",
-   "statement": "_nv033999rm faults at +0xf during ClockManager InitUnlocked. GraphicsManager's own ConstructEngine wrapper _nv003636rm faults at the same offset +0xf when called. After this, _nv000258rm(GPU) returns 0x3d and the BIT C row iterator is empty, so no ClockManager domains are built.",
-   "evidence": "Unmapped read at function+0xf, twice.",
+   "statement": "_nv033999rm faults at +0xf during ClockManager InitUnlocked. GraphicsManager's own ConstructEngine wrapper _nv003636rm faults at the same offset +0xf when called.",
+   "evidence": "Unmapped read at function+0xf, twice. Observed afterwards in the probe: _nv000258rm(GPU) returns 0x3d and the BIT C row iterator is empty, so no ClockManager domains are built.",
    "status": "open",
    "source": "ClockManager/Perf lifecycle probe, round 2 (2026-12-19)",
    "unresolved": "What _nv033999rm reads at +0xf and which stock path writes it. Jtag existing alone is not enough."
@@ -46,7 +46,7 @@
    "kind": "open",
    "subject": "ClockManager ConstructEngine (_nv020551rm+0x14c)",
    "statement": "Reads a pointer at GPU+0x1ec0 and then field +0x4384 of what it points to; with the pointer null this faults. The probe worked around it by storing the GPU pointer there, copying the store at 0x06356b93 in _nv020150rm, and called it the GPU self pointer.",
-   "evidence": "A store 'mov [GPU+0x1ec0], rdi' exists at 0x06356b93 in _nv020150rm (checked by this job). The register's value at that store was not traced.",
+   "evidence": "A store 'mov [GPU+0x1ec0], rdi' exists at 0x06356b93 in _nv020150rm (checked when this row was written). The register's value at that store was not traced.",
    "status": "open",
    "source": "ClockManager/Perf lifecycle probe, round 2 (2026-12-19)",
    "unresolved": "CONFLICT: nvoc_classes.json lists MemorySystem (create function _nv006224rm) at GPU+0x1ec0, so the slot may be the MemorySystem child pointer and the 'self pointer' reading may be wrong. Trace RDI at 0x06356b93 before relying on either."
@@ -84,7 +84,7 @@
    "kind": "requires-field",
    "subject": "Perf InitLocked and the Pmu property method",
    "statement": "Pmu+0x71a is 1 on GP102, GP104 and GP106 when the tag-selected Pmu property method (the function at Pmu+0x330) runs after _nv006035rm.",
-   "evidence": "Executed stock property method.",
+   "evidence": "Executed stock property method, run after _nv006035rm in the probe; the method's call form is not in binder_forms.json.",
    "status": "reported",
    "source": "ClockManager/Perf lifecycle probe, round 2 (2026-12-19)"
   },
@@ -113,10 +113,10 @@
    "kind": "requires-field",
    "subject": "VOLT policy type-3 callback (_nv016633rm)",
    "statement": "Reads the Therm child pointer at GPU+0x2078 and then byte Therm+0x353. Therm+0x353 is set by Therm's own property binder _nv005859rm (not Perf's _nv005850rm); see binder_forms.json.",
-   "evidence": "Binder form verified at call site 0x06e18562; reader is as reported.",
+   "evidence": "Binder form verified at call site 0x06e18562; the reader is as reported by the study.",
    "status": "reported",
    "source": "VOLT/Therm stock study, rounds 1-5 (2026-12-17..19)",
-   "note": "Executed through stock_hal: Therm+0x353 is 0 on GM107..GP100 and 1 on GP102..GV100."
+   "note": "Executed through stock_hal when this row was written: Therm+0x353 is 0 on GM107..GP100 and 1 on GP102..GV100."
   },
   {
    "id": "pmu-readiness-bit",
@@ -132,10 +132,10 @@
    "id": "stage-order",
    "kind": "order",
    "subject": "Engine lifecycle stages",
-   "statement": "The brief that asked for this file says: InitUnlocked before InitLocked, all InitLocked before Load, with per-engine positions from a stage table. That ordering was not found in either report.",
-   "evidence": "Not found in the two reports; nvoc_classes.json lists each class's stage bodies and meta slots but no cross-class order.",
+   "statement": "It has been stated that InitUnlocked runs before InitLocked, all InitLocked before Load, with per-engine positions from a stage table. That ordering was not found in either study's write-up.",
+   "evidence": "Not found in the two write-ups; nvoc_classes.json lists each class's stage bodies and meta slots but no cross-class order.",
    "status": "open",
-   "source": "coordinator note, not a report",
+   "source": "stated in a request; not found in the two studies' write-ups",
    "unresolved": "Source of the order and the stage table it comes from."
   }
  ]
