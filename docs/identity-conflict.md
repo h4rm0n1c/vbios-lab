@@ -19,10 +19,46 @@ Both also need, in `vbioslab/identity.py`: a checksum-valid BIT directory; a fil
 of code type 0, complete, 0xf000 bytes long; and an observed P-state table. For the Pascal case the P-state section
 must be decoded and agree with the observed version byte; for the Kepler case it must be marked unsupported.
 
-At the time of release (2026-12-19, private corpus of 1,210 distinct images) the flagged images are, by SHA-256
-prefix, claimed id and structure: `3bebaaa35de9` GP107 (P 0x44), `8355707c295c`, `2d175b31993b`, `4113749d5d0b`,
+Measured on 2026-12-19 against a private corpus index: 1,210 distinct NVIDIA images, of which 1,202 are included by default and 8 are flagged. The per-generation counts and the exact counting rule can be reproduced with the command below. The flagged images are, by SHA-256 prefix, claimed id and structure:
+`3bebaaa35de9` GP107 (P 0x44), `8355707c295c`, `2d175b31993b`, `4113749d5d0b`,
 `16a346c9a5ac` GP107 (P 0x30), `956a83578de7`, `8f7d31cf0348` GP106 (P 0x30), and `e7d67564879a` GK110 (P-state
 0x35, BIT 'P' v1). There are 19 images of the same outer shape that are not flagged.
+
+From the repository root, this prints distinct NVIDIA image counts by inferred generation: default-eligible, flagged, and included total. Set `VBIOSLAB_INDEX` to an inventory schema 2 file; otherwise it uses the documented default path. `unique()` keeps one record per full SHA-256, so copies at multiple paths count once. `identity.conflict()` selects the eight flagged records using the rule above.
+
+```sh
+python3 - <<'PY'
+import os, sys
+sys.path.insert(0, "vbioslab")
+from corpuslib import _records, unique
+from identity import conflict
+from views import summary
+
+def same_outer_shape(record):
+    images = record.get("images") or []
+    return (record.get("file_kind") == "image-at-0" and bool(images)
+            and images[0].get("code_type") == 0 and images[0].get("rel") == 0
+            and images[0].get("length") == 0xf000 and images[0].get("complete") is True)
+
+path = os.environ.get("VBIOSLAB_INDEX", os.path.expanduser("~/.cache/vbios-lab/corpus-inventory.json"))
+records = unique(_records(path))
+counts = {}
+pascal_shape_unflagged = 0
+for record in records:
+    generation = summary(record).get("generation_inferred") or "(missing)"
+    is_conflict = bool(conflict(record))
+    row = counts.setdefault(str(generation), [0, 0])  # total, flagged
+    row[0] += 1
+    row[1] += is_conflict
+    if generation == "Pascal" and same_outer_shape(record) and not is_conflict:
+        pascal_shape_unflagged += 1
+flagged = sum(row[1] for row in counts.values())
+print(f"total={len(records)} default={len(records)-flagged} flagged={flagged} pascal_same_shape_unflagged={pascal_shape_unflagged}")
+print("generation\tdefault\tflagged\tinclude_identity_conflicts=true")
+for generation, (total, conflicts) in sorted(counts.items()):
+    print(f"{generation}\t{total-conflicts}\t{conflicts}\t{total}")
+PY
+```
 
 ## What is not examined
 

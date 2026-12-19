@@ -27,6 +27,12 @@ thermal records of `nvrs_vbios`) are listed here.
   discovery, whose pick is `inferred`. `on_class` refuses a binder recorded for another class. One resolver serves the
   library, the command line and the MCP tool. The cache key includes the forms and the data file, and the file is
   validated when it loads. See docs/stock-hal.md.
+  **Rechecking 0.7.0 results:** rerun queries where a caller-supplied or discovered form may differ from the recorded
+  form, a binder may have been applied to an object of another class, a required sequence could not be expressed, or
+  a cached result may be involved. Under 0.8.0 compare the answer: `form_status: verified` with an unchanged answer
+  confirms it; a form refusal names the recorded form and call site. Binders whose only completing form was the recorded
+  one are unaffected by the form correction when queried on the correct class: the binder call-form audit found that
+  this was their only completing form. The 0.7.0 cache format is not read.
 - **Stock prerequisites (`vbioslab/stock_prerequisites.json`):** 14 recorded prerequisites, leads and open failures for stock functions
   (objects, fields, OS inputs, call order and unresolved cases), each marked `reported` (8) or `open` (6, with what is unresolved). None
   is marked `verified`. It is a data file; no query tool reads it, while a regression case checks its row format. See docs/stock-prerequisites.md.
@@ -58,7 +64,7 @@ thermal records of `nvrs_vbios`) are listed here.
   and an unflagged image is not thereby shown to be genuine. The claimed identity is not changed. Census excludes flagged images by default and selects them with an `identity_conflict` condition. Coverage,
   population, population studies, `nvrs_diff` and firmware census exclude flagged images by default, report how
   many, and take `--include-identity-conflicts` / `include_identity_conflicts`; `find` and `select` mark each row and count all
-  matches. See docs/identity-conflict.md.
+  matches. See docs/identity-conflict.md for the dated corpus measurement and reproducible per-generation counts.
 - **Documentation:** docs/mcp-tools.md lists every MCP tool with its inputs and a reply summary; evidence and limits are noted where they apply.
   `tests/test_docs.py` checks registered tool and input names and data-file mentions; it does not validate their prose descriptions.
 - **Known-answer regressions (`regress`):** 18 cases (13 at 0.7.0). New: the BIT 'C' stock store, GM200 PLL

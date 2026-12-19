@@ -14,6 +14,10 @@ Configure these paths with environment variables or `~/.config/vbios-lab/config.
 
 The server uses the configured Unicorn Python with `-I`; `nvdriver/tools/_pf_hal_channel_elf.py` loads and relocates the stock ELF object. Results cache at `~/.cache/vbios-lab/stockhal/`. An entry is keyed by the binder list, the form of each binder, the stock object SHA-256, the SHA-256 of `binder_forms.json` and a cache format version, and the entry records the same facts. A cache written by an earlier version, or under a different data file, is never read, so a stored result is not shown with provenance it was not produced with. `VBIOSLAB_STOCKHAL_CACHE` can select another cache directory for tests or isolated runs.
 
+### Rechecking 0.7.0 results
+
+Rerun a 0.7.0 query if it used a caller-supplied or discovered form that may differ from the recorded form, applied a binder to an object of another class, needed a sequence the old interface could not express, or may have returned a cached result. Under 0.8.0 compare the answer: `form_status: verified` with an unchanged answer confirms it; a form refusal names the recorded form and call site. With the correct class, a verified binder whose recorded form was its only completing form is unaffected by the form correction, as established by the binder call-form audit. The 0.7.0 cache format is not read.
+
 ## Binder call forms
 
 A stock binder is a function that sets an object's per-chip function pointers or properties. The binders do not share one argument order, and a binder called in the wrong order, or the binder of another class called on the object, still runs and completes. It leaves other values, often zeros. So the call forms of selected binders are recorded as data, with where each verified form was read from, in `vbioslab/binder_forms.json`.
