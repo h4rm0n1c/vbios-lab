@@ -6,7 +6,7 @@
     "name": "dcb_header_version",
     "meaning": "Version byte of the DCB header located through the VBIOS image; stock compares the returned byte with 0x41.",
     "evidence_tag": "D",
-    "citation": "_nv000059rm 0x063bdeb0 reads OBJVBIOS+0x510; _nv000055rm 0x063bdd70 stores _nv000063rm(image, dcb_offset) to OBJVBIOS+0x510. _nv059940rm 0x063caf50 uses the field as the DCB-version gate. Fieldwatch follow-up: nvx-fieldwatch execution record \u00a7A recorded no OBJVBIOS+0x510 writer in that emulated path; this does not establish a value there.",
+    "citation": "_nv000059rm 0x063bdeb0 reads OBJVBIOS+0x510; _nv000055rm 0x063bdd70 stores _nv000063rm(image, dcb_offset) to OBJVBIOS+0x510. _nv059940rm 0x063caf50 uses the field as the DCB-version gate. An emulated execution recorded no OBJVBIOS+0x510 writer in the path it ran; this does not establish a value there.",
     "chips": [
       "GM107",
       "GM204",
@@ -25,7 +25,7 @@
     "name": "dcb_header_version",
     "meaning": "Fallback copy of the DCB header version byte used when OBJVBIOS+0x2e8 image state is absent.",
     "evidence_tag": "D",
-    "citation": "_nv000059rm 0x063bdeb0 reads OBJDCB+0x17c; _nv000055rm 0x063bdd70 stores the same _nv000063rm(image, dcb_offset) result at OBJDCB+0x17c. Executed writer observation: nvx-fieldwatch execution record \u00a7A records stores by _nv000055rm and _nv000059rm (value origin remains inconclusive).",
+    "citation": "_nv000059rm 0x063bdeb0 reads OBJDCB+0x17c; _nv000055rm 0x063bdd70 stores the same _nv000063rm(image, dcb_offset) result at OBJDCB+0x17c. Executed writer observation (emulated run): stores by _nv000055rm and _nv000059rm (value origin remains inconclusive).",
     "chips": [
       "GM107",
       "GM204",
@@ -44,7 +44,7 @@
     "name": "dcb_offset",
     "meaning": "Offset output returned by the OBJDCB callback and then passed to the DCB-version reader.",
     "evidence_tag": "D",
-    "citation": "_nv059940rm 0x063caf50 passes OBJVBIOS+0x514 to OBJDCB slot +0x100, then passes its value to _nv000059rm; fieldwatch report documents the callback output write. Executed writer observation: nvx-fieldwatch execution record \u00a7A records _nv021800rm writing the output through OBJVBIOS+0x514.",
+    "citation": "_nv059940rm 0x063caf50 passes OBJVBIOS+0x514 to OBJDCB slot +0x100, then passes its value to _nv000059rm; an emulated run observed _nv021800rm writing the output through OBJVBIOS+0x514.",
     "chips": [
       "GM107",
       "GM204",
@@ -101,7 +101,7 @@
     "name": "dcb_offset",
     "meaning": "Copy of the DCB callback's output offset from OBJVBIOS+0x514.",
     "evidence_tag": "D",
-    "citation": "_nv059940rm 0x063caf50 copies OBJVBIOS+0x514 to OBJDCB+0x180 after the OBJDCB callback succeeds. Executed writer observation: nvx-fieldwatch execution record \u00a7A records _nv059940rm copying the callback result to OBJDCB+0x180.",
+    "citation": "_nv059940rm 0x063caf50 copies OBJVBIOS+0x514 to OBJDCB+0x180 after the OBJDCB callback succeeds. Executed writer observation (emulated run): _nv059940rm copies the callback result to OBJDCB+0x180.",
     "chips": [
       "GM107",
       "GM204",
@@ -401,7 +401,7 @@
     "name": "spi_initialized",
     "meaning": "Software flag set after SPI setup admission; does not itself prove a SPI child was registered.",
     "evidence_tag": "D",
-    "citation": "_nv037150rm 0x068e2ad0 sets OBJINFOROM+0x670; stock inforom SPI path documented in the SPI-fail report.",
+    "citation": "_nv037150rm 0x068e2ad0 sets OBJINFOROM+0x670; part of stock's InfoROM SPI path.",
     "chips": [
       "GP102",
       "GP107"

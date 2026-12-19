@@ -164,15 +164,18 @@ The cases keep real instrument failures from coming back: the IFR-prefixed
 image fed to the Rust bridge, image bases taken from the IFR header only,
 initregs counted against envytools, and the 161 GV100 trace writes that nvdriver
 programs only through computed addresses (`regress/computed-register-refs.tsv`;
-all must resolve through `regrefs`). The `.tsv` fixtures hold register addresses,
+all must resolve through `regrefs`). `regress/gv100-gating-tables.tsv` holds the nvdriver GV100 gating-table rows the `gating-trace` case checks, and
+`regress/clockmanager-c-evaluator-slots.txt` the 2,568 ClockManager slot entries of nvdriver's C evaluator. The `.tsv` fixtures hold register addresses,
 nvdriver table values and code locations only, never image bytes. Caches use the
 normal locations; set `VBIOSLAB_REGRESS_CACHE=DIR` when those are read-only.
 
-Current cases: `p40-memory-clock-pointer`, `prefix-without-ifr`,
-`objvbios-vs-bit`, `initregs-vs-nvbios-p40`, `nvrs-devinit-gv100`,
-`fw-census`, `stock-expansion-agreement`, `semantic-refs`, `gating-trace`,
-`power-policy-0x2a`, `stock-hal-clockmanager`, `nvoc-children`, and
-`stock-hal-memsys-form`.
+Current cases: `p40-bit-c-clocks-table-stock-store`, `p40-memory-clock-pointer`, `prefix-without-ifr`,
+`objvbios-vs-bit`, `initregs-vs-nvbios-p40`, `nvrs-devinit-gv100`, `fw-census`, `stock-expansion-agreement`,
+`semantic-refs`, `gating-trace`, `power-policy-0x2a`, `stock-hal-clockmanager`, `nvoc-children`,
+`stock-hal-memsys-form`, `gm200-pll-census`, `stock-clock-domain-traversal`, `binder-forms-table` and
+`stock-prerequisites-schema`. The last two need no private input: they pin the verified binder call forms and the
+refusals around them, and the row format of `stock_prerequisites.json`. In a checkout with nothing configured they
+pass and the other 16 skip.
 
 ## How it is built
 
@@ -217,6 +220,10 @@ vbioslab/registers.py          register names, nvdriver references and BAR0 trac
 vbioslab/semantic.py           computed nvdriver register references
 vbioslab/regress.py            known-answer regression runner
 vbioslab/stockhal.py           bounded stock object execution and HAL binding cache (docs/stock-hal.md)
+vbioslab/stock_fields.py        stock object field registry (docs/stock-fields.md)
+vbioslab/nvgpu_hw.py            nvgpu hardware header index and name checks (docs/nvgpu-hw.md)
+vbioslab/tools_callsites.py     stock call site, field writer and register helper index (docs/stock-callsites.md)
+vbioslab/tools_nvgpu_hw.py      nvgpu header MCP tools
 vbioslab/synth.py              synthetic test ROM writer
 vbioslab/tools_evidence.py     evidence lookup and refresh MCP tools
 vbioslab/tools_firmware.py     firmware inspection MCP tools
@@ -224,6 +231,11 @@ vbioslab/tools_nvoc.py         NVOC inspection MCP tools
 ```
 
 There is nothing to install: run it from a checkout.
+
+Data files in `vbioslab/` (facts and layouts derived from the stock driver and public sources; no ROM bytes, no
+driver code): `objvbios_map.json` (docs/objvbios-map.md), `nvoc_classes.json` (docs/nvoc.md), `binder_forms.json`
+(docs/stock-hal.md), `stock_prerequisites.json` (docs/stock-prerequisites.md) and `stock_fields.json`
+(docs/stock-fields.md). The known-answer fixtures are in `regress/`.
 
 ## As an MCP server
 
@@ -253,6 +265,10 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
   adjustment; with an image, the value stock holds and where its getter points. Map: `vbioslab/objvbios_map.json`
   (read-only Ghidra reading, notes in docs/objvbios-map.md); on 1210 corpus images its stored values agree with
   the BIT decode in all 51,117 named comparable fields.
+- `stock_fields`: stock-derived object-field facts by class, offset and chip (`vbioslab/stock_fields.json`, merged with
+  the OBJVBIOS map); see [docs/stock-fields.md](docs/stock-fields.md).
+- `stock_address`: a Ghidra address of the stock object to its ELF section, section offset and file offset, or the
+  reverse, with nearby relocations.
 - `stock_control`: stock RM control ID to handler, owner class and parameter metadata, decoded by nvdriver's own tool and cached per stock object hash.
 - `stock_hal`: per-chip function bindings for recorded stock HAL objects, executed in Unicorn. Query an object and
   slot, fields, find object/slot bindings for a function, or compare two tags. Requires the stock object, Unicorn
@@ -295,6 +311,9 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
 - `nvrs_diff`: compare shared decoded fields over the corpus; returns per-field and family agreement counts plus
   every disagreement, with image SHA-12 and both values.
 - `fw_list`, `fw_info`, `fw_disasm`, `fw_vbios_ucodes`: inspect stock 580.178.04 packed firmware and VBIOS BIT 'p' Falcon tables. Replies contain metadata and hashes; disassembly is bounded to 512 bytes. See [docs/firmware.md](docs/firmware.md).
+- `fw_index`, `fw_xref`: a cached full-image Falcon index (call and branch graph, function starts, DMEM accesses, immediate loads, data words equal to code starts) and queries on it by address or DMEM range. Static; unresolved operands are kept, not guessed. See [docs/firmware.md](docs/firmware.md).
+
+Every tool, with its inputs, what it returns, its evidence labels and its limits, is in [docs/mcp-tools.md](docs/mcp-tools.md).
 
 ### Local sources
 

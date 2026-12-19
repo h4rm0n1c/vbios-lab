@@ -440,6 +440,43 @@ def stock_clock_domain(case):
     return actual
 
 
+def binder_forms_table(case):
+    """Needs no private input: the verified call-form table as shipped, the refusals that protect it, and the
+    status the resolver reports for a verified and an unverified class."""
+    sys.path.insert(0, str(ROOT / "vbioslab"))
+    import stockhal
+    def refuses(*args, **kw):
+        try:
+            stockhal.plan(*args, **kw)
+        except ValueError:
+            return True
+        return False
+    rows = stockhal.FORM_ROWS
+    return {"verified": {b: r["form"] for b, r in sorted(rows.items()) if r["status"] == "verified"},
+            "unverified_rows": sum(r["status"] == "unverified" for r in rows.values()),
+            "refused": {"verified form conflicts through a class name": refuses("Pmu", form="obj_rm_gpu"),
+                        "binder of another class": refuses("_nv005850rm", on_class="Therm"),
+                        "binder with no row and no form": refuses("_nv_not_a_recorded_binder")},
+            "clockmanager_status": stockhal.plan("ClockManager")["form_status"],
+            "memorysystem_status": stockhal.plan("MemorySystem")["form_status"]}
+
+
+def stock_prerequisites_schema(case):
+    with open(ROOT / "vbioslab" / "stock_prerequisites.json", encoding="utf-8") as f:
+        doc = json.load(f)
+    facts, by_status = doc["facts"], {}
+    for fact in facts:
+        by_status[fact["status"]] = by_status.get(fact["status"], 0) + 1
+    ids = [fact["id"] for fact in facts]
+    ok = (len(ids) == len(set(ids))
+          and all(fact["status"] in ("verified", "reported", "open")
+                  and fact["kind"] in ("requires-object", "requires-field", "external-input", "order", "open")
+                  and all(fact.get(k) for k in ("subject", "statement", "evidence", "source"))
+                  and (fact["status"] != "open" or fact.get("unresolved")) for fact in facts))
+    return {"schema": doc["schema"], "facts": len(facts), "by_status": dict(sorted(by_status.items())),
+            "kinds": sorted({fact["kind"] for fact in facts}), "schema_ok": ok}
+
+
 def gm200_pll_census(case):
     c=_ctx(); rows=[r for r in _records(c) if r.get("inferred",{}).get("family")=="GM200"]
     counts={"memory":{},"reference":{}}
@@ -476,6 +513,8 @@ HANDLERS = {
     "stock-hal-memsys-form": stock_hal_memsys_form,
     "gm200-pll-census": gm200_pll_census,
     "stock-clock-domain-traversal": stock_clock_domain,
+    "binder-forms-table": binder_forms_table,
+    "stock-prerequisites-schema": stock_prerequisites_schema,
 }
 
 

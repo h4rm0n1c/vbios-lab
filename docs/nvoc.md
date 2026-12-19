@@ -1,5 +1,9 @@
 # Stock NVOC construction and HAL queries
 
+The inventory is `vbioslab/nvoc_classes.json`: one row per class with `id`, `name`, `gpu_offset` (the child's byte
+offset in OBJGPU), `descriptor` and `descriptor_size`, `constructor`, `parent` and `parent2`, `stage` (stage
+wrapper and body functions), `gv100_instances` and `hal_binders`. Rows were read from the stock object; `[D]`.
+
 `python3 -m vbioslab nvoc class 0x824313` returns the generated GPU-child
 inventory row: class name, `NVOC_CLASS_DEF` symbol and size, object constructor,
 parent-class descriptor symbols, class stage wrappers/bodies, and GPU child

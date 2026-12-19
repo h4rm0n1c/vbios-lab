@@ -34,6 +34,25 @@ class RegressRunnerTests(unittest.TestCase):
             self.assertNotIn("/home/", text, f.name)
             self.assertIsNone(re.search(r"[0-9a-fA-F]{64,}", text), f.name)  # no image bytes
 
+    def test_sourceless_cases_pass_and_fail_for_the_stated_reason(self):
+        from unittest import mock
+        from vbioslab import regress
+        only = ["binder-forms-table", "stock-prerequisites-schema"]
+        self.assertEqual([r["status"] for r in regress.run_cases(only=only)], ["PASS", "PASS"])
+        import stockhal
+        rows = {b: dict(r) for b, r in stockhal.FORM_ROWS.items()}
+        rows["_nv006035rm"]["form"] = "obj_rm_gpu"          # a flipped verified form
+        with mock.patch.dict(stockhal.FORM_ROWS, rows, clear=True):
+            r = regress.run_cases(only=["binder-forms-table"])[0]
+        self.assertEqual(r["status"], "FAIL")
+        self.assertEqual(r["actual"]["verified"]["_nv006035rm"], "obj_rm_gpu")
+        rows = {b: dict(r) for b, r in stockhal.FORM_ROWS.items()}
+        rows["_nv006035rm"]["status"] = "unverified"        # a verified row quietly downgraded
+        with mock.patch.dict(stockhal.FORM_ROWS, rows, clear=True):
+            r = regress.run_cases(only=["binder-forms-table"])[0]
+        self.assertEqual(r["status"], "FAIL")
+        self.assertEqual(r["actual"]["unverified_rows"], 10)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,216 @@
+# MCP tools
+
+`python3 vbioslab/mcp_server.py` serves the tools below over stdio (JSON-RPC 2.0, standard library only). Every
+tool is read-only. The server's own tool list (`tools/list`) is the source of truth for names and input
+schemas; `tests/test_mcp_server.py` checks that every registered tool has a section on this page and in the
+README, and that every input named in the registry appears in its section.
+
+## Reading a reply
+
+- **Images** are given as a file path, or as a SHA-256 prefix (at least 8 hex digits) of an image in the corpus
+  index. A prefix needs the index; a path does not.
+- **Numbers**: addresses and offsets are integers or strings (`"0x3f4"`). Replies give hex strings.
+- **Evidence labels.** `[D]` static reading of the stock 580.178.04 driver, `[O]` recorded observation (a trace
+  line, a file's bytes), `[E]` emulation, `[I]` inference. The VBIOS decoders use evidence keys instead; see
+  [layers.md](layers.md) and `vbios_cite`. A candidate match is never a proof of a type or an owner; where a tool
+  can only offer candidates its reply says so.
+- **Errors.** A tool that needs an input you have not configured returns an MCP error that names the missing
+  input and the setting that supplies it (`VBIOSLAB_STOCK_OBJECT` / `stock_object`, `VBIOSLAB_UNICORN_PYTHON` /
+  `unicorn_python`, `VBIOSLAB_NVDRIVER_SRC` / `nvdriver_src`, `VBIOSLAB_INDEX`, ...). Tools that report an
+  unconfigured optional source inside a normal reply (`nv_register`, `nvgpu_hw`, `nv_names_check`,
+  `evidence_lookup`, `evidence_refresh`) say so in an `error`, `warnings` or `*_error` field.
+- **Inputs by tier.** *Corpus index*: needs `VBIOSLAB_INDEX` (an inventory JSON built from your own images,
+  `python3 -m vbioslab inventory OUT.json DIR...`). *Image only*: works on a file path with nothing configured.
+  *Local sources*: need the configured sources named in the README section "Local sources".
+
+| Tier | Tools |
+|---|---|
+| Image only (a path works unconfigured) | `vbios_profile`, `vbios_locate`, `vbios_read`, `vbios_initregs`, `vbios_objvbios` with `image` |
+| Corpus index | `vbios_find`, `vbios_census`, `vbios_select`, `vbios_pairwise`, `vbios_coverage`, `nvrs_diff`, `fw_vbios_ucodes` with `census`, and every image tool given a SHA-256 prefix |
+| Stock object and Unicorn Python | `stock_hal`, `stock_gpu_children`, `stock_gpu_hal_slot` |
+| Stock object (and nvdriver tools) | `stock_control`, `stock_address`, `stock_callsites`, `stock_field_writers`, `stock_register_refs`, `fw_index`, `fw_xref`, `fw_list`/`fw_info`/`fw_disasm` with `source=stock` |
+| nvdriver / envytools / swref / traces | `nv_register`, `vbios_initregs_vs_trace`, `evidence_lookup`, `nvrs_vbios`, `fw_disasm` |
+| nvgpu headers | `nvgpu_hw`, `nv_names_check` |
+| Nothing | `vbios_cite`, `stock_fields`, `stock_nvoc_class`, `stock_nvoc_vtable_slot`, `vbios_objvbios` without `image` |
+
+## VBIOS decoding (corpus index or image path)
+
+### `vbios_find`
+Inputs: `text` (path, board or BIOS-version text), `device`, `chip`, `generation`, `bios_version`, `limit`
+(default 25). Returns `count` and up to `limit` images with SHA-256, path, device id, inferred chip and
+generation, board name, BIOS version and file kind. Evidence: identity fields are `[O]` or `inference`
+(chip and generation come from the PCI id). Needs the corpus index.
+
+### `vbios_profile`
+Inputs: `image`; `sections` (names to return in full); `strap` (memory configuration); `path` (one subtree,
+for example `memory_tables.clock`; a bad step lists the keys). Returns identity, containers (IFR base, image
+chain, expansion-ROM delta, stock's `+0x1250` / `+0x124c` pair and whether it agrees with the profile),
+BIT tokens, every table pointer in stored, image and file coordinates, and the list of sections with their
+status. Each decoded section carries evidence keys. Limit: sections for tables whose layout is not
+established are reported `unsupported` with the reason, not guessed. See README "Decoded structures and their
+evidence".
+
+### `vbios_locate`
+Inputs: `image`, `offset`, `space` (`pointer`, `image` or `file`; default `pointer`). Returns the offset in
+all three coordinates (IFR prefix and expansion-ROM delta applied as stock does), whether it lies in the
+file, the PCI image holding it, the decoded table at it and the nearest table below it. Pointer values are
+adjusted only when strictly greater than the end of image 0.
+
+### `vbios_read`
+Inputs: `image`, `offset`, `length` (default 64, at most 256), `space` (default `image`). Returns the file and
+image offsets and up to 256 bytes as hex. It reads the file you name; it does not decode.
+
+### `vbios_census`, `vbios_select`
+Inputs: `where` (select conditions: `field=value`, `field in A,B`, `has:SECTION`, `version:SECTION>=N`),
+plus `group_by` and `limit` (`vbios_census`) or `limit` (`vbios_select`). `vbios_census` returns the count
+of distinct images that match, grouped by the named fields, with `more_groups` for the groups cut by
+`limit`. `vbios_select` returns the matching images' SHA-256 and path. A field name that resolves on no image
+is an error in `vbios_census` and a `warnings` entry in `vbios_select`, with close names. Counts are of
+distinct files by SHA-256. Needs the corpus index.
+
+### `vbios_cite`
+Input: `keys` (evidence keys; none lists all keys). Returns each key's layer, nvdriver status and the stock
+function or PR behind it. An unknown key returns `null`. See [layers.md](layers.md).
+
+### `vbios_initregs`
+Inputs: `image`; filters `role`, `register`, `block`, `kind`; paging `offset` and `limit` (default 200);
+`format` (`json` or `tsv`); `public_lengths`. Returns the static register, mask and data operands of the
+image's init scripts with the conditions in force, strap indices and copy sources, `matched`, `truncated`,
+`next_offset`, `complete` and `evidence_layers`. Scripts are never executed. Limit: `public_lengths` opts into
+the envytools frame for opcode 0xb2, which is unconfirmed (inference); off by default. See
+[board.md](board.md).
+
+### `vbios_initregs_vs_trace`
+Inputs: `image`, `chip`, `trace`, `format`. Compares static write records with observed stock BAR0 trace
+events. Each row keeps `static_firmware_evidence`, `observed_trace` and `inference` apart. A trace with lost
+events is incomplete: absence there is not evidence. Needs a configured trace (nvdriver or `traces`).
+
+### `vbios_objvbios`
+Inputs: `query` (an OBJVBIOS offset such as `0x3f4`, a stock getter such as `_nv060038rm`, or a vbios-lab
+field name); `image`. Returns the BIT token, version and field that stock's parser stores at that offset,
+payload offset and width, and the getters that read it, with whether they apply the expansion adjustment.
+With `image` it adds the value stock would hold and where its getter points. Limit: the map covers BIT 'B',
+'C', 'M', 'P' v1/v2 and 'V'; other offsets return no rows. See [objvbios-map.md](objvbios-map.md).
+
+### `vbios_pairwise`, `vbios_coverage`
+`vbios_pairwise` inputs: `image_a`, `image_b`. `vbios_coverage` takes none. Both return `status` and
+`output`, the text the `pairwise` and `coverage` commands print. Needs the corpus index.
+
+## Stock objects and the stock driver
+
+All of these read the stock 580.178.04 `nv-kernel.o_binary` that you configure (`stock_object`). Facts are `[D]`
+unless a field says otherwise.
+
+### `stock_fields`
+Inputs: `object`, `offset`, `chip`. Returns the stock-derived object-field registry rows
+(`vbioslab/stock_fields.json`) for the class, offset and chip, merged with the BIT-sourced OBJVBIOS rows of
+the objvbios map. Each row has width, name, meaning, evidence tag, citation, chips and status. A row whose
+tag is `I` is inference. Needs nothing configured. See [stock-fields.md](stock-fields.md).
+
+### `stock_hal`
+Inputs: `object`, `binder`, `tags`, `slot`, `function`, `form`, `on_class`, `compact`, `fields`, `diff`.
+Runs stock HAL binders in Unicorn per chip tag and returns the function bound at each slot, the bytes the
+binder writes, slot and function queries and a two-chip diff. Every answer from a binder run carries
+`form`, `form_status` (`verified`, `unverified` or `inferred`), `form_basis`, `classes`, and `chip_sensitivity`
+when several tags ran. Refusals: a `form` that differs from a verified row; a binder with no recorded form and
+no `form` argument; a binder of another class than `on_class`; binders of different classes in one list; a
+form that does not produce function pointers ("not executed"). Needs `stock_object`, `unicorn_python` and
+`nvdriver`. See [stock-hal.md](stock-hal.md).
+
+### `stock_control`
+Inputs: `query` (RM control id, handler symbol or owner class), `dossier`. Returns the control's handler,
+owner class and parameter metadata, decoded by nvdriver's `decode_rmapi_tables.py` and cached per stock
+object hash. With `dossier`, adds the nvdriver source files that mention each handler (needs `nvdriver_src`
+and ripgrep; `source_locations_note` says when the search did not run), open pull requests whose cached diff
+mentions the control, and the age of the GitHub cache. No live GitHub request is made.
+
+### `stock_address`
+Inputs: `address` (a Ghidra address) or `section` with `offset`. Returns the ELF section, section offset and
+file offset, with the relocation entries in the next 16 bytes, or the reverse. Needs `stock_object`, nvdriver's
+tools and the evidence index's image base.
+
+### `stock_callsites`, `stock_field_writers`, `stock_register_refs`
+`stock_callsites` inputs: one of `slot`, `function`, `caller`; optional `object`. Indirect `call [reg+disp]`
+and tail `jmp` sites; a displacement match is a candidate `[I]`, and a receiver class is given only where a
+recognised GPU pointer chain proves it. `stock_field_writers` inputs: `offset` (required), `width`, `caller`,
+`address`. Candidate stores to `[base+disp]` overlapping the offset; the base object's type is not proven.
+`stock_register_refs` input: `address`. Known stock register-access helper calls with that constant
+register argument, as reader and writer functions. Other argument forms stay unclassified. Need the stock
+object and Capstone. See [stock-callsites.md](stock-callsites.md).
+
+### `stock_nvoc_class`, `stock_gpu_children`, `stock_gpu_hal_slot`, `stock_nvoc_vtable_slot`
+`stock_nvoc_class`: `class_id` (id, name, or `GPU+0xOFFSET`); returns the class row (descriptor,
+constructor, parents, stage bodies, GPU child offset) from `nvoc_classes.json`; an unknown id returns
+`known: false`. `stock_gpu_children`: `tags`; executes the GPU binder and the child-list function per chip
+and returns class ids, names, instance counts and descriptors. `stock_gpu_hal_slot`: `slot`, `tags`; the
+function the GPU binder installs at an aligned byte offset. `stock_nvoc_vtable_slot`: `class_id`, `slot`;
+the recorded engine-stage wrapper/body in the GV100 spine only. The last covers stage methods only: an
+empty match means the slot is not recorded. The two executing tools need `stock_object` and
+`unicorn_python`. See [nvoc.md](nvoc.md).
+
+## Firmware (`fw_*`)
+
+All return metadata and SHA-256 hashes, never firmware bytes. See [firmware.md](firmware.md).
+
+### `fw_list`
+Inputs: `source` (`stock` or `vbios`), `chip`, `image`. Stock packed firmware descriptors for GV100/GP104, the
+checked-in GSP boot/booter payloads for TU102/TU116/GA100/GA102, or the BIT 'p' Falcon images in one VBIOS.
+
+### `fw_info`
+Inputs: `image` (descriptor hex or name, or a VBIOS), `source`, `chip`, `ucode`. Descriptor metadata of one
+stock image, or the Falcon ucode table of a VBIOS. The reply separates stock-derived nvdriver fields from the
+public BIT 'p' layout.
+
+### `fw_disasm`
+Inputs: `image`, `source`, `chip`, `offset`, `length`. At most 512 bytes of disassembly text (the only tool whose reply derives from firmware bytes). Falcon code goes
+through envytools `envydis`, RISC-V through LLVM `objdump`; the ISA is returned. Needs the configured envytools
+tree (built with `cmake`) or `llvm_objdump`; the offset is relative to the image payload.
+
+### `fw_vbios_ucodes`
+Inputs: `image` or `census`. The BIT 'p' ucode table of one image (app and target ids, sizes, hashes,
+IMEM/DMEM descriptor fields), or with `census` the counts of app ids and distinct payloads by family over the
+corpus.
+
+### `fw_index`, `fw_xref`
+`fw_index` inputs: `chip`, `image` (both required), `isa` (`fuc5` or `fuc6`; GP104 defaults to `fuc5`).
+Builds or reads the sha256-cached full-image Falcon index: direct call and branch graph, function starts,
+DMEM accesses with literal bases resolved within a basic block (unresolved expressions are kept), immediate
+loads and data words equal to code starts. PCs are hex byte offsets into the decoded image. `fw_xref` inputs:
+`chip`, `image`, `isa`, and `address` or `start` and `end`: references, constants and data words at an
+address, or DMEM accesses in `[start, end)`. Both need the stock object.
+
+## nvdriver, registers and evidence
+
+### `nv_register`
+Inputs: `address` or `addresses` (at most 256); `chip` or `image`; `value`; `sources` (subset of `name`,
+`nvdriver`, `traces`); `trace`; `query` (`all`, `first_read`, `all_access`); `include_tools_tests`; `format`
+(`json` or `tsv`). Returns the envytools rnndb name and block (with a field decode when `value` is given), the
+NVIDIA swref names, nvdriver references, stock BAR0 trace accesses (`first_read`, first and last
+access, lost-event spans) and `stock_static` (stock helper calls with the constant address). The name needs an
+envytools build and the references need an nvdriver checkout; an unconfigured source is named in
+`name_error` / `error` and the rest of the reply stays. Names on older chips are `name_on_other_chips`
+and are not claims about this chip. `stock_static` is `unavailable` with a reason when the stock object is
+not configured.
+
+### `evidence_lookup`, `evidence_refresh`
+`evidence_lookup` inputs: `query`, `limit`. Searches nvdriver, research notes, vbios-lab and the cached copy
+of GitHub issues and pull requests for a stock symbol, address, offset, control, class, table name or issue
+number; results are grouped by source with their evidence tags and `warnings` for unconfigured or stale
+sources. It is offline. `evidence_refresh` input: `repo`; paginates the configured GitHub repository with
+read-only `gh api --method GET` calls and needs an authenticated `gh`. See
+[evidence-lookup.md](evidence-lookup.md).
+
+### `nvrs_vbios`, `nvrs_diff`
+`nvrs_vbios` inputs: `image`, `commands` (`devinit`, `rom`, `pmu-groups`, `volt-devices`, `thermal-table`).
+Runs nvdriver's own Rust transforms built from the configured `nvdriver_src`; each result carries the nvdriver
+commit and a separate evidence note and never replaces vbios-lab's decode. `nvrs_diff` input: `chip`.
+Compares shared decoded fields over the corpus and returns agreement counts and every disagreement with image
+SHA-12 and both values; it returns no ROM bytes. Needs a Rust toolchain for the first build. See
+[nvrs-bridge.md](nvrs-bridge.md).
+
+### `nvgpu_hw`, `nv_names_check`
+`nvgpu_hw` inputs: one of `name`, `address`, `value`; filters `chip`, `unit`; `limit` (default 100). Searches
+the configured NVIDIA nvgpu hardware headers; every match gives chip, unit, header, line, kind (register,
+field or value), value and expression. `nv_names_check` inputs: `paths` (required), `chips`. Compares Rust and
+C numeric constants in the paths with those headers and returns `source_constants` (how many it read),
+`findings` (conflicts), `ambiguous` and `unknown_count` with `unknown_sample` (the first 100) apart. Both need `nvgpu_hw` configured. See [nvgpu-hw.md](nvgpu-hw.md).

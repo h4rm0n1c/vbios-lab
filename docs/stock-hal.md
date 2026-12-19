@@ -23,6 +23,18 @@ The forms are `obj_gpu` = `(object, GpuHalspecOwner)`, `obj_rm_gpu` = `(object, 
 - `verified`: `provenance` gives the create function and call site (address and offset) where the arguments were read, the register each argument came from, the SHA-256 of the stock object it was read on, and who verified it and when.
 - `unverified`: the form is recorded but its call site was not read (for example the forms `discover_seed` chose for MemorySystem). The row says why.
 
+### The data file
+
+`vbioslab/binder_forms.json` is `{"schema": 1, "note": ..., "rows": [...]}`. A row has `binder`, `classes` (a list of
+class names, or `null` when the class is not recorded), `role` (`hal` or `property`), `form`, `status`
+(`verified` or `unverified`) and, for a verified row, `provenance` with `create_function`,
+`create_function_address`, `call_site`, `call_site_offset`, `call_kind`, `argument_sources` (the register each
+argument came from), `checked_on_object_sha256`, `verified_by`, `verified_on` and `method`; for an unverified row,
+`reason`. The file is validated when it is loaded: a wrong type, an unknown form, status or role, a duplicate
+binder, a verified row without complete provenance or without its class, an unverified row without a reason,
+or a provenance hash that is not a SHA-256 stops the load with the row named. The provenance is derived facts
+(function names, addresses, registers); it holds no code.
+
 `stock_hal` uses the recorded form and says how sure it is in every answer:
 
 | `form_status` | Meaning |
@@ -37,7 +49,7 @@ Which answers carry what: the default answer, `slot`, `diff` and `fields` answer
 
 `python3 vbioslab/stockhal.py x --audit-discovery` (with the configured Unicorn Python) runs the discovery heuristic (the same scoring, without requiring function pointers) on each verified binder and compares its pick with the recorded form. Forms `obj_gpu` and `obj_gpu_rm` are the same call for a two-argument binder, so they tie and discovery takes the first.
 
-Seeded objects are `ClockManager`, `OBJVOLT`, `Pmgr`, `OBJGPIO` and `Pmu`; every binder with a verified row (also Therm and Perf) can be queried directly. ClockManager invokes `_nv005865rm`, `_nv005866rm` and `_nv005867rm` in order on the same object. The verified rows, read from the create-function call sites in Ghidra:
+Seeded objects are `ClockManager`, `OBJVOLT`, `Pmgr`, `OBJGPIO` and `Pmu` (all verified rows), and `MemorySystem`, `KernelMemorySystem`, `MemoryManager`, `OBJFBFLCN` and `GPU` (recorded forms, `unverified`). Every binder with a row (also Therm and Perf) can be queried directly by name. The data file holds 12 verified and 9 unverified rows. ClockManager invokes `_nv005865rm`, `_nv005866rm` and `_nv005867rm` in order on the same object. The verified rows, read from the create-function call sites in Ghidra:
 
 | Binder | Class | Call form | Create function and call site |
 |---|---|---|---|

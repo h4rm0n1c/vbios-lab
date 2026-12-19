@@ -283,6 +283,56 @@
      75
     ]
    }
+  },
+  {
+   "id": "binder-forms-table",
+   "sources": [],
+   "evidence": "Call forms read at the stock create-function call sites (docs/stock-hal.md, binder_forms.json); a binder called in another order still completes and binds wrong values",
+   "expected": {
+    "verified": {
+     "_nv005721rm": "obj_rm_gpu",
+     "_nv005741rm": "obj_rm_gpu",
+     "_nv005847rm": "obj_rm_gpu",
+     "_nv005850rm": "obj_gpu_rm",
+     "_nv005859rm": "obj_rm_gpu",
+     "_nv005865rm": "obj_gpu",
+     "_nv005866rm": "obj_gpu",
+     "_nv005867rm": "obj_gpu",
+     "_nv006021rm": "obj_gpu",
+     "_nv006027rm": "obj_gpu",
+     "_nv006035rm": "obj_gpu",
+     "_nv006048rm": "obj_gpu"
+    },
+    "unverified_rows": 9,
+    "refused": {
+     "verified form conflicts through a class name": true,
+     "binder of another class": true,
+     "binder with no row and no form": true
+    },
+    "clockmanager_status": "verified",
+    "memorysystem_status": "unverified"
+   }
+  },
+  {
+   "id": "stock-prerequisites-schema",
+   "sources": [],
+   "evidence": "vbioslab/stock_prerequisites.json row format (docs/stock-prerequisites.md): every open row says what is unresolved, no row is verified without a re-check",
+   "expected": {
+    "schema": 1,
+    "facts": 14,
+    "by_status": {
+     "open": 6,
+     "reported": 8
+    },
+    "kinds": [
+     "external-input",
+     "open",
+     "order",
+     "requires-field",
+     "requires-object"
+    ],
+    "schema_ok": true
+   }
   }
  ]
 }
