@@ -19,12 +19,12 @@ Both also need, in `vbioslab/identity.py`: a checksum-valid BIT directory; a fil
 of code type 0, complete, 0xf000 bytes long; and an observed P-state table. For the Pascal case the P-state section
 must be decoded and agree with the observed version byte; for the Kepler case it must be marked unsupported.
 
-Measured on 2026-12-19 against a private corpus index: 1,210 distinct NVIDIA images, of which 1,202 are included by default and 8 are flagged. The per-generation counts and the exact counting rule can be reproduced with the command below. The flagged images are, by SHA-256 prefix, claimed id and structure:
+Measured on 2026-12-19 against a private corpus index: 86,332 file records, 1,402 records with an NVIDIA PCI ROM image, and 1,210 distinct NVIDIA images. Of the distinct images, 1,202 are included by default and 8 are flagged. The per-generation counts and the exact counting rule can be reproduced with the command below. The flagged images are, by SHA-256 prefix, claimed id and structure:
 `3bebaaa35de9` GP107 (P 0x44), `8355707c295c`, `2d175b31993b`, `4113749d5d0b`,
 `16a346c9a5ac` GP107 (P 0x30), `956a83578de7`, `8f7d31cf0348` GP106 (P 0x30), and `e7d67564879a` GK110 (P-state
 0x35, BIT 'P' v1). There are 19 images of the same outer shape that are not flagged.
 
-From the repository root, this prints distinct NVIDIA image counts by inferred generation: default-eligible, flagged, and included total. Set `VBIOSLAB_INDEX` to an inventory schema 2 file; otherwise it uses the documented default path. `unique()` keeps one record per full SHA-256, so copies at multiple paths count once. `identity.conflict()` selects the eight flagged records using the rule above.
+From the repository root, this prints file and NVIDIA-image record totals, plus distinct NVIDIA image counts by inferred generation: default-eligible, flagged, and included total. Set `VBIOSLAB_INDEX` to an inventory schema 2 file; otherwise it uses the documented default path. `unique()` keeps one record per full SHA-256, so copies at multiple paths count once. `identity.conflict()` selects the eight flagged records using the rule above.
 
 ```sh
 python3 - <<'PY'
@@ -41,7 +41,9 @@ def same_outer_shape(record):
             and images[0].get("length") == 0xf000 and images[0].get("complete") is True)
 
 path = os.environ.get("VBIOSLAB_INDEX", os.path.expanduser("~/.cache/vbios-lab/corpus-inventory.json"))
-records = unique(_records(path))
+file_records = _records(path)
+records = unique(file_records)
+nvidia_files = sum(bool(record.get("nvidia")) for record in file_records)
 counts = {}
 pascal_shape_unflagged = 0
 for record in records:
@@ -53,7 +55,7 @@ for record in records:
     if generation == "Pascal" and same_outer_shape(record) and not is_conflict:
         pascal_shape_unflagged += 1
 flagged = sum(row[1] for row in counts.values())
-print(f"total={len(records)} default={len(records)-flagged} flagged={flagged} pascal_same_shape_unflagged={pascal_shape_unflagged}")
+print(f"files={len(file_records)} nvidia_files={nvidia_files} distinct={len(records)} default={len(records)-flagged} flagged={flagged} pascal_same_shape_unflagged={pascal_shape_unflagged}")
 print("generation\tdefault\tflagged\tinclude_identity_conflicts=true")
 for generation, (total, conflicts) in sorted(counts.items()):
     print(f"{generation}\t{total-conflicts}\t{conflicts}\t{total}")
