@@ -237,6 +237,20 @@ class FalconExecTests(unittest.TestCase):
         self.assertEqual(emu.regs[14], 0x7f)   # bit 0x27 & 0x1f = 7 is clear
         self.assertEqual((emu.flags["s"], emu.flags["z"]), (False, False))
 
+    def test_sleep_is_nop_when_flag_clear_and_stops_when_set(self):
+        # envytools proc.rst sleep: nop if the flag is clear; otherwise SLEEPING.
+        emu = Falcon([
+            {"pc": 0, "size": 3, "asm": "sleep $p0"},
+            {"pc": 3, "size": 3, "asm": "mov $r1 0x1"},
+            {"pc": 6, "size": 3, "asm": "sleep $p0"},
+        ])
+        emu.run()
+        self.assertEqual(emu.regs[1], 1)
+        emu.predicates[0] = True
+        emu.pc = 6
+        out = emu.run(budget=2)
+        self.assertIn("SLEEPING state, which is not modelled", out["reason"])
+
     def test_ins_bitfield_sets_no_flags(self):
         # envytools arith.rst ins: insert SRC1 low bits into DST field low..high.
         emu = Falcon([{"pc": 0, "size": 3, "asm": "ins $r1 $r2 0x3:0x7"}])

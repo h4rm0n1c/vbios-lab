@@ -439,7 +439,7 @@ CASES = [
          expect=dict(ctrl={"ie0": True}, regs={1: 1})),
     dict(id="btgl_ie0_no_pending", xfail=True, setup=dict(ctrl={"ie0": False}),
          expect=dict(ctrl={"ie0": True}, regs={1: 1})),
-    dict(id="sleep_p0_clear", xfail=True, setup=dict(preds={0: False}),
+    dict(id="sleep_p0_clear", setup=dict(preds={0: False}),
          expect=dict(regs={1: 1})),
     dict(id="mov_flags_to_reg", xfail=True, setup=dict(flags=dict(c=True, z=True)),
          expect=dict(regs={1: 0x900})),

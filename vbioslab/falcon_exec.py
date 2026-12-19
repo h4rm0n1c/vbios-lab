@@ -488,6 +488,20 @@ class Falcon:
             else:
                 self.control_flags[name] = value
             return
+        m = re.fullmatch(r"sleep (\$?(?:p[0-7]|c|o|s|z|ie[012]|is[012]|ta))", asm)
+        if m:
+            # envytools proc.rst: if the named $flags bit is set, enter SLEEPING;
+            # otherwise sleep is a nop. SLEEPING/interrupt wake-up is not modelled.
+            name = m[1].lstrip("$")
+            if name.startswith("p"):
+                active = self.predicates[int(name[1:])]
+            elif name in self.flags:
+                active = self.flags[name]
+            else:
+                active = self.control_flags[name]
+            if active:
+                raise Stop(f"sleep {m[1]} at PC 0x{pc:x} enters SLEEPING state, which is not modelled")
+            return
         m = re.fullmatch(r"mov \$sp \$(r\d+)", asm)
         if m:
             self.sp = self.regs[int(m[1][1:])] & self.sp_mask & ~3; return
