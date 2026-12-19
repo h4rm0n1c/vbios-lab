@@ -164,7 +164,7 @@ stock image, or the Falcon ucode table of a VBIOS. The reply separates stock-der
 public BIT 'p' layout.
 
 ### `fw_disasm`
-Inputs: `image`, `source`, `chip`, `offset`, `length`. At most 512 bytes of disassembly text (the tool that returns disassembly derived from firmware bytes). Falcon code goes
+Inputs: `image`, `source`, `chip`, `offset`, `length`. At most 512 source bytes are disassembled and returned as text. Falcon code goes
 through envytools `envydis`, RISC-V through LLVM `objdump`; the ISA is returned. Needs the configured envytools
 tree (built with `cmake`) or `llvm_objdump`; the offset is relative to the image payload.
 

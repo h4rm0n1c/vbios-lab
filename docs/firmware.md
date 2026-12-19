@@ -1,16 +1,15 @@
 # Falcon firmware inspection
 
 The firmware MCP module is read-only. `fw_list` and `fw_info` return descriptor
-metadata, sizes, and SHA-256 hashes. `fw_disasm` is the only tool that returns
-firmware-derived bytes, and it returns only disassembly text for a caller-selected
-range of at most 512 bytes.
+metadata, sizes, and SHA-256 hashes. `fw_disasm` returns disassembly text for a
+caller-selected source range of at most 512 bytes.
 
 ## MCP tools
 
 - `fw_list(source="stock", chip="GV100"|"GP104")` inventories packed stock
   firmware carried by the configured 580.178.04 kernel object. The existing
   `tools/extract_gv100_firmware.py` performs object hash validation and selects
-  the stock descriptors; its NVRSFW01 container is staged in `/tmp`.
+  the stock descriptors; its NVRSFW01 container is staged in the system temporary directory.
 - `fw_list(source="stock", chip="TU102"|"TU116"|"GA100"|"GA102")` reads the
   corresponding 580.178.04 GSP-RM bootloader and SEC2 booter payloads checked
   into configured `nvdriver_src`. It reports RISC-V descriptor offsets or
@@ -23,7 +22,7 @@ range of at most 512 bytes.
   each Falcon descriptor and its IMEM/DMEM fields; optional `ucode` selects a
   table row by index, app name/id, or descriptor pointer.
 - `fw_disasm(source="stock"|"vbios", chip=..., image=..., offset=0,
-  length=64)` disassembles a bounded image-relative range. Falcon ISA variant is
+  length=64)` disassembles a bounded image-relative range of at most 512 source bytes. Falcon ISA variant is
   included in the response (`fuc5`, `fuc6`, or `riscv64`).
 - `fw_vbios_ucodes(image=...)` reports one VBIOS table. Set `census=true` to
   count application IDs, targets, images, and distinct payload hashes by chip

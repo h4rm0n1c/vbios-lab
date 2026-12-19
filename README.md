@@ -28,13 +28,13 @@ thermal records of `nvrs_vbios`) are listed here.
   library, the command line and the MCP tool. The cache key includes the forms and the data file, and the file is
   validated when it loads. See docs/stock-hal.md.
 - **Stock prerequisites (`vbioslab/stock_prerequisites.json`):** 14 recorded prerequisites, leads and open failures for stock functions
-  (objects, fields, OS inputs and unresolved cases), each marked `reported` (8) or `open` (6, with what is unresolved). None
+  (objects, fields, OS inputs, call order and unresolved cases), each marked `reported` (8) or `open` (6, with what is unresolved). None
   is marked `verified`. It is a data file; no query tool reads it, while a regression case checks its row format. See docs/stock-prerequisites.md.
 - **Stock evidence queries:** `stock_control` (RM control id, handler or class to handler and parameters; `dossier`
   adds source files and cached open pull requests), `stock_address` (Ghidra address to ELF section and file
-  offset), `stock_callsites`, `stock_field_writers` and `stock_register_refs` (indirect call sites, candidate
-  field stores and static register-helper arguments, with receiver provenance where established; unresolved sites stay labeled
-  unresolved; docs/stock-callsites.md) and `stock_fields` (22 recorded object fields with their stock functions,
+  offset), `stock_callsites` (indirect call sites with receiver provenance where established),
+  `stock_field_writers` (candidate field stores) and `stock_register_refs` (static register-helper arguments).
+  Unresolved callsites remain labeled unresolved (docs/stock-callsites.md). `stock_fields` (22 recorded object fields with their stock functions,
   merged with the OBJVBIOS map; docs/stock-fields.md). A displacement or offset match is a candidate, never a type.
 - **Falcon firmware index (`fw_index`, `fw_xref`):** a cached full-image index of a Falcon image selected from stock
   firmware (call and branch
@@ -66,8 +66,9 @@ thermal records of `nvrs_vbios`) are listed here.
   prerequisites row format. The last two need no private input.
 
 Changes to existing output:
-- `stock_hal`: answers carry the form fields above, and a request that disagrees with a verified form, names the
-  wrong class, or needs a form it does not have is refused where it used to run. Results cached by 0.7.0 are not
+- `stock_hal`: default, slot, diff and fields answers carry form provenance; function answers carry it per binding.
+  A request that disagrees with a verified form, names the wrong class, or directly calls an unrecorded binder
+  without naming its form is refused where it used to run. Results cached by 0.7.0 are not
   read.
 - Corpus counts exclude the eight identity-conflict images by default. Measured on 2026-12-19 over the private corpus
   index (86,332 files, 1,402 with an NVIDIA PCI ROM image, 1,210 distinct) rebuilt with this release: 1,210
@@ -378,7 +379,7 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
   image. Each result carries its nvdriver commit and evidence note, separately from vbios-lab's decoders.
 - `nvrs_diff`: compare shared decoded fields over the corpus; returns per-field and family agreement counts plus
   every disagreement, with image SHA-12 and both values.
-- `fw_list`, `fw_info`, `fw_disasm`, `fw_vbios_ucodes`: inspect stock 580.178.04 packed firmware and VBIOS BIT 'p' Falcon tables. Replies contain metadata and hashes; disassembly is bounded to 512 bytes. See [docs/firmware.md](docs/firmware.md).
+- `fw_list`, `fw_info`, `fw_disasm`, `fw_vbios_ucodes`: inspect stock 580.178.04 packed firmware and VBIOS BIT 'p' Falcon tables. Replies contain metadata and hashes; disassembly reads a source range of at most 512 bytes. See [docs/firmware.md](docs/firmware.md).
 - `fw_index`, `fw_xref`: a cached full-image Falcon index (call and branch graph, function starts, DMEM accesses, immediate loads, data words equal to function starts) and queries on it by address or DMEM range. Static; unresolved operands are kept, not guessed. See [docs/firmware.md](docs/firmware.md).
 
 Every MCP tool is listed with its inputs and reply summary in [docs/mcp-tools.md](docs/mcp-tools.md); tool-specific pages describe evidence labels and limits.
