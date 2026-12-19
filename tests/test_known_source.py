@@ -360,9 +360,9 @@ CASES = [
          expect=dict(regs={1: 0xffffffff, 2: 1}, flags=_flags(c=True, o=True, s=False))),
     dict(id="cmps_b32_pos_gt_neg", setup=dict(flags=dict(o=True, s=True)),
          expect=dict(regs={1: 1, 2: 0xffffffff}, flags=_flags(o=True, s=True))),
-    dict(id="cmp_b32_imm_neg", xfail=True, setup=dict(flags=_flags(False, True, True, True)),
+    dict(id="cmp_b32_imm_neg", setup=dict(flags=_flags(False, True, True, True)),
          expect=dict(regs={1: 1}, flags=_flags(c=True))),
-    dict(id="cmps_b32_imm_neg", xfail=True, setup=dict(flags=dict(o=True, s=True)),
+    dict(id="cmps_b32_imm_neg", setup=dict(flags=dict(o=True, s=True)),
          expect=dict(regs={1: 1}, flags=_flags(o=True, s=True))),
     # ---- sign extension, bitfields, multiply (arith.rst) ----
     dict(id="mov_imm_neg_i8", expect=dict(regs={1: 0xffffff80}, flags=_flags())),
@@ -379,7 +379,7 @@ CASES = [
          expect=dict(regs={3: 0xfffffffe}, flags=_flags(True, True, True, True))),
     dict(id="mulu_16bit", setup=dict(flags=_flags(True, True, True, True)),
          expect=dict(regs={3: 0x06260060}, flags=_flags(True, True, True, True))),
-    dict(id="muls_negative_imm", xfail=True,
+    dict(id="muls_negative_imm",
          expect=dict(regs={3: 0xfffffffe}, flags=_flags())),
     # ---- unary (arith.rst) ----
     dict(id="not_b8_flags", setup=dict(flags=_flags(True, True, False, True)),

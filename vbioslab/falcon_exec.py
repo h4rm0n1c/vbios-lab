@@ -317,7 +317,7 @@ class Falcon:
             self.regs[dst] = value & 0xffffffff
             self.flags.update(c=False, o=False, s=bool(value & 0x80000000), z=((value & 0xffffffff) == 0))
             return
-        m = re.fullmatch(r"(mulu|muls) \$(r\d+) (\$(r\d+)|0x[0-9a-f]+) (\$(r\d+)|0x[0-9a-f]+)", asm)
+        m = re.fullmatch(r"(mulu|muls) \$(r\d+) (\$(r\d+)|-?0x[0-9a-f]+) (\$(r\d+)|-?0x[0-9a-f]+)", asm)
         if m:
             def operand(token):
                 return self.regs[int(token[2:])] if token.startswith("$r") else int(token, 16)
@@ -356,7 +356,7 @@ class Falcon:
             self.flags.update(c=carry, o=overflow,
                               s=bool(value & (1 << (width - 1))), z=(value == 0))
             return
-        m = re.fullmatch(r"(cmpu|cmps|cmp)(?: b(8|16|32))? \$(r\d+) (\$(r\d+)|0x[0-9a-f]+)", asm)
+        m = re.fullmatch(r"(cmpu|cmps|cmp)(?: b(8|16|32))? \$(r\d+) (\$(r\d+)|-?0x[0-9a-f]+)", asm)
         if m:
             width = int(m[2]) if m[2] else 32
             mask = (1 << width) - 1

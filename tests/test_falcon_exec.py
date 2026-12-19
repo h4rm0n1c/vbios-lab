@@ -510,6 +510,25 @@ class FalconExecTests(unittest.TestCase):
         emu.run()
         self.assertEqual(emu.sp, 0x80)
 
+    def test_envydis_negative_immediates_for_cmp_cmps_muls(self):
+        # envytools arith.rst: cmp/cmps/muls immediates are sign-extended and
+        # envydis prints them as -0x...; cmps affects only c and z.
+        emu = Falcon([
+            {"pc": 0, "size": 3, "asm": "mov $r2 0x2"},
+            {"pc": 3, "size": 4, "asm": "muls $r3 $r2 -0x1"},
+            {"pc": 7, "size": 3, "asm": "cmp b32 $r2 -0x1"},
+        ])
+        emu.run()
+        self.assertEqual(emu.regs[3], 0xfffffffe)
+        self.assertEqual(emu.flags, {"c": True, "o": False, "s": False, "z": False})
+        emu = Falcon([
+            {"pc": 0, "size": 3, "asm": "mov $r1 0x1"},
+            {"pc": 3, "size": 3, "asm": "cmps b32 $r1 -0x1"},
+        ])
+        emu.flags.update(c=True, o=True, s=True)
+        emu.run()
+        self.assertEqual(emu.flags, {"c": False, "o": True, "s": True, "z": False})
+
     def test_envydis_predicate_operand_spellings(self):
         # envydis prints predicate operands as $pN and inverted branches as
         # "bra not $pX" (envytools branch.rst/isa.rst); bare pN stays accepted.
