@@ -72,7 +72,13 @@ of distinct images that match, grouped by the named fields, with `more_groups` f
 names `identity_conflict`, and reports `excluded_identity_conflicts` and a `warning`; add `identity_conflict=true`
 to inspect them. A field name that resolves on no image
 is an error in `vbios_census` and a `warnings` entry in `vbios_select`, with close names. Counts are of
-distinct files by SHA-256. Needs the corpus index.
+distinct files by SHA-256. Needs the corpus index. P-state 4.0 domain-identity fields can be used in
+`where` and `group_by`: `pstate40_selector`, `pstate40_presence_mask`, `pstate40_order_linear`,
+`pstate40_order_walked`, `pstate40_domain_status`, `pstate40_domain_interpretation`,
+`pstate40_public_or`, `pstate40_present_or`, `pstate40_present_clear`, `pstate40_lookup_failed`
+(for an index older than the layer they are computed from each image's own P-state 4.0 header under
+`r580-178.04`; see docs/kepler.md). Example: `group_by=["pstate40_selector", "pstate40_order_linear",
+"pstate40_presence_mask"]`.
 
 ### `vbios_cite`
 Input: `keys` (evidence keys; none lists all keys). Returns each key's layer, nvdriver status and the stock

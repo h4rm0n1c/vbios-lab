@@ -103,6 +103,20 @@ added under `r470`.
 - **Kepler.** Every Kepler image uses list 3. In list 3, entry 3 is domain 0x10 (MCLK), so R470 confirms the
   envytools memclk entry for Kepler. Fermi images use list 1, where entry 3 is 0x1000 (GPC2CLK by the nvdriver
   master naming) and MCLK is entry 5.
+
+**The 580.178.04 reading of the same selector (kept apart; `r580-pstate40`).** Stock 580.178.04 has its own
+selector table at `0x05d68be0` (three blocks, type 1 with 12 slots, type 3 with 9, type 4 with 8; 12-byte
+entries: key/index byte, id byte, public mask dword, extra dword) and a lookup `_nv000177rm` that indexes
+entry `key` directly and requires the stored key byte to equal `key`. Its type-1 block holds ten entries
+with stored keys `0,1,3,4,5,6,7,8,10,11` (slots 10 and 11 zero): it is the R470 list 1 with entries 2
+(`0x20000`) and 9 (`0x800`) removed and the rest packed into slots 0..9, so direct indexing resolves only
+keys 0 and 1 and skips the other nine silently. That sparse outcome is real in 580.178.04 as read, but
+580 does not support Fermi (pre-470-Maxwell GPUs are outside the 580.x scope), so no Fermi board reaches
+it through 580; R470 is the applicable driver for Fermi images. The R580 2x domain assignment for selector
+3 and 4 matches list 3 and list 4 of `CLOCK_LISTS`. vbios-lab reports the two driver interpretations as
+separate sections: `domains` (r580-178.04, the default of the library, the command line and the MCP
+census) and, on Kepler images, `domains_r470` (the R470 reader above); `interpretation` is always stated.
+The layer is `vbioslab/domain_identity.py`; see "P-state 4.0 domain identity" below.
 - **Clock value.** u16 & 0x3fff is MHz, and R470 multiplies it by 1000. Bits 14 and 15 are flags; the value 3 is
   invalid.
 
@@ -142,6 +156,53 @@ R470 rejects some versions:
   then compares the exact version, so 0x51..0x5F are rejected too.
 
 These sections get `r470_rejects`.
+
+### P-state 4.0 domain identity (`r580-pstate40`, `pstate40-domains`, `pstate40-names`)
+
+For any image with a version-0x40 P-state table the section's `domains` field (or
+`python3 -m vbioslab pstate40-domains FILE [--interpretation r580-178.04|r470]`) reports, each field with
+its evidence key in `evidence_by_field`:
+
+- raw representation: header size, the dword at +7, the 8 order bytes at header 0x13..0x1a, selector,
+  presence mask, the 16 order nibbles;
+- the walked order: `min(clock count, block size)` nibbles (no terminator scan); block size 12 / 9 / 8 for
+  selector 1 / 3 / 4;
+- per walked position: clock index (the nibble), internal id, public domain mask, domain name (only MCLK
+  0x10, GPC2CLK 0x1000, SYS2CLK 0x8000 are named, from the same nvdriver master naming this file cites;
+  other masks stay hex), presence (`mask >> clock_index & 1`), the extra word;
+- `public_order` and `public_or` over all resolved walked positions, and `present_order` / `present_or`
+  over the present ones only;
+- `status`: `ok`; `partial_key_fail` / `key_fail` (lookup failures, e.g. 580 selector 1); `selector_no_block`
+  (selector 2, 0, or any selector without a block); `header_too_small` (header < 0x1b for 580, < 27 bytes
+  for R470); `unsupported` (version not 0x40); `truncated`; `absent`. A clock count above the block size is
+  walked as the block size and marked `clock_count_above_block` / `capped_note`.
+
+The two interpretations are not merged: under `r470`, selector 1 maps every clock entry 0..11 including
+`0x20000` at entry 2 and `0x800` at entry 9; under `r580-178.04` only keys 0 and 1 resolve (public
+`0x8000`, `0x10000`, OR `0x18000`). 580 and 470 agree for selector 3 and 4.
+
+**Observations.** GTX 850M (`10de:1391`), stock **580.196.11**, captured on the real board by vandrak
+(nvdriver/nvdriver issue #1443 comment 7871520085): the stock reply to control `0x20809019` lists nine
+rows `0x1000, 0x4000, 0x10, 0x8000, 0x10000, 0x100000, 0x80000, 0x40, 0x2000`, header mask `0x19f050`,
+the absent domain `0x2000` still listed, row word `+0x0c` = `1, ffffffff, 4, ffffffff, ffffffff, 8,
+ffffffff, ffffffff, ffffffff`. The corpus image of that board (P-state 4.0 at rel 29883, header 0x21,
+order nibbles `0,1,3,4,5,6,7,8,2`, mask `0x1fb`) gives exactly that order, OR and extra words
+under `r580-178.04` (test `Corpus.test_gtx_850m_observation`). This is observed agreement between a
+580.196.11 reply and the static 580.178.04 reading; the observation is not firmware bytes and the reply's
+raw rows are not in this repository. Tesla M10 (`10de:13bd`) and Quadro K1200 (`10de:13bc`), stock
+**580.178.04**, captured by SAFry76 (issue #1834 comment 7865817820): rows `0x1000, 0x4000, 0x2000, 0x10,
+0x8000, 0x10000, 0x100000, 0x80000, 0x40`, mask `0x19f050`. We hold no image for either board: this is
+consistent with selector 3 and a linear order field, not validated against an image (test
+`M10K1200Observation`; the corpus check confirms no `10de:13bd` or `10de:13bc` image is held).
+
+Corpus (configured environment, the 799 version-0x40 tables: 792 clean and 7 identity-conflict):
+selector 3 = 726 (all `ok`; mask 0x1ff linear 286, mask 0x1fb non-linear `013456782` 150, mask 0x1bf
+linear 290 Maxwell 2), selector 1 = 57 (`partial_key_fail`, public 0x8000, 0x10000, OR 0x18000), selector
+2 = 7 (`selector_no_block`: 6 Tesla MCP89, 1 unknown), selector 0 with header size 0x13 = 2
+(`header_too_small`, Tesla GT216). The 7 identity-conflict images are all selector 1 and are counted
+apart. The statistics match FINDINGS section 4: 162 clean images with a non-linear walked order (150
+type-3 + 12 GF108 Fermi), 495 with a clear presence bit, ordered-last and presence-clear coinciding only
+on the 150 mask-0x1fb non-linear images; Maxwell 2 present-only OR 0x9f050.
 
 ## Comparison with envytools (Kepler and Fermi images of the corpus)
 

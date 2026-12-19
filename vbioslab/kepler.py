@@ -345,6 +345,10 @@ def annotate(out, b, base, exp):
     if isinstance(ps, dict) and ps.get("status") == "decoded" and ps.get("version") == 0x40 and "rel" in ps:
         pstate40_r470(b, base + ps["rel"], ps)
         ps["evidence"] = ps["evidence"] + ["r470-pstate40"]
+        # the R470 rule as its own section, beside the R580-rule `domains`; never merged into one truth
+        import domain_identity
+        ps["domains_r470"] = domain_identity.pstate40_domains(b, base + ps["rel"], domain_identity.R470)
+        ps["evidence"] = ps["evidence"] + [k for k in ps["domains_r470"]["evidence"] if k not in ps["evidence"]]
     elif isinstance(ps, dict) and isinstance(ps.get("version"), int) and ps["version"] not in (0x40, 0x50, 0x60):
         ps["r470_rejects"] = "R470 _nv000215rm accepts P-state versions 0x40, 0x50, 0x60 only"
     v = out.get("voltage")

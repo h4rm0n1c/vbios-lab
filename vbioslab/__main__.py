@@ -24,6 +24,8 @@
     python3 -m vbioslab nvoc class ID|NAME | children [--tags CHIP ...] | slot OFFSET [--tags CHIP ...]
                                                                 stock NVOC classes, GPU children and GPU HAL slots
     python3 -m vbioslab nvoc vtable CLASS_ID SLOT                  recorded class stage method from the GV100 spine
+    python3 -m vbioslab pstate40-domains FILE [--interpretation r580-178.04|r470] [--json]
+                                                                P-state 4.0 domain identity under the named driver rule
 """
 import os, runpy, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -31,7 +33,7 @@ COMMANDS = {"inventory": "inventory.py", "population": "population.py", "pairwis
             "envytools": "envytools_adapter.py", "synth": "synth.py", "coverage": "coverage.py", "provenance": "provenance.py",
             "select": "selection.py", "initscripts": "initscript.py", "initregs": "initscript.py", "register": "registers.py",
             "objvbios": "objvbios.py", "regrefs": "semantic.py", "nvrs-diff": "nvrs_diff.py",
-    "nvoc": "nvoc.py", "regress": "regress.py"}
+    "nvoc": "nvoc.py", "regress": "regress.py", "pstate40-domains": "domain_identity.py"}
 
 def main():
     if len(sys.argv) >= 2 and sys.argv[1] in ("evidence", "evidence-refresh", "evidence-rebuild"):

@@ -213,6 +213,20 @@ CITES = {
                       "of HAL 2) holds a PCIe rate code instead of MHz"),
     # Kepler 0.5.0: R470 readers reached from the R470 BIT parser _nv027646rm (the 'P' v2 dwords are stored in the VBIOS
     # object; one getter per pointer) through the getter slots and their callers; read statically, not compared with R580
+    "r580-pstate40": ("stock-derived", "read", "P-state 4.0 domain identity, static reading of 580.178.04 nv-kernel object: "
+                      "selector table at 0x05d68be0 (blocks type 1/3/4, stride 0xc4, 12-byte entries: key byte, id byte, "
+                      "u16 zero, public mask, extra), _nv000177rm at 0x063eedb0 (direct slot index by key, stored key byte "
+                      "must equal key, types 1/3/4 only, id/mask zero refused, status 0x1f), _nv000301rm at 0x063ef030 "
+                      "(version 0x40, header >= 0x1b, order dwords at header 0x13..0x1a), _nv000185rm at 0x063f2640 (walks "
+                      "min(clock count, 12/9/8) order nibbles, one object per resolved lookup, presence bit tested per "
+                      "nibble value as mask >> nibble & 1 and only zeroes the object's class/presence byte, status 0x56 "
+                      "for a selector without a block)"),
+    "pstate40-domains": ("inference", "n/a", "the public domain list and OR from the r580-178.04 or r470 row mapping: "
+                         "the r580 lookup produces only keys 0 and 1 for selector 1 (stored keys 0,1,3,4,5,6,7,8,10,11, "
+                         "direct index by key); the r470 mapping is the existing kepler.py reader (selector -> clock "
+                         "list by position); driver interpretation is always stated in the section"),
+    "pstate40-names": ("observed", "n/a", "domain names MCLK 0x10, GPC2CLK 0x1000, SYS2CLK 0x8000 as kepler.py cites "
+                       "them (nvdriver master gsp_clk_offset.rs, gpu.rs GP100_*); other masks stay hex"),
     "r470-pstate40": ("stock-derived (R470)", "reader", "P+0x00: _nv000215rm accepts 0x40 (_nv009421rm), 0x50, 0x60; header "
                       "_nv000251rm (version 0x40, header >= 27, format 7b1d1b3w1b2d..); entry _nv009438rm (base >= 16, clock "
                       "entry >= 4, <= 16 clocks of 1w2b); header dword +7: low byte clock list selector (1, 3, 4), bits 8..23 "

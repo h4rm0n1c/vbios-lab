@@ -4,6 +4,7 @@ truncation; nothing is read past a size the table header declares, except where 
 """
 from container import u8, u16, u32, s32
 from evidence import section, unsupported
+import domain_identity
 
 def _end(b, a, n):
     return a + n <= len(b)
@@ -12,7 +13,10 @@ def _end(b, a, n):
 
 KEPLER_CHIPS = ("GK104", "GK106", "GK107", "GK110", "GK180", "GK208")   # envytools chipsets 0xe4..0x108 (GK210: none)
 
-def pstate40(b, a, family=None):
+def pstate40(b, a, family=None, interpretation=domain_identity.R580):
+    """P-state Table 4.0 (P+0x00). `interpretation` selects the driver rule for `domains` (the P-state 4.0
+    domain-identity layer, domain_identity.pstate40_domains): "r580-178.04" (static 580.178.04 reading, the
+    default) or "r470" (the existing kepler.py reader). It is echoed in the result and never chosen silently."""
     v = u8(b, a)
     if v is None:
         return section("absent", ["pstate40"], reason="pointer outside the file")
@@ -22,7 +26,10 @@ def pstate40(b, a, family=None):
         return section("truncated", ["pstate40"], version=v)
     hs, bs, cs, cc, n = b[a + 1:a + 6]
     if hs < 6 or bs == 0 or cs < 2:
-        return section("refused", ["pstate40"], version=v, reason="header %d, base entry %d, clock entry %d" % (hs, bs, cs))
+        out = section("refused", ["pstate40"], version=v, reason="header %d, base entry %d, clock entry %d" % (hs, bs, cs))
+        out["domains"] = domain_identity.pstate40_domains(b, a, interpretation)
+        out["evidence"] = out["evidence"] + [k for k in out["domains"]["evidence"] if k not in out["evidence"]]
+        return out
     stride, rows, status = bs + cs * cc, [], "decoded"
     mclk_ev = ("pstate40" if family in ("GM107", "GM108") else "pstate40-gm20x" if family in ("GM200", "GM204", "GM206")
                else "pstate40-kepler" if family in KEPLER_CHIPS else None)
@@ -39,6 +46,10 @@ def pstate40(b, a, family=None):
     ev = ["pstate40"] + ([mclk_ev] if mclk_ev in ("pstate40-gm20x", "pstate40-kepler") else [])
     out = section(status, ev, version=v, header={"header_size": hs, "base_entry_size": bs, "clock_entry_size": cs,
                                                   "clock_count": cc, "entry_count": n}, entries=rows)
+    dom = domain_identity.pstate40_domains(b, a, interpretation)
+    out["domains"] = dom
+    out["interpretation"] = interpretation
+    out["evidence"] = out["evidence"] + [k for k in dom["evidence"] if k not in out["evidence"]]
     p0 = [r for r in rows if r["p0"]]
     if p0 and "memory_clock_mhz" in p0[0]:
         out["p0_memory_clock_mhz"] = p0[0]["memory_clock_mhz"]
