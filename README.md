@@ -5,8 +5,77 @@ and what the structures whose layout is established say about each board.
 It is a research instrument. It does not replace [envytools](https://github.com/envytools/envytools), which
 decodes far more; it uses envytools as one of its sources and as a reference.
 
-Version 0.7.0. Python 3 standard library only for the decoders, plus matplotlib for the figures and optional
+Version 0.8.0. Python 3 standard library only for the decoders, plus matplotlib for the figures and optional
 Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
+
+## 0.8.0
+
+0.7.0 connected the decoders to the stock driver, nvdriver and recorded evidence. 0.8.0 makes the stock queries
+say how sure they are (which call form a binder ran on, and why), adds the queries that were missing around them,
+and adds one structural warning to the corpus tools. Everything that reads the stock object, nvdriver, envytools
+or traces still needs that source configured (see "Local sources") and reports what is missing.
+The 0.7.0 notes above are as tagged; two items that were added to them after the tag (`stock_callsites` and the
+thermal records of `nvrs_vbios`) are listed here.
+
+- **Binder call forms (`stock_hal`):** each stock HAL binder is recorded with the argument order it is called
+  with, in `vbioslab/binder_forms.json`: 12 binders verified at the stock create-function call sites (ClockManager,
+  OBJVOLT, Pmgr, OBJGPIO, Pmu, Therm, Perf) and 9 recorded but unverified (MemorySystem, KernelMemorySystem,
+  MemoryManager, OBJFBFLCN, GPU). Every answer from a binder run carries `form`, `form_status` (`verified`,
+  `unverified` or `inferred`), `form_basis` and `classes`. A verified binder refuses a different `form`; a binder
+  with no row needs a `form` from the caller and is reported unverified; `on_class` refuses a binder recorded for
+  another class; only binders with no row at all go to discovery, whose pick is `inferred`. One resolver serves the
+  library, the command line and the MCP tool. The cache key includes the forms and the data file, and the file is
+  validated when it loads. See docs/stock-hal.md.
+- **Stock prerequisites (`vbioslab/stock_prerequisites.json`):** 14 facts a stock function needed before it ran
+  (objects, fields, inputs from the OS), each marked `reported` (8) or `open` (6, with what is unresolved). None
+  is marked `verified`. It is a data file; no tool reads it. See docs/stock-prerequisites.md.
+- **Stock evidence queries:** `stock_control` (RM control id, handler or class to handler and parameters; `dossier`
+  adds source files and cached open pull requests), `stock_address` (Ghidra address to ELF section and file
+  offset), `stock_callsites`, `stock_field_writers` and `stock_register_refs` (indirect call sites, candidate
+  field stores and static register-helper arguments, with receiver provenance; unresolved sites stay labeled
+  unresolved; docs/stock-callsites.md) and `stock_fields` (22 recorded object fields with their stock functions,
+  merged with the OBJVBIOS map; docs/stock-fields.md). A displacement or offset match is a candidate, never a type.
+- **Falcon firmware index (`fw_index`, `fw_xref`):** a cached full-image index of a Falcon image (call and branch
+  graph, function starts, DMEM accesses, immediate loads, data words equal to code starts) and queries by
+  address or DMEM range. Static: unresolved operands are kept, not guessed. See docs/firmware.md.
+- **BIT 'C' PLL limits:** the `pll_info` section decodes the version 0x40 PLL-info table of BIT 'C' v1 (VCO and
+  input limits, M/N/P ranges); other versions are reported `unsupported`. `pll_memory_limits` and
+  `pll_reference_limits` appear in the one-row summary. The OBJVBIOS map for BIT 'C' v2 was corrected to the
+  stock store layout (docs/objvbios-map.md).
+- **Traces:** gzip and QEMU VFIO (`"format": "qemu-vfio"`) trace files; `nv_register` reports `first_read` and, with
+  `query="all_access"`, the ordered accesses.
+- **nvgpu hardware headers (`nvgpu_hw`, `nv_names_check`):** NVIDIA's public nvgpu register and value macros by
+  name, address or value, and a cross-check of Rust/C constants against them. The headers are fetched separately
+  (`tools/fetch_nvgpu_hw.py`) and are not part of this repository. See docs/nvgpu-hw.md.
+- **nvdriver thermal records (`nvrs_vbios` command `thermal-table`):** nvdriver's thermal table reader, compared by
+  `nvrs_diff`.
+- **Evidence index:** a stale index is served with a warning; `evidence-rebuild` refreshes it.
+- **Identity conflicts (`identity_conflict`):** a structural warning for an image whose P-state table and BIT 'P'
+  token layout belong to a strictly older generation than its PCI id claims (Kepler, Maxwell and Pascal claims
+  only). The claimed identity is not changed. Census, coverage, population, the population studies, `nvrs_diff`
+  and the firmware census exclude flagged images by default, report how many, and take
+  `--include-identity-conflicts` / `include_identity_conflicts`; `find` and `select` mark each row and count all
+  matches. See docs/identity-conflict.md.
+- **Documentation:** docs/mcp-tools.md lists every MCP tool with its inputs, reply, evidence labels and limits.
+  `tests/test_docs.py` fails when a registered tool, input or data file is not documented.
+- **Known-answer regressions (`regress`):** 18 cases (13 at 0.7.0). New: the BIT 'C' stock store, GM200 PLL
+  limits, clock-domain traversal through stock, the binder call-form table with its refusals, and the
+  prerequisites row format. The last two need no private input.
+
+Changes to existing output:
+- `stock_hal`: answers carry the form fields above, and a request that disagrees with a verified form, names the
+  wrong class, or needs a form it does not have is refused where it used to run. Results cached by 0.7.0 are not
+  read.
+- Corpus counts exclude the eight identity-conflict images by default. Measured on 2026-12-19 over the private corpus
+  index (86,332 files, 1,402 with an NVIDIA PCI ROM image, 1,210 distinct) rebuilt with this release: 1,210
+  distinct images before the exclusion and 1,202 after. By inferred generation: Pascal 354 to 347, Kepler 276 to
+  275, every other generation unchanged (Maxwell 2 290, Maxwell 1 182, Fermi 57, Tesla 29, Volta 9, Curie 1,
+  unknown 12). The eight are the "relabelled" images of "Corpus counts" below, now found by a rule instead of by
+  hand. Counts dated to an earlier release stay as printed.
+- Errors for a missing corpus index, stock object or Unicorn Python name the setting that supplies it.
+
+The inventory schema stays `vbios-lab/inventory/2`; records gain `identity_conflict`. The tool version changes, so
+the first inventory run reads every file again.
 
 ## 0.7.0
 
@@ -30,7 +99,7 @@ without them the tools report what is missing.
   nvdriver's extractors), the VBIOS falcon ucode table (BIT 'p') per image and as a corpus census, FWSEC checked
   through nvdriver's parser, and bounded falcon (envydis) and RISC-V (LLVM) disassembly.
 - **nvdriver's own transforms (`nvrs_vbios`, `nvrs_diff`):** nvdriver's Rust code for devinit, ROM acceptance,
-  GV100 PMU board-object groups, voltage devices and thermal records, built against a configured nvdriver source and run on an
+  GV100 PMU board-object groups and voltage devices, built against a configured nvdriver source and run on an
   image; `nvrs_diff` compares its results with vbios-lab's decodes in one coordinate space over the corpus.
 - **Semantic register references (`regrefs`, `nv_register` field `nvdriver_semantic`):** finds nvdriver code that
   programs a register through a constant, `BASE + OFFSET`, a constant array, a stride family
@@ -39,12 +108,6 @@ without them the tools report what is missing.
   or table name, the mentions in nvdriver, local research notes, vbios-lab and a cached copy of the GitHub issues
   and pull requests. Stock symbols and Ghidra addresses are normalised through the configured stock object. The
   GitHub refresh uses read-only `gh api --method GET` calls only.
-- **Indirect stock call sites (`stock_callsites`):** searches cached x86-64 `call` and tail `jmp` sites in the
-  configured stock object by slot displacement, caller function or a stock HAL-bound function. The same pass
-  indexes candidate field stores (`stock_field_writers`) and static register helper references
-  (`stock_register_refs`). Resolved call receivers include explicit GPU provenance; unresolved sites stay
-  labeled unresolved; see
-  [docs/stock-callsites.md](docs/stock-callsites.md).
 - **Known-answer regressions (`regress`):** 13 facts-only cases taken from real investigation failures (image
   bases, the bridge input, stock pointer expansion, objvbios/BIT agreement, initregs against envytools, the
   firmware census, computed register references, the GV100 gating trace, a Power Policy class, stock HAL and NVOC

@@ -37,16 +37,20 @@ README, and that every input named in the registry appears in its section.
 
 ### `vbios_find`
 Inputs: `text` (path, board or BIOS-version text), `device`, `chip`, `generation`, `bios_version`, `limit`
-(default 25). Returns `count` and up to `limit` images with SHA-256, path, device id, inferred chip and
-generation, board name, BIOS version and file kind. Evidence: identity fields are `[O]` or `inference`
-(chip and generation come from the PCI id). Needs the corpus index.
+(default 25), `identity_conflict` (`true` keeps only images with an identity conflict, `false` drops them; unset
+keeps both). Returns `count`, `identity_conflict_count` (over all matches, not only the returned rows) and up to
+`limit` images with SHA-256, path, device id, inferred chip and generation, board name, BIOS version, file kind and
+the `identity_conflict` flag. A `warning` is added when any match is flagged. Find does not exclude flagged images
+by default; census does. Evidence: identity fields are `[O]` or `inference`
+(chip and generation come from the PCI id). Needs the corpus index. See [identity-conflict.md](identity-conflict.md).
 
 ### `vbios_profile`
 Inputs: `image`; `sections` (names to return in full); `strap` (memory configuration); `path` (one subtree,
 for example `memory_tables.clock`; a bad step lists the keys). Returns identity, containers (IFR base, image
 chain, expansion-ROM delta, stock's `+0x1250` / `+0x124c` pair and whether it agrees with the profile),
 BIT tokens, every table pointer in stored, image and file coordinates, and the list of sections with their
-status. Each decoded section carries evidence keys. Limit: sections for tables whose layout is not
+status. The identity block carries `identity_conflict` (null, or the claimed family, the structural generation and
+the evidence; see [identity-conflict.md](identity-conflict.md)). Each decoded section carries evidence keys. Limit: sections for tables whose layout is not
 established are reported `unsupported` with the reason, not guessed. See README "Decoded structures and their
 evidence".
 
@@ -64,7 +68,10 @@ image offsets and up to 256 bytes as hex. It reads the file you name; it does no
 Inputs: `where` (select conditions: `field=value`, `field in A,B`, `has:SECTION`, `version:SECTION>=N`),
 plus `group_by` and `limit` (`vbios_census`) or `limit` (`vbios_select`). `vbios_census` returns the count
 of distinct images that match, grouped by the named fields, with `more_groups` for the groups cut by
-`limit`. `vbios_select` returns the matching images' SHA-256 and path. A field name that resolves on no image
+`limit`. `vbios_select` returns the matching images' SHA-256 and path, `identity_conflict` per row and
+`identity_conflict_count` over all matches. `vbios_census` excludes identity-conflict images unless a condition
+names `identity_conflict`, and reports `excluded_identity_conflicts` and a `warning`; add `identity_conflict=true`
+to inspect them. A field name that resolves on no image
 is an error in `vbios_census` and a `warnings` entry in `vbios_select`, with close names. Counts are of
 distinct files by SHA-256. Needs the corpus index.
 
@@ -93,7 +100,8 @@ With `image` it adds the value stock would hold and where its getter points. Lim
 'C', 'M', 'P' v1/v2 and 'V'; other offsets return no rows. See [objvbios-map.md](objvbios-map.md).
 
 ### `vbios_pairwise`, `vbios_coverage`
-`vbios_pairwise` inputs: `image_a`, `image_b`. `vbios_coverage` takes none. Both return `status` and
+`vbios_pairwise` inputs: `image_a`, `image_b`. `vbios_coverage` input: `include_identity_conflicts` (default
+false: conflicts are excluded and counted in the output). Both return `status` and
 `output`, the text the `pairwise` and `coverage` commands print. Needs the corpus index.
 
 ## Stock objects and the stock driver
@@ -167,7 +175,8 @@ through envytools `envydis`, RISC-V through LLVM `objdump`; the ISA is returned.
 tree (built with `cmake`) or `llvm_objdump`; the offset is relative to the image payload.
 
 ### `fw_vbios_ucodes`
-Inputs: `image` or `census`. The BIT 'p' ucode table of one image (app and target ids, sizes, hashes,
+Inputs: `image` or `census`, `include_identity_conflicts` (census only; conflicts are excluded by default and
+counted). The BIT 'p' ucode table of one image (app and target ids, sizes, hashes,
 IMEM/DMEM descriptor fields), or with `census` the counts of app ids and distinct payloads by family over the
 corpus.
 
@@ -203,7 +212,7 @@ read-only `gh api --method GET` calls and needs an authenticated `gh`. See
 ### `nvrs_vbios`, `nvrs_diff`
 `nvrs_vbios` inputs: `image`, `commands` (`devinit`, `rom`, `pmu-groups`, `volt-devices`, `thermal-table`).
 Runs nvdriver's own Rust transforms built from the configured `nvdriver_src`; each result carries the nvdriver
-commit and a separate evidence note and never replaces vbios-lab's decode. `nvrs_diff` input: `chip`.
+commit and a separate evidence note and never replaces vbios-lab's decode. `nvrs_diff` inputs: `chip`, `include_identity_conflicts` (default false; the excluded count is in the reply).
 Compares shared decoded fields over the corpus and returns agreement counts and every disagreement with image
 SHA-12 and both values; it returns no ROM bytes. Needs a Rust toolchain for the first build. See
 [nvrs-bridge.md](nvrs-bridge.md).

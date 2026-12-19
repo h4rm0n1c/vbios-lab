@@ -1,8 +1,8 @@
 """vbios-lab: comparative structural research on NVIDIA VBIOS images.
 
     python3 -m vbioslab inventory OUT.json FILE_OR_DIR [...] [--files-from LIST] [--update]   per-image record
-    python3 -m vbioslab population INVENTORY.json OUTDIR [--no-figure]   roms/tables/decoded/distributions.tsv, variants.png
-    python3 -m vbioslab population INVENTORY.json --out DIR [--manifest TSV ...] [--study 1|2|3|4|5|all] [--no-figure]
+    python3 -m vbioslab population INVENTORY.json OUTDIR [--include-identity-conflicts] [--no-figure]   roms/tables/decoded/distributions.tsv, variants.png
+    python3 -m vbioslab population INVENTORY.json --out DIR [--manifest TSV ...] [--study 1|2|3|4|5|all] [--include-identity-conflicts] [--no-figure]
                                                                 the population studies of nvdriver #1530 to #1534
     python3 -m vbioslab pairwise INVENTORY.json SHA_A SHA_B      two images: raw tables and decoded fields
     python3 -m vbioslab profile FILE [--json OUT] [--voltage-eval SPEEDO:FUSE_VERSION:TEMPERATURE] [--strap N]
@@ -10,7 +10,7 @@
     python3 -m vbioslab envytools INVENTORY.json ENVY_DIR OUT.tsv  board structure from nvbios output
     python3 -m vbioslab synth OUT.rom [--full] [--nvgi] [--ccb41] [--pp30] [--pascal] [--power] [--kepler]
                                                                 write a synthetic test image
-    python3 -m vbioslab coverage INVENTORY.json [--manifest TSV ...] [--out DIR]   counts, duplicates, wrapper variants
+    python3 -m vbioslab coverage INVENTORY.json [--manifest TSV ...] [--out DIR] [--include-identity-conflicts]   counts, duplicates, wrapper variants
     python3 -m vbioslab provenance INVENTORY.json --manifest TSV [...] [--all]   manifest consistency
     python3 -m vbioslab select INVENTORY.json CONDITION [...]   images by decoded fields (sha256, path)
     python3 -m vbioslab initscripts FILE_A [FILE_B]             init-script framing; two files: opcode-sequence comparison
@@ -18,7 +18,7 @@
     python3 -m vbioslab register CHIP ADDRESS [VALUE]           register name, nvdriver references, stock BAR0 trace accesses
     python3 -m vbioslab regrefs ADDRESS...                       nvdriver references through constants and BASE + OFFSET
     python3 -m vbioslab objvbios OFFSET|FUNCTION|NAME [FILE]    stock OBJVBIOS field map; with FILE, the values stock holds
-    python3 -m vbioslab nvrs-diff [--chip CHIP] [--out DIR]    compare nvdriver Rust transforms with vbios-lab decoders
+    python3 -m vbioslab nvrs-diff [--chip CHIP] [--out DIR] [--include-identity-conflicts]    compare nvdriver Rust transforms with vbios-lab decoders
     python3 -m vbioslab evidence QUERY... [--limit N]          nvdriver, research notes, vbios-lab, cached GitHub
     python3 -m vbioslab evidence-refresh [--repo OWNER/REPO]    refresh issues, PRs and comments via authenticated gh
     python3 -m vbioslab nvoc class ID|NAME | children [--tags CHIP ...] | slot OFFSET [--tags CHIP ...]

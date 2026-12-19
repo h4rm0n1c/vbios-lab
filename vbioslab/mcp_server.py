@@ -809,7 +809,7 @@ def handle(msg):
     method, mid = msg.get("method"), msg.get("id")
     if method == "initialize":
         return {"protocolVersion": PROTOCOL, "capabilities": {"tools": {}},
-                "serverInfo": {"name": "vbios-lab", "version": "0.7.0"},
+                "serverInfo": {"name": "vbios-lab", "version": "0.8.0"},
                 "instructions": "Ask vbios-lab before parsing VBIOS bytes by hand: it applies container (IFR/NVGI) bases, "
                                 "the expansion-ROM pointer delta and the stock table gates. Read-only."}
     if method == "tools/list":

@@ -284,7 +284,7 @@ def nvrs_devinit_gv100(case):
 
 
 def fw_census(case):
-    c=_ctx(); got=c["firmware"].census_ucodes(); e=case["expected"]
+    c=_ctx(); got=c["firmware"].census_ucodes(include_identity_conflicts=True); e=case["expected"]   # the recorded answer is over all 1,210 distinct images
     forms={}
     for x in got.get("families_app_ids",[]):
         d=x.get("descriptor_version"); key=f"{x['application_id']}/{x['target_id']} V{d}"
