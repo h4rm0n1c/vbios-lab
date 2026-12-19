@@ -14,6 +14,13 @@ import firmware  # noqa: E402
 import registers  # noqa: E402
 
 
+def _envydis_built():
+    try:
+        return (firmware._cfg_path("VBIOSLAB_ENVYTOOLS", "envytools") / "build/envydis/envydis").exists()
+    except RuntimeError:
+        return False
+
+
 def synthetic_rom(v2=False, v3=False):
     b = bytearray(0x400)
     b[0:2] = b"\x55\xaa"
@@ -115,6 +122,35 @@ class FirmwareSyntheticTests(unittest.TestCase):
         self.assertEqual(indexed["base_value"], 0x1318)
         self.assertIsNone(indexed["address"])
         self.assertEqual(indexed["memory_operand"], "D[$r9+$r15*0x4]")
+
+    def test_envydis_gets_base_and_length_in_hex(self):
+        seen = {}
+
+        def run(argv, **kwargs):
+            seen["argv"] = argv
+            return unittest.mock.Mock(returncode=0, stdout=b"", stderr=b"")
+
+        with patch.object(firmware, "_cfg_path", return_value=firmware.Path("/nonexistent/envytools")), \
+                patch.object(firmware.Path, "exists", return_value=True), \
+                patch.object(firmware.subprocess, "run", side_effect=run):
+            firmware._envydis("fuc5", bytes(0x1a), 0x3921, 0x1a)
+        argv = seen["argv"]
+        self.assertEqual(argv[argv.index("-b") + 1], "3921")
+        self.assertEqual(argv[argv.index("-l") + 1], "1a")
+
+    @unittest.skipUnless(_envydis_built(), "envytools is not configured or envydis is not built")
+    def test_envydis_addresses_and_branch_targets_at_a_base(self):
+        # bra b32 $r10 0x0 e +0x153; ret. The branch target is relative to the instruction address.
+        code = bytes.fromhex("b3a9005301f800")
+        for base in (0, 9, 0x10, 0x3921):
+            rows = firmware._parse_falcon_listing(firmware._envydis("fuc5", code, base, len(code)))
+            self.assertEqual([r["pc"] for r in rows], [base, base + 5], hex(base))
+            self.assertTrue(rows[0]["asm"].endswith(hex(base + 0x153)), (hex(base), rows[0]["asm"]))
+            self.assertEqual(rows[1]["asm"], "ret")
+        # Every byte is decoded: the length is a limit, and it is not below the byte count.
+        rows = firmware._parse_falcon_listing(firmware._envydis("fuc5", code * 40, 0x100, len(code) * 40))
+        self.assertEqual(sum(r["size"] for r in rows), len(code) * 40)
+        self.assertEqual(rows[-1]["pc"], 0x100 + len(code) * 40 - 2)
 
     def test_stock_unconfigured_error_is_actionable(self):
         # This test is valid with or without a local config and does not read a source artifact.

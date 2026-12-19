@@ -458,7 +458,8 @@ def _envydis(isa, code, offset, length):
     if not exe.exists():
         subprocess.run(["cmake", "--build", "build", "--target", "envydis"], cwd=env, check=True, timeout=600)
     variant = isa if isa.startswith("fuc") else "fuc6"
-    p = subprocess.run([str(exe), "-n", "-i", "-m", "falcon", "-V", variant, "-l", str(length), "-b", str(offset)],
+    # envydis reads -l and -b with sscanf("%x"). Decimal text gave a wrong base for every offset of 10 or more.
+    p = subprocess.run([str(exe), "-n", "-i", "-m", "falcon", "-V", variant, "-l", f"{length:x}", "-b", f"{offset:x}"],
                        input=code, capture_output=True, timeout=30)
     if p.returncode:
         raise RuntimeError(p.stderr.decode(errors="replace")[-1500:])

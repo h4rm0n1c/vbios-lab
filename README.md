@@ -5,8 +5,23 @@ and what the structures whose layout is established say about each board.
 It is a research instrument. It does not replace [envytools](https://github.com/envytools/envytools), which
 decodes far more; it uses envytools as one of its sources and as a reference.
 
-Version 0.8.0. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
+Version 0.8.1. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
 Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
+
+## 0.8.1
+
+One correction to `fw_disasm` (MCP and library, both `source` values). Present in 0.7.0 and 0.8.0.
+
+- **Falcon disassembly at an offset printed wrong addresses.** envydis reads its base (`-b`) and length (`-l`)
+  options as hexadecimal, and the tool passed them as decimal text. For a start offset of 10 or more, the printed
+  instruction addresses and every PC-relative branch or call target were shifted: offset `0x3921` (decimal 14625)
+  was listed from `0x14625`, with the branch at that address shown going to `0x14778` and not `0x3a74`. Offsets 0
+  to 9 were correct. The instruction bytes, the mnemonics and operands that are not PC-relative, and the `offset`
+  field of the answer were correct at every offset. The length was never made too short by this (the same digits
+  read as hexadecimal are never a smaller number), so no instruction was dropped. `fw_index` and `fw_xref` decode a
+  whole image from offset 0 and were not affected. RISC-V disassembly does not use envydis and was not affected.
+  **Rechecking earlier results:** rerun any 0.7.0 or 0.8.0 Falcon `fw_disasm` answer whose `offset` was `0xa` or
+  more, if you used its printed addresses or branch targets.
 
 ## 0.8.0
 
