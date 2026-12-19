@@ -819,10 +819,15 @@ class Falcon:
         raise Stop(f"unsupported {asm.split()[0] if asm else 'empty'} at PC 0x{pc:x}: {asm}")
 
     def _return(self, pc):
-        if not self.call_frames: raise Stop(f"return with empty call stack at PC 0x{pc:x}")
+        # envytools branch.rst ret operation: $pc = LD(32, $sp); $sp += 4.
+        # A return address placed on the stack without a tracked call is valid;
+        # when a tracked call frame exists keep the return-address invariant check.
         target = self.read(self.sp, 32, pc)
-        frame = self.call_frames.pop()
         self.sp = (self.sp + 4) & self.sp_mask
+        if not self.call_frames:
+            self.pc = target
+            return
+        frame = self.call_frames.pop()
         self.stack.pop()
         if target != frame["return_pc"] or target != frame["call_pc"] + frame["call_size"]:
             raise Stop(f"return invariant failed at PC 0x{pc:x}: target 0x{target:x} is not immediately after call at PC 0x{frame['call_pc']:x} (expected 0x{frame['return_pc']:x})")

@@ -418,7 +418,7 @@ CASES = [
          expect=dict(regs={0: 2})),
     dict(id="branch_not_predicate", setup=dict(preds={1: False}),
          expect=dict(regs={0: 2})),
-    dict(id="ret_manual", xfail=True, expect=dict(regs={0: 5}, sp=0x80)),
+    dict(id="ret_manual", expect=dict(regs={0: 5}, sp=0x80)),
     # ---- predicates, flags bits (isa.rst, arith.rst) ----
     dict(id="bset_predicate", setup=dict(preds={2: False}),
          expect=dict(preds=_preds(2))),

@@ -563,6 +563,19 @@ class FalconExecTests(unittest.TestCase):
         self.assertIn("return invariant failed", result["reason"])
         self.assertIn("0xdead", result["reason"])
 
+    def test_ret_reads_stack_address_without_tracked_call(self):
+        # envytools branch.rst ret: $pc = LD(32, $sp); $sp += 4.
+        emu = Falcon([
+            {"pc": 0, "size": 3, "asm": "mov $r1 0x8"},
+            {"pc": 3, "size": 2, "asm": "push $r1"},
+            {"pc": 5, "size": 1, "asm": "ret"},
+            {"pc": 6, "size": 1, "asm": "exit"},
+            {"pc": 8, "size": 3, "asm": "mov $r0 0x5"},
+        ])
+        emu.sp = 0x80
+        emu.run()
+        self.assertEqual((emu.regs[0], emu.sp), (5, 0x80))
+
     def test_mpopret_mpopadd_and_register_limit(self):
         rows = [
             {"pc": 0, "size": 4, "asm": "lcall 0x8"},
