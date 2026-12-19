@@ -1,0 +1,430 @@
+{
+ "schema": 1,
+ "note": "Per-binder call form for stock 580.178.04 binders, with provenance. form: obj_gpu=(object, GpuHalspecOwner); obj_rm_gpu=(object, RmHalspecOwner, GpuHalspecOwner); obj_gpu_rm=(object, GpuHalspecOwner, RmHalspecOwner). The two owner descriptors are anonymous in the stock object (0x05ec6fc0 and 0x05ec7040); which is the Gpu owner is fixed by the 2-argument HAL binders and by the chip-tag reads, see docs/stock-hal.md.",
+ "rows": [
+  {
+   "binder": "_nv005847rm",
+   "classes": [
+    "OBJVOLT"
+   ],
+   "role": "property",
+   "form": "obj_rm_gpu",
+   "status": "verified",
+   "provenance": {
+    "create_function": "_nv006703rm",
+    "create_function_address": "0x06df4c40",
+    "call_site": "0x06df4df2",
+    "call_site_offset": "0x1b2",
+    "call_kind": "call",
+    "argument_sources": {
+     "rdi": "object",
+     "rsi": "Rm owner = lookup(0x05ec7040)",
+     "rdx": "Gpu owner = lookup(0x05ec6fc0)"
+    },
+    "checked_on_object_sha256": "5269a23ffba19a17fe16f076463e7ad4151254659441d1711bee6c6221ff6f4b",
+    "verified_by": "vbl-binders job (Claude Sonnet 5.5), read-only Ghidra",
+    "verified_on": "2026-12-19",
+    "method": "re-disassembled the call site and traced each argument register to its source"
+   }
+  },
+  {
+   "binder": "_nv006021rm",
+   "classes": [
+    "OBJVOLT"
+   ],
+   "role": "hal",
+   "form": "obj_gpu",
+   "status": "verified",
+   "provenance": {
+    "create_function": "_nv006703rm",
+    "create_function_address": "0x06df4c40",
+    "call_site": "0x06df4d67",
+    "call_site_offset": "0x127",
+    "call_kind": "call",
+    "argument_sources": {
+     "rdi": "object",
+     "rsi": "Gpu owner = lookup(0x05ec6fc0)"
+    },
+    "checked_on_object_sha256": "5269a23ffba19a17fe16f076463e7ad4151254659441d1711bee6c6221ff6f4b",
+    "verified_by": "vbl-binders job (Claude Sonnet 5.5), read-only Ghidra",
+    "verified_on": "2026-12-19",
+    "method": "re-disassembled the call site and traced each argument register to its source"
+   }
+  },
+  {
+   "binder": "_nv005741rm",
+   "classes": [
+    "Pmgr"
+   ],
+   "role": "property",
+   "form": "obj_rm_gpu",
+   "status": "verified",
+   "provenance": {
+    "create_function": "_nv006722rm",
+    "create_function_address": "0x06deb710",
+    "call_site": "0x06deb7c9",
+    "call_site_offset": "0xb9",
+    "call_kind": "call",
+    "argument_sources": {
+     "rdi": "object",
+     "rsi": "Rm owner = lookup(0x05ec7040)",
+     "rdx": "Gpu owner = lookup(0x05ec6fc0)"
+    },
+    "checked_on_object_sha256": "5269a23ffba19a17fe16f076463e7ad4151254659441d1711bee6c6221ff6f4b",
+    "verified_by": "vbl-binders job (Claude Sonnet 5.5), read-only Ghidra",
+    "verified_on": "2026-12-19",
+    "method": "re-disassembled the call site and traced each argument register to its source"
+   }
+  },
+  {
+   "binder": "_nv005721rm",
+   "classes": [
+    "OBJGPIO"
+   ],
+   "role": "property",
+   "form": "obj_rm_gpu",
+   "status": "verified",
+   "provenance": {
+    "create_function": "_nv006646rm",
+    "create_function_address": "0x06df7be0",
+    "call_site": "0x06df7c99",
+    "call_site_offset": "0xb9",
+    "call_kind": "call",
+    "argument_sources": {
+     "rdi": "object",
+     "rsi": "Rm owner = lookup(0x05ec7040)",
+     "rdx": "Gpu owner = lookup(0x05ec6fc0)"
+    },
+    "checked_on_object_sha256": "5269a23ffba19a17fe16f076463e7ad4151254659441d1711bee6c6221ff6f4b",
+    "verified_by": "vbl-binders job (Claude Sonnet 5.5), read-only Ghidra",
+    "verified_on": "2026-12-19",
+    "method": "re-disassembled the call site and traced each argument register to its source"
+   }
+  },
+  {
+   "binder": "_nv006048rm",
+   "classes": [
+    "Therm"
+   ],
+   "role": "hal",
+   "form": "obj_gpu",
+   "status": "verified",
+   "provenance": {
+    "create_function": "_nv006791rm",
+    "create_function_address": "0x06e183b0",
+    "call_site": "0x06e184d7",
+    "call_site_offset": "0x127",
+    "call_kind": "call",
+    "argument_sources": {
+     "rdi": "object",
+     "rsi": "Gpu owner = lookup(0x05ec6fc0)"
+    },
+    "checked_on_object_sha256": "5269a23ffba19a17fe16f076463e7ad4151254659441d1711bee6c6221ff6f4b",
+    "verified_by": "vbl-binders job (Claude Sonnet 5.5), read-only Ghidra",
+    "verified_on": "2026-12-19",
+    "method": "re-disassembled the call site and traced each argument register to its source"
+   }
+  },
+  {
+   "binder": "_nv005859rm",
+   "classes": [
+    "Therm"
+   ],
+   "role": "property",
+   "form": "obj_rm_gpu",
+   "status": "verified",
+   "provenance": {
+    "create_function": "_nv006791rm",
+    "create_function_address": "0x06e183b0",
+    "call_site": "0x06e18562",
+    "call_site_offset": "0x1b2",
+    "call_kind": "call",
+    "argument_sources": {
+     "rdi": "object",
+     "rsi": "Rm owner = lookup(0x05ec7040)",
+     "rdx": "Gpu owner = lookup(0x05ec6fc0)"
+    },
+    "checked_on_object_sha256": "5269a23ffba19a17fe16f076463e7ad4151254659441d1711bee6c6221ff6f4b",
+    "verified_by": "vbl-binders job (Claude Sonnet 5.5), read-only Ghidra",
+    "verified_on": "2026-12-19",
+    "method": "re-disassembled the call site and traced each argument register to its source",
+    "note": "Therm's own property binder (sets Therm+0x353). Perf's _nv005850rm is a different function for a different class."
+   }
+  },
+  {
+   "binder": "_nv006035rm",
+   "classes": [
+    "Pmu"
+   ],
+   "role": "hal",
+   "form": "obj_gpu",
+   "status": "verified",
+   "provenance": {
+    "create_function": "_nv005743rm",
+    "create_function_address": "0x06dfb9d0",
+    "call_site": "0x06dfbb2f",
+    "call_site_offset": "0x15f",
+    "call_kind": "tail jump",
+    "argument_sources": {
+     "rdi": "object",
+     "rsi": "Gpu owner (inner function's third argument, passed on unchanged)"
+    },
+    "checked_on_object_sha256": "5269a23ffba19a17fe16f076463e7ad4151254659441d1711bee6c6221ff6f4b",
+    "verified_by": "vbl-binders job (Claude Sonnet 5.5), read-only Ghidra",
+    "verified_on": "2026-12-19",
+    "method": "re-disassembled the call site and traced each argument register to its source",
+    "caller_of_create_function": {
+     "function": "_nv006727rm",
+     "call_site": "0x06dfdd30",
+     "argument_sources": {
+      "rsi": "Rm owner = lookup(0x05ec7040)",
+      "rdx": "Gpu owner = lookup(0x05ec6fc0)"
+     }
+    }
+   }
+  },
+  {
+   "binder": "_nv005865rm",
+   "classes": [
+    "ClockManager"
+   ],
+   "role": "hal",
+   "form": "obj_gpu",
+   "status": "verified",
+   "provenance": {
+    "create_function": "_nv005674rm",
+    "create_function_address": "0x06cb26c0",
+    "call_site": "0x06cb2738",
+    "call_site_offset": "0x78",
+    "call_kind": "call",
+    "argument_sources": {
+     "rdi": "object",
+     "rsi": "Gpu owner (second argument, passed on unchanged)"
+    },
+    "checked_on_object_sha256": "5269a23ffba19a17fe16f076463e7ad4151254659441d1711bee6c6221ff6f4b",
+    "verified_by": "vbl-binders job (Claude Sonnet 5.5), read-only Ghidra",
+    "verified_on": "2026-12-19",
+    "method": "re-disassembled the call site and traced each argument register to its source",
+    "caller_of_create_function": {
+     "function": "_nv006448rm",
+     "call_site": "0x06cb2822",
+     "argument_sources": {
+      "rsi": "Gpu owner = lookup(0x05ec6fc0)",
+      "rdx": "Rm owner = lookup(0x05ec7040)"
+     }
+    }
+   }
+  },
+  {
+   "binder": "_nv005866rm",
+   "classes": [
+    "ClockManager"
+   ],
+   "role": "hal",
+   "form": "obj_gpu",
+   "status": "verified",
+   "provenance": {
+    "create_function": "_nv005674rm",
+    "create_function_address": "0x06cb26c0",
+    "call_site": "0x06cb2740",
+    "call_site_offset": "0x80",
+    "call_kind": "call",
+    "argument_sources": {
+     "rdi": "object",
+     "rsi": "Gpu owner (second argument, passed on unchanged)"
+    },
+    "checked_on_object_sha256": "5269a23ffba19a17fe16f076463e7ad4151254659441d1711bee6c6221ff6f4b",
+    "verified_by": "vbl-binders job (Claude Sonnet 5.5), read-only Ghidra",
+    "verified_on": "2026-12-19",
+    "method": "re-disassembled the call site and traced each argument register to its source",
+    "caller_of_create_function": {
+     "function": "_nv006448rm",
+     "call_site": "0x06cb2822",
+     "argument_sources": {
+      "rsi": "Gpu owner = lookup(0x05ec6fc0)",
+      "rdx": "Rm owner = lookup(0x05ec7040)"
+     }
+    }
+   }
+  },
+  {
+   "binder": "_nv005867rm",
+   "classes": [
+    "ClockManager"
+   ],
+   "role": "hal",
+   "form": "obj_gpu",
+   "status": "verified",
+   "provenance": {
+    "create_function": "_nv005674rm",
+    "create_function_address": "0x06cb26c0",
+    "call_site": "0x06cb274e",
+    "call_site_offset": "0x8e",
+    "call_kind": "tail jump",
+    "argument_sources": {
+     "rdi": "object",
+     "rsi": "Gpu owner (second argument, passed on unchanged)"
+    },
+    "checked_on_object_sha256": "5269a23ffba19a17fe16f076463e7ad4151254659441d1711bee6c6221ff6f4b",
+    "verified_by": "vbl-binders job (Claude Sonnet 5.5), read-only Ghidra",
+    "verified_on": "2026-12-19",
+    "method": "re-disassembled the call site and traced each argument register to its source",
+    "caller_of_create_function": {
+     "function": "_nv006448rm",
+     "call_site": "0x06cb2822",
+     "argument_sources": {
+      "rsi": "Gpu owner = lookup(0x05ec6fc0)",
+      "rdx": "Rm owner = lookup(0x05ec7040)"
+     }
+    }
+   }
+  },
+  {
+   "binder": "_nv005850rm",
+   "classes": [
+    "Perf"
+   ],
+   "role": "property",
+   "form": "obj_gpu_rm",
+   "status": "verified",
+   "provenance": {
+    "create_function": "_nv003391rm",
+    "create_function_address": "0x06ddcfc0",
+    "call_site": "0x06ddd069",
+    "call_site_offset": "0xa9",
+    "call_kind": "call",
+    "argument_sources": {
+     "rdi": "object",
+     "rsi": "Gpu owner (creator's second argument)",
+     "rdx": "Rm owner (creator's third argument)"
+    },
+    "checked_on_object_sha256": "5269a23ffba19a17fe16f076463e7ad4151254659441d1711bee6c6221ff6f4b",
+    "verified_by": "vbl-binders job (Claude Sonnet 5.5), read-only Ghidra",
+    "verified_on": "2026-12-19",
+    "method": "re-disassembled the call site and traced each argument register to its source",
+    "caller_of_create_function": {
+     "function": "_nv006712rm",
+     "call_site": "0x06ddd1ec",
+     "argument_sources": {
+      "rsi": "Gpu owner = lookup(0x05ec6fc0)",
+      "rdx": "Rm owner = lookup(0x05ec7040)"
+     }
+    },
+    "note": "Reversed order: Gpu owner before Rm owner. Perf only; not Therm's property binder."
+   }
+  },
+  {
+   "binder": "_nv006027rm",
+   "classes": [
+    "Perf"
+   ],
+   "role": "hal",
+   "form": "obj_gpu",
+   "status": "verified",
+   "provenance": {
+    "create_function": "_nv006712rm",
+    "create_function_address": "0x06ddd090",
+    "call_site": "0x06ddd1dc",
+    "call_site_offset": "0x14c",
+    "call_kind": "call",
+    "argument_sources": {
+     "rdi": "object",
+     "rsi": "Gpu owner = lookup(0x05ec6fc0)"
+    },
+    "checked_on_object_sha256": "5269a23ffba19a17fe16f076463e7ad4151254659441d1711bee6c6221ff6f4b",
+    "verified_by": "vbl-binders job (Claude Sonnet 5.5), read-only Ghidra",
+    "verified_on": "2026-12-19",
+    "method": "re-disassembled the call site and traced each argument register to its source",
+    "note": "Not in the Round 5 audit table; added and verified by this job."
+   }
+  },
+  {
+   "binder": "_nv005937rm",
+   "classes": [
+    "MemorySystem"
+   ],
+   "role": "hal",
+   "form": "obj_gpu_rm",
+   "status": "unverified",
+   "reason": "form chosen by discover_seed (most chip variation) when the seed was recorded; create-function call site not read"
+  },
+  {
+   "binder": "_nv005938rm",
+   "classes": [
+    "MemorySystem"
+   ],
+   "role": "hal",
+   "form": "obj_gpu_rm",
+   "status": "unverified",
+   "reason": "form chosen by discover_seed (most chip variation) when the seed was recorded; create-function call site not read"
+  },
+  {
+   "binder": "_nv005939rm",
+   "classes": [
+    "MemorySystem"
+   ],
+   "role": "hal",
+   "form": "obj_gpu_rm",
+   "status": "unverified",
+   "reason": "form chosen by discover_seed (most chip variation) when the seed was recorded; create-function call site not read"
+  },
+  {
+   "binder": "_nv005940rm",
+   "classes": [
+    "MemorySystem"
+   ],
+   "role": "hal",
+   "form": "obj_gpu_rm",
+   "status": "unverified",
+   "reason": "form chosen by discover_seed (most chip variation) when the seed was recorded; create-function call site not read"
+  },
+  {
+   "binder": "_nv005997rm",
+   "classes": null,
+   "role": "hal",
+   "form": "obj_gpu_rm",
+   "status": "unverified",
+   "reason": "form chosen by discover_seed (most chip variation) when the seed was recorded; create-function call site not read; the binder is listed under more than one class (MemorySystem seed, Pmu, Pmgr), so its class is unknown"
+  },
+  {
+   "binder": "_nv005925rm",
+   "classes": [
+    "KernelMemorySystem"
+   ],
+   "role": "hal",
+   "form": "obj_gpu_rm",
+   "status": "unverified",
+   "reason": "form chosen by discover_seed (most chip variation) when the seed was recorded; create-function call site not read"
+  },
+  {
+   "binder": "_nv005935rm",
+   "classes": [
+    "MemoryManager"
+   ],
+   "role": "hal",
+   "form": "obj_gpu_rm",
+   "status": "unverified",
+   "reason": "form chosen by discover_seed (most chip variation) when the seed was recorded; create-function call site not read"
+  },
+  {
+   "binder": "_nv005969rm",
+   "classes": [
+    "OBJFBFLCN"
+   ],
+   "role": "hal",
+   "form": "obj_gpu_rm",
+   "status": "unverified",
+   "reason": "form chosen by discover_seed (most chip variation) when the seed was recorded; create-function call site not read"
+  },
+  {
+   "binder": "_nv005978rm",
+   "classes": [
+    "GPU"
+   ],
+   "role": "hal",
+   "form": "obj_gpu",
+   "status": "unverified",
+   "reason": "form recorded with the seed; create-function call site not read; the runner also places the owners at object +0x80/+0x88 for this binder"
+  }
+ ]
+}

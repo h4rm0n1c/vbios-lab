@@ -66,26 +66,82 @@ FUNCTIONS = {"ClockManager": "_nv005865rm", "OBJVOLT": "_nv005847rm",
 FORMS = ("obj_gpu", "obj_rm_gpu", "obj_gpu_rm")
 BINDER_FORMS = {binder: seed["form"] for seed in SEEDS.values() for binder in seed["binders"]}
 
+
+def _load_forms():
+    """Rows of binder_forms.json by binder name (one row per binder)."""
+    rows = json.loads(pathlib.Path(__file__).with_name("binder_forms.json").read_text())["rows"]
+    return {r["binder"]: r for r in rows}
+
+
+FORM_ROWS = _load_forms()
+# A binder with a verified row is run on the recorded form without discovery. This adds the
+# binders SEEDS does not list (Therm, Perf and the property binders).
+for _name, _row in FORM_ROWS.items():
+    if _row["status"] == "verified":
+        BINDER_FORMS[_name] = _row["form"]
+
+
+def form_status(binder):
+    """'verified' or 'unverified' for a recorded row, or None when the binder has no row."""
+    row = FORM_ROWS.get(binder)
+    return row["status"] if row else None
+
+
+def form_basis(binder):
+    """One line saying where a recorded form came from."""
+    row = FORM_ROWS.get(binder)
+    if row is None:
+        return "no recorded row"
+    if row["status"] != "verified":
+        return "unverified row: " + row.get("reason", "no reason recorded")
+    p = row["provenance"]
+    return ("verified %s by %s: %s at %s (+%s) in %s; checked on object %s" %
+            (p["verified_on"], p["verified_by"], p["call_kind"], p["call_site"], p["call_site_offset"],
+             p["create_function"], p["checked_on_object_sha256"][:12]))
+
+
+def check_classes(binders, on_class=None):
+    """Refuse binders that belong to different classes, or to a class other than on_class.
+
+    Returns the common class list (None when a binder's class is not known)."""
+    known = []
+    for b in binders:
+        row = FORM_ROWS.get(b)
+        classes = row.get("classes") if row else None
+        if classes:
+            known.append((b, set(classes)))
+    common = None
+    for b, classes in known:
+        common = set(classes) if common is None else common & classes
+        if not common:
+            raise ValueError("binders belong to different classes and cannot run on one object: " +
+                             "; ".join("%s=%s" % (n, "/".join(sorted(c))) for n, c in known))
+    if on_class and known:
+        for b, classes in known:
+            if on_class not in classes:
+                raise ValueError("%s is a binder of %s, not of %s; running it on a %s object leaves wrong values "
+                                 "without failing" % (b, "/".join(sorted(classes)), on_class, on_class))
+    return sorted(common) if common and len(known) == len(binders) else None
+
 def _metadata_seeds():
     rows = json.loads(pathlib.Path(__file__).with_name("nvoc_classes.json").read_text())
     return {r["name"]: r["hal_binders"] for r in rows if r.get("name") and r.get("hal_binders")}
 
-def discover_seed(name, tags=None):
-    """Try all verified ABI forms; prefer a completed pointer-writing form that preserves chip dispatch."""
-    binders = _metadata_seeds().get(name)
-    if not binders:
-        raise ValueError(f"{name!r} has no recorded hal_binders")
+def _probe_forms(binders, require_slots=True):
+    """Run binders on GM107 and GV100 under every form; return (candidates, failures).
+
+    A candidate is (differing bytes, form, left slot count, right slot count)."""
     probes = ["GM107", "GV100"]
     failures = []
     candidates = []
     for form in FORMS:
         records = {}
         try:
-            runner = Runner()
+            runner = Runner() if require_slots else Runner(track_writes=True)
             for tag in probes:
                 memory = runner.execute(binders, form, TAGS[tag])
                 slots, _ = extract_slots(memory, runner.addr2name)
-                if not slots:
+                if require_slots and not slots:
                     raise RuntimeError(f"completed without writing function pointers on {tag}")
                 props = extract_properties(memory, runner.written, runner.addr2name)
                 records[tag] = {"slots": slots, "properties": props}
@@ -100,6 +156,17 @@ def discover_seed(name, tags=None):
             candidates.append((slot_changes + prop_changes, form, len(left["slots"]), len(right["slots"])))
         except Exception as exc:
             failures.append(f"{form}: {exc}")
+    return candidates, failures
+
+
+def discover_seed(name, tags=None):
+    """Try all verified ABI forms; prefer a completed pointer-writing form that preserves chip dispatch.
+
+    The result is a guess: its form_status is "inferred", whatever the evidence text says."""
+    binders = _metadata_seeds().get(name)
+    if not binders:
+        raise ValueError(f"{name!r} has no recorded hal_binders")
+    candidates, failures = _probe_forms(binders)
     if candidates:
         score, form, left_count, right_count = max(candidates, key=lambda x: (x[0], -FORMS.index(x[1])))
         evidence = (f"form {form} completed and wrote {left_count}/{right_count} function pointers on GM107/GV100; "
@@ -110,8 +177,26 @@ def discover_seed(name, tags=None):
         evidence += "; tried: " + "; ".join(tried)
         if score == 0:
             evidence += "; no chip variation found, so ABI form remains ambiguous"
-        return {"binders": binders, "form": form, "evidence": evidence}
+        return {"binders": binders, "form": form, "evidence": evidence, "form_status": "inferred"}
     raise RuntimeError("not executed: all verified forms failed: " + "; ".join(failures))
+
+
+def audit_discovery(binders=None):
+    """For each verified row, which form would discovery pick on its own, and is it the recorded one?
+
+    Uses the same scoring as discover_seed but does not require function pointers, so property binders
+    can be compared too. Needs the stock object and Unicorn."""
+    out = []
+    for name in binders or [n for n, r in FORM_ROWS.items() if r["status"] == "verified"]:
+        candidates, failures = _probe_forms([name], require_slots=False)
+        ranked = sorted(candidates, key=lambda x: (-x[0], FORMS.index(x[1])))
+        pick = ranked[0][1] if ranked else None
+        ties = [c[1] for c in ranked if ranked and c[0] == ranked[0][0]]
+        out.append({"binder": name, "recorded_form": FORM_ROWS[name]["form"], "discovery_pick": pick,
+                    "agrees": pick == FORM_ROWS[name]["form"],
+                    "tied_forms": ties if len(ties) > 1 else [],
+                    "scores": {c[1]: c[0] for c in candidates}, "failed": failures})
+    return out
 
 
 def _config():
@@ -318,9 +403,13 @@ class Runner:
             self.mu.mem_write(self.obj + 0x80, struct.pack("<Q", self.gpu))
             self.mu.mem_write(self.obj + 0x88, struct.pack("<Q", rm_owner))
             self.mu.mem_write(rm_owner + 0x10, struct.pack("<H", 2))
-        args = {"obj_rm_gpu": [self.obj, self.rm, self.gpu],
-                "obj_gpu_rm": [self.obj, self.gpu, self.rm]}.get(form, [self.obj, self.gpu])
         for binder in binders:
+            # form is one name for every binder, or a {binder: form} map for a sequence on one object.
+            chosen = form[binder] if isinstance(form, dict) else form
+            if chosen not in FORMS:
+                raise ValueError("%s: form must be one of %s, not %r" % (binder, ", ".join(FORMS), chosen))
+            args = {"obj_rm_gpu": [self.obj, self.rm, self.gpu],
+                    "obj_gpu_rm": [self.obj, self.gpu, self.rm]}.get(chosen, [self.obj, self.gpu])
             if binder not in self.funcs:
                 raise RuntimeError("binder %s is not present in the configured stock object" % binder)
             sp = self.stack + 0x100000
@@ -460,41 +549,103 @@ def stock_controls(query):
             "object_sha256": digest, "evidence": "nvdriver tools/decode_rmapi_tables.py [D]"}
 
 
-def bind(binder, form=None, tags=None):
-    """Run binder(s) for tags; binder may be a seed object or one function."""
-    form_evidence = None
-    class_binders = _metadata_seeds().get(binder)
-    metadata_class = bool(class_binders)
-    if metadata_class:
-        if form is None:
-            seed = discover_seed(binder, tags)
+def _split_binders(binder):
+    """A list, or a comma-separated string, is a sequence run in order on one object."""
+    if isinstance(binder, (list, tuple)):
+        return [str(b).strip() for b in binder]
+    if "," in binder:
+        return [b.strip() for b in binder.split(",") if b.strip()]
+    return None
+
+
+def _resolve_forms(binders, form):
+    """Per-binder forms and how each was chosen: {binder: (form, status, basis)}.
+
+    A verified row decides the form; a caller form that disagrees is refused. A binder with no verified row
+    is run only on a form the caller names or that a seed records, and the result says so."""
+    out = {}
+    for b in binders:
+        row = FORM_ROWS.get(b)
+        if row and row["status"] == "verified":
+            if form and form != row["form"]:
+                raise ValueError(f"{b} requires verified form {row['form']}, not {form}: {form_basis(b)}")
+            out[b] = (row["form"], "verified", form_basis(b))
+        elif form:
+            out[b] = (form, "explicit-unverified",
+                      f"form {form} named by the caller; {form_basis(b)}. Nothing checks it against the stock call site [I]")
+        elif row:
+            out[b] = (row["form"], "unverified-recorded", form_basis(b) + " [I]")
         else:
-            seed = {"binders": class_binders, "form": form,
-                    "evidence": f"explicit candidate form {form}; execution must complete and write function pointers"}
+            raise ValueError(f"{b} has no recorded call form; pass form= ({', '.join(FORMS)}) "
+                             f"and treat the result as unverified, or add a verified row to binder_forms.json")
+    return out
+
+
+def bind(binder, form=None, tags=None, on_class=None):
+    """Run binder(s) for tags; binder may be a seed object, one function, or a list/comma string run in order.
+
+    on_class names the class of the object the caller means to bind; a binder recorded for another class
+    is refused."""
+    form_evidence = None
+    form_status_out = None
+    form_basis_out = None
+    forms_map = None
+    sequence = _split_binders(binder)
+    class_binders = None if sequence else _metadata_seeds().get(binder)
+    metadata_class = bool(class_binders)
+    if sequence:
+        resolved = _resolve_forms(sequence, form)
+        check_classes(sequence, on_class)
+        binders, object_name = sequence, "seq:" + ",".join(sequence)
+        forms_map = {b: r[0] for b, r in resolved.items()}
+        statuses = {r[1] for r in resolved.values()}
+        form_status_out = "verified" if statuses == {"verified"} else "unverified"
+        form_basis_out = "; ".join(f"{b}: {r[0]} {r[1]} ({r[2]})" for b, r in resolved.items())
+        form_evidence = "sequence run in order on one object; each binder on its own recorded form [D]" \
+            if form_status_out == "verified" else "sequence includes binders without a verified form [I]"
+        form = ";".join(f"{b}={f}" for b, f in forms_map.items()) if len(set(forms_map.values())) > 1 else next(iter(forms_map.values()))
+    elif metadata_class:
+        binders, object_name = class_binders, binder
+        check_classes(binders, on_class or binder)
+        rows = [FORM_ROWS.get(b) for b in binders]
+        recorded = {r["form"] for r in rows if r and r["status"] == "verified"}
+        if all(r and r["status"] == "verified" for r in rows) and len(recorded) == 1:
+            seed = {"form": recorded.pop(), "evidence": "every binder of the class has a verified form row [D]"}
+            if form and form != seed["form"]:
+                raise ValueError(f"{binder} requires verified form {seed['form']}, not {form}")
+            form_status_out = "verified"
+            form_basis_out = "; ".join(f"{b}: {form_basis(b)}" for b in binders)
+        elif form is None:
+            seed = discover_seed(binder, tags)
+            form_status_out = "inferred"
+            form_basis_out = ("form picked by discover_seed from chip variation (an execution heuristic); "
+                              "no verified row covers every binder of the class [I]")
+        else:
+            seed = {"form": form, "evidence": f"explicit candidate form {form}; execution must complete and write function pointers"}
+            form_status_out = "unverified"
+            form_basis_out = f"form {form} named by the caller; no verified row covers every binder of the class [I]"
         form_evidence = seed["evidence"]
         form = seed["form"]
-        binders, object_name = seed["binders"], binder
     else:
-        if form is None and binder in SEEDS:
-            form = SEEDS[binder]["form"]
-        elif form is None and binder in BINDER_FORMS:
-            form = BINDER_FORMS[binder]
-    if form not in FORMS:
+        if binder in SEEDS:
+            binders, object_name = SEEDS[binder]["binders"], binder
+        else:
+            binders, object_name = [binder], binder
+        check_classes(binders, on_class)
+        if binder in SEEDS and form is not None and form != SEEDS[binder]["form"]:
+            raise ValueError(f"{binder} requires recorded form {SEEDS[binder]['form']}")
+        resolved = _resolve_forms(binders, form)
+        chosen = {r[0] for r in resolved.values()}
+        if len(chosen) != 1:
+            raise ValueError(f"{binder}: binders need different forms; run them as a sequence")
+        form = chosen.pop()
+        statuses = {r[1] for r in resolved.values()}
+        form_status_out = "verified" if statuses == {"verified"} else "unverified"
+        form_basis_out = "; ".join(f"{b}: {r[2]}" for b, r in resolved.items())
+        form_evidence = "recorded verified form %s [D]" % form if form_status_out == "verified" else \
+            "form %s is not verified against the stock call site [I]" % form
+    if form not in FORMS and not forms_map:
         raise ValueError("form must be one of " + ", ".join(FORMS))
-    if not metadata_class and binder in SEEDS:
-        binders, expected_form = SEEDS[binder]["binders"], SEEDS[binder]["form"]
-        if form != expected_form:
-            raise ValueError(f"{binder} requires verified form {expected_form}")
-        object_name = binder
-        form_evidence = form_evidence or SEEDS[binder].get("evidence", f"recorded verified form {form} [D]")
-    elif not metadata_class and binder in BINDER_FORMS:
-        binders, object_name = [binder], binder
-        if form != BINDER_FORMS[binder]:
-            raise ValueError(f"{binder} requires verified form {BINDER_FORMS[binder]}")
-        form_evidence = f"recorded verified form {form} [D]"
-    elif not metadata_class:
-        binders, object_name = [binder], binder
-        form_evidence = f"explicit form {form}; execution completed [D]"
     selected = [tag_name(t) for t in (tags or ALL_TAGS)]
     unknown = set(selected) - set(TAGS)
     if unknown: raise ValueError("unknown chip tag(s): " + ", ".join(sorted(unknown)))
@@ -520,7 +671,7 @@ def bind(binder, form=None, tags=None):
         runner = Runner(track_writes=True)
         for tag in missing:
             try:
-                memory = runner.execute(binders, form, TAGS[tag])
+                memory = runner.execute(binders, forms_map or form, TAGS[tag])
                 slots, _ = extract_slots(memory, runner.addr2name)
                 properties = extract_properties(memory, runner.written, runner.addr2name)
                 rows[tag] = {"slots": slots, "properties": properties}
@@ -539,7 +690,8 @@ def bind(binder, form=None, tags=None):
     if metadata_class and not any(rec.get("slots") for rec in rows.values()):
         reasons = "; ".join(rec.get("not_executed", "completed without function-pointer writes") for rec in rows.values())
         raise RuntimeError(f"not executed: {binder} form {form} did not produce function pointers ({reasons})")
-    if metadata_class and form_evidence and "form " in form_evidence and "completed and wrote" in form_evidence:
+    if metadata_class and form_evidence and (form_status_out == "verified" or
+                                             ("form " in form_evidence and "completed and wrote" in form_evidence)):
         manifest_path = _form_manifest_file(object_hash)
         try: manifest = json.loads(pathlib.Path(manifest_path).read_text())
         except (OSError, ValueError): manifest = {}
@@ -550,9 +702,17 @@ def bind(binder, form=None, tags=None):
             pathlib.Path(tmp).write_text(json.dumps(manifest, sort_keys=True))
             os.replace(tmp, manifest_path)
         except OSError: pass
-    return {"object": object_name, "binders": binders, "form": form, "form_evidence": form_evidence,
+    result = {"object": object_name, "binders": binders, "form": form, "form_evidence": form_evidence,
+            "form_status": form_status_out, "form_basis": form_basis_out,
+            "classes": check_classes(binders),
             "object_sha256": object_hash, "tags": {t: rows[t] for t in selected},
             "evidence": "executed stock binder in Unicorn [D]"}
+    if forms_map:
+        result["forms"] = forms_map
+    if form_status_out != "verified":
+        result["form_warning"] = ("call form is not verified against the stock create-function call site; a wrong "
+                                  "order can complete and leave different values (often zeros) without failing")
+    return result
 
 
 def main(argv=None):
@@ -560,8 +720,14 @@ def main(argv=None):
     ap.add_argument("binder")
     ap.add_argument("--form", choices=list(FORMS))
     ap.add_argument("--tags", nargs="*")
+    ap.add_argument("--on-class", help="class of the object the binders are meant for; a binder of another class is refused")
+    ap.add_argument("--audit-discovery", action="store_true",
+                    help="compare discovery's pick with each verified row (ignores the binder argument)")
     args = ap.parse_args(argv)
-    print(json.dumps(bind(args.binder, args.form, args.tags)))
+    if args.audit_discovery:
+        print(json.dumps(audit_discovery()))
+        return
+    print(json.dumps(bind(args.binder, args.form, args.tags, args.on_class)))
 
 
 if __name__ == "__main__":

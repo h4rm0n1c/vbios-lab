@@ -380,7 +380,7 @@ def _chip_sensitivity(result, selected):
     return out
 
 
-def t_stock_hal(object=None, binder=None, form=None, tags=None, slot=None, function=None, diff=None, fields=None, compact=False):
+def t_stock_hal(object=None, binder=None, form=None, tags=None, slot=None, function=None, diff=None, fields=None, compact=False, on_class=None):
     """Query cached stock HAL bindings produced by the configured Unicorn Python."""
     import stockhal
     if not object and not binder and not function:
@@ -392,22 +392,39 @@ def t_stock_hal(object=None, binder=None, form=None, tags=None, slot=None, funct
     with open(os.path.join(os.path.dirname(__file__), "nvoc_classes.json")) as metadata_file:
         metadata = _json.load(metadata_file)
     class_binders = {r["name"]: r["hal_binders"] for r in metadata if r.get("hal_binders")}
+    sequence = stockhal._split_binders(target) if (binder and not function) else None
+    if on_class and not function:
+        # Refuse here, before any process starts, so the caller gets a plain error.
+        stockhal.check_classes(sequence or class_binders.get(target) or stockhal.SEEDS.get(target, {}).get("binders") or [target], on_class)
     if function:
         pass
+    elif sequence:
+        # Binders run in order on one object; the recorded row of each decides its form (stockhal.bind).
+        for name in sequence:
+            if stockhal.form_status(name) is None and form not in stockhal.FORMS:
+                raise ValueError("binder %r has no recorded call form; name one with form= (%s) and read "
+                                 "the result as unverified" % (name, ", ".join(stockhal.FORMS)))
     elif target in class_binders:
-        form = form  # metadata class: discover the accepted form unless caller supplied one
+        form = form  # metadata class: recorded form, else discover (reported as inferred) unless caller supplied one
     elif target in stockhal.SEEDS:
-        form = stockhal.SEEDS[target]["form"]
+        recorded = stockhal.SEEDS[target]["form"]
+        if form and form != recorded:
+            raise ValueError("%s requires recorded form %s, not %s" % (target, recorded, form))
+        form = recorded
     elif target in stockhal.FUNCTIONS:
         target = stockhal.FUNCTIONS[target]
         form = stockhal.SEEDS[target]["form"]
     elif target in stockhal.BINDER_FORMS:
-        form = stockhal.BINDER_FORMS[target]
+        recorded = stockhal.BINDER_FORMS[target]
+        if form and form != recorded:
+            raise ValueError("%s requires verified form %s, not %s: %s" %
+                             (target, recorded, form, stockhal.form_basis(target)))
+        form = recorded
     elif binder and form in stockhal.FORMS:
         pass
     else:
-        raise ValueError("unknown seeded object/binder %r; known objects: %s" %
-                         (target, ", ".join(stockhal.SEEDS)))
+        raise ValueError("unknown seeded object/binder %r; known objects: %s. A binder without a recorded "
+                         "row needs form= and its result is unverified" % (target, ", ".join(stockhal.SEEDS)))
     selected = [stockhal.tag_name(t) for t in (tags or stockhal.ALL_TAGS)]
     if diff:
         if len(diff) != 2:
@@ -421,12 +438,13 @@ def t_stock_hal(object=None, binder=None, form=None, tags=None, slot=None, funct
         raise RuntimeError("stock object is not configured or missing (set VBIOSLAB_STOCK_OBJECT or 'stock_object' in %s)" % stockhal.CONFIG_FILE)
 
     def run_one(name, chosen):
-        cache_key = (paths.get("stock_object"), name, form, tuple(chosen))
+        cache_key = (paths.get("stock_object"), name, form, on_class, tuple(chosen))
         if cache_key in _stock_hal_results:
             return _stock_hal_results[cache_key]
         chosen_form = form if name in class_binders else (form or (stockhal.SEEDS[name]["form"] if name in stockhal.SEEDS else stockhal.BINDER_FORMS.get(name)))
         cmd = [python, "-I", os.path.join(os.path.dirname(__file__), "stockhal.py"), name]
         if chosen_form: cmd += ["--form", chosen_form]
+        if on_class: cmd += ["--on-class", on_class]
         cmd += ["--tags", *chosen]
         out = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
         if out.returncode:
@@ -471,13 +489,15 @@ def t_stock_hal(object=None, binder=None, form=None, tags=None, slot=None, funct
         prow = [{"offset": f"0x{off:x}", "tag_a": props[a].get(off), "tag_b": props[b].get(off)}
                 for off in sorted(set(props[a]) | set(props[b])) if props[a].get(off) != props[b].get(off)]
         return {"object": result["object"], "diff": [a, b], "differing_slots": rows, "differing_properties": prow,
-                "chip_sensitivity": sensitivity, "evidence": "executed stock binder in Unicorn [D]"}
+                "chip_sensitivity": sensitivity, "form": result.get("form"), "form_status": result.get("form_status"),
+                "form_warning": result.get("form_warning"), "evidence": "executed stock binder in Unicorn [D]"}
     if slot is not None:
         offset = int(slot, 0) if isinstance(slot, str) else int(slot)
         return {"object": result["object"], "slot": f"0x{offset:x}",
                 "tags": {tag: result["tags"][tag].get("slots", {}).get(str(offset)) for tag in selected},
                 "not_executed": {tag: result["tags"][tag]["not_executed"] for tag in selected if "not_executed" in result["tags"][tag]},
-                "chip_sensitivity": sensitivity, "evidence": "executed stock binder in Unicorn [D]"}
+                "chip_sensitivity": sensitivity, "form": result.get("form"), "form_status": result.get("form_status"),
+                "form_warning": result.get("form_warning"), "evidence": "executed stock binder in Unicorn [D]"}
     if fields:
         requested = []
         for item in fields:
@@ -703,9 +723,9 @@ TOOLS = {
                        {"query": S, "image": S}, ["query"]),
     "stock_fields": (t_stock_fields, "Stock-derived NVOC field facts by exact object class and optional byte offset/chip. OBJVBIOS BIT-sourced fields are merged from the authoritative objvbios map.",
                      {"object": S, "offset": I, "chip": S}, []),
-    "stock_hal": (t_stock_hal, "Query stock 580.178.04 HAL bindings per chip. `object` selects a recorded class; `binder` selects a function and optional verified `form`; `fields` returns requested offsets and widths with executed-binder write evidence. `function` reverse-searches runnable class binders; `slot` and `diff` select bindings. Classes without a recorded form try the three verified forms and are accepted only after successful execution writes pointers. Failed forms are reported as not executed. Requires stock object and Unicorn Python.",
+    "stock_hal": (t_stock_hal, "Query stock 580.178.04 HAL bindings per chip. `object` selects a recorded class; `binder` selects a function and optional verified `form`; `fields` returns requested offsets and widths with executed-binder write evidence. `function` reverse-searches runnable class binders; `slot` and `diff` select bindings. Every answer carries `form_status` (verified | unverified | inferred) and `form_basis` (the create-function call site a verified form was read from). A binder with a verified row runs on that form and a different `form` is refused; a binder with no row needs `form` and is reported unverified; classes with no verified rows try three forms and the pick is reported `inferred`. `binder` may be a comma-separated list run in order on one object (e.g. a Therm HAL binder then its property binder); `on_class` refuses a binder recorded for another class. Failed forms are reported as not executed. Requires stock object and Unicorn Python.",
                    {"object": S, "binder": S, "tags": {"type": "array", "items": S}, "slot": I,
-                    "function": S, "form": S, "compact": {"type": "boolean"}, "fields": {"type": "array", "items": {"oneOf": [I, {"type": "object", "properties": {"offset": I, "width": {"type": "integer"}}, "required": ["offset"]}]}},
+                    "function": S, "form": S, "on_class": S, "compact": {"type": "boolean"}, "fields": {"type": "array", "items": {"oneOf": [I, {"type": "object", "properties": {"offset": I, "width": {"type": "integer"}}, "required": ["offset"]}]}},
                     "diff": {"type": "array", "items": S}}, []),
     "stock_control": (t_stock_control, "Query stock 580.178.04 RM controls by id, handler symbol, or owner class, using nvdriver's decode_rmapi_tables.py. Cached by stock object hash.",
                       {"query": {"type": ["integer", "string"]}, "dossier": {"type": "boolean"}}, ["query"]),

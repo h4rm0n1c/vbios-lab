@@ -14,19 +14,43 @@ Configure these paths with environment variables or `~/.config/vbios-lab/config.
 
 The server uses the configured Unicorn Python with `-I`; `nvdriver/tools/_pf_hal_channel_elf.py` loads and relocates the stock ELF object. Results cache at `~/.cache/vbios-lab/stockhal/`, keyed by the binder, argument form and stock object SHA-256. `VBIOSLAB_STOCKHAL_CACHE` can select another cache directory for tests or isolated runs.
 
-Seeded objects are `ClockManager`, `OBJVOLT`, `Pmgr`, `OBJGPIO` and `Pmu`; `_nv006021rm` and `_nv006048rm` are also available as direct binder queries. ClockManager invokes `_nv005865rm`, `_nv005866rm` and `_nv005867rm` in order on the same object. Binder argument forms were checked at their Ghidra create-function call sites:
+## Binder call forms
 
-| Object or binder | Call form | Ghidra call site |
-|---|---|---|
-| ClockManager binders | `(object, GpuHalspecOwner)` | `_nv005674rm` at `06cb2738`, `06cb2740`, tail-call sequence at `06cb274e` |
-| OBJVOLT `_nv005847rm` | `(object, RmHalspecOwner, GpuHalspecOwner)` | `_nv006703rm` at `06df4df2` |
-| Pmgr `_nv005741rm` | `(object, RmHalspecOwner, GpuHalspecOwner)` | `_nv006722rm` at `06deb7c9`; binder prototype and `_nv005726rm` argument order |
-| OBJGPIO `_nv005721rm` | `(object, RmHalspecOwner, GpuHalspecOwner)` | `_nv006646rm` at `06df7c99`; binder prototype and `_nv005726rm` argument order |
-| Pmu `_nv006035rm` | `(object, GpuHalspecOwner)` | `_nv005743rm` at `06dfbb2f` (tail call) |
-| `_nv006021rm` | `(object, GpuHalspecOwner)` | `_nv006703rm` at `06df4d67` |
-| `_nv006048rm` | `(object, GpuHalspecOwner)` | `_nv006791rm` at `06e184d7` |
+A stock binder is a function that sets an object's per-chip function pointers or properties. The binders do not share one argument order, and a binder called in the wrong order, or the binder of another class called on the object, still runs and completes. It leaves other values, often zeros. So the call form of each binder is recorded as data, with where it was read from, in `vbioslab/binder_forms.json`.
 
-Ghidra's decompile for the Pmgr and GPIO create functions omits the third argument at the call expression, while each binder decompiles with three parameters and passes `(param_3, param_2)` to `_nv005726rm`. The runner's create-path setup supplies the RM owner as the second argument and GPU owner as the third; that three-argument form executes successfully. ClockManager, Pmu and `_nv006021rm`/`_nv006048rm` use the explicit two-argument `(object, GPU owner)` form. OBJVOLT's create call explicitly passes three registers: object in RDI, RM owner in RSI, GPU owner in RDX.
+The forms are `obj_gpu` = `(object, GpuHalspecOwner)`, `obj_rm_gpu` = `(object, RmHalspecOwner, GpuHalspecOwner)` and `obj_gpu_rm` = `(object, GpuHalspecOwner, RmHalspecOwner)`. A row has the binder, its class, the form, and `status`:
+
+- `verified`: `provenance` gives the create function and call site (address and offset) where the arguments were read, the register each argument came from, the SHA-256 of the stock object it was read on, and who verified it and when.
+- `unverified`: the form is recorded but its call site was not read (for example the forms `discover_seed` chose for MemorySystem). The row says why.
+
+`stock_hal` uses the recorded form and says how sure it is in every answer:
+
+| `form_status` | Meaning |
+|---|---|
+| `verified` | every binder ran on a verified form; `form_basis` names the call sites |
+| `unverified` | a recorded but unverified form, or a form the caller named for a binder with no row; `form_warning` is set |
+| `inferred` | a class with no verified rows; `discover_seed` picked the form that gave the most chip variation. This is a heuristic, not a reading of the stock code |
+
+A `form` that differs from a verified row is refused. A binder with no row does not run unless the caller names a form. `on_class` names the class of the object the caller means to bind; a binder recorded for another class is refused (for example Perf's `_nv005850rm` on a Therm object). `binder` can be a comma-separated list that runs in order on one object, each on its own form, for example `_nv006048rm,_nv005859rm` for Therm; binders of different classes cannot share an object.
+
+`python3 vbioslab/stockhal.py x --audit-discovery` (with the configured Unicorn Python) runs the discovery heuristic on each verified binder and compares its pick with the recorded form. Forms `obj_gpu` and `obj_gpu_rm` are the same call for a two-argument binder, so they tie and discovery takes the first.
+
+Seeded objects are `ClockManager`, `OBJVOLT`, `Pmgr`, `OBJGPIO` and `Pmu`; every binder with a verified row (also Therm and Perf) can be queried directly. ClockManager invokes `_nv005865rm`, `_nv005866rm` and `_nv005867rm` in order on the same object. The verified rows, read from the create-function call sites in Ghidra:
+
+| Binder | Class | Call form | Create function and call site |
+|---|---|---|---|
+| `_nv005865rm`, `_nv005866rm`, `_nv005867rm` | ClockManager | `(object, GpuHalspecOwner)` | `_nv005674rm` at `06cb2738`, `06cb2740`, tail jump at `06cb274e` |
+| `_nv005847rm` | OBJVOLT | `(object, RmHalspecOwner, GpuHalspecOwner)` | `_nv006703rm` at `06df4df2` |
+| `_nv006021rm` | OBJVOLT | `(object, GpuHalspecOwner)` | `_nv006703rm` at `06df4d67` |
+| `_nv005741rm` | Pmgr | `(object, RmHalspecOwner, GpuHalspecOwner)` | `_nv006722rm` at `06deb7c9` |
+| `_nv005721rm` | OBJGPIO | `(object, RmHalspecOwner, GpuHalspecOwner)` | `_nv006646rm` at `06df7c99` |
+| `_nv006035rm` | Pmu | `(object, GpuHalspecOwner)` | `_nv005743rm`, tail jump at `06dfbb2f` |
+| `_nv006048rm` | Therm | `(object, GpuHalspecOwner)` | `_nv006791rm` at `06e184d7` |
+| `_nv005859rm` | Therm (property binder) | `(object, RmHalspecOwner, GpuHalspecOwner)` | `_nv006791rm` at `06e18562` |
+| `_nv006027rm` | Perf | `(object, GpuHalspecOwner)` | `_nv006712rm` at `06ddd1dc` |
+| `_nv005850rm` | Perf (property binder) | `(object, GpuHalspecOwner, RmHalspecOwner)` | `_nv003391rm` at `06ddd069` (reversed order) |
+
+The two owner descriptors are anonymous in the stock object (`0x05ec6fc0` and `0x05ec7040`). Every create function looks both up the same way. The 2-argument HAL binders take the first (`0x05ec6fc0`), so it is the GPU owner; the other is the RM owner. Ghidra's decompile of some create functions omits the third argument at the call expression, so read the registers, not the decompile.
 
 Examples:
 
