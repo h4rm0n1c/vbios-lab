@@ -15,7 +15,7 @@ functions that read or write it. The `stock_fields` MCP tool and `vbioslab.stock
 | `object` | the stock class name (matched case-insensitively) |
 | `offset`, `width` | byte offset in the object and width in bytes |
 | `name`, `meaning` | a name for the field and what it holds. Where the name is the open-source driver's, the citation says so |
-| `evidence_tag` | `D` static reading of stock code, `E` emulation, `I` inference. Every row is `D` or `I`; the loader refuses any other tag |
+| `evidence_tag` | `D` direct evidence from stock code, including static reads and direct execution, `E` emulator-side observation, `I` inference. Every current row is `D` or `I`; the loader accepts `D`, `E` and `I` |
 | `citation` | the stock functions and addresses that read or write the field, and any emulated observation. Function names and addresses, never code |
 | `chips` | the chip tags the evidence covers, or `all` |
 | `status` | the evidence status of [layers.md](layers.md) (`read` for every row now) |
@@ -34,4 +34,4 @@ carry `source: objvbios_map`.
 
 The registry holds 22 rows over six classes (OBJVBIOS, OBJDCB, OBJINFOROM, OBJGPU, KernelFifo, KernelGmmu),
 recorded for particular investigations. An empty result means the field is not recorded, not that it does not
-exist. Chips not listed in a row's `chips` are not covered by it.
+exist. The `all` value covers every chip tag.

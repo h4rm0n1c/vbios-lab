@@ -147,6 +147,14 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(ro_map["file_offset"], "0x210")
         self.assertEqual(ro_reverse["ghidra_address"], "0x6171820")
 
+    def test_stock_address_names_missing_nvdriver(self):
+        import stockhal, evidence_index
+        with tempfile.NamedTemporaryFile() as obj, \
+             mock.patch.object(stockhal, "configured", return_value={"stock_object": obj.name}), \
+             mock.patch.object(evidence_index, "_nvdriver", return_value=None):
+            with self.assertRaisesRegex(RuntimeError, "VBIOSLAB_NVDRIVER"):
+                mcp_server.t_stock_address(address="0x1000")
+
     def test_stock_control_dossier_uses_only_cached_open_pr_diffs(self):
         import stockhal, evidence_index
         with tempfile.TemporaryDirectory() as tmp:

@@ -36,6 +36,9 @@ class StockFields(unittest.TestCase):
         bit_rows = stock_fields.lookup("OBJVBIOS", "0x3bc")
         self.assertTrue(bit_rows)
         self.assertTrue(all(row.get("source") == "objvbios_map" for row in bit_rows))
+        filtered_bit_rows = stock_fields.lookup("OBJVBIOS", "0x3bc", "GP104")
+        self.assertTrue(filtered_bit_rows)
+        self.assertTrue(all(row.get("source") == "objvbios_map" for row in filtered_bit_rows))
         self.assertFalse(stock_fields.lookup("KernelFifo", "0x44c", "GV1000"))
 
     def test_registry_schema_and_status_vocabulary(self):

@@ -146,7 +146,7 @@ _trace_cache = {}
 def _trace_text(t):
     if "path" in t:
         path = os.path.expanduser(t["path"])
-        opener = gzip.open if path.endswith(".gz") or t.get("format") == "qemu-vfio" else open
+        opener = gzip.open if path.endswith(".gz") else open
         with opener(path, "rt", errors="replace") as f:
             return f.read()
     if not NVDRIVER:

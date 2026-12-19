@@ -2,16 +2,15 @@
 
 `python3 vbioslab/mcp_server.py` serves the tools below over stdio (JSON-RPC 2.0, standard library only). Every
 tool is read-only. The server's own tool list (`tools/list`) is the source of truth for names and input
-schemas; `tests/test_mcp_server.py` checks that every registered tool has a section on this page and in the
-README, and that every input named in the registry appears in its section.
+schemas; `tests/test_docs.py` checks registered tool and input names against this page and the README.
 
 ## Reading a reply
 
 - **Images** are given as a file path, or as a SHA-256 prefix (at least 8 hex digits) of an image in the corpus
   index. A prefix needs the index; a path does not.
 - **Numbers**: addresses and offsets are integers or strings (`"0x3f4"`). Replies give hex strings.
-- **Evidence labels.** `[D]` static reading of the stock 580.178.04 driver, `[O]` recorded observation (a trace
-  line, a file's bytes), `[E]` emulation, `[I]` inference. The VBIOS decoders use evidence keys instead; see
+- **Evidence labels.** `[D]` direct evidence from the stock 580.178.04 driver, including static reading and direct Unicorn execution;
+  `[O]` recorded observation (a trace line or a file's bytes), `[E]` emulator-side observation, `[I]` inference. The VBIOS decoders use evidence keys instead; see
   [layers.md](layers.md) and `vbios_cite`. A candidate match is never a proof of a type or an owner; where a tool
   can only offer candidates its reply says so.
 - **Errors.** A tool that needs an input you have not configured returns an MCP error that names the missing
@@ -106,23 +105,18 @@ false: conflicts are excluded and counted in the output). Both return `status` a
 
 ## Stock objects and the stock driver
 
-All of these read the stock 580.178.04 `nv-kernel.o_binary` that you configure (`stock_object`). Facts are `[D]`
-unless a field says otherwise.
+Stock-object tools in this section read the configured 580.178.04 `nv-kernel.o_binary` and return `[D]` facts unless noted. `stock_fields` reads the bundled registry and needs no local source.
 
 ### `stock_fields`
-Inputs: `object`, `offset`, `chip`. Returns the stock-derived object-field registry rows
+Inputs: `object`, `offset`, `chip`. Returns the recorded object-field registry rows
 (`vbioslab/stock_fields.json`) for the class, offset and chip, merged with the BIT-sourced OBJVBIOS rows of
 the objvbios map. Each row has width, name, meaning, evidence tag, citation, chips and status. A row whose
 tag is `I` is inference. Needs nothing configured. See [stock-fields.md](stock-fields.md).
 
 ### `stock_hal`
 Inputs: `object`, `binder`, `tags`, `slot`, `function`, `form`, `on_class`, `compact`, `fields`, `diff`.
-Runs stock HAL binders in Unicorn per chip tag and returns the function bound at each slot, the bytes the
-binder writes, slot and function queries and a two-chip diff. Every answer from a binder run carries
-`form`, `form_status` (`verified`, `unverified` or `inferred`), `form_basis`, `classes`, and `chip_sensitivity`
-when several tags ran. Refusals: a `form` that differs from a verified row; a binder with no recorded form and
-no `form` argument; a binder of another class than `on_class`; binders of different classes in one list; a
-form that does not produce function pointers ("not executed"). Needs `stock_object`, `unicorn_python` and
+At least one of `object`, `binder` or `function` is required.
+Runs stock HAL binders in Unicorn per chip tag and returns the function bound at each slot, the bytes the binder writes, slot and function queries and a two-chip diff. Default, slot, diff and fields answers carry `form_status`, `form_basis` and `classes`; a function answer has no single form and reports form provenance per binding. `compact` with `fields` omits slot and property tables. Refusals: a `form` that differs from a verified row; a direct binder with no recorded form and no `form` argument; a binder of another class than `on_class`; binders of different classes in one list; or a class/seed run whose selected form produces no function pointers ("not executed"). Needs `stock_object`, `unicorn_python` and
 `nvdriver`. See [stock-hal.md](stock-hal.md).
 
 ### `stock_control`
@@ -170,7 +164,7 @@ stock image, or the Falcon ucode table of a VBIOS. The reply separates stock-der
 public BIT 'p' layout.
 
 ### `fw_disasm`
-Inputs: `image`, `source`, `chip`, `offset`, `length`. At most 512 bytes of disassembly text (the only tool whose reply derives from firmware bytes). Falcon code goes
+Inputs: `image`, `source`, `chip`, `offset`, `length`. At most 512 bytes of disassembly text (the tool that returns disassembly derived from firmware bytes). Falcon code goes
 through envytools `envydis`, RISC-V through LLVM `objdump`; the ISA is returned. Needs the configured envytools
 tree (built with `cmake`) or `llvm_objdump`; the offset is relative to the image payload.
 
@@ -184,7 +178,7 @@ corpus.
 `fw_index` inputs: `chip`, `image` (both required), `isa` (`fuc5` or `fuc6`; GP104 defaults to `fuc5`).
 Builds or reads the sha256-cached full-image Falcon index: direct call and branch graph, function starts,
 DMEM accesses with literal bases resolved within a basic block (unresolved expressions are kept), immediate
-loads and data words equal to code starts. PCs are hex byte offsets into the decoded image. `fw_xref` inputs:
+loads and data words equal to function starts. PCs are hex byte offsets into the decoded image. `fw_xref` inputs:
 `chip`, `image`, `isa`, and `address` or `start` and `end`: references, constants and data words at an
 address, or DMEM accesses in `[start, end)`. Both need the stock object.
 

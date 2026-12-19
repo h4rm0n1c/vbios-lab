@@ -1,8 +1,8 @@
 # What a stock function needs before it runs
 
-Running a stock function on a bare object faults on the first thing it needs: an object that does not exist yet, a field that nothing wrote, or an input that comes from the OS or the machine. Two stock-execution studies found such facts by faulting and tracing back. `vbioslab/stock_prerequisites.json` records them so the next study starts from them.
+In the two stock-execution studies, some calls faulted on missing objects, fields or OS/machine inputs. The studies recorded prerequisites and leads by faulting and tracing back; some cases remain open. `vbioslab/stock_prerequisites.json` records them so the next study starts from them.
 
-This is a plain data file. Nothing reads it, and it is not a query tool. Read it before you construct objects for a stock lifecycle function, and add to it when you find another.
+This is a data file, not a query tool. No query tool reads it; the `stock-prerequisites-schema` regression case reads it and checks its row format. Read it before you construct objects for a stock lifecycle function, and add to it when you find another.
 
 ## Where the related facts already are
 
@@ -11,7 +11,7 @@ This is a plain data file. Nothing reads it, and it is not a query tool. Read it
 | Which child object is at which GPU offset, its class, create function, HAL binders in order, stage bodies and meta slots | `nvoc_classes.json`; `python3 -m vbioslab nvoc` and `stock_fields` read it |
 | The argument order of each binder, with the create-function call site | `binder_forms.json`; see `stock-hal.md` |
 
-The child offsets named in the two studies (OBJBUS `GPU+0x1f78`, GraphicsManager `0x1fb8`, Jtag `0x1e70`, OBJFUSE `0x1e78`, OBJBIF `0x1e88`, ClockManager `0x2058`, Perf `0x2068`, Therm `0x2078`) and their create functions agree with `nvoc_classes.json`. They are not copied into the prerequisites file.
+The child offsets and create functions in the two studies are also recorded in the prerequisites file; they agree with `nvoc_classes.json`.
 
 ## Row format
 

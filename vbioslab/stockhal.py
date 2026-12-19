@@ -1,7 +1,7 @@
 """Execute selected stock 580.178.04 HAL binders in an isolated Unicorn process.
 
-The ELF loader is adapted from the stock-unicorn-runner-2026-12-17 research
-runner. Each query starts from a zeroed object; the only non-stock behavior is
+The ELF loader is adapted from an earlier research implementation. Each query
+starts from a zeroed object; the only non-stock behavior is
 the runner's documented zero-return external stubs and memory helpers.
 """
 import argparse

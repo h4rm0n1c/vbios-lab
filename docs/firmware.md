@@ -31,7 +31,7 @@ range of at most 512 bytes.
   `identity_conflict` (docs/identity-conflict.md) by default and reports how many;
   `include_identity_conflicts=true` (MCP) includes them.
 - `fw_index(chip="GP104", image=...)` builds and caches a full linear Falcon
-  index under `/tmp`, keyed by decoded-image SHA-256 and ISA. For GP104 it
+  index in the system temporary directory (under `vbios-lab-firmware/index/`), keyed by decoded-image SHA-256 and ISA. For GP104 it
   explicitly defaults to `fuc5` (the bounded `fw_disasm` default remains
   `fuc6`); pass `isa="fuc6"` to select the other decoder. The index records
   direct calls/branches, call-target function starts, literal DMEM accesses
@@ -43,8 +43,8 @@ range of at most 512 bytes.
   pointer aliases remain unresolved.
 - `fw_xref(chip=..., image=..., address=...)` queries direct references,
   literal DMEM accesses, immediate loads and candidate data words for an
-  address. Give `start` and `end` instead to list resolved DMEM accesses in the
-  half-open address range.
+  address. Give `start` and `end` instead to list DMEM accesses whose known base value lies in the
+  half-open address range; unresolved accesses can appear when their base is known.
 
 Configure `stock_object`, `nvdriver_src`, `envytools`, and `VBIOSLAB_INDEX` as
 for the other local-source tools. Missing local sources produce actionable tool

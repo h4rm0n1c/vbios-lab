@@ -8,7 +8,7 @@ import synth, inventory, popstudies as ps   # noqa: E402
 def h(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
-MARKER = "/home/SECRET_USER/private-vbios-folder"     # must never reach an output
+MARKER = "/private-vbios-folder-placeholder"     # must never reach an output
 MTIME = 1765432109876543210
 BASE = {}
 def base(kind):
@@ -254,7 +254,7 @@ class Commands(unittest.TestCase):
                 self.assertTrue(os.path.exists(os.path.join(out, f"study{k}", "tables.md")))
             self.assertIn(h("legacy:m1")[:12], text(os.path.join(out, "study2", "per_image.tsv")))   # images named by the legacy image
             # nothing that identifies a file or a person: paths, names, mtimes, file hashes, hashes of later images
-            secrets = [MARKER, "SECRET_USER", "private-vbios-folder", ".rom", str(MTIME), "area_rel", "area_file", "isbn_rel", "jffs", "aligned"]
+            secrets = [MARKER, "private-vbios-folder-placeholder", ".rom", str(MTIME), "area_rel", "area_file", "isbn_rel", "jffs", "aligned"]
             inf = next(r for r in R if r["decoded"]["inforom"].get("status") == "located")["decoded"]["inforom"]
             secrets += ["0x%x" % inf["area_rel"], "0x%x" % inf["area_file"], "0x%x" % inf["isbn_rel"]]   # no InfoROM location
             for r in R:

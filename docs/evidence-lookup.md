@@ -34,9 +34,9 @@ overridden with `VBIOSLAB_CONFIG`. Example:
 
 ```json
 {
-  "nvdriver": "/home/me/src/nvdriver-master-ro",
+  "nvdriver": "/path/to/nvdriver",
   "nvdriver_rev": "origin/master",
-  "research_dirs": ["/home/me/research-notes"],
+  "research_dirs": ["/path/to/research-notes"],
   "github_repo": "nvdriver/nvdriver"
 }
 ```

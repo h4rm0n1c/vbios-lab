@@ -98,7 +98,7 @@ class StockHalTableTests(unittest.TestCase):
             try:
                 slot = mcp_server.t_stock_hal(object="ClockManager", tags=["GP104"], slot="0x418")
                 self.assertEqual(slot["tags"], {"GP104": "_new"})
-                for spelling in ("0x1f", "gp104", 0x1f):  # workers pass numeric tags
+                for spelling in ("0x1f", "gp104", 0x1f):  # callers pass numeric tags
                     again = mcp_server.t_stock_hal(object="ClockManager", tags=[spelling], slot="0x418")
                     self.assertEqual(again["tags"], {"GP104": "_new"})
                 with self.assertRaisesRegex(ValueError, "GP104=0x1f"):

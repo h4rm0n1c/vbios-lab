@@ -1,6 +1,6 @@
 # Stock HAL bindings
 
-The `stock_hal` MCP tool executes selected 580.178.04 binders in Unicorn and returns the functions installed in each eight-byte object slot, grouped by chip tag. It also reports non-pointer bytes written by the binder. This is direct execution evidence (`executed stock binder in Unicorn [D]`), with unknown external functions returning zero and the runner's memory helpers implemented in Python.
+The `stock_hal` MCP tool executes selected 580.178.04 binders in Unicorn and returns the functions installed in each eight-byte object slot, grouped by chip tag. It also reports non-pointer bytes written by the binder. This is direct stock evidence (`executed stock binder in Unicorn [D]`), with unknown external functions returning zero and the runner's memory helpers implemented in Python.
 
 Configure these paths with environment variables or `~/.config/vbios-lab/config.json`:
 
@@ -16,7 +16,7 @@ The server uses the configured Unicorn Python with `-I`; `nvdriver/tools/_pf_hal
 
 ## Binder call forms
 
-A stock binder is a function that sets an object's per-chip function pointers or properties. The binders do not share one argument order, and a binder called in the wrong order, or the binder of another class called on the object, still runs and completes. It leaves other values, often zeros. So the call form of each binder is recorded as data, with where it was read from, in `vbioslab/binder_forms.json`.
+A stock binder is a function that sets an object's per-chip function pointers or properties. The binders do not share one argument order, and a binder called in the wrong order, or the binder of another class called on the object, still runs and completes. It leaves other values, often zeros. So the call forms of selected binders are recorded as data, with where each verified form was read from, in `vbioslab/binder_forms.json`.
 
 The forms are `obj_gpu` = `(object, GpuHalspecOwner)`, `obj_rm_gpu` = `(object, RmHalspecOwner, GpuHalspecOwner)` and `obj_gpu_rm` = `(object, GpuHalspecOwner, RmHalspecOwner)`. A row has the binder, its class, the form, and `status`:
 
@@ -45,7 +45,7 @@ or a provenance hash that is not a SHA-256 stops the load with the row named. Th
 
 One resolver (`stockhal.plan`) applies the same rules on every path: the library, the command line, the MCP tool, and class names, seed names, single binders and sequences alike. A binder with a verified row runs on that form, and a `form` that differs is refused, even when the binder is reached through a class name (`Pmu` with `_nv006035rm` verified as `obj_gpu` refuses `obj_rm_gpu`). Any other binder runs on the `form` the caller names, else on its recorded unverified form, else (class names only) on the form discovery picks while the verified binders stay fixed; a binder with none of these is refused. `on_class` names the class of the object the caller means to bind; a binder whose class is recorded (its row, else the NVOC `hal_binders` lists) for another class is refused, for example Perf's `_nv005850rm` on a Therm object. When a class cannot be checked the answer says so in `class_check`. `binder` can be a comma-separated list that runs in order on one object, each on its own form, for example `_nv006048rm,_nv005859rm` for Therm; binders of different classes cannot share an object.
 
-Which answers carry what: the default answer, `slot`, `diff` and `fields` answers carry `form`, `form_status`, `form_basis`, `classes` (and `forms`, `class_check`, `form_warning` when they apply). A `function` answer is built from cached runs and has no single form: each binding names the `form` it was run on and its `form_status`, and the top-level `form_status` is `mixed` when they differ.
+Which answers carry what: the default answer, `slot`, `diff` and `fields` answers carry `form`, `form_status`, `form_basis`, `classes` (and `forms`, `class_check`, `form_warning` when they apply). A `function` answer is built from cached runs and has no single form: each binding names the `form` it was run on and its `form_status`, and the top-level `form_status` is `mixed`.
 
 `python3 vbioslab/stockhal.py x --audit-discovery` (with the configured Unicorn Python) runs the discovery heuristic (the same scoring, without requiring function pointers) on each verified binder and compares its pick with the recorded form. Forms `obj_gpu` and `obj_gpu_rm` are the same call for a two-argument binder, so they tie and discovery takes the first.
 

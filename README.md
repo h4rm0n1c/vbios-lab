@@ -5,38 +5,40 @@ and what the structures whose layout is established say about each board.
 It is a research instrument. It does not replace [envytools](https://github.com/envytools/envytools), which
 decodes far more; it uses envytools as one of its sources and as a reference.
 
-Version 0.8.0. Python 3 standard library only for the decoders, plus matplotlib for the figures and optional
+Version 0.8.0. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
 Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
 
 ## 0.8.0
 
 0.7.0 connected the decoders to the stock driver, nvdriver and recorded evidence. 0.8.0 makes the stock queries
 say how sure they are (which call form a binder ran on, and why), adds the queries that were missing around them,
-and adds one structural warning to the corpus tools. Everything that reads the stock object, nvdriver, envytools
-or traces still needs that source configured (see "Local sources") and reports what is missing.
-The 0.7.0 notes above are as tagged; two items that were added to them after the tag (`stock_callsites` and the
+and adds one structural warning to the corpus tools. MCP tools that read the stock object, nvdriver, envytools
+or traces need that source configured (see "Local sources") and report what is missing.
+The 0.7.0 notes below are as tagged; two items that were added to them after the tag (`stock_callsites` and the
 thermal records of `nvrs_vbios`) are listed here.
 
-- **Binder call forms (`stock_hal`):** each stock HAL binder is recorded with the argument order it is called
-  with, in `vbioslab/binder_forms.json`: 12 binders verified at the stock create-function call sites (ClockManager,
+- **Binder call forms (`stock_hal`):** the recorded stock HAL binders have their argument order
+  recorded, in `vbioslab/binder_forms.json`: 12 binders verified at the stock create-function call sites (ClockManager,
   OBJVOLT, Pmgr, OBJGPIO, Pmu, Therm, Perf) and 9 recorded but unverified (MemorySystem, KernelMemorySystem,
-  MemoryManager, OBJFBFLCN, GPU). Every answer from a binder run carries `form`, `form_status` (`verified`,
-  `unverified` or `inferred`), `form_basis` and `classes`. A verified binder refuses a different `form`; a binder
-  with no row needs a `form` from the caller and is reported unverified; `on_class` refuses a binder recorded for
-  another class; only binders with no row at all go to discovery, whose pick is `inferred`. One resolver serves the
+  MemoryManager, OBJFBFLCN and GPU; one MemorySystem-seed row has unknown class). Default, slot, diff and fields
+  answers carry `form`, `form_status`, `form_basis` and `classes`; a function answer has no single form and reports
+  form provenance per binding. A verified binder refuses a different `form`. A direct binder with no row needs a
+  caller-supplied form and is reported unverified; a class-target binder with no row and no supplied form can go to
+  discovery, whose pick is `inferred`. `on_class` refuses a binder recorded for another class. One resolver serves the
   library, the command line and the MCP tool. The cache key includes the forms and the data file, and the file is
   validated when it loads. See docs/stock-hal.md.
-- **Stock prerequisites (`vbioslab/stock_prerequisites.json`):** 14 facts a stock function needed before it ran
-  (objects, fields, inputs from the OS), each marked `reported` (8) or `open` (6, with what is unresolved). None
-  is marked `verified`. It is a data file; no tool reads it. See docs/stock-prerequisites.md.
+- **Stock prerequisites (`vbioslab/stock_prerequisites.json`):** 14 recorded prerequisites, leads and open failures for stock functions
+  (objects, fields, OS inputs and unresolved cases), each marked `reported` (8) or `open` (6, with what is unresolved). None
+  is marked `verified`. It is a data file; no query tool reads it, while a regression case checks its row format. See docs/stock-prerequisites.md.
 - **Stock evidence queries:** `stock_control` (RM control id, handler or class to handler and parameters; `dossier`
   adds source files and cached open pull requests), `stock_address` (Ghidra address to ELF section and file
   offset), `stock_callsites`, `stock_field_writers` and `stock_register_refs` (indirect call sites, candidate
-  field stores and static register-helper arguments, with receiver provenance; unresolved sites stay labeled
+  field stores and static register-helper arguments, with receiver provenance where established; unresolved sites stay labeled
   unresolved; docs/stock-callsites.md) and `stock_fields` (22 recorded object fields with their stock functions,
   merged with the OBJVBIOS map; docs/stock-fields.md). A displacement or offset match is a candidate, never a type.
-- **Falcon firmware index (`fw_index`, `fw_xref`):** a cached full-image index of a Falcon image (call and branch
-  graph, function starts, DMEM accesses, immediate loads, data words equal to code starts) and queries by
+- **Falcon firmware index (`fw_index`, `fw_xref`):** a cached full-image index of a Falcon image selected from stock
+  firmware (call and branch
+  graph, function starts, DMEM accesses, immediate loads, data words equal to function starts) and queries by
   address or DMEM range. Static: unresolved operands are kept, not guessed. See docs/firmware.md.
 - **BIT 'C' PLL limits:** the `pll_info` section decodes the version 0x40 PLL-info table of BIT 'C' v1 (VCO and
   input limits, M/N/P ranges); other versions are reported `unsupported`. `pll_memory_limits` and
@@ -53,12 +55,12 @@ thermal records of `nvrs_vbios`) are listed here.
 - **Identity conflicts (`identity_conflict`):** a structural warning for two evidenced contradictions between a PCI
   id and an image: a Pascal id on a P-state 0x40 / BIT 'P' v2 size 0x30 or 0x44 layout (seven images in the
   corpus) and a Kepler id on a P-state 0x35 / BIT 'P' v1 size 0x19 layout (one image). Nothing else is examined,
-  and an unflagged image is not thereby shown to be genuine. The claimed identity is not changed. Census, coverage, population, the population studies, `nvrs_diff`
-  and the firmware census exclude flagged images by default, report how many, and take
-  `--include-identity-conflicts` / `include_identity_conflicts`; `find` and `select` mark each row and count all
+  and an unflagged image is not thereby shown to be genuine. The claimed identity is not changed. Census excludes flagged images by default and selects them with an `identity_conflict` condition. Coverage,
+  population, population studies, `nvrs_diff` and firmware census exclude flagged images by default, report how
+  many, and take `--include-identity-conflicts` / `include_identity_conflicts`; `find` and `select` mark each row and count all
   matches. See docs/identity-conflict.md.
-- **Documentation:** docs/mcp-tools.md lists every MCP tool with its inputs, reply, evidence labels and limits.
-  `tests/test_docs.py` fails when a registered tool, input or data file is not documented.
+- **Documentation:** docs/mcp-tools.md lists every MCP tool and summarizes its inputs and reply; tool-specific pages describe evidence labels and limits.
+  `tests/test_docs.py` checks registered tool and input names and data-file mentions; it does not validate their prose descriptions.
 - **Known-answer regressions (`regress`):** 18 cases (13 at 0.7.0). New: the BIT 'C' stock store, GM200 PLL
   limits, clock-domain traversal through stock, the binder call-form table with its refusals, and the
   prerequisites row format. The last two need no private input.
@@ -71,9 +73,8 @@ Changes to existing output:
   index (86,332 files, 1,402 with an NVIDIA PCI ROM image, 1,210 distinct) rebuilt with this release: 1,210
   distinct images before the exclusion and 1,202 after. By inferred generation: Pascal 354 to 347, Kepler 276 to
   275, every other generation unchanged (Maxwell 2 290, Maxwell 1 182, Fermi 57, Tesla 29, Volta 9, Curie 1,
-  unknown 12). The eight are the "relabelled" images of "Corpus counts" below, now found by a rule instead of by
-  hand. Counts dated to an earlier release stay as printed.
-- Errors for a missing corpus index, stock object or Unicorn Python name the setting that supplies it.
+  unknown 12). The eight are the images counted as relabelled in "Corpus counts" below, now selected by this structural rule. Counts dated to an earlier release stay as printed.
+- MCP errors for a missing corpus index, stock object or Unicorn Python name the setting that supplies it.
 
 The inventory schema stays `vbios-lab/inventory/2`; records gain `identity_conflict`. The tool version changes, so
 the first inventory run reads every file again.
@@ -378,9 +379,9 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
 - `nvrs_diff`: compare shared decoded fields over the corpus; returns per-field and family agreement counts plus
   every disagreement, with image SHA-12 and both values.
 - `fw_list`, `fw_info`, `fw_disasm`, `fw_vbios_ucodes`: inspect stock 580.178.04 packed firmware and VBIOS BIT 'p' Falcon tables. Replies contain metadata and hashes; disassembly is bounded to 512 bytes. See [docs/firmware.md](docs/firmware.md).
-- `fw_index`, `fw_xref`: a cached full-image Falcon index (call and branch graph, function starts, DMEM accesses, immediate loads, data words equal to code starts) and queries on it by address or DMEM range. Static; unresolved operands are kept, not guessed. See [docs/firmware.md](docs/firmware.md).
+- `fw_index`, `fw_xref`: a cached full-image Falcon index (call and branch graph, function starts, DMEM accesses, immediate loads, data words equal to function starts) and queries on it by address or DMEM range. Static; unresolved operands are kept, not guessed. See [docs/firmware.md](docs/firmware.md).
 
-Every tool, with its inputs, what it returns, its evidence labels and its limits, is in [docs/mcp-tools.md](docs/mcp-tools.md).
+Every MCP tool is listed with its inputs and reply summary in [docs/mcp-tools.md](docs/mcp-tools.md); tool-specific pages describe evidence labels and limits.
 
 ### Local sources
 

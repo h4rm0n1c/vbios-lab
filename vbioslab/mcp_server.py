@@ -611,6 +611,8 @@ def t_stock_address(address=None, section=None, offset=None):
     if not obj or not os.path.isfile(obj):
         raise RuntimeError("stock object is not configured or missing (set VBIOSLAB_STOCK_OBJECT or 'stock_object' in %s)" % stockhal.CONFIG_FILE)
     nvdriver = evidence_index._nvdriver()
+    if not nvdriver:
+        raise RuntimeError("nvdriver is not configured (set VBIOSLAB_NVDRIVER or 'nvdriver' in %s)" % stockhal.CONFIG_FILE)
     sys.path.insert(0, os.path.join(nvdriver or "", "tools"))
     from _pf_hal_channel_elf import parse_elf64_rm_object
     parsed = parse_elf64_rm_object(__import__("pathlib").Path(obj), verify_digest=False)
@@ -747,7 +749,7 @@ TOOLS = {
                        {"query": S, "image": S}, ["query"]),
     "stock_fields": (t_stock_fields, "Stock-derived NVOC field facts by exact object class and optional byte offset/chip. OBJVBIOS BIT-sourced fields are merged from the authoritative objvbios map.",
                      {"object": S, "offset": I, "chip": S}, []),
-    "stock_hal": (t_stock_hal, "Query stock 580.178.04 HAL bindings per chip. `object` selects a recorded class; `binder` selects a function and optional verified `form`; `fields` returns requested offsets and widths with executed-binder write evidence. `function` reverse-searches runnable class binders; `slot` and `diff` select bindings. Every answer from a binder run (the default answer, `slot`, `diff`, `fields`) carries `form_status` (verified | unverified | inferred), `form_basis` (the create-function call site a verified form was read from) and `classes`; a `function` answer names, per binding, the form it was run on and its `form_status`, and is `mixed` when they differ. A binder with a verified row runs on that form and a different `form` is refused; a binder with no row needs `form` and is reported unverified; a class name follows the same rule per binder, and only binders with no row at all go to discovery, whose pick is reported `inferred`. `binder` may be a comma-separated list run in order on one object (e.g. a Therm HAL binder then its property binder); `on_class` refuses a binder recorded for another class. Failed forms are reported as not executed. Requires stock object and Unicorn Python.",
+    "stock_hal": (t_stock_hal, "Query stock 580.178.04 HAL bindings per chip. `object` selects a recorded class; `binder` selects a function and optional verified `form`; `fields` returns requested offsets and widths with executed-binder write evidence. `function` reverse-searches runnable class binders; `slot` and `diff` select bindings. Default, `slot`, `diff` and `fields` answers carry `form_status`, `form_basis` and `classes`; a `function` answer has no single form and reports `form` and `form_status` per binding. A verified row fixes the form and a conflicting request is refused. A direct binder with no row needs a caller-supplied form and is reported unverified; a class-target binder without a row or supplied form can go to discovery, whose pick is reported inferred. `on_class` refuses a binder recorded for another class, and binders from different classes cannot share an object. A class/seed run whose selected form produces no function pointers is reported not executed. `compact` with `fields` returns just field results, omitting slot and property tables. Requires stock object and Unicorn Python.",
                    {"object": S, "binder": S, "tags": {"type": "array", "items": S}, "slot": I,
                     "function": S, "form": S, "on_class": S, "compact": {"type": "boolean"}, "fields": {"type": "array", "items": {"oneOf": [I, {"type": "object", "properties": {"offset": I, "width": {"type": "integer"}}, "required": ["offset"]}]}},
                     "diff": {"type": "array", "items": S}}, []),
@@ -819,7 +821,8 @@ def handle(msg):
         return {"protocolVersion": PROTOCOL, "capabilities": {"tools": {}},
                 "serverInfo": {"name": "vbios-lab", "version": "0.8.0"},
                 "instructions": "Ask vbios-lab before parsing VBIOS bytes by hand: it applies container (IFR/NVGI) bases, "
-                                "the expansion-ROM pointer delta and the stock table gates. Read-only."}
+                                "the expansion-ROM pointer delta and the stock table gates. stock_hal records binder "
+                                "call forms and refuses conflicting forms or a binder of the wrong class. Read-only."}
     if method == "tools/list":
         return {"tools": [{"name": n, "description": d, "annotations": {"readOnlyHint": True},
                            "inputSchema": {"type": "object", "properties": props, "required": req}}

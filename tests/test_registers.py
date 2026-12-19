@@ -80,6 +80,20 @@ class TraceTests(unittest.TestCase):
             registers._trace_cache.clear()
             if os.path.exists(path): os.unlink(path)
 
+    def test_qemu_vfio_plain_text(self):
+        path = self.tmp.name + ".qemu"
+        with open(path, "w") as f:
+            f.write("vfio_region_read (0000:0a:00.0:region0+0x137f20, 4) = 0x1\n")
+        try:
+            registers.TRACES = [{"name": "plain-qemu", "chip": "GM107", "path": path, "format": "qemu-vfio"}]
+            registers._trace_cache.clear()
+            (row,) = registers.trace_hits(0x137f20, "GM107", query="first_read")
+            self.assertEqual(row["first_read"]["value"], "0x1")
+        finally:
+            registers.TRACES = [{"name": "synthetic", "chip": "GP104", "path": self.tmp.name}]
+            registers._trace_cache.clear()
+            os.unlink(path)
+
     def test_rows_keep_fallback_block_separate(self):
         result = {"registers": [{"address": "0x118000", "block": None, "block_on_other_chips": "PBFB", "traces": []}]}
         row = next(registers.rows(result))

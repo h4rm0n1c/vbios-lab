@@ -11,16 +11,16 @@ The headers are not part of this repository. Fetch a pinned snapshot, then confi
 python3 tools/fetch_nvgpu_hw.py COMMIT /path/to/reference
 ```
 
-`COMMIT` is a full 40-digit commit of `OE4T/linux-nvgpu`. The helper makes GitHub `GET` requests for the
-`drivers/gpu/nvgpu/include/nvgpu/hw/` headers of that commit only, writes them below
+`COMMIT` is a full 40-digit commit of `OE4T/linux-nvgpu`. The helper makes GitHub `GET` requests for that commit's Git tree and the
+`drivers/gpu/nvgpu/include/nvgpu/hw/` header blobs, writes them below
 `/path/to/reference/nvgpu-hw/COMMIT/`, checks that the NVIDIA permission notice is present in one fetched header (`gk20a/hw_gr_gk20a.h`), and writes `SHA256SUMS` and `SOURCE.json` (repository, commit, directory, header count) beside them. It
 writes nothing else. Then set `nvgpu_hw` (`VBIOSLAB_NVGPU_HW`) to that directory. Keep the NVIDIA notice with any
 copy you redistribute.
 
 ## `nvgpu_hw`
 
-Inputs: exactly one of `name` (substring of a macro name), `address` (a register address) or `value` (a numeric
-value); optional `chip`, `unit` and `limit` (default 100). A match has `chip`, `unit`, `name`, `kind`
+Inputs: `name` (substring of a macro name), `address` (a register address) or `value` (a numeric
+value); when more than one is supplied, `name` takes precedence over `address`, then `value`. optional `chip`, `unit` and `limit` (default 100). A match has `chip`, `unit`, `name`, `kind`
 (`register`, `field` or `value`, from the `_r`, `_f`/`_m`/`_s` and `_v` suffixes), `value`, `expression` (the
 unevaluated text where the expression is not a plain number), `header` and `line`. Address matches are
 registers only and value matches are `value` macros only. Macros whose body is not a parenthesised expression

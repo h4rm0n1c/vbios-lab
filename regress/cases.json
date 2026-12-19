@@ -185,7 +185,7 @@
     "stock_object",
     "unicorn_python"
    ],
-   "evidence": "stock-unicorn-runner-2026-12-17/README.md",
+   "evidence": "stock HAL binder study",
    "expected": {
     "entries": 2568,
     "fixture": "clockmanager-c-evaluator-slots.txt"
@@ -197,7 +197,7 @@
     "stock_object",
     "unicorn_python"
    ],
-   "evidence": "stock-unicorn-runner-2026-12-17/README.md",
+   "evidence": "stock NVOC child-list study",
    "expected": {
     "tags": 12,
     "children": {

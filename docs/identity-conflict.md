@@ -22,13 +22,12 @@ must be decoded and agree with the observed version byte; for the Kepler case it
 At the time of release (2026-12-19, private corpus of 1,210 distinct images) the flagged images are, by SHA-256
 prefix, claimed id and structure: `3bebaaa35de9` GP107 (P 0x44), `8355707c295c`, `2d175b31993b`, `4113749d5d0b`,
 `16a346c9a5ac` GP107 (P 0x30), `956a83578de7`, `8f7d31cf0348` GP106 (P 0x30), and `e7d67564879a` GK110 (P-state
-0x35, BIT 'P' v1). The same outer shape holds 19 other Pascal-id images, with P-state 0x50 and BIT 'P' size 0x9c (16) or
-0xc4 (3); they are OEM, mobile and Max-Q boards and are not flagged.
+0x35, BIT 'P' v1). There are 19 images of the same outer shape that are not flagged.
 
 ## What is not examined
 
 Every other claim and layout: other generations, raw-IFR files, other image shapes or lengths, incomplete chains, failed
-BIT checksums, images with no decoded P-state table (20 Kepler images and 1 Maxwell 1 image have none), and layouts the
+BIT checksums, images with no observed P-state table (20 Kepler images and 1 Maxwell 1 image); the flagged Kepler image has an observed but undecoded 0x35 table, and layouts the
 corpus does not hold. There is no per-generation profile, no threshold and no other rule. BIOS version numbers and
 build strings are supporting observation and are never used to classify. A genuine early or engineering image of a
 claimed generation that carries one of the two layouts would be flagged; the corpus holds none.

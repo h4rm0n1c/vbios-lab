@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "note": "Facts a stock-execution harness needed that were found by faulting and tracing. status: verified (re-checked against the stock object when it was recorded), reported (taken from a study's write-up, not re-checked) or open (a known gap or conflict). Not a rule engine: nothing reads this file. GPU child offsets, classes, create functions, HAL binders and stage bodies are in nvoc_classes.json; call forms are in binder_forms.json.",
+ "note": "Facts a stock-execution harness needed that were found by faulting and tracing. status: verified (re-checked against the stock object when it was recorded), reported (taken from a study's write-up, not re-checked) or open (a known gap or conflict). Not a rule engine: no query tool reads this file; regress checks its row format. GPU child offsets, classes, create functions, HAL binders and stage bodies are in nvoc_classes.json; call forms are in binder_forms.json.",
  "facts": [
   {
    "id": "cm-initunlocked-needs-bus-gfxmgr",

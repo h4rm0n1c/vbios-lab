@@ -1,5 +1,5 @@
 """Shared helpers: public table names, the extent rule, inventory loading."""
-import hashlib, json
+import hashlib, json, os
 NAMES = {  # names envytools nvbios prints for BIT 'P' version 2 pointers (public layout, not stock-derived)
     "0x00": "PERFORMANCE", "0x04": "MEMORY TIMINGS MAPPING", "0x08": "MEMORY TIMINGS", "0x0c": "VOLTAGE", "0x10": "THERMAL",
     "0x14": "THERMAL DEVICES", "0x20": "VOLT MAPPING", "0x24": "VENTURA", "0x28": "POWER SENSE", "0x2c": "POWER BUDGET",
@@ -32,6 +32,8 @@ def window(r, off):
 
 def _records(path):
     """Records of an inventory file of schema vbios-lab/inventory/2. Older inventories must be re-made."""
+    if not os.path.isfile(path):
+        raise FileNotFoundError(f"inventory not found: {path}; set VBIOSLAB_INDEX or run 'python3 -m vbioslab inventory OUT.json DIR...'")
     with open(path) as stream:
         data = json.load(stream)
     if not isinstance(data, dict) or data.get("schema") != "vbios-lab/inventory/2":

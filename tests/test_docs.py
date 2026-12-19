@@ -103,6 +103,8 @@ class CommandLineTests(unittest.TestCase):
             self.assertEqual(done.returncode, 1, args)
             self.assertNotIn("Traceback", done.stderr, args)
             self.assertEqual(len(done.stderr.strip().splitlines()), 1, (args, done.stderr))
+            if args[0] == "nvrs-diff":
+                self.assertIn("VBIOSLAB_INDEX", done.stderr)
 
     def test_the_documented_commands_exist(self):
         import re

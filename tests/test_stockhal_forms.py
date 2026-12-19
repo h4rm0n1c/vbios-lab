@@ -91,7 +91,7 @@ class PrerequisiteDataTests(unittest.TestCase):
             self.assertNotIn(forbidden, text)
 
     def test_named_child_offsets_agree_with_the_nvoc_table(self):
-        # The prerequisites file does not copy offsets; the statements it makes must still be true of the table.
+        # The prerequisite offsets and constructors agree with the NVOC table.
         with open(os.path.join(HERE, "..", "vbioslab", "nvoc_classes.json")) as f:
             by_name = {r["name"]: r for r in json.load(f)}
         for name, off, ctor in (("OBJBUS", 0x1f78, "_nv006246rm"), ("GraphicsManager", 0x1fb8, "_nv006136rm"),
