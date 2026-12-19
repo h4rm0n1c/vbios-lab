@@ -320,6 +320,8 @@ vbioslab/tools_nvgpu_hw.py      nvgpu header MCP tools
 vbioslab/synth.py              synthetic test ROM writer
 vbioslab/tools_evidence.py     evidence lookup and refresh MCP tools
 vbioslab/tools_firmware.py     firmware inspection MCP tools
+vbioslab/program_census.py     Falcon code-section census, reachable decoder, families and query API
+vbioslab/tools_program_census.py Falcon census MCP tool
 vbioslab/tools_nvoc.py         NVOC inspection MCP tools
 ```
 
@@ -408,6 +410,7 @@ agent asks the instrument instead of parsing bytes by hand. Tools:
   every disagreement, with image SHA-12 and both values.
 - `fw_list`, `fw_info`, `fw_disasm`, `fw_vbios_ucodes`: inspect stock 580.178.04 packed firmware and VBIOS BIT 'p' Falcon tables. Replies contain metadata and hashes; disassembly reads a source range of at most 512 bytes. See [docs/firmware.md](docs/firmware.md).
 - `fw_index`, `fw_xref`: a cached full-image Falcon index (call and branch graph, function starts, DMEM accesses, immediate loads, data words equal to function starts) and queries on it by address or DMEM range. Static; unresolved operands are kept, not guessed. See [docs/firmware.md](docs/firmware.md).
+- `fw_program_census`: deduplicates descriptor-delimited Falcon code across the configured VBIOS inventory, stock records and Linux firmware. It records provenance, reachable coverage, sites and similarity families; query filters find programs/sites by program ID, family, opcode form, I/O register or high-address part. See [docs/firmware.md](docs/firmware.md).
 
 Every MCP tool is listed with its inputs and reply summary in [docs/mcp-tools.md](docs/mcp-tools.md); tool-specific pages describe evidence labels and limits.
 
