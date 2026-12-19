@@ -485,6 +485,16 @@ class Falcon:
             quotient = 0xffffffff if rhs == 0 else lhs // rhs
             self.regs[int(m[2][1:])] = (quotient if m[1] == "div" else lhs - quotient * rhs) & 0xffffffff
             return
+        m = re.fullmatch(r"xbit \$(r\d+) \$(r\d+) (\$(r\d+)|-?0x[0-9a-f]+)", asm)
+        if m:
+            # envytools arith.rst xbit register/immediate forms (opcodes c0/ff):
+            # DST = SRC1 >> (bit & 0x1f) & 1; s=0; z iff extracted bit is 0.
+            dst, src = int(m[1][1:]), self.regs[int(m[2][1:])]
+            bit = (self.regs[int(m[3][2:])] if m[3].startswith("$r") else int(m[3], 16)) & 0x1f
+            value = (src >> bit) & 1
+            self.regs[dst] = value
+            self.flags["s"], self.flags["z"] = False, value == 0
+            return
         m = re.fullmatch(r"(bset|bclr|btgl) \$(r\d+) (\$(r\d+)|-?0x[0-9a-f]+)", asm)
         if m:
             # envytools arith.rst bit manipulation register forms (opcodes f0/fd):

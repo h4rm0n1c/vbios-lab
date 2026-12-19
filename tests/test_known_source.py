@@ -429,7 +429,7 @@ CASES = [
          expect=dict(regs={1: 1}, flags=_flags())),
     dict(id="xbit_predicate", setup=dict(preds={1: True}),
          expect=dict(regs={1: 1}, flags=_flags())),
-    dict(id="xbit_register", xfail=True,
+    dict(id="xbit_register",
          expect=dict(regs={1: 1}, flags=_flags())),
     dict(id="bset_register", expect=dict(regs={1: 8})),
     # ---- interrupt flags (isa.rst, intr.rst, proc.rst) ----
