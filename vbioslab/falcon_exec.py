@@ -526,10 +526,9 @@ class Falcon:
             else:
                 old = self.control_flags[name]
             value = True if op == "bset" else False if op == "bclr" else not old
-            if name in ("ie0", "ie1", "ie2", "ta") and value:
-                # intr.rst: with ieX set, any active enabled interrupt routed to
-                # vector X is taken; delivery is not modelled, so stop here.
-                raise Stop(f"{op} $flags {name} at PC 0x{pc:x} enables interrupt/trap delivery, which is not modelled")
+            # intr.rst: delivery happens only when an active and enabled
+            # interrupt for vector X is pending; no interrupt source is modelled
+            # here, so changing ieX/ta updates the documented $flags bit only.
             if name.startswith("p"):
                 self.predicates[int(name[1:])] = value
             elif name in self.flags:

@@ -435,9 +435,9 @@ CASES = [
     # ---- interrupt flags (isa.rst, intr.rst, proc.rst) ----
     dict(id="bclr_ie0", setup=dict(ctrl={"ie0": True}),
          expect=dict(ctrl={"ie0": False}, regs={1: 1})),
-    dict(id="bset_ie0_no_pending", xfail=True, setup=dict(ctrl={"ie0": False}),
+    dict(id="bset_ie0_no_pending", setup=dict(ctrl={"ie0": False}),
          expect=dict(ctrl={"ie0": True}, regs={1: 1})),
-    dict(id="btgl_ie0_no_pending", xfail=True, setup=dict(ctrl={"ie0": False}),
+    dict(id="btgl_ie0_no_pending", setup=dict(ctrl={"ie0": False}),
          expect=dict(ctrl={"ie0": True}, regs={1: 1})),
     dict(id="sleep_p0_clear", setup=dict(preds={0: False}),
          expect=dict(regs={1: 1})),

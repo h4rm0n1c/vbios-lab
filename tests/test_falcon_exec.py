@@ -225,8 +225,9 @@ class FalconExecTests(unittest.TestCase):
         self.assertEqual(emu.flags, {"c": True, "o": False, "s": False, "z": False})
         self.assertEqual(emu.predicates, [False] * 8)
 
-    def test_flag_bit_clear_and_interrupt_enable_stop(self):
-        # envytools isa.rst $flags bits; intr.rst: setting ie0/ie1 enables delivery.
+    def test_flag_bit_clear_and_interrupt_enable_flag_set(self):
+        # envytools isa.rst $flags bits; intr.rst delivery requires a pending
+        # active enabled interrupt, which this executor never has.
         rows = [
             {"pc": 0, "size": 3, "asm": "bset $flags p3"},
             {"pc": 3, "size": 3, "asm": "bclr $flags ie0"},
@@ -238,7 +239,8 @@ class FalconExecTests(unittest.TestCase):
         self.assertTrue(emu.predicates[3])
         self.assertFalse(emu.control_flags["ie0"])
         self.assertTrue(emu.flags["z"])
-        self.assertIn("bset $flags ie1 at PC 0x9 enables interrupt/trap delivery", out["reason"])
+        self.assertTrue(emu.control_flags["ie1"])
+        self.assertEqual(out["reason"], "no instruction row at PC 0xc")
         self.assertEqual(out["trace"]["pcs"], [0, 3, 6, 9])
 
     def test_sext_follows_arith_rst(self):
