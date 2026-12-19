@@ -265,6 +265,31 @@ class Falcon:
             result["reason"] = f"[inferred {self.inferred_fuc6_dmem_vm}] {reason}"
         return result
 
+    FLAG_BITS = (("c", 8), ("o", 9), ("s", 10), ("z", 11),
+                 ("ie0", 16), ("ie1", 17), ("ie2", 18),
+                 ("is0", 20), ("is1", 21), ("is2", 22), ("ta", 24))
+
+    def _flags_word(self):
+        """Read $flags in the envytools isa.rst bit layout (envydis tabfl names)."""
+        value = 0
+        for i in range(8):
+            if self.predicates[i]:
+                value |= 1 << i
+        for name, bit in self.FLAG_BITS:
+            if self.flags.get(name, self.control_flags.get(name)):
+                value |= 1 << bit
+        return value
+
+    def _set_flags_word(self, value):
+        for i in range(8):
+            self.predicates[i] = bool(value & (1 << i))
+        for name, bit in self.FLAG_BITS:
+            bit_set = bool(value & (1 << bit))
+            if name in self.flags:
+                self.flags[name] = bit_set
+            else:
+                self.control_flags[name] = bit_set
+
     def _step(self, pc, asm):
         m = re.fullmatch(r"clear(?: b(?:8|16|32))? \$(r\d+)", asm)
         if m:
@@ -508,6 +533,15 @@ class Falcon:
         m = re.fullmatch(r"mov \$(r\d+) \$sp", asm)
         if m:
             self.regs[int(m[1][1:])] = self.sp; return
+        m = re.fullmatch(r"mov \$flags \$(r\d+)", asm)
+        if m:
+            # envytools isa.rst $flags [$sr8] bitfield table.
+            self._set_flags_word(self.regs[int(m[1][1:])])
+            return
+        m = re.fullmatch(r"mov \$(r\d+) \$flags", asm)
+        if m:
+            self.regs[int(m[1][1:])] = self._flags_word()
+            return
         m = re.fullmatch(r"mov \$(xcbase|xdbase|xtargets|iv0|iv1|tv) \$(r\d+)", asm)
         if m:
             self.special[m[1]] = self.regs[int(m[2][1:])]; return

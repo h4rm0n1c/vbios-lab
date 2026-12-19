@@ -197,7 +197,7 @@ class FalconExecTests(unittest.TestCase):
 
     def test_vector_registers_are_stored_without_delivery(self):
         # envytools isa.rst/intr.rst: $iv0, $iv1 and $tv hold vector addresses;
-        # delivery also needs $flags ie/ta, which stays unsupported here.
+        # mov $flags loads the documented bitfields without interrupt delivery.
         rows = [
             {"pc": 0, "size": 4, "asm": "mov $r9 0x5ad8"},
             {"pc": 4, "size": 3, "asm": "mov $tv $r9"},
@@ -208,7 +208,22 @@ class FalconExecTests(unittest.TestCase):
         emu = Falcon(rows)
         out = emu.run()
         self.assertEqual((emu.special["tv"], emu.special["iv0"], emu.regs[1]), (0x5ad8, 0x5ad8, 0x5ad8))
-        self.assertEqual(out["reason"], "unsupported mov at PC 0xd: mov $flags $r9")
+        self.assertEqual(emu.flags, {"c": False, "o": True, "s": False, "z": True})
+        self.assertEqual(emu.predicates, [False, False, False, True, True, False, True, True])
+        self.assertEqual(out["reason"], "no instruction row at PC 0x10")
+
+    def test_mov_flags_both_directions(self):
+        # envytools isa.rst $flags bits: p0-7, c=8, o=9, s=10, z=11.
+        emu = Falcon([{"pc": 0, "size": 3, "asm": "mov $r1 $flags"}])
+        emu.flags.update(c=True, z=True)
+        emu.predicates[1] = True
+        emu.run()
+        self.assertEqual(emu.regs[1], 0x902)
+        emu = Falcon([{"pc": 0, "size": 3, "asm": "mov $flags $r1"}])
+        emu.regs[1] = 0x100
+        emu.run()
+        self.assertEqual(emu.flags, {"c": True, "o": False, "s": False, "z": False})
+        self.assertEqual(emu.predicates, [False] * 8)
 
     def test_flag_bit_clear_and_interrupt_enable_stop(self):
         # envytools isa.rst $flags bits; intr.rst: setting ie0/ie1 enables delivery.
