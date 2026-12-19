@@ -1,0 +1,3 @@
+mov $r1 0x1
+xor $r1 0x1
+exit

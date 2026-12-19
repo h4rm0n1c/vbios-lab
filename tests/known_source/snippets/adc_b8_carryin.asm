@@ -1,0 +1,3 @@
+mov $r1 0x123400ff
+adc b8 $r1 0x0
+exit
