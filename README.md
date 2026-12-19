@@ -166,6 +166,11 @@ every file again.
   decode with a value), NVIDIA's swref names, nvdriver references, and accesses in stock BAR0 traces with the
   trace's stage and stock symbols. `vbios_initregs_vs_trace` compares an image's init-script writes with a trace.
   These need local sources (envytools, nvdriver); see "Local sources".
+- **Attributed Falcon names:** for addresses in the PMU/PDAEMON Falcon block (`0x10a000+offset`), the result field
+  `falcon_names` adds names from explicit public/community sources (envytools, NVIDIA headers, libtegra/Switchbrew,
+  nvdriver) with source, licence, version, location, applicability, confidence, evidence status, fields and
+  conflicts. It is separate from the envytools rnndb `name`, never overwrites it, and keeps conflicting names and
+  bitfields side by side; `0x26c` is reported as unidentified. Unlike `name`, it needs no configured source.
 - **Opcode 0xb2:** optional `public_lengths` frames it at 22 bytes as envytools does; marked inference, off by
   default. With it all 9 Volta scripts that stopped at 0xb2 reach a clean end.
 
@@ -304,6 +309,7 @@ vbioslab/firmware.py           stock firmware and VBIOS Falcon inspection (docs/
 vbioslab/nvoc.py               stock NVOC class, child and HAL slot queries (docs/nvoc.md)
 vbioslab/objvbios.py           stock OBJVBIOS field map (docs/objvbios-map.md)
 vbioslab/registers.py          register names, nvdriver references and BAR0 traces
+vbioslab/falcon_registers.py   attributed public/community Falcon register names (separate from rnndb)
 vbioslab/semantic.py           computed nvdriver register references
 vbioslab/regress.py            known-answer regression runner
 vbioslab/stockhal.py           bounded stock object execution and HAL binding cache (docs/stock-hal.md)
