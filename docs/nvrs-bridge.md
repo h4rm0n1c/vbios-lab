@@ -23,12 +23,15 @@ note. PMU group payloads are driver output, not ROM excerpts. No command returns
 validation wrapper uses flags `0x27`, reads the image's own PCI vendor/device identity, and reports those inputs;
 it is an explicit stock-path configuration rather than a universal acceptance policy.
 
-`python3 -m vbioslab nvrs-diff [--chip CHIP] [--out DIR]` compares the fields both parsers expose across unique
+`python3 -m vbioslab nvrs-diff [--chip CHIP] [--out DIR] [--include-identity-conflicts]` compares the fields both parsers expose across unique
 NVIDIA records in `VBIOSLAB_INDEX` (default `~/.cache/vbios-lab/corpus-inventory.json`). It writes agreement
 counts by field and family and retains every disagreement with a SHA-256 prefix and both decoded values. The
 report includes ROM image chains and IFR normalization, BIT 'I' Devinit tables/scripts pointers, voltage-device
 rows, and PMU group object counts versus vbios-lab's VFE, P-state and power decodes. Fields unavailable from
-either side are omitted rather than counted as disagreements. It never copies source ROM bytes to the report.
+either side are omitted rather than counted as disagreements. It never copies source ROM bytes to the report. Images flagged `identity_conflict` (docs/identity-conflict.md) are
+excluded by default; the report gives `identity_conflicts_excluded` / `identity_conflicts_included`,
+`indexed_images_before_identity_filter` and the opt-in (`--include-identity-conflicts`, or `include_identity_conflicts`
+in `nvrs_diff`); `--out` prints the same two counts.
 The same operation is available through MCP as `nvrs_diff`; `nvrs_vbios` runs selected transforms on one image.
 
 `thermal-table` calls nv-rs-core `thermal_table_records` at the image file offset resolved from BIT P's

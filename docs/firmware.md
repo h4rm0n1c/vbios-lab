@@ -27,7 +27,9 @@ range of at most 512 bytes.
   included in the response (`fuc5`, `fuc6`, or `riscv64`).
 - `fw_vbios_ucodes(image=...)` reports one VBIOS table. Set `census=true` to
   count application IDs, targets, images, and distinct payload hashes by chip
-  family over the configured corpus index.
+  family over the configured corpus index. The census excludes images flagged
+  `identity_conflict` (docs/identity-conflict.md) by default and reports how many;
+  `include_identity_conflicts=true` (MCP) includes them.
 - `fw_index(chip="GP104", image=...)` builds and caches a full linear Falcon
   index under `/tmp`, keyed by decoded-image SHA-256 and ISA. For GP104 it
   explicitly defaults to `fuc5` (the bounded `fw_disasm` default remains

@@ -50,9 +50,10 @@ thermal records of `nvrs_vbios`) are listed here.
 - **nvdriver thermal records (`nvrs_vbios` command `thermal-table`):** nvdriver's thermal table reader, compared by
   `nvrs_diff`.
 - **Evidence index:** a stale index is served with a warning; `evidence-rebuild` refreshes it.
-- **Identity conflicts (`identity_conflict`):** a structural warning for an image whose P-state table and BIT 'P'
-  token layout belong to a strictly older generation than its PCI id claims (Kepler, Maxwell and Pascal claims
-  only). The claimed identity is not changed. Census, coverage, population, the population studies, `nvrs_diff`
+- **Identity conflicts (`identity_conflict`):** a structural warning for two evidenced contradictions between a PCI
+  id and an image: a Pascal id on a P-state 0x40 / BIT 'P' v2 size 0x30 or 0x44 layout (seven images in the
+  corpus) and a Kepler id on a P-state 0x35 / BIT 'P' v1 size 0x19 layout (one image). Nothing else is examined,
+  and an unflagged image is not thereby shown to be genuine. The claimed identity is not changed. Census, coverage, population, the population studies, `nvrs_diff`
   and the firmware census exclude flagged images by default, report how many, and take
   `--include-identity-conflicts` / `include_identity_conflicts`; `find` and `select` mark each row and count all
   matches. See docs/identity-conflict.md.
@@ -477,12 +478,13 @@ python3 -m vbioslab evidence-refresh [--repo OWNER/REPO]                      ex
   clock, BIOS versions, DCB output counts and types, CCB port maps, InfoROM presence, ...). The output is
   sorted and does not depend on the order of the inventory. Conflicts are excluded by default and recorded in
   `summary.json`; use `--include-identity-conflicts` to count them explicitly. With `--out DIR` it runs the population
-  studies; the same option controls their input, and each study records the included/excluded count. `--study N`
+  studies; the same option controls their input, and the common `method.md` records the included/excluded count. `--study N`
   (1 to 5, or `all`, the default) selects one (see "Population studies").
 - **pairwise** compares two images. Raw: for each 'P' table, identical / differing byte offsets / different
   extent. Decoded: for every decoded section, the fields whose values differ. Pointers and offsets are counted
   apart, so a table that only moved is not reported as a different value. Images are selected by full SHA-256
-  or by a prefix that matches exactly one image; an ambiguous prefix is an error.
+  or by a prefix that matches exactly one image; an ambiguous prefix is an error. An image with an identity conflict is
+  marked (`identity_conflict=true`); pairwise never excludes.
 - **inventory --update** (or `--cache`) reuses the records of an existing OUT.json made by the same tool
   version: a file whose path, size and mtime are unchanged keeps its record; a file with the full SHA-256 of a
   cached record gets a copy of it. The output equals a fresh run. `--files-from LIST` reads paths from a file.
@@ -497,14 +499,16 @@ python3 -m vbioslab evidence-refresh [--repo OWNER/REPO]                      ex
 - **provenance** checks an inventory against its manifests: NVIDIA files no manifest names (by path or
   SHA-256), rows whose file is missing or has another SHA-256, rows marked failed, a listed BIOS version that
   differs from BIT 'B' (OEM system BIOS versions are counted apart as not comparable), and a listed chip (the
-  `chip` column, or a chip named in `listed_model`) that differs from the catalogue chip of the device id.
+  `chip` column, or a chip named in `listed_model`) that differs from the catalogue chip of the device id. Identity conflicts are listed as their own category.
 - **select** prints the full SHA-256 and path of every image for which all conditions hold, for use with
   `profile` and `pairwise`. Conditions: `KEY=VALUE`, `!=`, `>`, `>=`, `<`, `<=`, `~` (contains),
   `KEY in A,B,C`, `has:SECTION`, `version:SECTION=0x10`, and `!` in front of any of them. KEY is a summary
   field (`chip`, `generation`, `device`, `subsystem`, `bios_version`, `tgp_rated_mw`, ...) or a dotted path
-  into the record (`decoded.pstate.header.entry_count`). Nothing is evaluated as code.
+  into the record (`decoded.pstate.header.entry_count`), including `identity_conflict=true|false`. Each line ends with
+  `identity_conflict=true|false`, and a count of flagged images goes to stderr; select does not exclude them. Nothing is evaluated as code.
 - **envytools** takes the text output of `nvbios` and extracts DCB outputs, connectors, I2C ports, GPIO tags and
-  init-script register targets. The text of an image must be named by the full SHA-256 of the file.
+  init-script register targets. The text of an image must be named by the full SHA-256 of the file. The output carries an
+  `identity_conflict` column.
 - **initscripts** frames the init scripts of one file (BIT 'I' script table, the main scripts and the scripts
   they call): script offsets, byte and opcode counts, end reason, a hash of the opcode sequence. With two files it
   compares the main scripts by index: same sequence or not, change counts, the first differing opcodes (names
@@ -857,10 +861,10 @@ chip                                  files  legacy images
   Pascal/GP107                             1      1
 ...
 $ python3 -m vbioslab select /tmp/inv.json chip in GM107,GP107 has:voltage_map '!version:power_policy=0x30'
-1cfa4dea7365fb3538f941008ae99bc6208ef462baf73b946a052e58952a792f	/tmp/x/a-copy.rom
+1cfa4dea7365fb3538f941008ae99bc6208ef462baf73b946a052e58952a792f	/tmp/x/a-copy.rom	identity_conflict=false
 1 images
 $ python3 -m vbioslab select /tmp/inv.json generation=Pascal 'foc_base_minus_delta_khz>=2800000' 'power_monitors~INA3221'
-fc31689f767858aa7d030a8103fd839790b99d49e9cb54245d83b1da9986bbc6	/tmp/x/b.rom
+fc31689f767858aa7d030a8103fd839790b99d49e9cb54245d83b1da9986bbc6	/tmp/x/b.rom	identity_conflict=false
 1 images
 ```
 
@@ -909,15 +913,16 @@ extensions and inventory files. The tests use synthetic images whose values are 
 - `vid_pwm_uv` (power.py) is the #1416 arithmetic on caller-supplied PWM period and duty; nothing reads a
   register.
 - `inferred.structure_note` marks an image whose P-state version differs from that of its catalogue generation.
-  `identity_conflict` compares a validated structural signature (P-state table version and BIT 'P' token version
-  and size) against corpus profiles for the claimed generation. Profiles require at least 20 images; currently
-  Kepler, Maxwell 1, Maxwell 2 and Pascal have enough consistent samples. Tesla, Fermi, Curie, Volta, Turing and
-  unknown claims are not flagged because the corpus profiles are too small, absent or heterogeneous. The rule also
-  requires a complete legacy code-type-0 image at offset zero. It flags eight corpus images: seven Pascal claims
-  with Fermi/Kepler-era table structure and one Kepler claim with Tesla-era v0x35/P-v1 structure. The PCI-id identity
-  remains visible as the claim; the conflict is separately reported. Census, coverage, population, NVRS difference
-  and firmware census exclude these records by default and report how to include them. BIOS version numbering is
-  supporting observation only, never a classifier.
+  `identity_conflict` flags two contradictions that this corpus evidences, and nothing else: a Pascal PCI id on an
+  image with a P-state 0x40 table and a BIT 'P' v2 token of size 0x30 or 0x44 (Pascal images carry P-state 0x50; seven
+  images, GP106 and GP107 ids), and a Kepler PCI id on an image with a P-state 0x35 table and a BIT 'P' v1 token of
+  size 0x19 (one image, a GK110 id). Both need a checksum-valid BIT directory and a complete 0xf000-byte code-type-0
+  image at offset zero. The corpus holds 19 other Pascal-id images of that outer shape (16 with BIT 'P' size 0x9c,
+  3 with 0xc4); they carry the Pascal table and are not flagged. It is not a classifier: no other generation or
+  layout is examined, and the absence of the flag does not say an image is genuine. The PCI-id identity remains
+  visible as the claim; the conflict is reported separately. Census, coverage, population, NVRS difference and
+  firmware census exclude flagged images by default and report how to include them. BIOS version numbering is
+  supporting observation only. See docs/identity-conflict.md.
 - Power limits are in mW by inference (stock applies no scaling). An index of 0xff means no TGP policy.
 - The voltage-map evaluation is the stock arithmetic (#1444) on caller-supplied speedo, fuse version and
   temperature. It infers none of them, selects no entry for any clock, and is not a physical limit.
