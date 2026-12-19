@@ -44,7 +44,7 @@ thermal records of `nvrs_vbios`) are listed here.
   input limits, M/N/P ranges); other versions are reported `unsupported`. `pll_memory_limits` and
   `pll_reference_limits` appear in the one-row summary. The OBJVBIOS map for BIT 'C' v2 was corrected to the
   stock store layout (docs/objvbios-map.md).
-- **Traces:** gzip and QEMU VFIO (`"format": "qemu-vfio"`) trace files; `nv_register` reports `first_read` and, with
+- **Traces:** traces may be gzip-compressed (a `.gz` path is decompressed automatically) or QEMU VFIO (`"format": "qemu-vfio"`); `nv_register` reports `first_read` and, with
   `query="all_access"`, the ordered accesses.
 - **nvgpu hardware headers (`nvgpu_hw`, `nv_names_check`):** NVIDIA's public nvgpu register and value macros by
   name, address or value, and a cross-check of Rust/C constants against them. The headers are fetched separately
@@ -59,7 +59,7 @@ thermal records of `nvrs_vbios`) are listed here.
   population, population studies, `nvrs_diff` and firmware census exclude flagged images by default, report how
   many, and take `--include-identity-conflicts` / `include_identity_conflicts`; `find` and `select` mark each row and count all
   matches. See docs/identity-conflict.md.
-- **Documentation:** docs/mcp-tools.md lists every MCP tool and summarizes its inputs and reply; tool-specific pages describe evidence labels and limits.
+- **Documentation:** docs/mcp-tools.md lists every MCP tool with its inputs and a reply summary; evidence and limits are noted where they apply.
   `tests/test_docs.py` checks registered tool and input names and data-file mentions; it does not validate their prose descriptions.
 - **Known-answer regressions (`regress`):** 18 cases (13 at 0.7.0). New: the BIT 'C' stock store, GM200 PLL
   limits, clock-domain traversal through stock, the binder call-form table with its refusals, and the
