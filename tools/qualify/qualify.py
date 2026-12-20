@@ -696,6 +696,9 @@ def main(argv=None):
     ap.add_argument("--envytools-gate", default=os.environ.get("VBIOSLAB_ENVYTOOLS"),
                     help="envytools build with envydis for the configured unit tests (default: $VBIOSLAB_ENVYTOOLS)")
     ap.add_argument("--legacy-gate", action="store_true", help="also replay today's gate envs (hermetic part)")
+    ap.add_argument("--keep-sandboxes", action="store_true",
+                    help="keep the sandbox HOMEs (cache/index copies, about 1 GB each) after the run; by default they are "
+                         "removed once results.json, logs and audit logs are written")
     ap.add_argument("--only", default=None, help="comma-separated oracle ids (oracle part)")
     a = ap.parse_args(argv)
     # Outside the tree by default, so the run itself never makes the tree under test dirty.
@@ -745,6 +748,9 @@ def main(argv=None):
     out.write_text(json.dumps({"tree": str(a.tree), "server_version": version, "parts": parts,
                                "seconds": round(time.monotonic() - t0, 1), "qualified": rep.ok(),
                                "checks": rep.rows}, indent=1, default=str))
+    if not a.keep_sandboxes:
+        freed = sandbox.dispose_homes(a.work)
+        print(f"sandboxes removed: {freed / 1e9:.1f} GB (results, logs and audit logs kept)", flush=True)
     counts = {s: sum(r["status"] == s for r in rep.rows) for s in (PASS, FAIL, NA)}
     print(f"{'QUALIFIED' if rep.ok() else 'NOT QUALIFIED'}: {counts} in {time.monotonic() - t0:.0f}s; {out}")
     return 0 if rep.ok() else 1

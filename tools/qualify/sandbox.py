@@ -131,3 +131,23 @@ def watched_roots(*homes):
 
 if __name__ == "__main__":
     print(json.dumps(absolute_config(), indent=1), file=sys.stderr)
+
+
+def dispose_homes(root):
+    """Remove every sandbox HOME under `root` (directories holding the .qualify-shims marker, which env_for writes into
+    each HOME it serves), after the run's results are written. Logs, audit logs, results.json and the toolchain-call
+    log (copied next to the HOME) are kept. Returns bytes freed."""
+    freed = 0
+    for marker in sorted(Path(root).rglob(".qualify-shims")):
+        home = marker.parent
+        log = home / TOOLCHAIN_LOG
+        if log.exists():
+            shutil.copyfile(log, home.parent / f"{home.name}.{TOOLCHAIN_LOG}")
+        for dirpath, _dirs, files in os.walk(home):
+            for f in files:
+                try:
+                    freed += os.lstat(os.path.join(dirpath, f)).st_size
+                except OSError:
+                    pass
+        shutil.rmtree(home, ignore_errors=True)
+    return freed

@@ -29,5 +29,23 @@ class FailClosedTests(unittest.TestCase):
         self.assertIn("unknown part", p.stderr)
 
 
+class SandboxDisposalTests(unittest.TestCase):
+    def test_homes_are_removed_and_logs_kept(self):
+        import tempfile, sandbox
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d, "transport", "home-x")
+            sandbox.make_home(home)
+            sandbox.env_for(ROOT, home)                       # writes the shims marker into the HOME
+            (home / ".cache/vbios-lab/big.json").write_text("x" * 1000)
+            (home / sandbox.TOOLCHAIN_LOG).write_text("cargo build\t/x\tpython3\n")
+            Path(d, "transport", "run.log").write_text("log")
+            Path(d, "results.json").write_text("{}")
+            freed = sandbox.dispose_homes(d)
+            self.assertFalse(home.exists())
+            self.assertGreaterEqual(freed, 1000)
+            self.assertTrue(Path(d, "results.json").exists() and Path(d, "transport", "run.log").exists())
+            self.assertIn("cargo build", Path(d, "transport", "home-x." + sandbox.TOOLCHAIN_LOG).read_text())
+
+
 if __name__ == "__main__":
     unittest.main()
