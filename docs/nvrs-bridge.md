@@ -28,7 +28,12 @@ NVIDIA records in `VBIOSLAB_INDEX` (default `~/.cache/vbios-lab/corpus-inventory
 counts by field and family and retains every disagreement with a SHA-256 prefix and both decoded values. The
 report includes ROM image chains and IFR normalization, BIT 'I' Devinit tables/scripts pointers, voltage-device
 rows, and PMU group object counts versus vbios-lab's VFE, P-state and power decodes. Fields unavailable from
-either side are omitted rather than counted as disagreements. It never copies source ROM bytes to the report. Images flagged `identity_conflict` (docs/identity-conflict.md) are
+either side are omitted rather than counted as disagreements. Rows outside a transform's evidenced scope are not
+counted as agreements or disagreements either: every `pmu.*` value on the nvdriver side comes from
+`gv100_pmu_tables.rs`, so on a family other than GV100 the row is `out_of_scope` in every count (`totals`, `fields`,
+`families`, `family_fields`, `tables`), and those whose values differ are listed in `out_of_scope_differences`
+(classification "out-of-scope family comparison", category (a) of nvrs-diff-review.md), not in `disagreements`.
+Per field, agree + disagree + out_of_scope + not_compared images = images selected (`count_legend`). It never copies source ROM bytes to the report. Images flagged `identity_conflict` (docs/identity-conflict.md) are
 excluded by default; the report gives `identity_conflicts_excluded` / `identity_conflicts_included`,
 `indexed_images_before_identity_filter` and the opt-in (`--include-identity-conflicts`, or `include_identity_conflicts`
 in `nvrs_diff`); `--out` prints the same two counts.

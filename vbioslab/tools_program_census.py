@@ -38,6 +38,17 @@ _PROGRAMS_CACHE_KEY = None
 _PROGRAMS_CACHE = None
 IO_READ_LIMITATION = "I/O reads (iord/iords) and writes are extracted where decoded; unresolved register operands are retained with register=null and counted by io_register_unresolved_count."
 LOW_COVERAGE_LIMITATION = "Reachable coverage is low (median about 13%); an empty filtered result is not negative evidence, including for writes."
+BUDGET_NOTE = ("item pages stop at budget_bytes (24,576, fixed for this tool); max_reply_bytes does not raise it. "
+               "When budget_shortened is true, continue at page.next_offset.")
+# Short forms for the overview (kept under 4 KiB); the programs and program views carry the full definitions.
+OVERVIEW_DEFINITIONS = {
+    "programs": "distinct SHA-256 of IMEM code alone; fw_vbios_ucodes payloads also hash DMEM data: programs <= payloads",
+    "decode_failures": "programs not disassembled at all; '??' forms are undecoded instructions in decoded programs",
+}
+
+
+def _unknown_forms(p):
+    return any("??" in str(form) for form in (p.get("opcode_histogram") or {}))
 
 
 def _summary(p, chip=None):
@@ -82,6 +93,7 @@ def _bounded(result):
     """Trim item pages to budget; clip a single oversized item explicitly."""
     result["budget_bytes"] = DETAIL_BUDGET
     result["budget_shortened"] = False
+    result["budget_note"] = BUDGET_NOTE
     def wire_size(value):
         inner = json.dumps(value, indent=1, default=str)
         envelope = {"jsonrpc": "2.0", "id": 9999,
@@ -143,12 +155,14 @@ def census_overview(census):
     return {"schema": census.get("schema"), "algorithm": census.get("algorithm"),
         "totals": {"programs": len(census.get("programs", [])), "families": len(census.get("families", [])),
                    "decode_successes": census.get("decode_successes", 0), "decode_failures": len(census.get("decode_failures", [])),
+                   "programs_with_unknown_opcode_forms": sum(1 for p in census.get("programs", []) if _unknown_forms(p)),
                    "family_edges": census.get("family_edges", sum(len(x.get("members", [])) for x in census.get("families", [])))},
         "source_counts": source_counts,
         "views": {"programs": "limit, offset; filters family/engine/chip/opcode_form/io_register/high_part",
                   "families": "limit, offset", "family": "family, limit, offset", "program": "program_id; optional section, limit, offset",
                   "sites": "filters, limit, offset; opcode_form returns matching instruction occurrences",
                   "decode_failures": "limit, offset", "source_errors": "limit, offset"},
+        "count_definitions": OVERVIEW_DEFINITIONS,
         "detail_budget_bytes": DETAIL_BUDGET,
         "analysis_limitations": [IO_READ_LIMITATION, coverage_note],
         "full_detail": "Use python3 -m vbioslab program-census or program_census library for full records."}
@@ -515,7 +529,8 @@ def fw_program_census(view=None, program_id=None, family=None, section=None, opc
         matched = _PROGRAMS_CACHE
         selected, page = _page(matched, limit, offset)
         items = [_summary(p, chip=args.get("chip")) for p in selected]
-        out = {"view": view, "programs": items, "page": page, "limitations": []}
+        out = {"view": view, "programs": items, "page": page, "limitations": [],
+               "count_definitions": program_census.firmware.UNIT_DEFINITIONS}
         return finish(out, matched)
     if view == "families":
         selected, page = _page(fams, limit, offset)
@@ -553,7 +568,8 @@ def fw_program_census(view=None, program_id=None, family=None, section=None, opc
             limitations = [IO_READ_LIMITATION] if args["section"] == "io_accesses" else []
             return finish({"view": view, "program_id": p["program_id"], "section": args["section"], "items": selected, "page": page,
                            "limitations": limitations}, [p])
-        return finish({"view": view, **_summary(p, chip=args.get("chip"))}, [p])
+        return finish({"view": view, **_summary(p, chip=args.get("chip")),
+                       "count_definitions": {"program": program_census.firmware.UNIT_DEFINITIONS["program"]}}, [p])
     if view == "sites":
         filter_key = tuple((k, args.get(k)) for k in SITE_FILTERS)
         site_key = (cache_key, filter_key)

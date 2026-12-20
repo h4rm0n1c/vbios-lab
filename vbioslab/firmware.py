@@ -385,6 +385,25 @@ def vbios_ucodes(image):
     return out
 
 
+# The two units the firmware tools count. fw_vbios_ucodes census counts payloads; fw_program_census counts programs.
+# Equal payload bytes imply equal code, so for the same images a group has at most as many programs as payloads.
+UNIT_DEFINITIONS = {
+    "payload": ("fw_vbios_ucodes census distinct_payloads: the number of distinct payload_sha256 values among the "
+                "group's populated BIT 'p' descriptors (group = family, application_id, target_id, descriptor_version, "
+                "descriptor_size). payload_sha256 is SHA-256 of the V1 payload as stored in the ROM (stored_size bytes "
+                "after the descriptor, compressed when the descriptor says so; IMEM code and DMEM data together), or of "
+                "IMEM code followed by DMEM data for V2/V3. Payloads that differ only in DMEM data or in compression "
+                "are different payloads."),
+    "program": ("fw_program_census program: one distinct SHA-256 of the Falcon IMEM code bytes alone (program_id is a "
+                "prefix of it). For V1 the code is the first imem_load_size bytes of the decompressed payload; for "
+                "V2/V3 it is the IMEM code section. DMEM data, compression, the descriptor and the image are not part "
+                "of the identity, so payloads that differ only in those are one program. One program is listed under "
+                "every chip, engine and application whose images carry it."),
+    "relation": ("for the same chip, application and images, programs <= distinct_payloads; neither count is the "
+                 "number of images (that is images / corpus_image_count). Do not report one as the other."),
+}
+
+
 def census_ucodes(include_identity_conflicts=False):
     from corpuslib import _records, unique
     from mcp_server import require_index
@@ -445,6 +464,7 @@ def census_ucodes(include_identity_conflicts=False):
             "table_shapes": table_shapes, "populated_descriptors": populated, "empty_descriptor_slots": empty,
             "p_table_expansion_adjusted": expansion_adjusted, "families_app_ids": out,
             "errors": errors[:100], "error_count": len(errors),
+            "count_definitions": UNIT_DEFINITIONS,
             "evidence": "envytools nvbios/p.c table/V1 layout; nvdriver ga10x_gsp.rs parse_fwsec_v2 for FWSEC V2; corpus files and hashes from configured vbios-lab inventory"}
     if not include_identity_conflicts and conflict_records:
         result["identity_conflict_guidance"] = "set include_identity_conflicts=true to include excluded records"

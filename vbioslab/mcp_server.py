@@ -1367,6 +1367,15 @@ def _argument_problem(name, args):
     return None
 
 
+BYTE_COUNTS = ("reply_bytes and budget_bytes measure the whole JSON-RPC response line (the reply as escaped text "
+               "inside the MCP envelope, with provenance); result_bytes measures the reply value alone as compact JSON "
+               "without vbios_lab provenance, which is what result_sha256 hashes. reply_bytes is the larger.")
+HASH_SCOPE = ("result_sha256 binds the reply_part route: every part is read from this stored reply. Repeating the call "
+              "with max_reply_bytes runs the tool again; fields that measure time (for example lookup_seconds, "
+              "fingerprint_ms, seconds) can differ, so the repeat's hash need not equal result_sha256 even when the "
+              "data are the same.")
+
+
 def _too_large(name, size, budget, args, budget_arg, snap):
     """The reply_too_large error: the size and the budget, then the routes in order of preference: ask for less
     (the catalogue's narrowing hint), the tool's own paging, and as the fallback the whole refused reply in parts
@@ -1384,16 +1393,18 @@ def _too_large(name, size, budget, args, budget_arg, snap):
         how.append("or, as a fallback, read this reply whole in parts: call %s with arguments %s (an outline whose "
                    "next_requests fetch every part; reply %s is kept %d s; docs/mcp-tools.md, Retrieving large results)"
                    % (name, reply.dumps(nxt["arguments"]), snap.id, snap.expires_in()))
-        detail = {"reply_id": snap.id, "result_sha256": snap.sha256, "expires_in_seconds": snap.expires_in(),
-                  "next_request": nxt}
+        detail = {"reply_id": snap.id, "result_sha256": snap.sha256, "result_bytes": snap.bytes,
+                  "hash_scope": HASH_SCOPE, "expires_in_seconds": snap.expires_in(), "next_request": nxt}
     else:
         how.append("it is too large (over %d bytes) to keep for retrieval in parts" % retrieval.STORE_BYTES)
     if size <= reply.MAX_BUDGET:
-        how.append("or repeat the call with %s=%d (at most %d)" % (tool_catalogue.BUDGET_PARAM,
-                                                                     -(-size // 1024) * 1024, reply.MAX_BUDGET))
+        how.append("or repeat the call with %s=%d (at most %d%s)" % (
+            tool_catalogue.BUDGET_PARAM, -(-size // 1024) * 1024, reply.MAX_BUDGET,
+            "; the tool runs again, so time fields can differ: only the reply_part route is bound to result_sha256"
+            if snap is not None else ""))
     message = ("%s reply is %d bytes, over the %d-byte budget, so nothing was returned (no partial answer). To get it: %s."
                % (name, size, budget, "; ".join(how)))
-    return _tool_error("reply_too_large", message, reply_bytes=size, budget_bytes=budget,
+    return _tool_error("reply_too_large", message, reply_bytes=size, budget_bytes=budget, byte_counts=BYTE_COUNTS,
                        max_reply_bytes=reply.MAX_BUDGET, narrow=entry.get("narrow"), paging=paging or None, **detail)
 
 

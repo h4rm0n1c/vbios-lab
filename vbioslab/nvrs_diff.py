@@ -11,6 +11,7 @@ import initscript
 import profile as vprofile
 from corpuslib import _records, unique
 import identity
+import nvrs
 from nvrs import run_command
 
 
@@ -107,6 +108,33 @@ FIELD_SPECS = {
     "thermal.declared": {"vbioslab": "BIT P thermal table declared row count", "nvdriver": "thermal_table_records declared row count", "coordinate": "entry count", "meaning": "declared complete table length"},
 }
 
+NOT_RUN_THERMAL = ("not compared: vbios-lab's thermal decode found no BIT P thermal table offset (thermal_table_ptr) in "
+                   "this image, so nvdriver's thermal_table_records, which reads at that offset, was not run; "
+                   "neither side has a value")
+
+# Category (a) of docs/nvrs-diff-review.md: every pmu.* value on the nvdriver side comes from gv100_pmu_tables.rs
+# (one V100-SXM2-16GB mapping). On another family the comparison is out of the transform's scope: it is neither an
+# agreement nor a disagreement. This one predicate drives the classification, the assessment and every count.
+OUT_OF_SCOPE_CLASS = "out-of-scope family comparison"
+COUNT_LEGEND = {
+    "agree": "in-scope comparison rows whose two values are equal",
+    "disagree": "in-scope comparison rows whose two values differ (the rows listed in disagreements)",
+    "out_of_scope": ("rows not counted as agree or disagree: pmu.* fields on a family other than GV100, where "
+                     "nvdriver's value comes from gv100_pmu_tables.rs (category (a), out-of-scope family comparison)"),
+    "out_of_scope_values_differ": ("the out_of_scope rows whose two values differ (listed in out_of_scope_differences); "
+                                   "not evidence that either decoder is wrong"),
+    "compared_images": "images with at least one in-scope comparison row (agree or disagree)",
+    "sum": "per field: agree + disagree + out_of_scope + not_compared.images = images selected",
+}
+
+
+def _out_of_scope(row):
+    return row["field"].startswith("pmu.") and row["family"] != "GV100"
+
+
+def _bucket(row):
+    return "out_of_scope" if _out_of_scope(row) else "agree" if row["agree"] else "disagree"
+
 
 def _num(x):
     if isinstance(x, str) and x.startswith("0x"):
@@ -142,6 +170,7 @@ def _group(grp, index):
 def _comparison_rows(p, rust, family):
     sha = p["identity"]["sha256"]
     rows, not_compared = [], {}
+    explained = set()  # fields whose reason already states the nvdriver command outcome
 
     def add(field, left, right):
         if left is None or right is None:
@@ -158,9 +187,15 @@ def _comparison_rows(p, rust, family):
         add("thermal.version", lab_thermal.get("version"), tr.get("version"))
         add("thermal.declared", (lab_thermal.get("header") or {}).get("declared"), tr.get("declared"))
     else:
-        if tr.get("status") in ("unavailable", "error"):
+        if tr.get("status") == "unavailable" and tr.get("reason") == nvrs.NO_THERMAL_OFFSET:
+            # nvrs.run_command needs vbios-lab's offset, so nvdriver was never run: say that once, for every field.
+            for field in ("thermal.records", "thermal.version", "thermal.declared"):
+                not_compared[field] = NOT_RUN_THERMAL
+            explained.update(("thermal.records", "thermal.version", "thermal.declared"))
+        elif tr.get("status") in ("unavailable", "error"):
             why = tr.get("reason", tr.get("error", tr.get("status")))
             not_compared["thermal.records"] = f"nvdriver thermal-table unavailable: {why}"
+            explained.add("thermal.records")
         elif lab_thermal.get("status") != "decoded":
             not_compared["thermal.records"] = f"vbios-lab thermal table unavailable: status={lab_thermal.get('status', 'missing')}"
         else:
@@ -264,9 +299,12 @@ def _comparison_rows(p, rust, family):
         result = rust.get(command, {}).get("result", {})
         if result.get("status") in ("unavailable", "error"):
             not_compared[field] = f"nvdriver {command} unavailable: {result.get('reason', result.get('error', result.get('status')))}"
+            explained.add(field)
         else:
             not_compared[field] = "no comparable value was emitted by one or both parsers for this image"
     for field in tuple(not_compared):
+        if field in explained:
+            continue
         command = ("rom" if field.startswith("containers.") else "devinit" if field.startswith("devinit.")
                    else "volt-devices" if field.startswith("voltage.") else "pmu-groups" if field.startswith("pmu.")
                    else "thermal-table")
@@ -289,8 +327,12 @@ def _assessment(row):
     if f == "voltage.device_types_prefix4":
         return (f"[O] first-four active device type sequences differ: nvdriver={nv}, vbios-lab={lab}. "
                 "[D] both use active P[20] rows in table order; [I] this is a decode/layout discrepancy requiring row-level review.")
+    if _out_of_scope(row) and f not in ("pmu.power_policies", "pmu.pstates"):
+        return (f"[O] values differ: nvdriver={nv}, vbios-lab={lab}. [D] nvdriver's {f} value comes from gv100_pmu_tables.rs, "
+                f"with one-card [O] evidence (V100-SXM2-16GB). [I] category (a): this is an out-of-scope family comparison "
+                f"for {fam}, not evidence that either decoder is wrong.")
     if f == "pmu.power_policies":
-        if fam != "GV100":
+        if _out_of_scope(row):
             return (f"[O] policy row counts differ: nvdriver={nv}, vbios-lab={lab}. "
                     "[D] this transform is in gv100_pmu_tables.rs, whose header reports one V100-SXM2-16GB [O] mapping; the module is used in production by kernel/pmu_bringup.rs (Vbios::new, pwr_policy_tgp_limits, extract_vbios_vf_profile; the group requests on the v100_pmu_power=1 path). "
                     f"[I] category (a): this is an out-of-scope family comparison for {fam}, not evidence that either decoder is wrong.")
@@ -298,7 +340,7 @@ def _assessment(row):
                 "[D] stock 580.178.04 _nv000255rm (0x0640d5b0) dispatches 3.x to _nv013040rm (0x06402c90), which derives class from the low nibble; raw 0x2a is class 0x0a. nvdriver pwr_policy matches only raw bytes exactly equal to 0x0a or 0x04. "
                 "[I] if nvdriver counts fewer rows, this is consistent with nvdriver dropping stock-supported rows that carry flag bits (the defect addressed by upstream PR #1807, gpu/gv100-pwr-policy-type); otherwise it needs row-level review. The module is used in production by kernel/pmu_bringup.rs (Vbios::new, pwr_policy_tgp_limits, extract_vbios_vf_profile; the group requests on the v100_pmu_power=1 path).")
     if f == "pmu.pstates":
-        if fam != "GV100":
+        if _out_of_scope(row):
             return (f"[O] active P-state counts differ: nvdriver={nv}, vbios-lab={lab}. "
                     "[D] this pstate serializer is in gv100_pmu_tables.rs, with one-card [O] evidence and is used in production by kernel/pmu_bringup.rs (Vbios::new, pwr_policy_tgp_limits, extract_vbios_vf_profile; the group requests on the v100_pmu_power=1 path); these rows are non-GV100. "
                     f"[I] category (a): out-of-scope transform comparison for {fam}; the mismatch does not indict either decoder.")
@@ -309,10 +351,10 @@ def _assessment(row):
 
 
 def _classification(row):
-    """Evidence class for one disagreement; only established format/unit differences are labeled convention."""
+    """Evidence class for one row whose values differ; category (a) comes from the same predicate as its assessment."""
     field, family = row["field"], row["family"]
-    if field.startswith("pmu.") and family != "GV100":
-        return "convention difference"
+    if _out_of_scope(row):
+        return OUT_OF_SCOPE_CLASS
     if (field == "pmu.power_policies" and family == "GV100"
             and isinstance(row["vbioslab"], int) and isinstance(row["nvdriver"], int)
             and row["nvdriver"] < row["vbioslab"]):
@@ -360,7 +402,7 @@ def diff(index, chip=None, include_identity_conflicts=False):
                     nvdriver_sources[key] = bool(info.get("nvdriver_dirty"))
             compared, skipped = _comparison_rows(prof, results, family)
             rows.extend(compared)
-            if compared:
+            if any(not _out_of_scope(r) for r in compared):
                 image_ids.add(prof["identity"]["sha256"][:12])
             for field, reason in skipped.items():
                 not_compared_counts[field] += 1
@@ -368,39 +410,53 @@ def diff(index, chip=None, include_identity_conflicts=False):
         except Exception as exc:
             errors.append({"image_sha12": rec.get("sha256", "")[:12], "path": rec.get("path"),
                            "error": f"{type(exc).__name__}: {exc}"})
-    fields = defaultdict(lambda: {"agree": 0, "disagree": 0})
-    families = defaultdict(lambda: Counter())
-    family_fields = defaultdict(lambda: defaultdict(lambda: Counter()))
+    def zero():
+        return Counter(dict.fromkeys(("agree", "disagree", "out_of_scope", "out_of_scope_values_differ"), 0))
+    fields, families = defaultdict(zero), defaultdict(zero)
+    family_fields = defaultdict(lambda: defaultdict(zero))
+    totals = zero()
     for row in rows:
-        col = fields[row["field"]]
-        col["agree" if row["agree"] else "disagree"] += 1
-        families[row["family"]]["agree" if row["agree"] else "disagree"] += 1
-        family_fields[row["family"]][row["field"]]["agree" if row["agree"] else "disagree"] += 1
-    disagreements = [r for r in rows if not r["agree"]]
+        bucket = _bucket(row)
+        counters = (fields[row["field"]], families[row["family"]], family_fields[row["family"]][row["field"]], totals)
+        for col in counters:
+            col[bucket] += 1
+            if bucket == "out_of_scope" and not row["agree"]:
+                col["out_of_scope_values_differ"] += 1
+    disagreements = [r for r in rows if _bucket(r) == "disagree"]
+    out_of_scope_differences = [r for r in rows if _bucket(r) == "out_of_scope" and not r["agree"]]
     by_table = defaultdict(lambda: {"images_compared": 0, "fields_compared": 0, "agreements": 0,
-                                    "disagreements_by_class": Counter()})
+                                    "disagreements_by_class": Counter(), "out_of_scope_rows": 0,
+                                    "out_of_scope_values_differ": 0})
     seen_table_images = defaultdict(set)
     for row in rows:
         table = row["field"].split(".", 1)[0]
-        by_table[table]["fields_compared"] += 1
+        entry = by_table[table]
+        if _out_of_scope(row):
+            entry["out_of_scope_rows"] += 1
+            entry["out_of_scope_values_differ"] += int(not row["agree"])
+            continue
+        entry["fields_compared"] += 1
         seen_table_images[table].add(row["image_sha12"])
-        by_table[table]["agreements"] += int(row["agree"])
+        entry["agreements"] += int(row["agree"])
     for table, ids in seen_table_images.items():
         by_table[table]["images_compared"] = len(ids)
-    for row in disagreements:
+    for row in disagreements + out_of_scope_differences:
         row["assessment"] = _assessment(row)
         row["classification"] = _classification(row)
+    for row in disagreements:
         table = row["field"].split(".", 1)[0]
         by_table[table]["disagreements_by_class"][row["classification"]] += 1
     table_counts = {}
     for table, counts in sorted(by_table.items()):
         counts["disagreements_by_class"] = dict(counts["disagreements_by_class"])
         table_counts[table] = counts
-    result = {"schema": "vbios-lab/nvrs-diff/2", "indexed_nvidia_images": len(records),
+    result = {"schema": "vbios-lab/nvrs-diff/3", "indexed_nvidia_images": len(records),
             "identity_conflicts_excluded": 0 if include_identity_conflicts else len(conflict_records),
             "identity_conflicts_included": len(conflict_records) if include_identity_conflicts else 0,
             "indexed_images_before_identity_filter": selected_count,
-            "compared_images": len(image_ids), "fields": dict(sorted(fields.items())),
+            "compared_images": len(image_ids),
+            "totals": dict(totals), "count_legend": COUNT_LEGEND,
+            "fields": {k: dict(v) for k, v in sorted(fields.items())},
             "nvdriver_sources": [{"tree": tree, "commit": commit, "dirty": dirty}
                                  for (tree, commit), dirty in sorted(nvdriver_sources.items())],
             "tables": table_counts,
@@ -411,7 +467,7 @@ def diff(index, chip=None, include_identity_conflicts=False):
             "not_compared": {field: {"evidence_status": "not_available", "images": count,
                                      "reason": not_compared_reasons[field]}
                              for field, count in sorted(not_compared_counts.items())},
-            "disagreements": disagreements, "errors": errors}
+            "disagreements": disagreements, "out_of_scope_differences": out_of_scope_differences, "errors": errors}
     if not include_identity_conflicts and conflict_records:
         result["identity_conflict_guidance"] = "rerun with --include-identity-conflicts to include excluded records"
     return result
@@ -437,7 +493,9 @@ def main(argv=None):
         print(json.dumps({"output": str(path), "compared_images": result["compared_images"],
                           "identity_conflicts_excluded": result["identity_conflicts_excluded"],
                           "identity_conflicts_included": result["identity_conflicts_included"],
-                          "disagreements": len(result["disagreements"]), "errors": len(result["errors"])}))
+                          "disagreements": len(result["disagreements"]),
+                          "out_of_scope_differences": len(result["out_of_scope_differences"]),
+                          "errors": len(result["errors"])}))
     return 0 if not result["errors"] else 1
 
 

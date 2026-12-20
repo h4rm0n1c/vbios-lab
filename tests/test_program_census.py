@@ -115,7 +115,7 @@ class CensusOverviewTests(unittest.TestCase):
         import tools_program_census as tpc
         out = tpc.census_overview(self._census(250))
         self.assertEqual(out["totals"]["programs"], 250)
-        self.assertEqual(set(out), {"schema", "algorithm", "totals", "source_counts", "views", "detail_budget_bytes", "analysis_limitations", "full_detail"})
+        self.assertEqual(set(out), {"schema", "algorithm", "totals", "source_counts", "views", "detail_budget_bytes", "analysis_limitations", "full_detail", "count_definitions"})
         self.assertLess(len(json.dumps(out)), 4096)
 
     def test_unfiltered_tool_call_returns_overview_not_full_census(self):

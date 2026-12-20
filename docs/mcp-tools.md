@@ -22,7 +22,9 @@ schemas; `tests/test_docs.py` checks registered tool and input names against thi
   with a `reason` (missing, unconfigured, uncached or failed input); `partial` with its `coverage`. Unknown names
   are errors that list the valid values. Tools build these with `vbioslab/reply.py`.
 - **Reply size.** Every `tools/call` reply line is limited to 65,536 bytes by default. A larger answer is not cut:
-  the reply is an error of type `reply_too_large` with `reply_bytes`, `budget_bytes`, how to narrow the request
+  the reply is an error of type `reply_too_large` with `reply_bytes`, `budget_bytes` (both measure the whole
+  JSON-RPC response line; `result_bytes` is the reply value alone as compact JSON without `vbios_lab`, the bytes
+  `result_sha256` hashes; `byte_counts` says so in the reply), how to narrow the request
   (`narrow`), which paging arguments the tool has (`paging`) and, as the fallback, `reply_id` and `next_request`
   (the exact request that starts reading the refused reply whole in parts, see
   [Retrieving large results](#retrieving-large-results)). Every tool also
@@ -74,7 +76,10 @@ A reply over the budget is refused, never cut. First ask for less: the error's `
 `stock_field_writers`) are the primary routes, and the error message names them first. As the fallback for every
 tool and shape, the refused reply itself can be read whole, with nothing left out, in parts:
 
-1. The refusal (`reply_too_large`) carries `reply_id`, `result_sha256`, `expires_in_seconds` and `next_request`:
+1. The refusal (`reply_too_large`) carries `reply_id`, `result_sha256`, `result_bytes`, `hash_scope`,
+   `expires_in_seconds` and `next_request`. `result_sha256` binds this route only: repeating the call with
+   `max_reply_bytes` runs the tool again, and fields that measure time (for example `evidence_lookup`
+   `index.lookup_seconds`) can differ, so the repeat need not hash to `result_sha256`. The first request is
    the same call (same tool, same arguments, same `max_reply_bytes` if you gave one) plus
    `"reply_part": {"id": REPLY_ID, "path": ""}`. Send it.
 2. That reply is an **outline** of the whole answer: `value` is the answer with its largest parts replaced by stubs
@@ -321,7 +326,10 @@ tree (built with `cmake`) or `llvm_objdump`; the offset is relative to the image
 Inputs: `image` or `census`, `include_identity_conflicts` (census only; conflicts are excluded by default and
 counted). The BIT 'p' ucode table of one image (app and target ids, sizes, hashes,
 IMEM/DMEM descriptor fields), or with `census` the counts of app ids and distinct payloads by family over the
-corpus, with `index` provenance. `image` together with `census` is an error (the census does not select by image).
+corpus, with `index` provenance. `count_definitions` defines the units: a payload is a distinct `payload_sha256`
+(V1: the payload as stored, code and DMEM data, compressed when stored so; V2/V3: IMEM code then DMEM data); a
+`fw_program_census` program is a distinct SHA-256 of the IMEM code alone. For the same chip, application and
+images there are at most as many programs as payloads. `image` together with `census` is an error (the census does not select by image).
 
 ### `fw_index`, `fw_xref`
 `fw_index` inputs: `chip`, `image` (both required), `isa` (`fuc5` or `fuc6`; GP104 defaults to `fuc5`).
@@ -414,7 +422,11 @@ read-only `gh api --method GET` calls and needs an authenticated `gh`. See
 Runs nvdriver's own Rust transforms built from the configured `nvdriver_src`; each result carries the nvdriver
 commit and a separate evidence note and never replaces vbios-lab's decode. `nvrs_diff` inputs: `chip`, `include_identity_conflicts` (default false; the excluded count is in the reply).
 Compares shared decoded fields over the corpus and returns agreement counts and every disagreement with image
-SHA-12 and both values; it returns no ROM bytes. Needs a Rust toolchain for the first build. See
+SHA-12 and both values; it returns no ROM bytes. Every count (`totals`, `fields`, `families`, `family_fields`,
+`tables`) keeps out-of-scope rows apart from `agree`/`disagree`: a `pmu.*` value on a family other than GV100 comes
+from nvdriver's `gv100_pmu_tables.rs` and is counted as `out_of_scope` (those whose values differ also as
+`out_of_scope_values_differ`, listed in `out_of_scope_differences` with classification "out-of-scope family
+comparison"). `disagreements` holds in-scope rows only; `count_legend` defines each count. Needs a Rust toolchain for the first build. See
 [nvrs-bridge.md](nvrs-bridge.md).
 
 ### `nvgpu_hw`, `nv_names_check`
@@ -427,6 +439,6 @@ C numeric constants in the paths with those headers and returns `source_constant
 ### `fw_program_census`
 Inputs: `view`, `program_id`, `family`, `section`, `family`/`engine`/`chip`/`opcode_form`/`io_register`/`high_part` filters, `limit`, `offset`, `sources`, `index_path`, `chips`, and `firmware_root`. No arguments returns compact aggregate totals, per-source counts, and discovery guidance; this overview is designed to stay below 4 KiB serialized. Explicit views are `programs` (allowlisted summaries and filters), `families` (counts only), `family` (paged member IDs), `program` (allowlisted identity and section counts), `program` with `section` (paged section rows), `sites` (paged cross-program site summaries), `decode_failures`, and `source_errors`. Each collection page has `offset`, `limit`, `returned`, `total`, and `next_offset`. Empty strings are treated as absent; unknown views and sections return an error naming valid values, and ambiguous program ID prefixes are rejected.
 
-Every summary field is allowlisted. Detail pages are capped at 24 KiB measured as the serialized JSON-RPC response, including the escaped text content. A page may return fewer rows with `budget_shortened: true`; its `page.next_offset` advances by the number actually returned. If one row alone exceeds the cap it is returned as a clipped object with `_clipped`, `original_bytes`, `original_sha256`, `omitted_fields`, and a preview. Fetch full records with `python3 -m vbioslab program-census` or the `program_census` library API. The MCP binding caches one active corpus per server process, keyed by the selected sources, index path, stock chips, firmware root, environment configuration, and decoder stamp; matching pages reuse it instead of reparsing the disk cache or rebuilding the census. Filtered program lists and matching site lists are memoized for page traversal. Family and program sections are sliced before per-row projection.
+Every summary field is allowlisted. Detail pages are capped at 24 KiB measured as the serialized JSON-RPC response, including the escaped text content; `max_reply_bytes` does not raise this cap (each page says so in `budget_note`). A program is a distinct SHA-256 of Falcon IMEM code bytes alone, not a `fw_vbios_ucodes` payload (code with DMEM data as stored); the overview and the `programs`/`program` views carry `count_definitions`. `decode_failures` counts programs that could not be disassembled at all; undecodable instructions inside a decoded program appear as `??`/`???` opcode forms and `unnamed_sites`, counted by `totals.programs_with_unknown_opcode_forms`. A page may return fewer rows with `budget_shortened: true`; its `page.next_offset` advances by the number actually returned. If one row alone exceeds the cap it is returned as a clipped object with `_clipped`, `original_bytes`, `original_sha256`, `omitted_fields`, and a preview. Fetch full records with `python3 -m vbioslab program-census` or the `program_census` library API. The MCP binding caches one active corpus per server process, keyed by the selected sources, index path, stock chips, firmware root, environment configuration, and decoder stamp; matching pages reuse it instead of reparsing the disk cache or rebuilding the census. Filtered program lists and matching site lists are memoized for page traversal. Family and program sections are sliced before per-row projection.
 
 **Analysis limitation:** in this census version `io_accesses` counts only extracted sites. I/O reads (`iord`/`iords`) are not extracted, so an absent `io_register` match is not evidence that the Falcon does not read that register. Reachable-code coverage is low (median about 13%); an empty filtered result is not negative evidence, including for writes. The binding adds these limitations to I/O-filter replies, site replies, per-program I/O counts, and empty filtered results. This known extraction defect is not repaired by the MCP binding; the opcode histogram may show read instructions that have no corresponding `io_accesses` entry.
