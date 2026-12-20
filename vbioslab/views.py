@@ -49,6 +49,25 @@ def summary(r):
     s["p0_memory_clock_mhz"] = ps.get("p0_memory_clock_mhz") or _get(ps, "p0", "mclk_mhz")
     s["pstate_ids"] = "+".join("%02x" % e.get("pstate_id", e.get("level", 0)) for e in ps.get("entries", [])) or None
     s["p0_gpc_max_khz"] = _get(ps, "p0", "gpc_max_khz")
+    dom = ps.get("domains") if isinstance(ps, dict) else None
+    if isinstance(dom, dict):
+        rd = dom.get("representation") or {}
+        od = dom.get("order") or {}
+        s["pstate40_domain_status"] = dom.get("status")
+        s["pstate40_domain_interpretation"] = dom.get("interpretation")
+        s["pstate40_selector"] = rd.get("selector")
+        s["pstate40_presence_mask"] = rd.get("presence_mask")
+        s["pstate40_order_walked"] = od.get("walked_count")
+        s["pstate40_order_linear"] = dom.get("order_linear")
+        s["pstate40_public_or"] = dom.get("public_or")
+        s["pstate40_present_or"] = dom.get("present_or")
+        s["pstate40_present_clear"] = dom.get("present_clear_count")
+        s["pstate40_lookup_failed"] = dom.get("lookup_failed_count")
+    else:
+        for k in ("pstate40_domain_status", "pstate40_domain_interpretation", "pstate40_selector",
+                  "pstate40_presence_mask", "pstate40_order_walked", "pstate40_order_linear", "pstate40_public_or",
+                  "pstate40_present_or", "pstate40_present_clear", "pstate40_lookup_failed"):
+            s[k] = None
     vp = d.get("virtual_pstate", {})
     s["vpstate_version"] = vp.get("version") if vp.get("status") != "absent" else None
     s["vpstate_0x400_clock_raw"] = _get(vp, "vpstate_0x400", "clock_raw")

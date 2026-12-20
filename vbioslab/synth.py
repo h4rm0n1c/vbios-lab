@@ -150,7 +150,65 @@ def board_tables():
             0x70: bytes([0x10, 5, 9, 1, 0, 1]) + bytes(8),
             0x3c: bytes(topo), 0x40: bytes([0x10, 5, 0x15, 1, 0, 6]) + bytes(4) + struct.pack("<I", 77) + bytes(12)}
 
-def build(full=False, nvgi=False, ccb41=False, pp30=False, pascal=False, power=False, kepler=False, board=False):
+def pstate40_domains_table(spec=None, selector=None, mask=None, order=None, clock_count=None, header_size=None):
+    """A P-state 4.0 table with a chosen domain-identity shape (invented values):
+    spec = None: 6-byte header (no order field; header_too_small), 2 rows, 4 clocks.
+    spec = "linear" (selector 3, mask 0x1ff, order 0..8, 9 clocks), "nonlinear" (selector 3,
+    mask 0x1fb, order 0,1,3,4,5,6,7,8,2), "maxwell2" (selector 3, mask 0x1bf, linear),
+    "sparse1" (selector 1, mask 0xfff, linear, 12 clocks), "selector2" (selector 2, no block),
+    "selector0" (selector 0, no block), "above" (selector 3, clock count 12 > block 9),
+    "small" (header size 0x13, selector 0). Each explicit keyword overrides the spec."""
+    cfg = {"selector": 3, "mask": 0x1ff, "order": tuple(range(16)), "clock_count": 9,
+           "header_size": 0x1d, "rows": 2}
+    if spec is None:
+        h = bytearray([0x40, 6, 4, 4, 4, 2])
+        for pid, clocks in ((0x07, (300, 400, 500, 405)), (0x0f, (900, 1000, 1100, 0x4000 | 1234))):
+            h += bytes([pid, 0, 0, 0]) + b"".join(struct.pack("<HH", c, 0) for c in clocks)
+        return bytes(h)
+    if spec == "linear":
+        pass
+    elif spec == "nonlinear":
+        cfg.update(mask=0x1fb, order=(0, 1, 3, 4, 5, 6, 7, 8, 2) + tuple(range(9, 16)))
+    elif spec == "maxwell2":
+        cfg.update(mask=0x1bf)
+    elif spec == "sparse1":
+        cfg.update(selector=1, mask=0xfff, clock_count=12)
+    elif spec == "selector2":
+        cfg.update(selector=2, mask=0x1bf)
+    elif spec == "selector0":
+        cfg.update(selector=0, mask=0x1ff, header_size=0x13)
+    elif spec == "above":
+        cfg.update(clock_count=12)
+    elif spec == "small":
+        cfg.update(selector=0, header_size=0x13)
+    else:
+        raise ValueError(spec)
+    if selector is not None: cfg["selector"] = selector
+    if mask is not None: cfg["mask"] = mask
+    if order is not None: cfg["order"] = order
+    if clock_count is not None: cfg["clock_count"] = clock_count
+    if header_size is not None: cfg["header_size"] = header_size
+    hs, cc, n = cfg["header_size"], cfg["clock_count"], cfg["rows"]
+    if hs < 0x1b:
+        # a short header: bytes 0..hs-1, entries placed at +hs (1 row of 4 + 4-byte clocks)
+        h = bytearray(hs)
+        h[0], h[1], h[2], h[3], h[4], h[5] = 0x40, hs, 4, 4, cc, n
+        struct.pack_into("<I", h, 7, cfg["selector"] | (cfg["mask"] << 8))
+        body = bytes([0x07]) + bytes(31) + b"".join(struct.pack("<HH", 300 + k, 0) for k in range(cc))
+        return bytes(h) + body
+    h = bytearray(hs)
+    h[0], h[1], h[2], h[3], h[4], h[5], h[6] = 0x40, hs, 32, 4, cc, n, 0
+    struct.pack_into("<I", h, 7, cfg["selector"] | (cfg["mask"] << 8))
+    q = sum((nib & 0xf) << (4 * i) for i, nib in enumerate(cfg["order"][:16]))
+    struct.pack_into("<Q", h, 0x13, q)
+    body = b""
+    for r_ in range(n):
+        body += bytes([0x07 if r_ == 0 else 0x0f]) + bytes(31) + b"".join(struct.pack("<HH", 300 + 100 * k, 0) for k in range(cc))
+    return bytes(h) + body
+
+
+def build(full=False, nvgi=False, ccb41=False, pp30=False, pascal=False, power=False, kepler=False, board=False,
+          pstate40_domains=None):
     if pascal:     # a Pascal-shaped image: device 10de:1c82, NPDE of 0x14 bytes holding the subsystem, "PMID" at +0x54
         rom = pci_image(IMG0, 0, last=not full, device=0x1c82, npde_sub=PASCAL_SUB)
         rom[0x54:0x58] = b"PMID"
@@ -177,9 +235,12 @@ def build(full=False, nvgi=False, ccb41=False, pp30=False, pascal=False, power=F
     rom[M_:M_ + 17] = bytes([0x07]) + struct.pack("<HHIIHH", 0x5170, 0x5180, 0x10, 0x20, 0x5190, 0)
     rom[U_:U_ + 5] = struct.pack("<HBH", 0x51a0, 0x01, 0x51b0)
     tables = {}
-    perf = bytearray([0x40, 6, 4, 4, 4, 2])
-    for pid, clocks in ((0x07, (300, 400, 500, 405)), (0x0f, (900, 1000, 1100, 0x4000 | 1234))):
-        perf += bytes([pid, 0, 0, 0]) + b"".join(struct.pack("<HH", c, 0) for c in clocks)
+    if pstate40_domains is not None:
+        perf = pstate40_domains_table(pstate40_domains)
+    else:
+        perf = bytearray([0x40, 6, 4, 4, 4, 2])
+        for pid, clocks in ((0x07, (300, 400, 500, 405)), (0x0f, (900, 1000, 1100, 0x4000 | 1234))):
+            perf += bytes([pid, 0, 0, 0]) + b"".join(struct.pack("<HH", c, 0) for c in clocks)
     tables[0x00] = bytes(perf)                                             # 6 + 2 * (4 + 4 * 4) = 46
     vmap = bytearray([0x20, 15, 0x26, 4, 0x01, 0x11, 0x00, 0x02, 0x03, 0x04, 0x05, 0x00, 0x06, 0x07, 0x00])
     for mode, lo, hi, link, coef in ((0, 100, 200, 0xff, (1, -2, 3)), (1, -5, 5, 0xff, (4, 5, 6, 7, 8, 9)),
@@ -220,6 +281,8 @@ def build(full=False, nvgi=False, ccb41=False, pp30=False, pascal=False, power=F
             tables.update(maxwell_power_tables()); order += (0x0c, 0x28, 0x30, 0x34)
         if kepler:
             tables.update(kepler_tables())
+        if pstate40_domains is not None:
+            tables[0x00] = pstate40_domains_table(pstate40_domains)
     for off in order:
         if not pascal and off == 0x0c: at = 0xa00                          # the power tables go after the DCB
         rom[at:at + len(tables[off])] = tables[off]

@@ -53,6 +53,7 @@ def build(path, veval=None, strap=None):
                  "tokens": r["observed"].get("tokens"), "decoded": d["bit"]},
          "operating_points": {"clock_domains": d["clock_domains"], "pstate": d["pstate"], "virtual_pstate": d["virtual_pstate"],
                               "factory_oc": d["factory_oc"], "boost": d["boost"], "cstep": d["cstep"]},
+         "pstate40_domains": d["pstate"].get("domains") if isinstance(d.get("pstate"), dict) and d["pstate"].get("version") == 0x40 else None,
          "memory": d["bit"].get("M"), "power": d["power_policy"], "thermal": d["thermal"], "voltage_map": d["voltage_map"],
          "voltage": {"table": d["voltage"], "device": d["voltage_device"], "rail": d["voltage_rail"]},
          "power_sensors": d["power_sensors"],
@@ -142,6 +143,32 @@ def text(p):
                      + " ".join(f"{c.get('domain') or k}:{c['nominal_mhz']}/{c['min_mhz']}/{c['max_mhz']}" for k, c in enumerate(e["clocks"])))
     if ps.get("p0"): L.append(f"  P0: {ps['p0']}")
     if ps.get("note"): L.append(f"  note: {ps['note']}")
+    for dk, dl in (("domains", "domains"), ("domains_r470", "domains r470")):
+        dom = ps.get(dk)
+        if isinstance(dom, dict):
+            rd = dom.get("representation") or {}
+            od = dom.get("order") or {}
+            L.append(f"  {dl} ({dom.get('interpretation')}, {dom.get('status')}): "
+                     + (f"selector {rd['selector']}, mask 0x{rd['presence_mask']:04x}, header {rd['header_size']}, "
+                        f"order bytes {' '.join('%02x' % x for x in rd['order_bytes'])}" if "selector" in rd else "")
+                     + ev(dom))
+            if od.get("nibbles"):
+                L.append("    order walked: " + " ".join("%x" % n for n in od["nibbles"])
+                         + (" (clock count above block: %d > %d)" % (dom.get("clock_count"), dom.get("block_size"))
+                            if dom.get("clock_count_above_block") else ""))
+            for r in dom.get("positions") or []:
+                if r["lookup"] == "ok":
+                    desc = (f"id 0x{r['internal_id']:02x}" if r.get("internal_id") is not None else "id (none in r470)") + \
+                           f" mask 0x{r['public_mask']:x}" + (f" ({r['domain_name']})" if r.get("domain_name") else "") + \
+                           (f" extra 0x{r['extra']:08x}" if r.get("extra") is not None else "")
+                else:
+                    desc = "lookup failed: " + r["lookup"]
+                L.append(f"    pos {r['position']} key {r['clock_index']} {'present' if r['present'] else 'absent'}: " + desc)
+            if rd:
+                L.append("    public order: " + (" ".join("0x%x" % m for m in dom.get("public_order") or []) or "-")
+                         + "  OR 0x%x; present-only OR 0x%x" % (dom.get("public_or", 0), dom.get("present_or", 0)))
+            if dom.get("reason"): L.append("    reason: " + dom["reason"])
+            if dom.get("capped_note"): L.append("    note: " + dom["capped_note"])
     L.append(f"vP-states {state(vp)}" + ev(vp))
     if vp.get("header") and "byte16_vpstate_0x400_selector" in vp["header"]:
         h = vp["header"]

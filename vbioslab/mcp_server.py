@@ -281,7 +281,9 @@ def t_census(where=None, group_by=None, limit=40):
     conds = _conditions(where)
     groups, total, excluded = {}, 0, 0
     explicit_identity = any(c[2] == "identity_conflict" for c in conds if c[1] in ("field", "in"))
-    for r in unique(records()):
+    names = [c[2] for c in conds if c[1] in ("field", "in")] + list(group_by or [])
+    for rec in unique(records()):
+        r = _domain_view(rec, names)
         s = summary(r)
         if not all(selection.holds(r, s, c) for c in conds):
             continue
@@ -303,16 +305,56 @@ def t_census(where=None, group_by=None, limit=40):
     if excluded:
         out["warning"] = (f"{excluded} identity-conflict image(s) were excluded by default. Add identity_conflict=true "
                           "to examine them explicitly.")
-    warn = _unknown_fields([c[2] for c in conds if c[1] in ("field", "in")] + list(group_by or []), unique(records()))
+    recs = [_domain_view(x, names) for x in unique(records())] if any(n.startswith("pstate40_") for n in names) else unique(records())
+    warn = _unknown_fields(names, recs)
     if warn:
         raise ValueError("unknown field name(s): " + ", ".join(w["field"] for w in warn))
     return out
 
 
+_DOMAIN_NAMES = ("pstate40_domain_status", "pstate40_domain_interpretation", "pstate40_selector",
+                 "pstate40_presence_mask", "pstate40_order_walked", "pstate40_order_linear", "pstate40_public_or",
+                 "pstate40_present_or", "pstate40_present_clear", "pstate40_lookup_failed")
+_domain_cache = {}
+
+
+def _domain_view(rec, names):
+    """The record's P-state 4.0 domain-identity fields for names that start with pstate40_ (extended by view).
+    An inventory written before the layer existed has no `domains` in its decoded pstate section: the layer is
+    then computed from the image's own P-state 4.0 header under r580-178.04 (the static 580.178.04 rule) and
+    cached by (path, sha256). The record is never modified and the interpretation is reported in the field
+    pstate40_domain_interpretation."""
+    if not any(n.startswith("pstate40_") for n in names):
+        return rec
+    ps = (rec.get("decoded") or {}).get("pstate")
+    if not isinstance(ps, dict) or isinstance(ps.get("domains"), dict):
+        return rec
+    if ps.get("version") != 0x40 or not isinstance(ps.get("rel"), int):
+        return rec
+    key = (rec.get("path"), rec.get("sha256"))
+    if key not in _domain_cache:
+        try:
+            import corpuslib, domain_identity
+            b = corpuslib.file_bytes(rec)
+            _domain_cache[key] = domain_identity.pstate40_domains(b, rec["prefix_bytes"] + ps["rel"], domain_identity.R580)
+        except Exception:
+            _domain_cache[key] = None
+    dom = _domain_cache[key]
+    if dom is None:
+        return rec
+    copy = dict(rec)
+    copy["decoded"] = dict(rec.get("decoded") or {})
+    ps2 = dict(ps)
+    ps2["domains"] = dom
+    copy["decoded"]["pstate"] = ps2
+    return copy
+
+
 def t_select(where, limit=50):
     """Distinct corpus images matching vbioslab select conditions."""
     conds = _conditions(where)
-    recs = unique(records())
+    names = [c[2] for c in conds if c[1] in ("field", "in")]
+    recs = [_domain_view(x, names) for x in unique(records())]
     hits = [r for r in recs if (lambda s: all(selection.holds(r, s, c) for c in conds))(summary(r))]
     flagged = sum(bool(identity.conflict(r)) for r in hits)
     out = {"count": len(hits), "identity_conflict_count": flagged, "images": [{"sha256": r["sha256"], "path": r["path"],

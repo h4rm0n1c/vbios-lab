@@ -26,6 +26,8 @@
     python3 -m vbioslab nvoc vtable CLASS_ID SLOT                  recorded class stage method from the GV100 spine
     python3 -m vbioslab program-census [--source vbios|stock|firmware] [--index INVENTORY.json] [--out CENSUS.json]
                                                                 deduplicated Falcon code, reachability, families and sites
+    python3 -m vbioslab pstate40-domains FILE [--interpretation r580-178.04|r470] [--json]
+                                                                P-state 4.0 domain identity under the named driver rule
 """
 import os, runpy, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -33,7 +35,8 @@ COMMANDS = {"inventory": "inventory.py", "population": "population.py", "pairwis
             "envytools": "envytools_adapter.py", "synth": "synth.py", "coverage": "coverage.py", "provenance": "provenance.py",
             "select": "selection.py", "initscripts": "initscript.py", "initregs": "initscript.py", "register": "registers.py",
             "objvbios": "objvbios.py", "regrefs": "semantic.py", "nvrs-diff": "nvrs_diff.py",
-    "nvoc": "nvoc.py", "regress": "regress.py", "program-census": "program_census.py"}
+    "nvoc": "nvoc.py", "regress": "regress.py", "program-census": "program_census.py",
+    "pstate40-domains": "domain_identity.py"}
 
 def main():
     if len(sys.argv) >= 2 and sys.argv[1] in ("evidence", "evidence-refresh", "evidence-rebuild"):

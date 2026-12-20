@@ -1,4 +1,5 @@
 """All semantic decoders for one image: BIT tokens, tables behind BIT 'P', DCB/CCB, InfoROM location."""
+import os
 import bit, display, tables, perf, power, catalogue, clocks as clk
 import kepler as k470
 import memory
@@ -17,7 +18,7 @@ def _by_version(table):
 TABLES = (  # name, 'P' field, decoder (b, a, ctx), evidence of the pointer
     ("pstate", "perf_table_ptr", _by_version({0x50: lambda b, a, c: clk.pstate50_detail(perf.pstate50(b, a, c["clock_domains"]),
                                                                                         c["clock_domains"]),
-                                              None: lambda b, a, c: tables.pstate40(b, a, c["family"])}), "bit-P"),
+                                              None: lambda b, a, c: tables.pstate40(b, a, c["family"], c["interpretation"])}), "bit-P"),
     ("thermal", "thermal_table_ptr", lambda b, a, c: tables.thermal(b, a), "bit-P"),
     ("voltage_map", "voltage_map_table_ptr", _by_version({**{v: lambda b, a, c: clk.vfe(b, a) for v in range(0x30, 0x40)},
                                                           0x10: lambda b, a, c: power.vmap10(b, a),
@@ -170,7 +171,8 @@ def decode(b, base, exp, bitdir, family):
     out["clock_domains"] = clocks(b, base, exp, toks)
     out["clock_programming"] = clock_programming(b, base, exp, toks, out["clock_domains"])
     out["pll_info"] = pll_info(b, base, exp, toks)
-    ctx = {"family": family, "base": base, "clock_domains": out["clock_domains"], "out": out}
+    ctx = {"family": family, "base": base, "clock_domains": out["clock_domains"], "out": out,
+           "interpretation": os.environ.get("VBIOSLAB_PSTATE40_INTERPRETATION", "r580-178.04")}
     P = toks.get("P")
     pf = P["fields"] if P and P["status"] == "decoded" else {}
     for name, field, dec, key in TABLES:

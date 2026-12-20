@@ -42,6 +42,9 @@ layer and their status are defined in `vbioslab/evidence.py`; a profile prints t
 | bit-P-vpstate | stock-derived | merged | master `nvml_ctrl::prom_perf_tables` |
 | bit-P-names, bit-i | public layout | | envytools |
 | pstate40 / pstate40-gm20x | stock-derived | merged / pending | #1314 / #1406 |
+| r580-pstate40 | stock-derived | read | static reading of 580.178.04: selector table `0x05d68be0`, `_nv000177rm` `0x063eedb0`, `_nv000301rm` `0x063ef030`, `_nv000185rm` `0x063f2640`; docs/kepler.md "P-state 4.0 domain identity" |
+| pstate40-domains | inference | | the public domain list / OR derived from the row mapping; the driver interpretation (`r580-178.04` or `r470`) is stated in the section and the two are never merged |
+| pstate40-names | observed | | names MCLK 0x10, GPC2CLK 0x1000, SYS2CLK 0x8000 as kepler.py cites them (nvdriver master); other masks stay hex |
 | vpstate10 / vpstate10-row | stock-derived | merged / pending | master `prom_vpstate_v10_boost_khz`, `reports/vpstate10-rea/byte16-to-0x400.md` / #1366 |
 | vmap20 / vmap20-eval | stock-derived | merged / pending | #1374 / #1444 (`reports/vbios-voltage-map-rea/evaluation.md`) |
 | thermal | stock-derived | merged | #1375, `reports/vbios-thermal-table-rea/reader.md` |

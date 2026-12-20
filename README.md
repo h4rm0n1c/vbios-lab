@@ -279,6 +279,7 @@ vbioslab/perf.py               Clocks table ('C' v2), P-state 5.0, vP-state 2.x,
 vbioslab/power.py              Voltage Device 5.0 / 1.x, Voltage Rail, voltage map 0x10, Power Sensors, INA3221
 vbioslab/clocks.py             Clock Programming, Clocks table stock rules, VFE 3.x, vP-state selectors (docs/clocks.md)
 vbioslab/kepler.py             R470 readings: P-state 4.0, vP-state 1.0, Power Sensors and Policy 0x1X, VDT modes, coolers
+vbioslab/domain_identity.py    P-state 4.0 domain identity (selector table, order field, public domain list; r580-178.04 and r470)
 vbioslab/memory.py             BIT 'M', memory information / clock / tweak / training tables, strap view (docs/memory.md)
 vbioslab/display.py            DCB 4.x devices, connector table, CCB I2C / DP AUX ports
 vbioslab/dcb43.py              DCB 4.3 header; outputs, connectors, CCB ports and hotplug GPIO pins (board_xref)
@@ -487,6 +488,7 @@ python3 -m vbioslab nvoc vtable CLASS_ID SLOT                                 re
 python3 -m vbioslab regress [--only CASE ...] [--list]                        checked-in known-answer cases
 python3 -m vbioslab evidence QUERY... [--limit N]                             local evidence search
 python3 -m vbioslab evidence-refresh [--repo OWNER/REPO]                      explicit authenticated GitHub refresh
+python3 -m vbioslab pstate40-domains FILE [--interpretation r580-178.04|r470] [--json]   P-state 4.0 domain identity
 ```
 
 - **inventory** reads each file by content, not by name. It finds the image (at offset 0, behind an IFR
@@ -541,6 +543,7 @@ python3 -m vbioslab evidence-refresh [--repo OWNER/REPO]                      ex
 - **envytools** takes the text output of `nvbios` and extracts DCB outputs, connectors, I2C ports, GPIO tags and
   init-script register targets. The text of an image must be named by the full SHA-256 of the file. The output carries an
   `identity_conflict` column.
+- **pstate40-domains** prints the domain-identity layer of one file's P-state 4.0 header under a named driver interpretation: the raw header representation (header size, dword at +7, order bytes at 0x13..0x1a, selector, presence mask, order nibbles), the walked order (`min(clock count, block size)`), per walked position the clock index, internal id, public domain mask, presence and extra word, the public list and OR over all walked domains and over the present ones only, and a status for every case the rule cannot handle (selector with no block, header below the minimum, lookup failures such as the 580 selector-1 sparse block, clock count above the block). `--interpretation r580-178.04` (the default; static reading of 580.178.04) and `r470` (the R470 reader of kepler.py) are kept apart and never merged; `interpretation` is always in the output. The same section is `decoded.pstate.domains` in the inventory/profile (with `domains_r470` added on Kepler images), and its fields `pstate40_*` are in the one-row summary, so `vbios_census` can group by `pstate40_selector`, `pstate40_order_linear`, `pstate40_presence_mask`, `pstate40_domain_status`, ... An inventory written before the layer gets the r580-178.04 layer computed from the image's own header when census/select asks for a `pstate40_*` field. See docs/kepler.md ("P-state 4.0 domain identity").
 - **initscripts** frames the init scripts of one file (BIT 'I' script table, the main scripts and the scripts
   they call): script offsets, byte and opcode counts, end reason, a hash of the opcode sequence. With two files it
   compares the main scripts by index: same sequence or not, change counts, the first differing opcodes (names
