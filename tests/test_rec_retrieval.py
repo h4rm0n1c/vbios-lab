@@ -270,6 +270,70 @@ class CorpusRetrievalTests(RetrievalCase):
         client, want = self.whole("vbios_find", {"limit": 100000})
         self.assertEqual(want["returned"], want["count"])
         self.whole("vbios_census", {"group_by": ["chip", "generation", "file_kind", "bios_version"], "limit": 100000})
+        client, want = self.whole("vbios_select", {"where": [], "limit": 100000})
+        self.assertEqual(len(want["images"]), want["count"])
+
+
+GM107_IMAGE = "05d7ca74c0a5f24b"   # an IFR GM107 image of the corpus, compared with the configured GM107 trace
+
+
+def _gm107_trace():
+    import registers
+    return any(t.get("chip") == "GM107" and os.path.isfile(os.path.expanduser(t.get("path", "")))
+               for t in registers.TRACES)
+
+
+@unittest.skipUnless(_real_corpus() and _gm107_trace(), "the corpus index or a configured GM107 trace is missing")
+class TraceRetrievalTests(RetrievalCase):
+    """vbios_initregs_vs_trace computes every compared row but 0d68c2d's schema has no offset or limit: rows after
+    the first 25 (of 1,081 for this image) cannot be asked for."""
+
+    @classmethod
+    def setUpClass(cls):
+        from unittest import mock
+        cls.patch = mock.patch.object(mcp_server, "INDEX", CONFIGURED_INDEX)
+        cls.patch.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.patch.stop()
+
+    def test_own_paging_reaches_every_row(self):
+        client, rows, offset, total = Client(self), [], 0, None
+        while offset is not None:
+            body, err = client.send("vbios_initregs_vs_trace", {"image": GM107_IMAGE, "chip": "GM107",
+                                                                "offset": offset, "limit": 25})
+            self.assertFalse(err, body)
+            total = body["rows_total"]
+            rows += body["rows"]
+            offset = body["next_offset"]
+        self.assertGreater(total, 25)
+        self.assertEqual(len(rows), total)
+        first = library("vbios_initregs_vs_trace", {"image": GM107_IMAGE, "chip": "GM107", "limit": 500})
+        self.assertEqual(sha(rows[:500]), sha(first["rows"]))
+
+    def test_widest_page_is_retrieved_whole(self):
+        self.whole("vbios_initregs_vs_trace", {"image": GM107_IMAGE, "chip": "GM107", "limit": 500})
+
+
+class LocalSourceRetrievalTests(RetrievalCase):
+    """Tools over other configured sources; each test is skipped by name when its source is not configured."""
+
+    def test_every_nvgpu_macro(self):
+        import nvgpu_hw
+        if not nvgpu_hw.configured_root():
+            self.skipTest("nvgpu headers are not configured (VBIOSLAB_NVGPU_HW / nvgpu_hw)")
+        client, want = self.whole("nvgpu_hw", {"name": "_", "limit": 100000})
+        self.assertGreater(len(reply.dumps(want)), reply.MAX_BUDGET)
+
+    def test_stock_falcon_index(self):
+        if not _real_stock():
+            self.skipTest("stock object is not configured")
+        try:
+            library("fw_index", {"chip": "GV100", "image": "114fd40"})
+        except (RuntimeError, OSError, ValueError) as exc:
+            self.skipTest("stock firmware or envydis is not available: %s" % exc)
+        self.whole("fw_index", {"chip": "GV100", "image": "114fd40"})
 
 
 @unittest.skipUnless(_real_nvdriver(), "nvdriver source is not configured")
