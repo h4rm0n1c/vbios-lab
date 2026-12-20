@@ -74,4 +74,6 @@ separate HAL binder in the spine inventory. Pmgr is descriptor `_nv003195rm`
 `_nv002770rm` / `_nv005562rm`, GPU field `+0x22e8`, with ConstructEngine
 `_nv004555rm` → `_nv051507rm` and HAL binders `_nv005997rm`, `_nv006028rm`.
 These metadata rows are static analysis (`[I]`); the child presence and the
-GPU-slot functions above are direct emulation (`[D]`).
+GPU-slot functions above are emulation of the GPU binder `_nv005978rm`. The command line labels them `[D]`;
+the MCP tools `stock_gpu_children` and `stock_gpu_hal_slot` label them `[I]` with `form_status: unverified`,
+because that binder's call form is recorded but not verified (see stock-hal.md, Labels).

@@ -118,7 +118,7 @@ class StockHalTableTests(unittest.TestCase):
                 zero = mcp_server.t_stock_hal(object="ClockManager", tags=["GP104"], fields=["0x7ef"])
                 self.assertEqual(zero["tags"]["GP104"]["fields"][0]["value"], "0x00")
                 self.assertEqual(zero["tags"]["GP104"]["fields"][0]["evidence"],
-                                 "[E] written 0x00 by binders _nv005865rm, _nv005866rm, _nv005867rm")
+                                 "written 0x00 by binders _nv005865rm, _nv005866rm, _nv005867rm [I]")
             finally:
                 stockhal.configured = original_configured
                 mcp_server.subprocess.run = original_run

@@ -330,17 +330,6 @@ def _offset(value):
     return int(value, 0) if isinstance(value, str) else int(value)
 
 
-def _bindings(object_name=None, function=None):
-    import mcp_server
-    if function is not None:
-        return mcp_server.t_stock_hal(function=function)["bindings"]
-    if object_name is not None:
-        result = mcp_server.t_stock_hal(object=object_name)
-        return [{"object": object_name, "slot": slot["slot"], "tags": [tag for tag, fn in slot["tags"].items() if fn]}
-                for slot in result.get("slots", [])]
-    return []
-
-
 def _format_sites(sites, object_name=None):
     funcs_by_slot = {}
     if object_name:
@@ -381,7 +370,9 @@ def t_stock_callsites(slot=None, function=None, caller=None, object=None):
         rows = [s for s in sites if s.get("caller", "").casefold() == needle]
         rows = _format_sites(rows, object)
         return {"caller": caller, "object": object, "callsites": rows, "evidence": index["evidence"]}
-    bindings = _bindings(function=function)
+    import mcp_server
+    searched = mcp_server.t_stock_hal(function=function)
+    bindings = searched["bindings"]
     offsets = {}
     for binding in bindings:
         offsets.setdefault(_offset(binding["slot"]), []).append(binding)
@@ -389,10 +380,18 @@ def t_stock_callsites(slot=None, function=None, caller=None, object=None):
     rows = []
     for site in found:
         row = dict(site)
-        row["bindings"] = offsets[site["displacement"]]
+        # object, slot and tags only: form provenance and not_run_tags are in the top-level bindings
+        row["bindings"] = [{k: b[k] for k in ("object", "slot", "tags")} for b in offsets[site["displacement"]]]
         rows.append(row)
-    return {"function": function, "bindings": bindings, "callsites": rows,
-            "evidence": index["evidence"]}
+    out = {"function": function, "bindings": bindings, "callsites": rows, "evidence": index["evidence"]}
+    # The bindings come from cached stock_hal runs; with chips or objects missing, an empty or short list of
+    # call sites is not a negative answer (same coverage as stock_hal function=).
+    out["evidence_status"] = ("partial" if searched["evidence_status"] == "partial"
+                              else "found" if rows else "not_found")
+    out["binding_coverage"] = searched["coverage"]
+    if "run_missing" in searched:
+        out["run_missing"] = searched["run_missing"] + " (on stock_hal function=, then repeat this call)"
+    return out
 
 
 def t_stock_field_writers(offset, width=None, caller=None, address=None):

@@ -5,6 +5,7 @@ starts from a zeroed object; the only non-stock behavior is
 the runner's documented zero-return external stubs and memory helpers.
 """
 import argparse
+import copy
 import hashlib
 import json
 import os
@@ -130,6 +131,26 @@ def form_status(binder):
     """'verified' or 'unverified' for a recorded row, or None when the binder has no row."""
     row = FORM_ROWS.get(binder)
     return row["status"] if row else None
+
+
+# One meaning per label, the same in stock_hal (every view), stock_gpu_hal_slot, stock_gpu_children and
+# stock_callsites (see docs/stock-hal.md "Labels"):
+#   executed / not_executed  whether the run for that chip completed in Unicorn (per chip);
+#   form_status              how the call form (argument order) was chosen: verified | unverified | inferred;
+#                            it says nothing about which chips or objects were covered;
+#   evidence_status          coverage of the answer: found | not_found | not_available | partial;
+#   [D] / [I]                [D] only when every binder ran on a verified form; [I] when any form is
+#                            unverified or inferred, because a wrong form can complete and leave wrong values.
+def evidence_tag(status):
+    """'[D]' for a result produced on verified call forms only, else '[I]'."""
+    return "[D]" if status == "verified" else "[I]"
+
+
+def executed_evidence(status, what="stock binder"):
+    """The evidence text of an answer produced by executing stock code on a call form of this status."""
+    if status == "verified":
+        return f"executed {what} in Unicorn on a verified call form {evidence_tag(status)}"
+    return f"executed {what} in Unicorn on an {status or 'unrecorded'} call form {evidence_tag(status)}"
 
 
 def form_basis(binder):
@@ -580,13 +601,18 @@ def cached_bindings(function, objects, tags, object_hash):
     """Reverse-index only completed bind-cache rows; never starts Unicorn execution.
 
     Each binding says how its form was obtained (form_status). A class whose form had to be discovered is
-    indexed only under the form recorded by that discovery, and is reported inferred."""
+    indexed only under the form recorded by that discovery, and is reported inferred.
+
+    coverage says, per object, which of the requested tags have a completed cached run: status complete,
+    partial (cached_tags / missing_tags), uncached, needs_discovery (no form chosen yet, so nothing can be
+    cached) or not_runnable (the resolver refuses it; reason). A tag without a run is not evidence that the
+    function is not bound there."""
     cache_dir = _cache_dir()
     try: stamp = os.stat(cache_dir).st_mtime_ns
     except OSError: stamp = None
     key = (object_hash, tuple(tags), tuple(sorted(objects)), TABLE_SHA256, cache_dir, stamp)
     if key not in _FUNCTION_INDEX_CACHE:
-        index, cached_objects = {}, set()
+        index, cached_objects, coverage = {}, set(), {}
         try: accepted_forms = json.loads(pathlib.Path(_form_manifest_file(object_hash)).read_text())
         except (OSError, ValueError): accepted_forms = {}
         for name in objects:
@@ -594,52 +620,103 @@ def cached_bindings(function, objects, tags, object_hash):
             discovered = record.get("form") if record.get("table_sha256") == TABLE_SHA256 else None
             try:
                 p = plan(name, discovered=discovered)
-            except ValueError:
+            except ValueError as exc:
+                coverage[name] = {"status": "not_runnable", "reason": str(exc)}
                 continue
             if p["needs_discovery"]:
+                coverage[name] = {"status": "needs_discovery",
+                                  "reason": "no call form chosen yet; a run discovers one (inferred)"}
                 continue
             meta = _cache_meta(p["object"], p["binders"], p["forms"], object_hash)
             rows = _read_cache(_cache_file(p["object"], p["binders"], p["forms"], object_hash), meta)
-            if not rows:
-                continue
-            cached_objects.add(name)
-            for tag in tags:
-                for off, fn in rows.get(tag, {}).get("slots", {}).items():
+            done = [t for t in tags if isinstance(rows.get(t), dict) and "slots" in rows[t]]
+            missing = [t for t in tags if t not in done]
+            entry = {"status": "complete" if not missing else ("partial" if done else "uncached"),
+                     "form_status": p["form_status"]}
+            if done and missing:
+                entry["cached_tags"], entry["missing_tags"] = done, missing
+            coverage[name] = entry
+            if done:
+                cached_objects.add(name)
+            for tag in done:
+                for off, fn in rows[tag].get("slots", {}).items():
                     index.setdefault(fn, []).append({"object": name, "slot": f"0x{int(off):x}", "tag": tag,
                                                      "form": p["form"], "form_status": p["form_status"]})
-        _FUNCTION_INDEX_CACHE[key] = (index, sorted(cached_objects))
-    index, cached_objects = _FUNCTION_INDEX_CACHE[key]
-    return {"bindings": index.get(function, []), "cached_objects": cached_objects}
+        _FUNCTION_INDEX_CACHE[key] = (index, sorted(cached_objects), coverage)
+    index, cached_objects, coverage = _FUNCTION_INDEX_CACHE[key]
+    return {"bindings": index.get(function, []), "cached_objects": cached_objects,
+            "coverage": copy.deepcopy(coverage)}
 
 _CONTROL_CACHE = {}
+CONTROLS_FORMAT = "controls-v2"
+
+
+def _decoder_inputs(source, script):
+    """What a decoded control table depends on besides the stock object: the decoder script's bytes and the
+    NVOC headers it reads class names from (--names SOURCE reads src/nvidia/generated/g_*_nvoc.h)."""
+    headers = sorted(pathlib.Path(source).joinpath("src", "nvidia", "generated").glob("g_*_nvoc.h"))
+    names = hashlib.sha256()
+    for header in headers:
+        names.update(header.name.encode() + b"\0" + header.read_bytes() + b"\0")
+    return {"script_sha256": hashlib.sha256(pathlib.Path(script).read_bytes()).hexdigest(),
+            "names_headers": len(headers), "names_sha256": names.hexdigest() if headers else None}
+
+
+def _source_revision(source):
+    """HEAD of the decoder's tree, with '-dirty' when the decoder or its name headers differ from HEAD;
+    None and the reason when git cannot say."""
+    run = __import__("subprocess").run
+    head = run(["git", "-C", source, "rev-parse", "HEAD"], capture_output=True, text=True)
+    if head.returncode:
+        return None, "git rev-parse failed: " + (head.stderr.strip() or "exit %d" % head.returncode)
+    status = run(["git", "-C", source, "status", "--porcelain", "--", "tools/decode_rmapi_tables.py",
+                  "src/nvidia/generated"], capture_output=True, text=True)
+    if status.returncode:
+        return head.stdout.strip(), "git status failed: " + (status.stderr.strip() or "exit %d" % status.returncode)
+    return head.stdout.strip() + ("-dirty" if status.stdout.strip() else ""), None
+
+
 def stock_controls(query):
-    """Use nvdriver's decoder; cache its stock-object-hash keyed JSON output."""
+    """Use nvdriver's decoder; cache its JSON output keyed by the stock object, the decoder script and the
+    name headers it read, and report the revision that produced the cached table (not today's HEAD)."""
     paths = configured()
     obj, source = paths.get("stock_object"), paths.get("nvdriver_src") or paths.get("nvdriver")
     if not obj or not os.path.isfile(obj): raise RuntimeError("stock object is not configured or missing (set VBIOSLAB_STOCK_OBJECT or 'stock_object' in %s)" % CONFIG_FILE)
     script = os.path.join(source or "", "tools", "decode_rmapi_tables.py")
     if not os.path.isfile(script): raise RuntimeError("configured nvdriver_src lacks tools/decode_rmapi_tables.py")
     digest = hashlib.sha256(pathlib.Path(obj).read_bytes()).hexdigest()
-    cache_path = os.path.join(os.path.expanduser(os.environ.get("VBIOSLAB_STOCKHAL_CACHE", "~/.cache/vbios-lab/stockhal")), "controls-" + digest + ".json")
-    if digest in _CONTROL_CACHE:
-        table = _CONTROL_CACHE[digest]
+    meta = {"format": CONTROLS_FORMAT, "object_sha256": digest, **_decoder_inputs(source, script)}
+    key = hashlib.sha256(json.dumps(meta, sort_keys=True).encode()).hexdigest()
+    cache_path = os.path.join(_cache_dir(), "controls-" + key + ".json")
+    cache_note = None
+    if key in _CONTROL_CACHE:
+        entry = _CONTROL_CACHE[key]
     else:
         try:
-            table = json.loads(pathlib.Path(cache_path).read_text())
+            entry = json.loads(pathlib.Path(cache_path).read_text())
+            if not (isinstance(entry, dict) and entry.get("_meta") == meta and isinstance(entry.get("table"), dict)):
+                raise ValueError("cache entry was not written for these decoder inputs")
         except (OSError, ValueError):
             py = paths.get("unicorn_python")
             if not py or not os.path.isfile(py):
                 raise RuntimeError("configured Unicorn/REA Python is required for stock_control; set unicorn_python in %s" % CONFIG_FILE)
+            revision, revision_error = _source_revision(source)
             with tempfile.TemporaryDirectory(prefix="vbioslab-controls-") as tmp:
                 out = os.path.join(tmp, "controls.json")
                 run = __import__('subprocess').run([py, script, obj, "--names", source, "--out", out], capture_output=True, text=True, timeout=300)
                 if run.returncode: raise RuntimeError((run.stderr or run.stdout)[-3000:])
                 table = json.loads(pathlib.Path(out).read_text())
-        _CONTROL_CACHE[digest] = table
-        try:
-            os.makedirs(os.path.dirname(cache_path), exist_ok=True)
-            pathlib.Path(cache_path).write_text(json.dumps(table))
-        except OSError: pass
+            entry = {"_meta": meta, "decoded_by": {"source": source, "revision": revision,
+                                                   "revision_error": revision_error}, "table": table}
+            try:
+                os.makedirs(os.path.dirname(cache_path), exist_ok=True)
+                tmp_path = cache_path + ".tmp"
+                pathlib.Path(tmp_path).write_text(json.dumps(entry))
+                os.replace(tmp_path, cache_path)
+            except OSError as exc:
+                cache_note = f"decoded table not cached: {exc}"
+        _CONTROL_CACHE[key] = entry
+    table = entry["table"]
     methods = table.get("methods", [])
     text = str(query).strip()
     if text.lower().startswith("handler:"):
@@ -658,9 +735,20 @@ def stock_controls(query):
         rows = [m for m in methods if int(m["id"]) == value]
     classes = {int(c.get("classId", -1)): c.get("name") or c.get("sym") for c in table.get("class_defs", [])}
     rows = [{**m, "owner_class": classes.get(int(m.get("class", -1)))} for m in rows]
-    return {"query": query, "count": len(rows), "controls": rows,
-            "decoder_revision": __import__('subprocess').run(["git", "-C", source, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip(),
-            "object_sha256": digest, "evidence": "nvdriver tools/decode_rmapi_tables.py [D]"}
+    decoded_by = entry.get("decoded_by") or {}
+    out = {"query": query, "count": len(rows), "controls": rows,
+           "evidence_status": "found" if rows else "not_found",
+           "decoder_revision": decoded_by.get("revision"),
+           "decoder": {"script_sha256": meta["script_sha256"], "names_headers": meta["names_headers"],
+                       "names_sha256": meta["names_sha256"], "cache_key": key},
+           "object_sha256": digest, "evidence": "nvdriver tools/decode_rmapi_tables.py [D]"}
+    if not rows:
+        out["scope"] = "%d decoded control methods of the stock object" % len(methods)
+    if decoded_by.get("revision_error"):
+        out["decoder_revision_error"] = decoded_by["revision_error"]
+    if cache_note:
+        out["cache_note"] = cache_note
+    return out
 
 
 def _split_binders(binder):
@@ -814,7 +902,7 @@ def bind(binder, form=None, tags=None, on_class=None):
               "form_evidence": form_evidence, "form_status": p["form_status"], "form_basis": p["form_basis"],
               "classes": p["classes"], "object_sha256": object_hash,
               "table_sha256": TABLE_SHA256, "tags": {t: rows[t] for t in selected},
-              "evidence": "executed stock binder in Unicorn [D]"}
+              "evidence": executed_evidence(p["form_status"])}
     if p["class_check"]:
         result["class_check"] = p["class_check"]
     if p["form_status"] != "verified":
