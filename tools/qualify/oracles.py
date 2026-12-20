@@ -718,7 +718,7 @@ def r5(ctx):
     rows, offset, count = [], 0, None
     while offset is not None and len(rows) < 20000:
         r = ctx.call("main", "nv_register", {"chip": "GV100", "address": "0x18", "sources": ["nvdriver"],
-                                              "nvdriver_offset": offset, "nvdriver_limit": 200})
+                                              "nvdriver_offset": offset, "nvdriver_limit": 50})
         if _failed(ctx, "R5-nvdriver-lines-unique", "R5", r):
             return
         n = (r.payload or {}).get("nvdriver") or {}

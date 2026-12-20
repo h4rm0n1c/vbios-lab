@@ -355,7 +355,7 @@ class SnapshotTests(RetrievalCase):
         self.assertNotIn("page with", message)
         import tool_catalogue
         paged = sorted(n for n in mcp_server.TOOLS if tool_catalogue.PAGING.get(n))
-        self.assertEqual(paged, ["evidence_lookup", "fw_program_census", "stock_field_writers", "stock_gpu_children",
+        self.assertEqual(paged, ["evidence_lookup", "fw_program_census", "nv_register", "stock_field_writers", "stock_gpu_children",
                                  "vbios_initregs", "vbios_initregs_vs_trace"])
 
 

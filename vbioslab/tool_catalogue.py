@@ -74,7 +74,7 @@ CATALOGUE = {
     "nv_register": {"effects": ("subprocess", "cache_write"),
                     "effects_note": "runs envytools lookup and git in the nvdriver checkout; stock_static reads the "
                                     "prepared stock callsite index (python3 -m vbioslab callsites-prepare builds it)",
-                    "narrow": "fewer addresses; a smaller sources subset; query=first_read",
+                    "narrow": "fewer addresses; a smaller sources subset; query=first_read; a lower nvdriver_limit",
                     "params": _p(
         address="One register address (integer or hex string). Give address or addresses.",
         addresses="Up to 256 register addresses.",
@@ -275,7 +275,8 @@ CATALOGUE = {
 # other "offset" or "limit" inputs (an object offset, an address, a result cap) are not paging.
 PAGING = {"vbios_initregs": ("offset", "limit"), "vbios_initregs_vs_trace": ("offset", "limit"),
           "stock_gpu_children": ("offset", "limit"), "evidence_lookup": ("offset", "limit"),
-          "fw_program_census": ("offset", "limit"), "stock_field_writers": ("page", "limit")}
+          "fw_program_census": ("offset", "limit"), "stock_field_writers": ("page", "limit"),
+          "nv_register": ("nvdriver_offset", "nvdriver_limit")}
 
 BUDGET_PARAM = "max_reply_bytes"
 BUDGET_DESCRIPTION = "Reply byte limit (default %d, max %d); see reply_too_large errors."
