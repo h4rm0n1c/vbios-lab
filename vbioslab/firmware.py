@@ -549,8 +549,8 @@ def _falcon_index_data(data, sha256, isa="fuc5"):
         ci=bisect_right(calls,c["pc"]); ti=bisect_right(terms,c["pc"])
         c["next_call"]=(f"0x{calls[ci]:x}" if ci<len(calls) and
                         (ti==len(terms) or terms[ti]>calls[ci]) else None)
-    return {"schema":3,"sha256":sha256,"isa":isa,"address_unit":"hex byte offset into decoded image",
-        "size":len(data),"instruction_count":len(ins),"instructions":ins,"functions":[f"0x{x:x}" for x in starts],
+    return {"schema":2,"sha256":sha256,"isa":isa,"address_unit":"hex byte offset into decoded image",
+        "size":len(data),"instruction_count":len(ins),"functions":[f"0x{x:x}" for x in starts],
         "edges":edges,"references":refs,"constants":consts,"dmem_accesses":accesses,"pointer_words":tables}
 
 
@@ -560,7 +560,7 @@ def falcon_index(chip, image, isa=None):
     if len(hits)!=1: raise ValueError(f"image selector {image!r} matched {len(hits)} stock descriptors")
     row=hits[0]; variant=isa or ("fuc5" if row["chip"]=="GP104" else "fuc6")
     if variant not in ("fuc5","fuc6"): raise ValueError("isa must be fuc5 or fuc6")
-    cache=Path(tempfile.gettempdir())/"vbios-lab-firmware"/"index"/(row["sha256"]+"-"+variant+"-v3.json")
+    cache=Path(tempfile.gettempdir())/"vbios-lab-firmware"/"index"/(row["sha256"]+"-"+variant+"-v2.json")
     if cache.is_file(): return json.loads(cache.read_text())
     result=_falcon_index_data(row["_data"],row["sha256"],variant)
     cache.parent.mkdir(parents=True,exist_ok=True); cache.write_text(json.dumps(result,separators=(",",":")))
