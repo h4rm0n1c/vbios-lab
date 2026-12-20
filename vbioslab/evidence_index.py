@@ -622,11 +622,17 @@ def _read_index_context(refs, metadata):
     return lines
 
 
-def lookup(query, limit=20, rebuild=False):
-    """Return all indexed mentions of query, grouped by source and ranked by exact symbol."""
+MAX_LIMIT = 200
+
+
+def lookup(query, limit=20, rebuild=False, offset=0):
+    """Indexed mentions of query, grouped by source and ranked by exact symbol: `limit` hits per source starting at
+    `offset` (limit is held to 1..MAX_LIMIT; the applied value, the request and each source's next_offset are in
+    the reply, so every hit can be paged)."""
     started = time.monotonic()
     terms = _terms(query)
-    cap = max(1, min(int(limit), 200))
+    cap = max(1, min(int(limit), MAX_LIMIT))
+    offset = max(0, int(offset))
     loaded = _load_index(rebuild=rebuild)
     index, cache_hit, build_seconds, metadata = loaded[:4]
     warnings = loaded[4] if len(loaded) > 4 else []
@@ -637,9 +643,10 @@ def lookup(query, limit=20, rebuild=False):
     for kind in counts:
         rows = [(ref, rank) for ref, rank in all_refs if ref["kind"] == kind]
         rows.sort(key=lambda row: (row[1], row[0].get("path", ""), row[0].get("number", 0), row[0].get("line", 0)))
-        selected.extend(rows[:cap])
+        selected.extend(rows[offset:offset + cap])
     context = _read_index_context([ref for ref, _rank in selected], metadata)
-    groups = {kind: {"count": counts[kind], "hits": [], "truncated": counts[kind] > cap}
+    groups = {kind: {"count": counts[kind], "hits": [], "truncated": counts[kind] > offset + cap, "offset": offset,
+                     "next_offset": offset + cap if counts[kind] > offset + cap else None}
               for kind in counts}
     repo = _nvdriver()
     if not repo:
@@ -694,13 +701,22 @@ def lookup(query, limit=20, rebuild=False):
                 location = f"{ref['path']}:{ref['line']}"
             extra = {}
         line = context.get(key)
-        if line is None: continue
+        if line is None:
+            groups[kind]["unreadable_hits"] = groups[kind].get("unreadable_hits", 0) + 1
+            continue
         sentence, tag = _evidence_sentence(line, terms)
         groups[kind]["hits"].append({"source_kind": kind, "location": location, "text": sentence,
                                       "evidence_tag": tag, "rank": rank, **extra})
     for group in groups.values():
         group["hits"].sort(key=lambda h: (h.get("rank", 9), h["location"]))
         for hit in group["hits"]: hit.pop("rank", None)
+        group["returned"] = len(group["hits"])
+        group["evidence_status"] = ("not_available" if group.get("configured") is False or group.get("error") else
+                                    "found" if group["count"] else "not_found")
+        if group["evidence_status"] == "not_available":
+            group["reason"] = group.get("error")
+        elif group["evidence_status"] == "not_found":
+            group["scope"] = "every indexed line of this source"
     cache_path = _index_cache_root()
     try: cache_size = sum(p.stat().st_size for p in cache_path.glob("*.marshal.gz"))
     except OSError: cache_size = None
@@ -708,6 +724,10 @@ def lookup(query, limit=20, rebuild=False):
                                                    "symbols": sorted(terms["symbols"]), "issue": terms["issue"],
                                                    "symbol_map": terms["symbol_map"]},
             "sources": groups, "counts": counts,
+            "paging": {"limit": cap, "limit_requested": limit, "max_limit": MAX_LIMIT, "offset": offset,
+                       "next_offset": min((g["next_offset"] for g in groups.values() if g["next_offset"] is not None), default=None),
+                       "note": "limit and offset apply to each source; ask again with offset=next_offset for the following hits "
+                               "(a source whose next_offset is null has no more)"},
             # A zero count from an unconfigured source is not "no evidence"; say so at the top level.
             "warnings": warnings + [f"{k}: {g['error']}" for k, g in groups.items() if g.get("configured") is False],
             "index": {"cache_hit": cache_hit, "build_seconds": round(build_seconds, 3),

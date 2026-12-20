@@ -63,8 +63,21 @@ def fw_disasm(source="vbios", image=None, chip=None, offset=0, length=64):
 
 
 def fw_vbios_ucodes(image=None, census=False, include_identity_conflicts=False):
+    if census and image:
+        raise ValueError("give image (one VBIOS's table) or census=true (the whole corpus index), not both: "
+                         "the census does not select by image")
     if census:
-        return firmware.census_ucodes(include_identity_conflicts)
+        import corpuslib
+        from mcp_server import require_index
+        prov = dict(corpuslib.load_index(require_index())[2])
+        warn = corpuslib.check_stamp(prov)
+        if warn:
+            prov["warning"] = warn
+        result = firmware.census_ucodes(include_identity_conflicts)
+        result["index"] = prov
+        return result
+    if include_identity_conflicts:
+        raise ValueError("include_identity_conflicts applies to census=true only")
     if not image:
         raise ValueError("give image or set census=true")
     return firmware.vbios_ucodes(image)

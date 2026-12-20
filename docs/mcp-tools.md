@@ -35,20 +35,26 @@ schemas; `tests/test_docs.py` checks registered tool and input names against thi
 ## VBIOS decoding (corpus index or image path)
 
 ### `vbios_find`
-Inputs: `text` (path, board or BIOS-version text), `device`, `chip`, `generation`, `bios_version`, `limit`
-(default 25), `identity_conflict` (`true` keeps only images with an identity conflict, `false` drops them; unset
+Inputs: `text` (path, board or BIOS-version text), `device` (`10de:1381`, `0x1381` or `1381`; another form is an
+error), `chip`, `generation`, `bios_version`, `limit` (default 25; 0 returns counts only; a negative limit is an
+error), `identity_conflict` (`true` keeps only images with an identity conflict, `false` drops them; unset
 keeps both). Returns `count`, `identity_conflict_count` (over all matches, not only the returned rows) and up to
 `limit` images with SHA-256, path, device id, inferred chip and generation, board name, BIOS version, file kind and
 the `identity_conflict` flag. A `warning` is added when any match is flagged. Find does not exclude flagged images
-by default; census does. Evidence: identity fields are `[O]` or `inference`
-(chip and generation come from the PCI id). Needs the corpus index. See [identity-conflict.md](identity-conflict.md).
+by default; census does. With no match, `unmatched_conditions` lists each filter that matches no image alone
+with the values that exist (at most 20, most frequent first). Evidence: identity fields are `[O]` or `inference`
+(chip and generation come from the PCI id). Needs the corpus index; see "Corpus replies" below. See [identity-conflict.md](identity-conflict.md).
 
 ### `vbios_profile`
 Inputs: `image`; `sections` (names to return in full); `strap` (memory configuration); `path` (one subtree,
 for example `memory_tables.clock`; a bad step lists the keys). Returns identity, containers (IFR base, image
 chain, expansion-ROM delta, stock's `+0x1250` / `+0x124c` pair and whether it agrees with the profile),
 BIT tokens, every table pointer in stored, image and file coordinates, and the list of sections with their
-status. The identity block carries `identity_conflict` (null, or the claimed family, the structural generation and
+status, and `census_names` (the profile sections that `vbios_census`/`vbios_select` know under another name, e.g.
+`memory_tables` is `memory` there). Every decoded table is a section, including `power_topology`,
+`voltage_policy`, `power_leakage`, `init_scripts`, `gpio`, `clock_programming` and the `thermal_*` tables. An unknown
+name in `sections` is an error listing the valid names. An image named by SHA-256 prefix adds `image_ref` (the
+index it was resolved through). The identity block carries `identity_conflict` (null, or the claimed family, the structural generation and
 the evidence; see [identity-conflict.md](identity-conflict.md)). Each decoded section carries evidence keys. Limit: sections for tables whose layout is not
 established are reported `unsupported` with the reason, not guessed. See README "Decoded structures and their
 evidence".
@@ -70,8 +76,12 @@ of distinct images that match, grouped by the named fields, with `more_groups` f
 `limit`. `vbios_select` returns the matching images' SHA-256 and path, `identity_conflict` per row and
 `identity_conflict_count` over all matches. `vbios_census` excludes identity-conflict images unless a condition
 names `identity_conflict`, and reports `excluded_identity_conflicts` and a `warning`; add `identity_conflict=true`
-to inspect them. A field name that resolves on no image
-is an error in `vbios_census` and a `warnings` entry in `vbios_select`, with close names. Counts are of
+to inspect them. Both replies carry `identity_conflicts`: the policy applied and the count with and without
+identity-conflict images for the same conditions, so a census count and a select count can be compared. A field
+name that resolves on no image and a `has:`/`version:` section that no image has are errors in both tools, with
+close and valid names. `device` values are normalised (`0x1381` and `1381` mean `10de:1381`); `subsystem` needs
+`vendor:id`. A `=`, `in` or `~` condition that matches no image alone is listed in `unmatched_conditions` with the
+values that exist. `limit` 0 returns counts only. Counts are of
 distinct files by SHA-256. Needs the corpus index. P-state 4.0 domain-identity fields can be used in
 `where` and `group_by`: `pstate40_selector`, `pstate40_presence_mask`, `pstate40_order_linear`,
 `pstate40_order_walked`, `pstate40_domain_status`, `pstate40_domain_interpretation`,
@@ -80,9 +90,18 @@ distinct files by SHA-256. Needs the corpus index. P-state 4.0 domain-identity f
 `r580-178.04`; see docs/kepler.md). Example: `group_by=["pstate40_selector", "pstate40_order_linear",
 "pstate40_presence_mask"]`.
 
+### Corpus replies
+`vbios_find`, `vbios_census`, `vbios_select`, `vbios_coverage` and `fw_vbios_ucodes` with `census` carry `index`:
+the inventory path, the tool stamp that wrote it and this server's, `version_match`, build time (the file
+modification time when the header has none, said in `built_basis`), record and distinct-image counts and the corpus
+roots (derived from record paths when the header has none). They carry `evidence_status` (`found` or `not_found`)
+with a `scope`. An index written by another vbios-lab version is refused, because its decoded fields are those of
+that version (a field added or corrected later reads as absent); rebuild it, or set
+`VBIOSLAB_ALLOW_INDEX_MISMATCH=1` to use it knowingly, which adds `index.warning` to every reply.
+
 ### `vbios_cite`
 Input: `keys` (evidence keys; none lists all keys). Returns each key's layer, nvdriver status and the stock
-function or PR behind it. An unknown key returns `null`. See [layers.md](layers.md).
+function or PR behind it. An unknown key is an error that lists the valid keys. See [layers.md](layers.md).
 
 ### `vbios_initregs`
 Inputs: `image`; filters `role`, `register`, `block`, `kind`; paging `offset` and `limit` (default 200);
@@ -178,7 +197,7 @@ tree (built with `cmake`) or `llvm_objdump`; the offset is relative to the image
 Inputs: `image` or `census`, `include_identity_conflicts` (census only; conflicts are excluded by default and
 counted). The BIT 'p' ucode table of one image (app and target ids, sizes, hashes,
 IMEM/DMEM descriptor fields), or with `census` the counts of app ids and distinct payloads by family over the
-corpus.
+corpus, with `index` provenance. `image` together with `census` is an error (the census does not select by image).
 
 ### `fw_index`, `fw_xref`
 `fw_index` inputs: `chip`, `image` (both required), `isa` (`fuc5` or `fuc6`; GP104 defaults to `fuc5`).
@@ -205,7 +224,9 @@ reports `0x26c` as unidentified. `stock_static` is `unavailable` with a reason w
 not configured.
 
 ### `evidence_lookup`, `evidence_refresh`
-`evidence_lookup` inputs: `query`, `limit`. Searches nvdriver, research notes, vbios-lab and the cached copy
+`evidence_lookup` inputs: `query`, `limit` (1 to 200 hits per source, default 20; outside that range is an
+error), `offset` (default 0). Each source reports `count`, `returned`, `offset` and `next_offset` (null when no
+hits remain), and `paging` repeats the applied limit; ask again with `offset=next_offset` to read every hit. Searches nvdriver, research notes, vbios-lab and the cached copy
 of GitHub issues and pull requests for a stock symbol, address, offset, control, class, table name or issue
 number; results are grouped by source with their evidence tags and `warnings` for unconfigured or stale
 sources. It is offline. `evidence_refresh` input: `repo`; paginates the configured GitHub repository with

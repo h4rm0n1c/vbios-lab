@@ -16,6 +16,9 @@ subsystem.location, file_kind, size; list items as [i]). "chip" and "family" mea
 generation_inferred. Numbers may be decimal or 0x hex; when both sides are numbers they compare as numbers,
 else as text (case-insensitive). A missing field fails every condition except its negation. No expression is
 evaluated as code. Output is one line per distinct image (full SHA-256, first path), in SHA-256 order.
+device accepts 10de:1381, 0x1381 or 1381; subsystem needs vendor:id. A has:/version: section that no image has
+is an error listing the valid names; when nothing matches, a =/in/~ condition that matches no image alone is
+reported with the values that exist.
 """
 import os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -95,15 +98,117 @@ def holds(r, s, cond):
         ok = compare(lookup(r, key, s), op, val)
     return ok != neg
 
+# Names a caller may know from the profile (vbios_profile sections) that the inventory keeps under another name.
+PROFILE_NAMES = {"memory_tables": "memory", "memory": "bit.M", "power": "power_policy",
+                 "voltage": "voltage, voltage_device or voltage_rail", "operating_points":
+                 "clock_domains, pstate, virtual_pstate, factory_oc, boost or cstep"}
+_DEVICE_FORMS = "10de:1381, 0x1381 or 1381"
+
+
+def section_names(R):
+    """Section names has: and version: accept: decoded sections of the inventory and bit.<token>."""
+    names = set()
+    for r in R:
+        d = r.get("decoded") or {}
+        names.update(k for k, v in d.items() if isinstance(v, dict) and k != "bit")
+        names.update("bit." + k for k, v in (d.get("bit") or {}).items() if isinstance(v, dict))
+    return names
+
+
+def check_sections(conds, R):
+    """ValueError naming every has:/version: section that no image of R has, with the valid names."""
+    import difflib
+    known = section_names(R)
+    bad = sorted({c[2] for c in conds if c[1] in ("has", "version") and c[2] not in known})
+    if not bad:
+        return
+    parts = []
+    for n in bad:
+        hint = PROFILE_NAMES.get(n)
+        close = difflib.get_close_matches(n, sorted(known), 3)
+        parts.append(n + (f" (the profile's {n} is {hint} here)" if hint else "") + (f" (close: {', '.join(close)})" if close else ""))
+    raise ValueError("unknown section name(s) for has:/version: " + "; ".join(parts) + ". Valid names: " + ", ".join(sorted(known)))
+
+
+def _device(value):
+    """A PCI device id in the summary's form (10de:1381), or ValueError for a form that does not name one."""
+    v = str(value).strip().lower()
+    if re.fullmatch(r"[0-9a-f]{4}:[0-9a-f]{4}", v):
+        return v
+    m = re.fullmatch(r"(?:0x)?([0-9a-f]{4})", v)
+    if m:
+        return "10de:" + m.group(1)
+    raise ValueError(f"device {value!r} is not a PCI device id; give {_DEVICE_FORMS} (vendor 10de is assumed for 4 digits)")
+
+
+def _id_pair(key, value):
+    v = str(value).strip().lower()
+    if re.fullmatch(r"[0-9a-f]{4}:[0-9a-f]{4}", v):
+        return v
+    raise ValueError(f"{key} {value!r}: give vendor:device as 4+4 hex digits (e.g. 1043:854b); "
+                     "a subsystem id alone does not say which vendor it belongs to")
+
+
+def normalise(conds):
+    """Conditions with device ids in one form: device=0x1381 and device=1381 become device=10de:1381 (the
+    summary's form); subsystem needs vendor:id. An ambiguous form is a ValueError with the accepted forms.
+    Only = != and in are normalised; ~ (contains) stays text."""
+    out = []
+    for neg, kind, key, op, val in conds:
+        k = ALIAS.get(key, key)
+        if kind in ("field", "in") and k in ("device", "subsystem") and op in ("=", "!=", "in"):
+            fix = _device if k == "device" else (lambda v, k=k: _id_pair(k, v))
+            val = [fix(x) for x in val] if kind == "in" else fix(val)
+        out.append((neg, kind, key, op, val))
+    return out
+
+
+def unmatched(conds, R, show=20):
+    """For each =, in and ~ condition on a field whose positive form matches no image of R: the condition and
+    the values that exist (most frequent first, at most `show`), so that a zero is never read without them."""
+    import collections
+    out = []
+    for neg, kind, key, op, val in conds:
+        if kind not in ("field", "in") or op not in ("=", "in", "~"):
+            continue
+        cond = (False, kind, key, op, val)
+        values, hit = collections.Counter(), False
+        for r in R:
+            s = summary(r)
+            if holds(r, s, cond):
+                hit = True
+                break
+            v = lookup(r, key, s)
+            if v is not MISSING and not isinstance(v, (dict, list)):
+                values[str(v)] += 1
+        if hit:
+            continue
+        shown = values.most_common(show)
+        out.append({"condition": ("!" if neg else "") + key + (" in " + ",".join(map(str, val)) if kind == "in" else op + str(val)),
+                    "matches_alone": 0, "existing_values": [{"value": v, "images": n} for v, n in shown],
+                    "distinct_values": len(values), "values_not_shown": max(0, len(values) - len(shown))})
+    return out
+
+
 def choose(R, args):
-    conds = parse(args)
+    conds = normalise(parse(args))
     return [r for r in unique(R) if (lambda s: all(holds(r, s, c) for c in conds))(summary(r))]
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if len(argv) < 2:
         print(__doc__); return 2
-    hits = choose(_records(argv[0]), argv[1:])
+    R = unique(_records(argv[0]))
+    try:
+        conds = normalise(parse(argv[1:]))
+        check_sections(conds, R)
+    except ValueError as error:
+        raise SystemExit(f"select: {error}")
+    hits = [r for r in R if (lambda s: all(holds(r, s, c) for c in conds))(summary(r))]
+    for u in unmatched(conds, R) if not hits else []:
+        print(f"no image has {u['condition']}; existing values: "
+              + ", ".join(f"{x['value']} ({x['images']})" for x in u["existing_values"])
+              + (f" and {u['values_not_shown']} more" if u["values_not_shown"] else ""), file=sys.stderr)
     for r in hits:
         conflict = identity.conflict(r)
         print(f"{r['sha256']}\t{r['path']}\tidentity_conflict={str(bool(conflict)).lower()}")

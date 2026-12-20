@@ -2,9 +2,19 @@
 import evidence_index
 
 
-def t_evidence_lookup(query, limit=20):
-    """Find evidence mentions in configured local sources and the cached GitHub repository."""
-    return evidence_index.lookup(query, limit)
+def t_evidence_lookup(query, limit=20, offset=0):
+    """Find evidence mentions in configured local sources and the cached GitHub repository. `limit` (1..200) and
+    `offset` page the hits of each source; a limit outside that range is refused, not clamped."""
+    try:
+        limit, offset = int(limit), int(offset)
+    except (TypeError, ValueError):
+        raise ValueError(f"limit and offset must be whole numbers (limit 1..{evidence_index.MAX_LIMIT}, offset >= 0)")
+    if not 1 <= limit <= evidence_index.MAX_LIMIT:
+        raise ValueError(f"limit must be 1..{evidence_index.MAX_LIMIT} hits per source, not {limit}; "
+                         "page with offset (each source's next_offset) to read every hit")
+    if offset < 0:
+        raise ValueError(f"offset must be >= 0, not {offset}")
+    return evidence_index.lookup(query, limit, offset=offset)
 
 
 def t_evidence_refresh(repo=None):
@@ -14,8 +24,8 @@ def t_evidence_refresh(repo=None):
 
 TOOLS = {
     "evidence_lookup": (t_evidence_lookup,
-                        "Search accumulated nvdriver, research, vbios-lab, and cached GitHub knowledge for a symbol, address, OBJVBIOS offset, RM control, class, table/BIT name, or issue/PR number. GitHub lookup reads cache only. Results are grouped by source with counts and evidence tags.",
-                        {"query": {"type": "string"}, "limit": {"type": "integer"}}, ["query"]),
+                        "Search accumulated nvdriver, research, vbios-lab, and cached GitHub knowledge for a symbol, address, OBJVBIOS offset, RM control, class, table/BIT name, or issue/PR number. GitHub lookup reads cache only. Results are grouped by source with counts and evidence tags. `limit` (1..200, default 20) hits per source from `offset`; each source reports next_offset while hits remain.",
+                        {"query": {"type": "string"}, "limit": {"type": "integer"}, "offset": {"type": "integer"}}, ["query"]),
     "evidence_refresh": (t_evidence_refresh,
                          "Explicitly refresh the configured GitHub repository evidence cache (requires authenticated gh).",
                          {"repo": {"type": "string"}}, []),
