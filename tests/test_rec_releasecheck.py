@@ -165,6 +165,34 @@ class OracleParserTests(unittest.TestCase):
             os.unlink(f.name)
 
 
+class FakePager:
+    """Serves rows the way the census views page them (page object with total and next_offset)."""
+    def __init__(self, rows, skew=0):
+        self.rows, self.skew = rows, skew
+
+    def call(self, tool, args, timeout):
+        off, lim = args["offset"], args["limit"]
+        start = max(0, off - self.skew) if off else 0  # skew>0 repeats rows at page boundaries
+        items = self.rows[start:start + lim]
+        nxt = off + lim if off + lim < len(self.rows) else None
+        return text_reply({"programs": items, "page": {"offset": off, "limit": lim, "total": len(self.rows),
+                                                       "next_offset": nxt}})
+
+
+class PagingTests(unittest.TestCase):
+    ROWS = [{"program_id": f"{i:04x}"} for i in range(53)]
+
+    def test_pages_reconstruct_the_set(self):
+        rows, pages, err = qualify.page_rows(FakePager(self.ROWS), "fw_program_census", {}, 20, "programs", 5)
+        self.assertIsNone(err)
+        self.assertEqual((rows, pages, qualify.page_rows.total), (self.ROWS, 3, 53))
+
+    def test_boundary_repeats_are_visible(self):
+        rows, _, _ = qualify.page_rows(FakePager(self.ROWS, skew=1), "fw_program_census", {}, 20, "programs", 5)
+        keys = [qualify.canon(r) for r in rows]
+        self.assertNotEqual(len(keys), len(set(keys)))
+
+
 @unittest.skipUnless(shutil.which("git"), "git is not installed")
 class ProvenanceTests(unittest.TestCase):
     def setUp(self):

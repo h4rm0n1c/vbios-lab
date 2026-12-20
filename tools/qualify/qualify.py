@@ -131,8 +131,10 @@ def canon(x):
 
 
 def page_rows(client, tool, args, limit, rows_key, timeout, max_pages=5000):
-    """Follow a tool's paging to the end. Returns (rows, pages, error)."""
+    """Follow a tool's paging to the end. Returns (rows, pages, error); page_rows.total holds the last reported
+    total (page.total, else matched), for when no unpaged reference fits the reply budget."""
     offset, rows, pages = 0, [], 0
+    page_rows.total = None
     while pages < max_pages:
         r = client.call(tool, {**args, "limit": limit, "offset": offset}, timeout)
         pages += 1
@@ -145,6 +147,8 @@ def page_rows(client, tool, args, limit, rows_key, timeout, max_pages=5000):
             return rows, pages, f"limit {limit} ignored: page at offset {offset} returned {len(got)} rows"
         rows.extend(got)
         page = r.payload.get("page") if isinstance(r.payload.get("page"), dict) else r.payload
+        if isinstance(page.get("total", r.payload.get("matched")), int):
+            page_rows.total = page.get("total", r.payload.get("matched"))
         if "next_offset" in page:
             nxt = page["next_offset"]
             if nxt is None:
@@ -525,19 +529,23 @@ def part_transport(a, rep, spec, names, sess):
             continue
         problems = [err] if err else []
         keys = [canon(r) for r in rows]
-        total = None
-        if isinstance(ref.payload, dict):
+        # Reference: the unpaged set when the server returns it whole; otherwise (budget refusal) the reported total.
+        full, total = None, page_rows.total
+        if isinstance(ref.payload, dict) and not ref.is_error:
             page = ref.payload.get("page") if isinstance(ref.payload.get("page"), dict) else ref.payload
-            total = page.get("total", ref.payload.get("matched"))
-            full = ref.payload.get(p["rows_key"])
-            if isinstance(full, list) and len(full) == total:
-                if [canon(r) for r in full] != keys:
-                    problems.append(f"pages ({len(keys)} rows) differ from the unpaged set ({len(full)} rows)")
-            elif isinstance(total, int) and total != len(keys):
+            total = page.get("total", ref.payload.get("matched", total))
+            rows_full = ref.payload.get(p["rows_key"])
+            if isinstance(rows_full, list) and (total is None or len(rows_full) == total):
+                full = rows_full
+        if full is not None:
+            if [canon(r) for r in full] != keys:
+                problems.append(f"pages ({len(keys)} rows) differ from the unpaged set ({len(full)} rows)")
+        elif isinstance(total, int):
+            if total != len(keys):
                 problems.append(f"pages hold {len(keys)} rows, reported total {total}")
-            if not (isinstance(full, list) and len(full) == total) and len(keys) != len(set(keys)):
+            if len(keys) != len(set(keys)):
                 problems.append(f"{len(keys) - len(set(keys))} duplicated rows across pages (no unpaged reference)")
-        if total is None:
+        else:
             problems.append("no total and no unpaged reference: completeness unverifiable")
         rep.add("transport", label, FAIL if problems else PASS, "; ".join(problems) or
                 f"{pages} pages reconstruct all {len(keys)} rows exactly")
