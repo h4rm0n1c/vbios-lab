@@ -51,6 +51,9 @@ def main():
         return evidence_index.main([subcmd] + args)
     if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
         print(__doc__); return 2
+    if sys.argv[1] == "pstate40-domains" and len(sys.argv) == 3 and sys.argv[2] in ("--help", "-h"):
+        print("usage: python3 -m vbioslab pstate40-domains FILE [--interpretation r580-178.04|r470] [--json]")
+        return 0
     script = os.path.join(HERE, COMMANDS[sys.argv[1]])
     sys.argv = [script] + (["initregs"] if sys.argv[1] == "initregs" else []) + sys.argv[2:]
     sys.path.insert(0, HERE)

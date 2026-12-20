@@ -679,6 +679,14 @@ class Display(unittest.TestCase):
         self.assertEqual(display.dcb(bytes(base[:0x800 + 27 + 4]), 0)["status"], "truncated")
 
 class Commands(Tmp):
+    def test_new_subcommand_help(self):
+        for command in ("pstate40-domains", "program-census"):
+            for option in ("--help", "-h"):
+                with self.subTest(command=command, option=option):
+                    done = run(command, option)
+                    self.assertEqual(done.returncode, 0, done.stderr)
+                    self.assertIn("usage:", done.stdout.lower())
+
     def inventory(self, *paths):
         inv = self.path("inv.json")
         done = run("inventory", inv, *paths); self.assertEqual(done.returncode, 0, done.stderr)
