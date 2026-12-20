@@ -511,7 +511,9 @@ class LocalSourceRetrievalTests(RetrievalCase):
 class RegisterRetrievalTests(RetrievalCase):
     def test_one_register_with_many_source_references(self):
         client, want = self.whole("nv_register", {"address": "0x1000", "chip": "GV100"})
-        self.assertGreater(len(want["nvdriver_semantic"]["references"]), 1000)
+        # 0.9.1: semantic matches are labelled candidates (result_kind), not headlined as references.
+        self.assertEqual(want["nvdriver_semantic"]["result_kind"], "candidates")
+        self.assertGreater(len(want["nvdriver_semantic"]["candidates"]), 1000)
 
 
 if __name__ == "__main__":

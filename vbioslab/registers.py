@@ -9,14 +9,23 @@
   engineering, not NVIDIA). With a value, lookup also names the fields. An address rnndb does not know comes back
   as `null`.
 - nvidia_names: the NVIDIA-published names at the address in open-gpu-kernel-modules
-  src/common/inc/swref/published (any chip; each with its header path, so the chip is visible). Sparse before
-  Turing.
+  src/common/inc/swref/published, split into names from headers of the requested chip's family directory and all
+  other headers (other chips, NVSwitch, bridges, display classes, nv_ref.h). Each name carries its family and chip
+  directory and `address_space`: whether the header declares a device range (`/* RW--D */`) that holds the address.
+  A name from another directory or outside a device range is not a name for this chip's BAR0. Sparse before Turing.
+- chip: must be an envytools rnndb chipset variant, an NVIDIA swref chip directory or the chip of a configured
+  trace (valid_chips()); anything else is an error that lists them. A chip that rnndb does not know gets no rnndb
+  name (`not_available`), as `lookup` would decode it with no chip variant.
 - falcon_names: for the PMU/PDAEMON Falcon block (0x10a000+offset), a separate attributed list of Falcon
   register names from explicit public/community sources (envytools, NVIDIA headers, libtegra/Switchbrew,
   nvdriver), each with source, licence, version, applicability, confidence, evidence status and fields.
   It never overwrites `name`; conflicting names and bitfields are both kept (falcon_registers.py).
-- nvdriver: one cached literal index from `git grep` of src and kernel-open at a fixed revision (default
-  origin/master); tools/tests are opt-in. Hits are text matches, so a constant that equals the address may appear.
+- nvdriver: one cached literal index from `git grep` of every file under src/ and kernel-open/ at a fixed revision
+  (default origin/master); this includes test, fixture, vector and documentation files inside src/ (counted per
+  file class in `by_file_class`); the top-level tools/ and tests/ directories are opt-in. One row per source line
+  with `occurrences` (literal tokens equal to the address on that line); text is cut at TEXT_MAX characters with
+  `text_truncated`. Hits are text matches, so any constant that equals the address appears. nvdriver_semantic
+  rows are candidates from text analysis, never confirmed references.
 - traces: per stock BAR0 trace (format `R|W <bar0 offset> <value> <time>` plus `MARK <time> <text>`), the reads and
   writes of the address, first and last values, the distinct written values and the MARK in force at the first
   access, and the attributed trace segments (stage, stock symbols, confidence, nvdriver status) from nvdriver's
@@ -61,9 +70,67 @@ ANSI = re.compile(r"\x1b\[[0-9;]*m")
 MAX_REFS = 40
 MAX_REFS_LIMIT = 1000  # largest nvdriver_limit; a page that is still too large is read with reply_part
 FALLBACK_CHIPS = ("GV100", "GP104", "GP100", "GM204", "GM107", "GK104")
+TEXT_MAX = 220  # characters of a source line kept in an nvdriver row; longer lines carry text_truncated
+# swref family directories of GPU chips, and the chip-name prefix of each family.
+GPU_FAMILIES = {"GK": "kepler", "GM": "maxwell", "GP": "pascal", "GV": "volta", "TU": "turing", "GA": "ampere",
+                "AD": "ada", "GH": "hopper", "GB": "blackwell", "GR": "rubin", "T23": "t23x"}
+OTHER_SWREF_DIRS = {"nvswitch": "nvswitch", "br03": "pcie_bridge", "br04": "pcie_bridge", "pcie_switch": "pcie_bridge",
+                    "disp": "display_class"}
 
 def _addr(a):
     return int(a, 0) if isinstance(a, str) else int(a)
+
+def chip_family(chip):
+    """swref family directory of a chip name (GM107 -> maxwell), or None (pre-Kepler or unknown prefix)."""
+    c = str(chip or "").upper()
+    for prefix in sorted(GPU_FAMILIES, key=len, reverse=True):
+        if c.startswith(prefix):
+            return GPU_FAMILIES[prefix]
+    return None
+
+def rnndb_chips():
+    """Chipset variants of the configured envytools rnndb (build/rnndb-generated/nvchipsets.xml), or None."""
+    if not ENVY:
+        return None
+    try:
+        with open(os.path.join(ENVY, "build", "rnndb-generated", "nvchipsets.xml")) as f:
+            return re.findall(r'<value\b[^>]*\bname="([^"]+)"', f.read()) or None
+    except OSError:
+        return None
+
+def swref_chips():
+    """Chip directories of the configured swref tree (maxwell/gm107 -> GM107), or None."""
+    if not SWREF or not os.path.isdir(SWREF):
+        return None
+    out = []
+    for fam in GPU_FAMILIES.values():
+        d = os.path.join(SWREF, fam)
+        if os.path.isdir(d):
+            out += [c.upper() for c in os.listdir(d) if os.path.isdir(os.path.join(d, c))]
+    return sorted(out) or None
+
+def valid_chips():
+    """{source: chip names, or None when that source is not available}: the chips nv_register can answer for."""
+    return {"envytools_rnndb": rnndb_chips(), "nvidia_swref": swref_chips(),
+            "configured_traces": sorted({t["chip"].upper() for t in TRACES if t.get("chip")}) or None}
+
+def check_chip(chip):
+    """An unknown chip is a caller error listing the valid chips (never a name, never an empty trace answer).
+    The rnndb chipset list is the broad one; without it (envytools not configured or rnndb-generated not built) the
+    swref and trace lists alone would refuse real chips, so a chip in neither is accepted unchecked and the
+    returned note ({"evidence_status": "not_available", "reason"}) goes into the reply as `chip_check`. Every source
+    then still reports its own status (no rnndb name, no covering trace)."""
+    lists = valid_chips()
+    if str(chip).upper() in {c.upper() for v in lists.values() if v for c in v}:
+        return None
+    if lists["envytools_rnndb"] is None:
+        return {"evidence_status": "not_available",
+                "reason": "chip %s not checked: the envytools rnndb chipset list is not available (envytools not "
+                          "configured or build/rnndb-generated/nvchipsets.xml missing), and it is in neither the swref "
+                          "chip directories nor the configured trace chips" % chip}
+    raise ValueError("unknown chip %r; valid chips are the envytools rnndb chipset variants, NVIDIA swref chip "
+                     "directories and configured trace chips: %s" % (chip, "; ".join(
+                         "%s: %s" % (k, ", ".join(v) if v else "not available") for k, v in lists.items())))
 
 def name(chip, address, value=None):
     """envytools lookup text, or None when rnndb has no name for the address."""
@@ -72,9 +139,15 @@ def name(chip, address, value=None):
     exe = os.path.join(ENVY, "build", "rnn", "lookup")
     if not os.path.exists(exe):
         return {"error": "envytools lookup not built at %s" % exe}
+    variants = rnndb_chips()
+    if variants is not None and str(chip).upper() not in {v.upper() for v in variants}:
+        return {"error": "envytools rnndb has no chipset variant %s, so it gives no name for this chip (lookup would "
+                         "decode the address with no chip variant); its newest variants are %s" % (chip, ", ".join(variants[-5:]))}
     env = dict(os.environ, RNN_PATH="%s:%s" % (os.path.join(ENVY, "rnndb"), os.path.join(ENVY, "build", "rnndb-generated")))
     args = [exe, "-a", chip, "%x" % address] + ([] if value is None else ["%x" % _addr(value)])
     out = subprocess.run(args, capture_output=True, text=True, env=env, timeout=30)
+    if "doesn't exist in enum chipset" in out.stderr:
+        return {"error": "envytools rnndb has no chipset variant %s: %s" % (chip, out.stderr.strip().splitlines()[0])}
     text = ANSI.sub("", out.stdout).strip()
     if out.returncode or not text or re.fullmatch(r"0x[0-9a-f]+", text.split(" => ")[0].strip()):
         return None
@@ -108,6 +181,71 @@ def nvidia_names(address):
         _swref = index
     return [{"name": n, "header": h} for n, h in sorted(_swref.get(address, ()), key=lambda x: (x[1], x[0]))]
 
+_RANGE = re.compile(r"^#define\s+(NV_\w+)\s+0x([0-9A-Fa-f]+):0x([0-9A-Fa-f]+)\s*/\*\s*[RWC-]{2}--D\s*\*/", re.M)
+_ranges = {}
+
+def _device_ranges(header):
+    """Device ranges a swref header declares (`#define NV_PMC 0x00000FFF:0x00000000 /* RW--D */`)."""
+    if header not in _ranges:
+        try:
+            with open(os.path.join(SWREF, header), errors="replace") as f:
+                text = f.read()
+        except OSError:
+            text = ""
+        _ranges[header] = [(m.group(1), int(m.group(3), 16), int(m.group(2), 16)) for m in _RANGE.finditer(text)]
+    return _ranges[header]
+
+def scoped_nvidia_names(chip, address):
+    """nvidia_names(address) split by the requested chip's swref family. Each entry: family and chip directory,
+    device class, and address_space: `inside_device_range` (the header declares a device range holding the
+    address), `outside_declared_device_ranges` (the header's device ranges do not hold it: the define is an offset
+    in another space, e.g. PCI config or a unit/context-relative offset) or `not_stated_by_header`."""
+    fam = chip_family(chip)
+    same, other = [], []
+    for e in nvidia_names(address):
+        parts = e["header"].split("/")
+        top = parts[0] if len(parts) > 1 else None
+        if top in GPU_FAMILIES.values():
+            kind, chip_dir = "gpu", (parts[1] if len(parts) > 2 else None)
+        elif top in OTHER_SWREF_DIRS:
+            kind, chip_dir = OTHER_SWREF_DIRS[top], (parts[1] if len(parts) > 2 else None)
+        else:
+            kind, chip_dir = "all_chips_reference" if top is None else "other", None
+        ranges = _device_ranges(e["header"])
+        inside = [r for r in ranges if r[1] <= address <= r[2]]
+        row = dict(e, family_dir=top, chip_dir=chip_dir, device_class=kind)
+        if inside:
+            row["address_space"] = "inside_device_range"
+            row["device_range"] = {"name": inside[0][0], "first": "0x%x" % inside[0][1], "last": "0x%x" % inside[0][2]}
+        elif ranges:
+            row["address_space"] = "outside_declared_device_ranges"
+            row["declared_device_ranges"] = [{"name": n, "first": "0x%x" % lo, "last": "0x%x" % hi} for n, lo, hi in ranges]
+        else:
+            row["address_space"] = "not_stated_by_header"
+        if fam and top == fam:
+            row["same_chip"] = bool(chip_dir and chip_dir.upper() == str(chip).upper())
+            same.append(row)
+        else:
+            other.append(row)
+    same.sort(key=lambda x: (not x["same_chip"], x["address_space"] != "inside_device_range", x["header"], x["name"]))
+    family_dir = os.path.join(SWREF, fam) if SWREF and fam else None
+    out = {"requested_chip": chip, "requested_family_dir": fam,
+           "requested_family": same, "other_chips_and_devices": other,
+           "note": "Names NVIDIA publishes at this numeric value in any swref header. Only `requested_family` comes "
+                   "from the requested chip's family directory (`same_chip` marks its own chip directory); "
+                   "`other_chips_and_devices` are other chips, NVSwitch, bridges, display classes and nv_ref.h, not "
+                   "names for this chip. A name is a BAR0 register name only when `address_space` is "
+                   "`inside_device_range`."}
+    if family_dir and os.path.isdir(family_dir):
+        out["requested_family_evidence_status"] = "found" if same else "not_found"
+        if not same:
+            out["requested_family_scope"] = "swref headers under %s/" % fam
+    else:
+        out["requested_family_evidence_status"] = "not_available"
+        out["requested_family_reason"] = ("swref has no %s/ directory for chip %s" % (fam, chip) if fam else
+                                          "chip %s has no swref family directory (swref covers Kepler and later)" % chip)
+    return out
+
 def literal_pattern(address):
     """PCRE for a hex literal equal to address: any leading zeros, any underscores, any case."""
     digits = "%x" % address
@@ -139,13 +277,23 @@ def _nvdriver_index(rev, include_tools_tests=False):
         if len(parts) != 3: continue
         path, lineno, source_line = parts
         kind = "src" if path.startswith("src/") else "kernel" if path.startswith("kernel-open/") else "tool" if path.startswith("tools/") else "test"
+        per_value = {}  # one row per (line, value): the literal spellings and how many tokens on the line
         for match in re.finditer(r"(?i)\b0x[0-9a-f]+(?:_[0-9a-f]+)*\b", source_line):
             lit = match.group(0)
             try: value = int(lit.replace("_", ""), 16)
             except ValueError: continue
-            idx.setdefault(value, []).append({"kind": kind, "path": path, "line": int(lineno), "literal": lit,
-                                              "text": source_line[:220]})
+            e = per_value.setdefault(value, [0, []])
+            e[0] += 1
+            if lit not in e[1]: e[1].append(lit)
+        if not per_value: continue
+        base = {"kind": kind, "file_class": file_class(path), "path": path, "line": int(lineno),
+                "text": source_line[:TEXT_MAX], "text_truncated": len(source_line) > TEXT_MAX,
+                "text_chars": len(source_line)}
+        for value, (n, lits) in per_value.items():
+            idx.setdefault(value, []).append(dict(base, occurrences=n, literals=lits))
     idx["_resolved_commit"] = commit
+    idx["_requested_rev"] = rev
+    idx["_paths"] = paths
     _nvref_cache[key] = idx
     return idx
 
@@ -156,16 +304,65 @@ def nvdriver_refs(address, rev=None, limit=MAX_REFS, include_tools_tests=False, 
         return {"evidence_status": "not_available", "reason": index["_error"]}
     if index is None:
         return {"evidence_status": "not_available", "reason": "nvdriver not configured (VBIOSLAB_NVDRIVER or \"nvdriver\" in %s)" % CONFIG_FILE}
-    hits = index.get(address, [])
-    lines = ["%s:%d:%s" % (h["path"], h["line"], h["text"]) for h in hits]
-    files = {}
-    for l in lines:
-        f = l.split(":", 1)[0]
-        files[f] = files.get(f, 0) + 1
-    return {"rev": index.get("_resolved_commit", rev), "count": len(lines), "files": dict(sorted(files.items(), key=lambda kv: -kv[1])),
-            "evidence_status": "found" if lines else "not_found", "scope": "nvdriver src and kernel-open" + (" plus tools/tests" if include_tools_tests else ""),
-            "lines": [dict(h, text=("%s:%d:%s" % (h["path"], h["line"], h["text"]))[:220]) for h in hits[offset:offset + limit]],
-            **_refs_page(len(lines), offset, limit)}
+    rows, at = [], {}
+    for h in index.get(address, []):  # one row per source line, whatever shape the index rows have
+        key = (h["path"], h["line"])
+        lits = list(h.get("literals") or ([h["literal"]] if h.get("literal") else []))
+        if key in at:
+            row = rows[at[key]]
+            row["occurrences"] += h.get("occurrences", 1)
+            row["literals"] += [l for l in lits if l not in row["literals"]]
+            continue
+        at[key] = len(rows)
+        text = h.get("text", "")
+        rows.append(dict(h, file_class=h.get("file_class") or file_class(h["path"]), occurrences=h.get("occurrences", 1),
+                         literals=lits, text=text[:TEXT_MAX],
+                         text_truncated=bool(h.get("text_truncated")) or len(text) > TEXT_MAX,
+                         text_chars=h.get("text_chars", len(text))))
+        rows[-1].pop("literal", None)
+    files, by_class = {}, {}
+    for r in rows:
+        files[r["path"]] = files.get(r["path"], 0) + 1
+        c = by_class.setdefault(r["file_class"], {"lines": 0, "occurrences": 0, "files": set()})
+        c["lines"] += 1; c["occurrences"] += r["occurrences"]; c["files"].add(r["path"])
+    paths = index.get("_paths") or (["src", "kernel-open"] + (["tools", "tests"] if include_tools_tests else []))
+    commit = index.get("_resolved_commit", rev)
+    return {"rev": commit, "requested_rev": index.get("_requested_rev", rev), "count": len(rows),
+            "count_counts": "distinct source lines holding at least one hex literal equal to the address "
+                            "(one row per line; `occurrences` counts the literal tokens on the line)",
+            "occurrences": sum(r["occurrences"] for r in rows),
+            "files": dict(sorted(files.items(), key=lambda kv: -kv[1])),
+            "by_file_class": {k: {"lines": v["lines"], "occurrences": v["occurrences"], "files": len(v["files"])}
+                              for k, v in sorted(by_class.items())},
+            "file_classes": FILE_CLASSES,
+            "evidence_status": "found" if rows else "not_found",
+            "scope": "`git grep` for hex literals at nvdriver commit %s over every text file under %s; this includes "
+                     "test, fixture, vector and documentation files inside src/ (see by_file_class)%s" % (
+                         commit, ", ".join(p + "/" for p in paths),
+                         "" if "tools" in paths else "; the top-level tools/ and tests/ directories only with "
+                                                     "include_tools_tests=true"),
+            "match": "text match: any hex literal whose value equals the address, register use or not",
+            "lines": rows[offset:offset + limit],
+            **_refs_page(len(rows), offset, limit)}
+
+FILE_CLASSES = {
+    "tools_tests": "a path component tools, tests, test or fixtures, or a file *_test.rs / *_tests.rs",
+    "vectors": "otherwise a file *_vectors.rs or a path component vectors (recorded/test vector tables)",
+    "docs": "otherwise .md, .txt, .rst or .adoc, a README* file, or a path component docs/doc",
+    "src": "every other file (driver source)"}
+
+def file_class(path):
+    """Class of an nvdriver path for counting literal hits (FILE_CLASSES, first match wins)."""
+    parts = path.split("/")
+    dirs, base = parts[:-1], parts[-1]
+    if any(p in ("tools", "tests", "test", "fixtures") for p in dirs) or base.endswith(("_test.rs", "_tests.rs")):
+        return "tools_tests"
+    if base.endswith("_vectors.rs") or "vectors" in dirs:
+        return "vectors"
+    if base.lower().endswith((".md", ".txt", ".rst", ".adoc")) or base.upper().startswith("README") \
+            or any(p in ("docs", "doc") for p in dirs):
+        return "docs"
+    return "src"
 
 
 def _refs_page(total, offset, limit):
@@ -188,10 +385,33 @@ def _trace_text(t):
             return f.read()
     if not NVDRIVER:
         raise FileNotFoundError("trace %s is stored in nvdriver, which is not configured" % t["name"])
-    out = subprocess.run(["git", "-C", NVDRIVER, "show", t["git"]], capture_output=True, text=True, timeout=120)
+    commit, spec = _git_spec_commit(t["git"])
+    out = subprocess.run(["git", "-C", NVDRIVER, "show", spec], capture_output=True, text=True, timeout=120)
     if out.returncode:
         raise FileNotFoundError(t["git"])
+    if commit:
+        _git_read_commits[("trace", t["name"], t["git"])] = commit
     return out.stdout
+
+_git_read_commits = {}  # (kind, trace name, REV:PATH) -> nvdriver commit the cached content was read at
+
+def _git_spec_commit(spec):
+    """REV:PATH -> (commit, COMMIT:PATH) so the content and the reported revision cannot drift apart."""
+    ref, _, path = spec.partition(":")
+    p = subprocess.run(["git", "-C", NVDRIVER, "rev-parse", "--verify", "-q", ref + "^{commit}"],
+                       capture_output=True, text=True, timeout=30)
+    if p.returncode or not p.stdout.strip():
+        return None, spec
+    return p.stdout.strip(), p.stdout.strip() + ":" + path
+
+def trace_nvdriver_commits(t):
+    """nvdriver commits the cached content of a git-stored trace and its segment map were read at."""
+    out = {}
+    if t.get("git") and ("trace", t["name"], t["git"]) in _git_read_commits:
+        out["trace"] = _git_read_commits[("trace", t["name"], t["git"])]
+    if t.get("segments_git") and ("segments", t["name"], t["segments_git"]) in _git_read_commits:
+        out["segments"] = _git_read_commits[("segments", t["name"], t["segments_git"])]
+    return out
 
 MAX_WRITES = None
 
@@ -258,7 +478,10 @@ def _segments(t):
     if key not in _segment_cache:
         segs = []
         if t.get("segments_git") and NVDRIVER:
-            out = subprocess.run(["git", "-C", NVDRIVER, "show", t["segments_git"]], capture_output=True, text=True, timeout=120)
+            commit, spec = _git_spec_commit(t["segments_git"])
+            out = subprocess.run(["git", "-C", NVDRIVER, "show", spec], capture_output=True, text=True, timeout=120)
+            if not out.returncode and commit:
+                _git_read_commits[("segments", t["name"], t["segments_git"])] = commit
             if not out.returncode:
                 segs = [{"id": g["id"], "first_line": g["first_line"], "last_line": g["last_line"], "stage": g.get("stage"),
                          "engine": g.get("engine"), "original_symbols": g.get("original_symbols") or [],
@@ -468,20 +691,63 @@ def block(text):
         return None
     return re.split(r"[.+\[ ]", text, maxsplit=1)[0] or None
 
-def _check_trace_name(trace):
-    """An unknown trace name is a caller error listing the valid names, never an empty or not_available answer."""
+def _traces_label():
+    return ", ".join("%s (%s)" % (t["name"], t.get("chip") or "chip not set") for t in TRACES) or "none"
+
+def _check_trace_name(trace, chip=None):
+    """An unknown trace name is a caller error listing the valid names, never an empty or not_available answer; so is
+    a named trace of another chip than the requested one."""
     if trace and not any(t.get("name") == trace for t in TRACES):
         raise ValueError("unknown trace %r; configured traces: %s" % (trace, ", ".join(t["name"] for t in TRACES) or "none"))
+    if trace and chip:
+        t = next(t for t in TRACES if t.get("name") == trace)
+        if t.get("chip") and t["chip"].upper() != str(chip).upper():
+            raise ValueError("trace %r is a %s trace, not %s; configured traces: %s" % (trace, t["chip"], chip, _traces_label()))
+
+def covering_traces(chip, trace=None):
+    """Configured traces that cover the chip (a trace without a chip covers any chip), optionally one named trace."""
+    return [t for t in TRACES if (not chip or not t.get("chip") or t["chip"].upper() == str(chip).upper())
+            and (not trace or t["name"] == trace)]
+
+def _semantic_candidates(sem, include_tests):
+    """semantic.references() as labelled candidates: a value match from text analysis, not a confirmed reference."""
+    cands = sem.get("references") or []
+    return {"result_kind": "candidates", "commit": sem.get("commit"), "address": sem.get("address"),
+            "candidate_count": len(cands),
+            "count_counts": "distinct (path, line, via) candidates where a named constant, NAME + OFFSET or a "
+                            "stride/helper family evaluates to the address",
+            "candidate_lines": len({(c["path"], c["line"]) for c in cands}),
+            "by_kind": sem.get("by_kind"),
+            "label": "candidates from text analysis, not confirmed register references: any constant that merely "
+                     "equals the address (status codes, zero values, enum members) is listed too",
+            "note": sem.get("note"),
+            "evidence_status": "found" if cands else "not_found",
+            "scope": "nvdriver semantic constants, offsets and bounded stride/helper analysis at %s over src/ and "
+                     "kernel-open/%s" % (sem.get("commit"), "" if include_tests else
+                                         "; paths containing /tests/ or _tests are excluded unless include_tools_tests=true"),
+            "candidates": cands, "ambiguous": sem.get("ambiguous", [])}
+
+def nvdriver_revisions(by_source):
+    """The nvdriver commit behind each nvdriver-backed source of one reply, and whether they agree."""
+    out = {"checkout": NVDRIVER, "requested_rev": NVDRIVER_REV, "by_source": by_source,
+           "consistent": len(set(by_source.values())) <= 1}
+    if not out["consistent"]:
+        out["warning"] = ("nvdriver sources in this reply were read at different commits: %s" %
+                          ", ".join("%s %s" % (k, (v or "unknown")[:12]) for k, v in by_source.items()))
+    return out
 
 def register(chip, address, value=None, sources=("name", "nvdriver", "traces"), include_tools_tests=False, literal_index=None, trace=None, query="all", nvdriver_offset=0, nvdriver_limit=MAX_REFS):
+    unchecked = check_chip(chip)
     a = _addr(address)
     r = {"chip": chip, "address": "0x%x" % a}
+    if unchecked:
+        r["chip_check"] = unchecked
     if "name" in sources:
         try:
             found = name(chip, a, value)
         except (OSError, subprocess.SubprocessError) as e:
             found = {"error": "envytools lookup failed: %s" % e}
-        if isinstance(found, dict):  # envytools not configured or not built
+        if isinstance(found, dict):  # envytools not configured or not built, or rnndb has no such chip variant
             r.update(name=None, name_error=found["error"], block=None, name_on_other_chips=None)
             r["name_evidence_status"] = "not_available"
             r["name_evidence_reason"] = found["error"]
@@ -494,24 +760,32 @@ def register(chip, address, value=None, sources=("name", "nvdriver", "traces"), 
         if r["name"] is None and "name_error" not in r:
             # rnndb often stops at Maxwell; the same address on an older chip is a lead, not a name for this chip.
             other = {c: name(c, a) for c in FALLBACK_CHIPS if c.upper() != str(chip).upper()}
-            r["name_on_other_chips"] = {c: n for c, n in other.items() if n} or None
+            r["name_on_other_chips"] = {c: n for c, n in other.items() if isinstance(n, str) and n} or None
             if r["name_on_other_chips"]:
                 r["block_on_other_chips"] = block(next(iter(r["name_on_other_chips"].values())))
         try:
-            r["nvidia_names"] = nvidia_names(a)
+            r["nvidia_names"] = scoped_nvidia_names(chip, a)
             swref_error = None
         except OSError as e:
-            r["nvidia_names"] = []
+            r["nvidia_names"] = {"requested_family": [], "other_chips_and_devices": []}
             swref_error = str(e)
         if not SWREF or swref_error:
             r["nvidia_names_evidence_status"] = "not_available"
             r["nvidia_names_evidence_reason"] = swref_error or "swref is not configured"
         else:
-            r["nvidia_names_evidence_status"] = "found" if r["nvidia_names"] else "not_found"
-            if not r["nvidia_names"]: r["nvidia_names_evidence_scope"] = "configured NVIDIA swref headers"
+            nn = r["nvidia_names"]
+            r["nvidia_names_evidence_status"] = nn["requested_family_evidence_status"]
+            others = len(nn["other_chips_and_devices"])
+            if nn["requested_family_evidence_status"] == "not_found":
+                r["nvidia_names_evidence_scope"] = ("swref headers under %s/ (the requested chip's family); %d name(s) "
+                                                    "from other chips and devices are listed apart" % (nn["requested_family_dir"], others))
+            elif nn["requested_family_evidence_status"] == "not_available":
+                r["nvidia_names_evidence_reason"] = "%s; %d name(s) from other chips and devices are listed apart" % (
+                    nn["requested_family_reason"], others)
         fn = falcon_registers.falcon_names(a)
         if fn is not None:
             r["falcon_names"] = fn
+    revisions = {}
     if "nvdriver" in sources:
         try:
             r["nvdriver"] = nvdriver_refs(a, include_tools_tests=include_tools_tests, literal_index=literal_index,
@@ -521,38 +795,60 @@ def register(chip, address, value=None, sources=("name", "nvdriver", "traces"), 
         if r["nvdriver"].get("evidence_status") == "not_available":
             r["nvdriver_semantic"] = {"evidence_status": "not_available", "reason": r["nvdriver"].get("reason", "nvdriver source unavailable")}
         else:
+            revisions["nvdriver"] = r["nvdriver"].get("rev")
             try:
                 import semantic  # named constants, BASE + OFFSET, strides/helpers; kept apart from literal hits
                 sem_index = semantic.build(rev=r["nvdriver"].get("rev", NVDRIVER_REV))
                 sem = semantic.references(a, index=sem_index, include_tests=include_tools_tests)
-                sem["evidence_status"] = "found" if sem.get("count") else "not_found"
-                sem["scope"] = "nvdriver semantic constants, offsets and bounded stride/helper analysis at " + str(sem.get("commit"))
-                r["nvdriver_semantic"] = sem
+                r["nvdriver_semantic"] = _semantic_candidates(sem, include_tools_tests)
+                revisions["nvdriver_semantic"] = sem.get("commit")
             except (FileNotFoundError, OSError, subprocess.SubprocessError, RuntimeError) as e:
                 r["nvdriver_semantic"] = {"evidence_status": "not_available", "reason": str(e)}
     if "traces" in sources:
-        _check_trace_name(trace)
-        r["traces"] = trace_hits(a, chip, trace, query)
-        if any(t.get("error") for t in r["traces"]):
+        _check_trace_name(trace, chip)
+        cover = covering_traces(chip, trace)
+        if not cover:
+            # Nothing was searched: "not_found" here would read as "stock never touches this register on CHIP".
+            r["traces"] = []
             r["traces_evidence_status"] = "not_available"
-            r["traces_evidence_reason"] = "; ".join(t["error"] for t in r["traces"] if t.get("error"))
+            r["traces_evidence_reason"] = ("no configured trace covers chip %s, so no trace was searched; configured "
+                                           "traces: %s" % (chip, _traces_label()))
         else:
-            hits = any(t.get("reads", 0) or t.get("writes", 0) for t in r["traces"])
-            r["traces_evidence_status"] = "found" if hits else "not_found"
-            if not hits: r["traces_evidence_scope"] = "matching configured trace(s) for requested chip"
+            r["traces"] = trace_hits(a, chip, trace, query)
+            if any(t.get("error") for t in r["traces"]):
+                r["traces_evidence_status"] = "not_available"
+                r["traces_evidence_reason"] = "; ".join(t["error"] for t in r["traces"] if t.get("error"))
+            else:
+                hits = any(t.get("reads", 0) or t.get("writes", 0) for t in r["traces"])
+                lossy = [m for m in traces_meta(chip) if m.get("lost_events") and (not trace or m["trace"] == trace)]
+                r["traces_evidence_status"] = "found" if hits else "partial" if lossy else "not_found"
+                names = ", ".join(t["name"] for t in cover)
+                if not hits and lossy:
+                    r["traces_evidence_coverage"] = "no access seen in %s, but %s lost events, so absence is not evidence" % (
+                        names, ", ".join("%s %d" % (m["trace"], m["lost_events"]) for m in lossy))
+                elif not hits:
+                    r["traces_evidence_scope"] = "configured trace(s) for chip %s: %s" % (chip, names)
+            for t in cover:
+                for k, c in trace_nvdriver_commits(t).items():
+                    revisions["traces[%s].%s" % (t["name"], k)] = c
+    if revisions:
+        r["nvdriver_revisions"] = nvdriver_revisions(revisions)
     return r
 
 def registers(chip, addresses, sources=("name", "traces"), include_tools_tests=False, trace=None, query="all", nvdriver_offset=0, nvdriver_limit=MAX_REFS):
     """Many addresses at once, with the layer note and the trace metadata given once."""
+    unchecked = check_chip(chip)
+    if "traces" in sources:
+        _check_trace_name(trace, chip)
     try:
         literal_index = _nvdriver_index(NVDRIVER_REV, include_tools_tests) if "nvdriver" in sources else None
     except (OSError, subprocess.SubprocessError, RuntimeError) as e:
         literal_index = {"_error": str(e)}
-    if "traces" in sources:
-        _check_trace_name(trace)
-    out = {"chip": chip, "name_layer": "envytools rnndb (community reverse engineering)",
+    out = {"chip": chip, "sources": list(sources), "name_layer": "envytools rnndb (community reverse engineering)",
            "registers": [register(chip, a, None, sources, include_tools_tests, literal_index, trace, query,
                                            nvdriver_offset, nvdriver_limit) for a in addresses]}
+    if unchecked:
+        out["chip_check"] = unchecked
     if "name" in sources:
         out["falcon_name_layer"] = falcon_registers.LAYER_NOTE
     if "traces" in sources:
@@ -560,13 +856,97 @@ def registers(chip, addresses, sources=("name", "traces"), include_tools_tests=F
     return out
 
 TSV_COLUMNS = ("address", "name", "block", "block_on_other_chips", "name_on_other_chips", "trace", "reads", "writes", "first_line", "first_value",
-               "first_mark", "last_line", "last_value", "last_mark", "written_values_in_order", "segments", "stock_symbols")
+               "first_mark", "last_line", "last_value", "last_mark", "written_values_in_order", "segments", "stock_symbols",
+               # added in 0.9.1 so that no requested source is dropped from the TSV:
+               "first_kind", "last_kind", "first_read_line", "first_read_value", "lost_events_between_first_and_last",
+               "name_status", "nvidia_names_status", "nvidia_names_requested_family", "nvidia_names_other", "falcon_names",
+               "nvdriver_status", "nvdriver_rev", "nvdriver_lines", "nvdriver_occurrences", "nvdriver_by_file_class",
+               "nvdriver_files", "nvdriver_offset", "nvdriver_returned", "nvdriver_next_offset",
+               "nvdriver_semantic_status", "nvdriver_semantic_candidates", "nvdriver_revisions",
+               "stock_static_status", "stock_static_readers", "stock_static_writers", "stock_static_references",
+               "stock_static_non_constant_candidates", "traces_status", "source_notes")
+TSV_TABLES = {
+    "nvdriver_lines": ("address", "path", "line", "file_class", "kind", "occurrences", "literals", "text_truncated",
+                       "text_chars", "text"),
+    "nvdriver_semantic": ("address", "kind", "path", "line", "via", "bound", "values", "text"),
+    "trace_writes": ("address", "trace", "line", "value", "mark"),
+    "trace_accesses": ("address", "trace", "line", "kind", "value", "width", "mark"),
+    "trace_segments": ("address", "trace", "id", "first_line", "last_line", "stage", "engine", "original_symbols",
+                       "confidence", "rust_status", "rust_modules"),
+}
+TSV_LAYOUT = ("`tsv`: one row per register and trace (one row with empty trace columns when traces were not requested "
+              "or no trace covers the chip); `<source>_status` columns give each source's evidence_status, "
+              "`not_requested` when the source was not selected, and `source_notes` its reason, scope or coverage. "
+              "List data is in side tables keyed by address, present when their source was selected: "
+              "nvdriver_lines_tsv (the requested nvdriver page), nvdriver_semantic_tsv (candidates and ambiguous rows), "
+              "trace_writes_tsv, trace_accesses_tsv (query=first_read/all_access) and trace_segments_tsv. "
+              "Cells: empty = null or not requested; JSON for nested values; backslash, tab, CR and LF are escaped as "
+              "\\\\, \\t, \\r, \\n.")
+
+def _cell(v):
+    if v is None:
+        return ""
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (dict, list)):
+        v = json.dumps(v, sort_keys=False)
+    return str(v).replace("\\", "\\\\").replace("\t", "\\t").replace("\r", "\\r").replace("\n", "\\n")
+
+def _source_status(r, src, sources):
+    if src not in sources:
+        return "not_requested"
+    if src in ("name", "traces"):
+        return r.get(src + "_evidence_status")
+    return (r.get(src) or {}).get("evidence_status")
+
+def _notes(r, sources):
+    """Reason, scope and coverage of every selected source, so a status in the TSV is never without its basis."""
+    notes = []
+    for src, selected in (("name", "name"), ("nvidia_names", "name"), ("traces", "traces")):
+        if selected in sources:
+            for k in ("reason", "scope", "coverage"):
+                if r.get("%s_evidence_%s" % (src, k)):
+                    notes.append("%s %s: %s" % (src, k, r["%s_evidence_%s" % (src, k)]))
+    for src, selected in (("nvdriver", "nvdriver"), ("nvdriver_semantic", "nvdriver"), ("stock_static", "stock_static")):
+        d = r.get(src) if selected in sources else None
+        for k in ("reason", "scope", "coverage", "limits", "label", "not_searched", "observed_in_traces"):
+            if isinstance(d, dict) and d.get(k):
+                notes.append("%s %s: %s" % (src, k, d[k]))
+    if (r.get("nvdriver_revisions") or {}).get("warning"):
+        notes.append("nvdriver_revisions: " + r["nvdriver_revisions"]["warning"])
+    return " | ".join(notes)
 
 def rows(result):
-    """Flat rows (one per register and trace) of a registers() result, for TSV or a python caller."""
+    """Flat rows (one per register and trace) of a registers() result, for TSV or a python caller. Sources that were
+    not requested have status `not_requested` and empty value columns."""
+    sources = result.get("sources") or ("name", "nvdriver", "traces", "stock_static")
     for r in result["registers"]:
+        nn = r.get("nvidia_names") if isinstance(r.get("nvidia_names"), dict) else {}
+        nv = r.get("nvdriver") or {}
+        sem = r.get("nvdriver_semantic") or {}
+        ss = r.get("stock_static") or {}
+        per_register = {
+            "name_status": _source_status(r, "name", sources),
+            "nvidia_names_status": "not_requested" if "name" not in sources else r.get("nvidia_names_evidence_status"),
+            "nvidia_names_requested_family": ";".join("%s@%s[%s]" % (n["name"], n["header"], n["address_space"])
+                                                      for n in nn.get("requested_family", [])),
+            "nvidia_names_other": ";".join("%s@%s[%s]" % (n["name"], n["header"], n["address_space"])
+                                           for n in nn.get("other_chips_and_devices", [])),
+            "falcon_names": r.get("falcon_names"),
+            "nvdriver_status": _source_status(r, "nvdriver", sources), "nvdriver_rev": nv.get("rev"),
+            "nvdriver_lines": nv.get("count"), "nvdriver_occurrences": nv.get("occurrences"),
+            "nvdriver_by_file_class": nv.get("by_file_class"), "nvdriver_files": nv.get("files"),
+            "nvdriver_offset": nv.get("offset"), "nvdriver_returned": nv.get("returned"),
+            "nvdriver_next_offset": nv.get("next_offset"),
+            "nvdriver_semantic_status": "not_requested" if "nvdriver" not in sources else sem.get("evidence_status"),
+            "nvdriver_semantic_candidates": sem.get("candidate_count"),
+            "nvdriver_revisions": (r.get("nvdriver_revisions") or {}).get("by_source"),
+            "stock_static_status": _source_status(r, "stock_static", sources),
+            "stock_static_readers": ",".join(ss.get("readers") or []), "stock_static_writers": ",".join(ss.get("writers") or []),
+            "stock_static_references": ss.get("references"), "stock_static_non_constant_candidates": ss.get("non_constant_candidates"),
+            "traces_status": _source_status(r, "traces", sources), "source_notes": _notes(r, sources)}
         for t in r.get("traces") or [{}]:
-            f, l = t.get("first") or {}, t.get("last") or {}
+            f, l, fr = t.get("first") or {}, t.get("last") or {}, t.get("first_read") or {}
             yield {"address": r["address"], "name": r.get("name"), "block": r.get("block"),
                    "block_on_other_chips": r.get("block_on_other_chips"),
                    "name_on_other_chips": json.dumps(r.get("name_on_other_chips")) if r.get("name_on_other_chips") else "",
@@ -575,7 +955,48 @@ def rows(result):
                    "last_line": l.get("line", ""), "last_value": l.get("value", ""), "last_mark": l.get("mark", ""),
                    "written_values_in_order": ",".join(w["value"] for w in t.get("writes_in_order") or []),
                    "segments": ";".join("%d:%s" % (g["id"], g["stage"]) for g in t.get("segments") or []),
-                   "stock_symbols": ",".join(dict.fromkeys(x for g in t.get("segments") or [] for x in g["original_symbols"]))}
+                   "stock_symbols": ",".join(dict.fromkeys(x for g in t.get("segments") or [] for x in g["original_symbols"])),
+                   "first_kind": f.get("kind", ""), "last_kind": l.get("kind", ""),
+                   "first_read_line": fr.get("line", ""), "first_read_value": fr.get("value", ""),
+                   "lost_events_between_first_and_last": t.get("lost_events_between_first_and_last"),
+                   **per_register}
+
+def table_rows(result):
+    """{table: [row dicts]} of the list data rows() cannot hold (TSV_TABLES), for the sources that were selected."""
+    sources = result.get("sources") or ()
+    out = {}
+    if "nvdriver" in sources:
+        out["nvdriver_lines"], out["nvdriver_semantic"] = [], []
+    if "traces" in sources:
+        out["trace_writes"], out["trace_accesses"], out["trace_segments"] = [], [], []
+    for r in result["registers"]:
+        a = r["address"]
+        if "nvdriver" in sources:
+            for h in (r.get("nvdriver") or {}).get("lines") or []:
+                out["nvdriver_lines"].append(dict(h, address=a))
+            sem = r.get("nvdriver_semantic") or {}
+            for c in sem.get("candidates") or []:
+                out["nvdriver_semantic"].append(dict(c, address=a))
+            for c in sem.get("ambiguous") or []:
+                out["nvdriver_semantic"].append(dict(c, address=a, kind="ambiguous"))
+        if "traces" in sources:
+            for t in r.get("traces") or []:
+                for w in t.get("writes_in_order") or []:
+                    out["trace_writes"].append(dict(w, address=a, trace=t.get("trace")))
+                for e in t.get("accesses") or []:
+                    out["trace_accesses"].append(dict(e, address=a, trace=t.get("trace")))
+                for g in t.get("segments") or []:
+                    out["trace_segments"].append(dict(g, address=a, trace=t.get("trace")))
+    return out
+
+def tsv_tables(result):
+    """{"registers": TSV of rows(), "<table>": TSV of each TSV_TABLES table for the selected sources}."""
+    out = {"registers": "\n".join(["\t".join(TSV_COLUMNS)] + ["\t".join(_cell(row[c]) for c in TSV_COLUMNS)
+                                                             for row in rows(result)])}
+    for name_, items in table_rows(result).items():
+        cols = TSV_TABLES[name_]
+        out[name_] = "\n".join(["\t".join(cols)] + ["\t".join(_cell(it.get(c)) for c in cols) for it in items])
+    return out
 
 def main(argv=None):
     """register CHIP ADDRESS [VALUE] | register CHIP --tsv ADDRESS... (or - to read addresses from stdin)"""
@@ -584,9 +1005,7 @@ def main(argv=None):
         addrs = argv[2:]
         if addrs == ["-"]:
             addrs = sys.stdin.read().split()
-        print("\t".join(TSV_COLUMNS))
-        for row in rows(registers(argv[0], addrs)):
-            print("\t".join(str(row[c]) for c in TSV_COLUMNS))
+        print(tsv_tables(registers(argv[0], addrs))["registers"])
         return 0
     if len(argv) not in (2, 3):
         print(__doc__)

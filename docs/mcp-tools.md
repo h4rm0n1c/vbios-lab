@@ -311,19 +311,61 @@ address, or DMEM accesses in `[start, end)`. Both need the stock object.
 ### `nv_register`
 Inputs: `address` or `addresses` (at most 256); `chip` or `image`; `value`; `sources` (subset of `name`,
 `nvdriver`, `traces`, `stock_static`); `trace`; `query` (`all`, `first_read`, `all_access`); `include_tools_tests`;
-`nvdriver_offset` and `nvdriver_limit` (1 to 1000, default 40); `format` (`json` or `tsv`). nvdriver reference
-lines are paged per address: `nvdriver.count` is the total, `next_offset` and `more` give the next request (an
-address such as `0x0` has tens of thousands of lines). Returns the envytools rnndb name and block (with a field decode when `value` is given),
-the NVIDIA swref names, nvdriver references, stock BAR0 trace accesses (`first_read`, first and last access,
-lost-event spans) and optionally `stock_static` (stock helper calls with the constant address). `stock_static`
-is selected explicitly in `sources`; other sources are only run when selected. The name needs an envytools build
-and the references need an nvdriver checkout; each selected source reports found, not found, or not available,
-with a reason or scope as applicable. Names on older chips are `name_on_other_chips`
-and are not claims about this chip. For the PMU/PDAEMON Falcon block (`0x10a000+offset`), `falcon_names` is a
-separate attributed name layer from public/community sources, with source, licence, version, applicability,
-confidence, evidence status, fields and conflicts; it never overwrites `name`, needs no configured source, and
-reports `0x26c` as unidentified. `stock_static` reports `not_available` with a reason when the stock object
-is not configured.
+`nvdriver_offset` and `nvdriver_limit` (1 to 1000, default 40); `format` (`json` or `tsv`). `stock_static` is
+selected explicitly in `sources`; other sources are only run when selected. Each selected source reports `found`,
+`not_found` (with scope), `not_available` (with reason) or `partial` (with coverage).
+
+- **Chip.** Valid chips are the union of the envytools rnndb chipset variants (`build/rnndb-generated/nvchipsets.xml`),
+  the NVIDIA swref chip directories (`maxwell/gm107` -> `GM107`) and the chips of configured traces. Any other chip
+  is an error that lists all three. A chip that is valid but not an rnndb variant (for example GA102) gets
+  `name_evidence_status: not_available`: envytools `lookup` would decode the address with no chip variant. Without
+  the rnndb list (envytools not configured or not built) a chip in neither other list is accepted unchecked and the
+  reply says so in `chip_check` (`not_available` with reason).
+- **Names.** `name` and `block` are the envytools rnndb name (with a field decode when `value` is given); names on
+  older chips are `name_on_other_chips` and are not claims about this chip. `nvidia_names` splits NVIDIA swref
+  names at the numeric address into `requested_family` (headers in the requested chip's family directory;
+  `same_chip` marks its own chip directory) and `other_chips_and_devices` (other GPU families, NVSwitch, PCIe
+  bridges, display classes, `nv_ref.h`); `nvidia_names_evidence_status` describes `requested_family` only. Each
+  name carries `family_dir`, `chip_dir`, `device_class` and `address_space`: `inside_device_range` (the header
+  declares a `/* RW--D */` device range holding the address, given in `device_range`),
+  `outside_declared_device_ranges` (an offset in another space, such as PCI configuration space or a
+  unit-relative offset) or `not_stated_by_header`. Only `inside_device_range` is a BAR0 register name. For the
+  PMU/PDAEMON Falcon block (`0x10a000+offset`), `falcon_names` is a separate attributed name layer from
+  public/community sources, with source, licence, version, applicability, confidence, evidence status, fields and
+  conflicts; it never overwrites `name`, needs no configured source, and reports `0x26c` as unidentified.
+- **nvdriver literal references** (`nvdriver`): `git grep` for hex literals at one nvdriver commit (`rev`) over
+  every text file under `src/` and `kernel-open/`. This includes the test, fixture, vector and documentation files
+  inside `src/`; only the top-level `tools/` and `tests/` directories need `include_tools_tests`. One row per source
+  line: `count` is lines, `occurrences` the literal tokens equal to the address (a line with `0x0` four times is
+  one row with `occurrences: 4`), `literals` their spellings. `text` is at most 220 characters; a longer line has
+  `text_truncated: true` and its full length in `text_chars`. `by_file_class` counts lines, occurrences and files
+  per class (`file_classes` defines them: `tools_tests`, `vectors`, `docs`, `src`); `files` counts lines per
+  file. Rows are paged: `next_offset` and `more` give the next request. A literal equal to the address is a text
+  match, not a register access: at nvdriver e4159100, `0x0` has 14,444 lines (60,678 occurrences), 12,616 of them
+  in vector and test files.
+- **nvdriver semantic candidates** (`nvdriver_semantic`): `result_kind: candidates`. `candidates` are lines where a
+  named constant, `NAME + OFFSET` or a stride/helper family evaluates to the address (`candidate_count` counts
+  distinct path/line/via triples, `candidate_lines` distinct lines); `ambiguous` are names with several values.
+  This is text analysis: a constant that merely equals the address (status codes, zero values) is a candidate too.
+  Paths containing `/tests/` or `_tests` are left out unless `include_tools_tests`.
+- **nvdriver revisions** (`nvdriver_revisions`): the nvdriver commit behind each nvdriver-backed source of the
+  reply (literal index, semantic index, git-stored traces and their segment maps), with `consistent: false` and a
+  `warning` when they differ.
+- **Stock static** (`stock_static`): calls in the configured stock object to the three register-access helpers
+  whose argument register is established (`_nv053907rm` read; `_nv053912rm`, `_nv053913rm` write; ECX) where that
+  argument is a constant equal to the address after same-basic-block MOV/LEA propagation. `not_searched` lists what
+  is outside that scope; `not_found` does not mean the stock driver never accesses the register. When a trace in
+  the same reply shows accesses, `observed_in_traces` says so. `not_available` with a reason when the stock object
+  or the callsite index is missing.
+- **Traces**: per configured trace of the chip, reads, writes, `first_read`, first and last access, writes in order
+  and lost-event spans; `query=all_access` returns ordered accesses. When no configured trace covers the chip, the
+  status is `not_available` with the configured traces in `reason` (nothing was searched); a named `trace` of
+  another chip is an error. No access in a trace with lost events is `partial` with `coverage`.
+- **TSV** (`format=tsv`): `tsv` has one row per register and trace with every source's status column
+  (`not_requested` when the source was not selected) and `source_notes` (reasons, scopes, limits); list data is in
+  side tables `nvdriver_lines_tsv` (the requested page), `nvdriver_semantic_tsv`, `trace_writes_tsv`,
+  `trace_accesses_tsv` and `trace_segments_tsv`, present when their source was selected. Empty cells are null or
+  not requested; nested values are JSON; backslash, tab, CR and LF are escaped. `tsv_layout` repeats this.
 
 ### `evidence_lookup`, `evidence_refresh`
 `evidence_lookup` inputs: `query`, `limit` (1 to 200 hits per source, default 20; outside that range is an

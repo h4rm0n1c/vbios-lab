@@ -455,10 +455,14 @@ parts with the `reply_part` argument every tool takes (docs/mcp-tools.md, "Retri
   where the address argument is a local MOV-propagated constant. `nv_register` includes these in `stock_static`.
 - `nv_register`: register addresses (chip given, or taken from an image) to the envytools rnndb name (with a
   field decode when a value is given; names on older chips when rnndb has none for this one), NVIDIA's swref
-  names, nvdriver master references (hex literals in `src` and `kernel-open` by default; `include_tools_tests`
-  opts into tools/tests) and accesses in the stock BAR0 traces (`registers.py`). Lost events are grouped into
-  contiguous spans. Names need an envytools build; see "Local sources".
-  The result field `nvdriver_semantic` (also `python3 -m vbioslab regrefs ADDRESS...`) adds the references that a literal search
+  names split into the requested chip's family and other chips/devices, each with its header's address space,
+  nvdriver master references (one row per line with hex literals equal to the address, in every file under `src`
+  and `kernel-open`, test and vector files there included and counted per file class; `include_tools_tests` adds
+  the top-level tools/tests), the nvdriver commit of each source, and accesses in the stock BAR0 traces
+  (`registers.py`). Lost events are grouped into contiguous spans. An unknown chip is an error listing the valid
+  chips; a chip with no configured trace reports traces `not_available`. Names need an envytools build; see
+  "Local sources". Details: [docs/mcp-tools.md](docs/mcp-tools.md#nv_register).
+  The result field `nvdriver_semantic` (also `python3 -m vbioslab regrefs ADDRESS...`) adds candidate references that a literal search
   misses: constants whose value is the address (`FBPA_CONFIG3 = FBPA_BROADCAST_BASE + 0x029c`), `BASE + OFFSET`
   with constant or literal offsets, elements of constant address arrays (`NAFLLS[i] + NAFLL_OFF_SW_FREQ_REQ`), and
   mechanically detected stride families: `BASE + EXPR * STRIDE` / `BASE + STRIDE * EXPR` with an optional further
