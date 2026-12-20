@@ -39,6 +39,9 @@ COMMANDS = {"inventory": "inventory.py", "population": "population.py", "pairwis
     "pstate40-domains": "domain_identity.py"}
 
 def main():
+    if len(sys.argv) == 2 and sys.argv[1] in ("--help", "-h", "help"):
+        print(__doc__)
+        return 0
     if len(sys.argv) >= 2 and sys.argv[1] in ("evidence", "evidence-refresh", "evidence-rebuild"):
         sys.path.insert(0, HERE)
         import evidence_index
