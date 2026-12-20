@@ -676,8 +676,62 @@ def c11(ctx):
                 "unknown trace " + ("rejected" if ok else f"answered {payload_text(r)[:120]}"), r)
 
 
+# ------------------------------------------------------------------ consumer review 2026-12-21 (R1, R2, R5)
+
+def r1(ctx):
+    """evidence_lookup nvdriver: a name that exists in nvdriver source is found, and the count equals the lines git
+    grep finds at the reply's commit (review #1: gddr5x_timings answered not_found 'every indexed line')."""
+    nvd = ctx.cfg.get("nvdriver")
+    q = "gddr5x_timings"
+    r = ctx.call("main", "evidence_lookup", {"query": q, "limit": 200})
+    if _failed(ctx, "R1-evidence-nvdriver-complete", "R1", r):
+        return
+    src = ((r.payload or {}).get("sources") or {}).get("nvdriver") or {}
+    commit = src.get("commit")
+    g = subprocess.run(["git", "-C", str(nvd), "grep", "-I", "-i", "-c", "-F", q, commit or "HEAD"],
+                       capture_output=True, text=True)
+    want = sum(int(l.rsplit(":", 1)[1]) for l in g.stdout.splitlines() if ":" in l)
+    ok = commit and src.get("evidence_status") == "found" and src.get("count") == want
+    ctx.add("R1-evidence-nvdriver-complete", "R1", PASS if ok else FAIL,
+            f"git grep -i '{q}' at {str(commit)[:12]}: {want} lines; reply nvdriver {src.get('evidence_status')} "
+            f"count {src.get('count')}", r)
+
+
+def r2(ctx):
+    """nv_register: no configured trace for the chip is not_available, not not_found; an unknown chip is an error."""
+    chips = {str(t.get("chip", "")).upper() for t in ctx.cfg.get("traces") or []} | {"GV100"}  # GV100: git-stored trace
+    chip = next(c for c in ("GP104", "GP102", "GM204", "TU102") if c not in chips)
+    r = ctx.call("main", "nv_register", {"chip": chip, "address": "0x88000", "sources": ["traces"]})
+    if not _failed(ctx, "R2-no-trace-not-available", "R2", r):
+        st = (r.payload or {}).get("traces_evidence_status")
+        ctx.add("R2-no-trace-not-available", "R2", PASS if st == "not_available" else FAIL,
+                f"configured trace chips {sorted(chips)}; {chip} traces_evidence_status {st}", r)
+    r = ctx.call("main", "nv_register", {"chip": "GX999", "address": "0x0", "sources": ["name"]})
+    ok = r.is_error and "GX999" in (r.text or "")
+    ctx.add("R2-unknown-chip-error", "R2", PASS if ok else FAIL,
+            "unknown chip GX999 " + ("rejected" if ok else f"answered: {payload_text(r)[:140]}"), r)
+
+
+def r5(ctx):
+    """nv_register nvdriver rows: one row per source line (review #5: 60,678 rows were 14,444 lines); pages over the
+    lines reconstruct count rows with no duplicate (path, line)."""
+    rows, offset, count = [], 0, None
+    while offset is not None and len(rows) < 20000:
+        r = ctx.call("main", "nv_register", {"chip": "GV100", "address": "0x18", "sources": ["nvdriver"],
+                                              "nvdriver_offset": offset, "nvdriver_limit": 200})
+        if _failed(ctx, "R5-nvdriver-lines-unique", "R5", r):
+            return
+        n = (r.payload or {}).get("nvdriver") or {}
+        count = n.get("count")
+        rows += [(x.get("path"), x.get("line")) for x in n.get("lines") or []]
+        offset = n.get("next_offset")
+    ok = count is not None and len(rows) == count == len(set(rows))
+    ctx.add("R5-nvdriver-lines-unique", "R5", PASS if ok else FAIL,
+            f"count {count}; paged rows {len(rows)}; distinct (path, line) {len(set(rows))}", r)
+
+
 TASKS = {"C1": c1, "C2": c2, "C3": c3, "C4": c4, "C5": c5, "C6": c6, "C7": c7, "C8": c8, "C9": c9, "C10": c10,
-         "C11": c11}
+         "C11": c11, "R1": r1, "R2": r2, "R5": r5}
 
 
 def run_all(ctx, only=None):
