@@ -10,17 +10,14 @@ Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
 
 ## 0.9.1
 
-One correction to the `fw_program_census` MCP tool. Present in 0.9.0.
-
-- **An unfiltered `fw_program_census` call returned the whole census.** Without `program_id`, `family`,
-  `opcode_form`, `io_register` or `high_part`, the tool ignored `limit` and returned every program with its
-  provenance contexts, site lists and accesses: about 26 MB for the configured sources (205 programs), even with
-  `limit=3`. MCP clients dropped the connection on that reply. An unfiltered call now returns a bounded overview:
-  totals, source statistics (long lists shortened to a count and the first five entries), families with member
-  counts, and one page of program summaries (identity, family, engine, chips, devices, reachability and site
-  counts). `limit` (default 25) and the new `offset` page through programs, and `page.next_offset` gives the next
-  page. Filtered queries are unchanged and still return sites, provenance and accesses. The
-  `python3 -m vbioslab program-census` command still writes the full census.
+The `fw_program_census` MCP tool now uses compact discovery and explicit, independently paged views. A no-argument
+call returns aggregate totals, per-source counts, and view guidance. Request `programs`, `families`, `family`,
+`program`, a named `program` section, `sites`, `decode_failures`, or `source_errors` for details. Summary fields are
+allowlisted; every collection uses `limit`/`offset` and a `page` object. Detail responses are capped at 24 KiB of
+serialized JSON-RPC envelope and may shorten pages; oversized individual rows carry a clipping marker and full-detail
+instructions. Empty strings are treated as absent, invalid views/sections name valid values, and ambiguous program
+ID prefixes are rejected. Library and CLI output remain full fidelity; the MCP binding keeps one corpus cached per
+server process. See [docs/mcp-tools.md](docs/mcp-tools.md#fw_program_census).
 
 ## 0.9.0
 

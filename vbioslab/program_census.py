@@ -978,9 +978,9 @@ def build_census(*, sources=("vbios", "stock", "firmware"), index_path=None,
     return result
 
 
-def query_census(census, *, program_id=None, family=None, opcode_form=None, io_register=None,
-                 high_part=None, limit=100):
-    """Filter a census by program/family/opcode/I/O/high-address part and return sites."""
+def filter_census(census, *, program_id=None, family=None, opcode_form=None, io_register=None,
+                  high_part=None):
+    """Return (matching programs, matching sites) for the census filters, unpaged."""
     progs = census.get("programs", [])
     if program_id:
         key = str(program_id).lower()
@@ -997,7 +997,6 @@ def query_census(census, *, program_id=None, family=None, opcode_form=None, io_r
         val = int(high_part, 0) if isinstance(high_part, str) else int(high_part)
         h = f"0x{val:x}"
         progs = [p for p in progs if any(x.get("high_part") == h for x in p.get("high_address_accesses", []))]
-    max_results = max(0, min(int(limit), 1000))
     site_matches = []
     for p in progs:
         if opcode_form:
@@ -1012,6 +1011,16 @@ def query_census(census, *, program_id=None, family=None, opcode_form=None, io_r
             h = f"0x{val:x}"
             site_matches.extend({"program_id": p["program_id"], "family_id": p.get("family_id"), "category": "high_address", **x}
                                 for x in p.get("high_address_accesses", []) if x.get("high_part") == h)
+    return progs, site_matches
+
+
+def query_census(census, *, program_id=None, family=None, opcode_form=None, io_register=None,
+                 high_part=None, limit=100):
+    """Filter a census by program/family/opcode/I/O/high-address part and return sites."""
+    progs, site_matches = filter_census(census, program_id=program_id, family=family,
+                                        opcode_form=opcode_form, io_register=io_register,
+                                        high_part=high_part)
+    max_results = max(0, min(int(limit), 1000))
     return {"program_count": len(progs), "programs": progs[:max_results],
             "site_count": len(site_matches), "sites": site_matches[:max_results],
             "limit": max_results}
