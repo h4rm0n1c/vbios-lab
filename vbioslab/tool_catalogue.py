@@ -154,7 +154,9 @@ CATALOGUE = {
         offset="Object byte offset the store must overlap (hex string).",
         width="Keep stores of exactly this many bytes.",
         caller="Keep stores in this stock function.",
-        address="Keep the store at this instruction address (hex string).")},
+        address="Keep the store at this instruction address (hex string).",
+        limit="Writer rows per page, 1 to 1000 (default 100).",
+        page="Paging object {limit, offset}: offset is the row offset (named page because offset is the object byte offset); the reply's page.next_offset gives the next page")},
     "stock_register_refs": {"effects": ("cache_write",),
                             "effects_note": "builds the stock callsite index cache",
                             "narrow": None, "params": _p(
