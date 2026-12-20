@@ -840,8 +840,41 @@ def r7(ctx):
             f"GV100 0x0: lost events between first and last {lost} (trace total {meta_lost}); status {st}", r)
 
 
+def r8(ctx):
+    """Third review D1/D2: a block+offset placeholder is not a register name, and a non-register NVIDIA symbol is not
+    the register's NVIDIA name. Oracle: envytools `lookup` output itself (a placeholder is BLOCK+0xOFF where lookup at
+    address - offset does not give BLOCK as a register) and the swref header's declared device ranges."""
+    r = ctx.call("main", "nv_register", {"chip": "GM107", "address": "0x9ff0", "sources": ["name"]})
+    if not _failed(ctx, "R8-placeholder-not-a-name", "R8", r):
+        p = r.payload or {}
+        ok = p.get("name") is None and p.get("name_evidence_status") == "not_found" and p.get("block")
+        ctx.add("R8-placeholder-not-a-name", "R8", PASS if ok else FAIL,
+                f"GM107 0x9ff0: name {p.get('name')!r}, block {p.get('block')!r}, status {p.get('name_evidence_status')}", r)
+    r = ctx.call("main", "nv_register", {"chip": "GP104", "address": "0x0", "sources": ["name"]})
+    if not _failed(ctx, "R8-register-names-apart", "R8", r):
+        p = r.payload or {}
+        st = p.get("nvidia_names_evidence_status")
+        names = (p.get("nvidia_names") or {}).get("requested_family") if isinstance(p.get("nvidia_names"), dict) else None
+        regs = [n for n in names or [] if n.get("address_space") == "inside_device_range"]
+        ok = (st == "found") == bool(regs)
+        ctx.add("R8-register-names-apart", "R8", PASS if ok else FAIL,
+                f"GP104 0x0: {len(regs)} BAR0 register name(s) in the requested family; top-level status {st}", r)
+
+
+def r9(ctx):
+    """Third review D5: stock_register_refs not_found states what was not searched (same text as nv_register's
+    stock_static), so it cannot read as 'the stock driver never accesses this register'."""
+    r = ctx.call("main", "stock_register_refs", {"address": "0x0"})
+    if _failed(ctx, "R9-register-refs-scope", "R9", r):
+        return
+    p = r.payload or {}
+    ok = p.get("evidence_status") != "not_found" or bool(p.get("not_searched"))
+    ctx.add("R9-register-refs-scope", "R9", PASS if ok else FAIL,
+            f"status {p.get('evidence_status')}; not_searched {'present' if p.get('not_searched') else 'MISSING'}", r)
+
+
 TASKS = {"C1": c1, "C2": c2, "C3": c3, "C4": c4, "C5": c5, "C6": c6, "C7": c7, "C8": c8, "C9": c9, "C10": c10,
-         "C11": c11, "R1": r1, "R2": r2, "R3": r3, "R4": r4, "R5": r5, "R6": r6, "R7": r7}
+         "C11": c11, "R1": r1, "R2": r2, "R3": r3, "R4": r4, "R5": r5, "R6": r6, "R7": r7, "R8": r8, "R9": r9}
 
 
 def run_all(ctx, only=None):
