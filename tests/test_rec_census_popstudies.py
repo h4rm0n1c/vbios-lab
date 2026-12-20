@@ -1,4 +1,5 @@
 """Regression coverage for recovery defects C4, C13 and C14."""
+import json
 import os
 import sys
 import tempfile
@@ -217,9 +218,9 @@ class ConsumerContract(unittest.TestCase):
         try:
             result = mcp_server.handle({"jsonrpc": "2.0", "id": 9, "method": "tools/call",
                 "params": {"name": "fw_program_census", "arguments": {"view": "program", "program_id": "abc123", "section": "io_accesses", "sources": ["stock"], "chips": ["GP104"]}}})
-            text = result["content"][0]["text"]
-            self.assertIn('"_clipped": true', text)
-            self.assertIn('"budget_shortened": true', text)
+            reply = json.loads(result["content"][0]["text"])
+            self.assertTrue(any(item.get("_clipped") for item in reply["items"]))
+            self.assertTrue(reply["budget_shortened"])
         finally:
             tpc.program_census.build_census = original
             tpc._CENSUS_CACHE.clear(); tpc._CENSUS_CACHE.update(old_cache); tpc._CENSUS_CACHE_KEY = old_key
