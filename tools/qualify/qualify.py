@@ -56,7 +56,9 @@ class Report:
         return status == PASS
 
     def ok(self):
-        return all(r["status"] == PASS for r in self.rows)
+        # Fail closed: a run with no product check (only the environment check) never qualifies.
+        product = [r for r in self.rows if r.get("part") != "environment"]
+        return bool(product) and all(r["status"] == PASS for r in self.rows)
 
 
 # ---------------------------------------------------------------- helpers
@@ -228,6 +230,9 @@ def summarise_audit(records, limit=4, strip=None):
             paths.setdefault(p, r["event"])
     sample = sorted(p.replace(strip, "~") if strip else p for p in paths)[:limit]
     return len(records), len(paths), sample, writes
+
+
+PARTS = ("hermetic", "regress", "live", "transport", "oracle", "upgrade")
 
 
 def part_hermetic(a, rep):
@@ -665,6 +670,9 @@ def main(argv=None):
     a.work = a.work or Path(tempfile.gettempdir()) / "vbios-lab-qualify" / hashlib.sha256(str(a.tree).encode()).hexdigest()[:12]
     a.work.mkdir(parents=True, exist_ok=True)
     parts = a.parts.split(",")
+    unknown = [p for p in parts if p not in PARTS]
+    if unknown or not parts:
+        ap.error(f"unknown part(s) {unknown}; parts: {','.join(PARTS)}")
     spec = json.loads((HERE / "transport.json").read_text())
     rep = Report()
     print(f"qualify {a.tree} parts={parts} work={a.work}", flush=True)
