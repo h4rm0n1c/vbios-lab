@@ -28,6 +28,7 @@ if __name__ == "__main__":
     sys.modules.setdefault("mcp_server", sys.modules[__name__])
 import reply  # noqa: E402
 import tool_catalogue  # noqa: E402
+import retrieval  # noqa: E402
 import container  # noqa: E402
 import profile as vprofile  # noqa: E402  (vbioslab/profile.py, not the stdlib profiler)
 import initscript  # noqa: E402
@@ -1095,7 +1096,7 @@ TOOLS = {
     "vbios_initregs": (t_initregs, "Static register operands of an image's init scripts (devinit), never executed: role (write, masked "
                        "write, sequence write, strap-indexed write, read for condition), register, mask, data, whether an earlier "
                        "condition could skip it, plus the BIT 'I' condition table (kind=condition_table). Framing follows stock "
-                       "_nv013017rm; offset/next_offset paginate records (default limit 200). format=tsv returns a TSV page. "
+                       "_nv013017rm; offset/next_offset paginate records (default limit 25, at most 200). format=tsv returns a TSV page. "
                        "public_lengths opts into explicitly labeled, unconfirmed public opcode lengths. Filter by role, register, block or kind.",
                        {"image": S, "role": S, "register": I, "block": I, "kind": S, "limit": {"type": "integer"},
                         "offset": {"type": "integer"}, "format": {"type": "string", "enum": ["json", "tsv"]},
@@ -1240,7 +1241,7 @@ def _argument_problem(name, args):
     """Unknown, missing or out-of-enum arguments, as a message naming the valid ones; None when all are valid."""
     import difflib
     _fn, _desc, props, required = TOOLS[name]
-    valid = sorted(props) + [tool_catalogue.BUDGET_PARAM]
+    valid = sorted(props) + [tool_catalogue.BUDGET_PARAM, tool_catalogue.PART_PARAM]
     unknown = sorted(set(args) - set(props))
     if unknown:
         hints = ["%s (did you mean %s?)" % (u, close[0]) if close else u
@@ -1264,35 +1265,61 @@ def _argument_problem(name, args):
     return None
 
 
-def _too_large(name, size, budget):
-    """The reply_too_large error: the size, the budget, and how to get a smaller answer."""
+def _too_large(name, size, budget, args, budget_arg, snap):
+    """The reply_too_large error: the size and the budget, then the routes in order of preference: ask for less
+    (the catalogue's narrowing hint), the tool's own paging, and as the fallback the whole refused reply in parts
+    (retrieval.py: reply_id and the exact first request)."""
     entry = tool_catalogue.entry(name) or {}
-    paging = [p for p in ("limit", "offset") if p in TOOLS[name][2]]
-    how = [entry["narrow"]] if entry.get("narrow") else []
+    paging = list(tool_catalogue.PAGING.get(name, ()))
+    how = []
+    if entry.get("narrow"):
+        how.append("ask for less: " + entry["narrow"])
     if paging:
-        how.append("page with " + " and ".join(paging))
+        how.append("page with the tool's own " + " and ".join(paging))
+    detail = {}
+    if snap is not None:
+        nxt = retrieval.request(name, args, budget_arg, snap.id, "")
+        how.append("or, as a fallback, read this reply whole in parts: call %s with arguments %s (an outline whose "
+                   "next_requests fetch every part; reply %s is kept %d s; docs/mcp-tools.md, Retrieving large results)"
+                   % (name, reply.dumps(nxt["arguments"]), snap.id, snap.expires_in()))
+        detail = {"reply_id": snap.id, "result_sha256": snap.sha256, "expires_in_seconds": snap.expires_in(),
+                  "next_request": nxt}
+    else:
+        how.append("it is too large (over %d bytes) to keep for retrieval in parts" % retrieval.STORE_BYTES)
     if size <= reply.MAX_BUDGET:
         how.append("or repeat the call with %s=%d (at most %d)" % (tool_catalogue.BUDGET_PARAM,
                                                                      -(-size // 1024) * 1024, reply.MAX_BUDGET))
-    else:
-        how.append("the full answer is over %d bytes even at the maximum: use the vbioslab command line or library"
-                   % reply.MAX_BUDGET)
     message = ("%s reply is %d bytes, over the %d-byte budget, so nothing was returned (no partial answer). To get it: %s."
                % (name, size, budget, "; ".join(how)))
     return _tool_error("reply_too_large", message, reply_bytes=size, budget_bytes=budget,
-                       max_reply_bytes=reply.MAX_BUDGET, narrow=entry.get("narrow"), paging=paging or None)
+                       max_reply_bytes=reply.MAX_BUDGET, narrow=entry.get("narrow"), paging=paging or None, **detail)
 
 
 def _call_tool(name, args, request_id=0):
     """Run one tool. Every outcome is a tools/call result: a tool failure, including SystemExit from code written
-    for the command line, becomes isError instead of ending the server."""
+    for the command line, becomes isError instead of ending the server. A reply over the budget is refused whole and
+    kept as a snapshot; reply_part requests read parts of that snapshot and never run the tool (retrieval.py)."""
+    budget_arg = args.get(tool_catalogue.BUDGET_PARAM)
     try:
         budget = _budget(args)
+        part = args.pop(retrieval.PARAM, None)
+        part = retrieval.check(part) if part is not None else None
     except ValueError as exc:
         return _tool_error("invalid_argument", str(exc))
     problem = _argument_problem(name, args)
     if problem:
         return _tool_error("invalid_argument", problem)
+    stamp = reply.provenance().envelope()
+    if part is not None:
+        snap, refusal = retrieval.find(name, args, part[0])
+        if refusal:
+            kind, message, detail = refusal
+            return _tool_error(kind, message, **detail)
+        try:
+            out, is_error = retrieval.serve(name, args, budget_arg, budget, part, snap, stamp, request_id)
+        except ValueError as exc:
+            return _tool_error("invalid_argument", str(exc))
+        return reply.text_result(out, is_error=is_error)
     try:
         result = TOOLS[name][0](**args)
     except KeyboardInterrupt:
@@ -1302,13 +1329,11 @@ def _call_tool(name, args, request_id=0):
         if isinstance(exc, SystemExit):  # code written for the command line; the message is the exit argument
             text = exc.code if isinstance(exc.code, str) else "the tool called sys.exit(%r)" % (exc.code,)
         return _tool_error(type(exc).__name__, text)
-    stamp = reply.provenance().envelope()
-    body = dict(result, vbios_lab=stamp) if isinstance(result, dict) and "vbios_lab" not in result \
-        else {"result": result, "vbios_lab": stamp}
-    out = reply.text_result(body)
+    body = dict(result) if isinstance(result, dict) and "vbios_lab" not in result else {"result": result}
+    out = reply.text_result(dict(body, vbios_lab=stamp))
     size = reply.wire_size(out, request_id)
     if size > budget:
-        return _too_large(name, size, budget)
+        return _too_large(name, size, budget, args, budget_arg, retrieval.keep(name, args, body))
     return out
 
 

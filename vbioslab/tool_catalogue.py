@@ -2,6 +2,8 @@
 for every input. mcp_server.py merges it into tools/list; tests/test_rec_structure.py fails when a registered tool or
 input is missing here, or an entry names a tool or input that no longer exists.
 
+PAGING names the tools' own paging inputs, which reply_too_large offers before the generic reply_part route.
+
 Effects (MCP annotations follow from them):
     read         reads files and configured inputs only (readOnlyHint: true)
     cache_write  writes a cache (under ~/.cache/vbios-lab or the temp directory) or temporary files
@@ -37,7 +39,7 @@ CATALOGUE = {
         register="Keep records for this register address (integer or hex string).",
         block="Keep records whose register is in this 4 KiB block (address & ~0xfff).",
         kind="Keep records of this kind: main, called or condition_table.",
-        limit="Records per page (default 200).",
+        limit="Records per page, 1 to 200 (default 25); matched counts them all.",
         offset="Index of the first record of the page (default 0); use next_offset from the previous page.",
         format="json (default) or tsv.",
         public_lengths="Use the unconfirmed public envytools length for opcode 0xb2 (labelled inference; default false).")},
@@ -266,8 +268,17 @@ CATALOGUE = {
         firmware_root="Firmware directory to use instead of the configured one.")},
 }
 
+# The tool's own paging inputs (row offset and page size), offered by reply_too_large before reply_part. A tool's
+# other "offset" or "limit" inputs (an object offset, an address, a result cap) are not paging.
+PAGING = {"vbios_initregs": ("offset", "limit"), "vbios_initregs_vs_trace": ("offset", "limit"),
+          "stock_gpu_children": ("offset", "limit"), "evidence_lookup": ("offset", "limit"),
+          "fw_program_census": ("offset", "limit"), "stock_field_writers": ("page", "limit")}
+
 BUDGET_PARAM = "max_reply_bytes"
 BUDGET_DESCRIPTION = "Reply byte limit (default %d, max %d); see reply_too_large errors."
+# Server arguments on every tool, removed before the tool runs (mcp_server._call_tool); no tool may take them itself.
+# reply_part's schema is retrieval.SCHEMA (PART_SCHEMA at the end), so its description lives with the code serving it.
+PART_PARAM = "reply_part"
 
 
 def entry(name):
@@ -310,6 +321,7 @@ def schema(name, props, required, default_budget, max_budget):
             spec["description"] = params[key]
         out[key] = spec
     out[BUDGET_PARAM] = {"type": "integer", "description": BUDGET_DESCRIPTION % (default_budget, max_budget)}
+    out[PART_PARAM] = dict(PART_SCHEMA)
     return {"type": "object", "properties": out, "required": list(required)}
 
 
@@ -329,8 +341,23 @@ def audit(tools):
                 problems.append("input %s.%s has no description" % (name, key))
         for key in set(e["params"]) - set(props):
             problems.append("catalogue describes %s.%s, which the tool does not take" % (name, key))
-        if BUDGET_PARAM in props:
-            problems.append("tool %s takes %s itself; the server reserves it" % (name, BUDGET_PARAM))
+        for key in PAGING.get(name, ()):
+            if key not in props:
+                problems.append("tool %s pages with %s, which it does not take" % (name, key))
+        for reserved in (BUDGET_PARAM, PART_PARAM):
+            if reserved in props:
+                problems.append("tool %s takes %s itself; the server reserves it" % (name, reserved))
+    for name in set(PAGING) - set(tools):
+        problems.append("PAGING lists %s, which is not registered" % name)
     for name in set(CATALOGUE) - set(tools):
         problems.append("catalogue lists %s, which is not registered" % name)
     return problems
+
+
+def _part_schema():
+    import retrieval
+    assert retrieval.PARAM == PART_PARAM
+    return retrieval.SCHEMA
+
+
+PART_SCHEMA = _part_schema()

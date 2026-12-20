@@ -23,14 +23,16 @@ schemas; `tests/test_docs.py` checks registered tool and input names against thi
   are errors that list the valid values. Tools build these with `vbioslab/reply.py`.
 - **Reply size.** Every `tools/call` reply line is limited to 65,536 bytes by default. A larger answer is not cut:
   the reply is an error of type `reply_too_large` with `reply_bytes`, `budget_bytes`, how to narrow the request
-  (`narrow`) and which paging arguments the tool has (`paging`). Every tool also takes `max_reply_bytes` (4,096 to
-  1,048,576) to raise the limit for one call; larger answers need the command line or library. Why 64 KiB: it is
-  below Claude Code's default limit of 25,000 tokens per tool result (about 75 KB of JSON), so a client never
-  cuts an answer itself, and above every focused answer measured in a 34-call first-call battery on the
-  configured corpus (largest 43,840 bytes, `fw_list chip=GV100`). Whole-object defaults exceed it and get the
-  error instead: `vbios_profile sections=[memory_tables]` (81 KB), `vbios_initregs` (94 KB), `stock_fields`
-  without arguments (67 KB), `fw_vbios_ucodes` for one image (111 KB), `stock_hal object=ClockManager`
-  (139 KB), `stock_gpu_children` (145 KB) and `vbios_initregs_vs_trace` (402 KB).
+  (`narrow`), which paging arguments the tool has (`paging`) and, as the fallback, `reply_id` and `next_request`
+  (the exact request that starts reading the refused reply whole in parts, see
+  [Retrieving large results](#retrieving-large-results)). Every tool also
+  takes `max_reply_bytes` (4,096 to 1,048,576) to raise the limit for one call. Why 64 KiB: it is below Claude
+  Code's default limit of 25,000 tokens per tool result (about 75 KB of JSON), so a client never cuts an answer
+  itself, and above every focused answer measured in a 34-call first-call battery on the configured corpus
+  (largest 43,840 bytes, `fw_list chip=GV100`). Whole-object answers exceed it, for example
+  `vbios_profile sections=[memory_tables]` (82 KB), `stock_fields` without arguments (67 KB), `fw_vbios_ucodes`
+  for one image (111 KB), `stock_hal object=ClockManager` (139 KB) and `stock_callsites function=_nv037826rm`
+  (12.9 MB); each is retrieved whole with `reply_part`.
 - **Errors.** A tool failure is a reply with `isError: true` whose text is `{"error": {"type", "message", ...},
   "vbios_lab": ...}`; `invalid_argument` names the valid arguments or values before the tool runs. Protocol
   errors use JSON-RPC codes: -32700 unparseable line, -32600 not a request, -32601 unknown method, -32602 unknown
@@ -63,6 +65,56 @@ schemas; `tests/test_docs.py` checks registered tool and input names against thi
 | nvdriver / envytools / swref / traces | `nv_register`, `vbios_initregs_vs_trace`, `evidence_lookup`, `nvrs_vbios`, `fw_disasm` |
 | nvgpu headers | `nvgpu_hw`, `nv_names_check` |
 | Nothing | `vbios_cite`, `stock_fields`, `stock_nvoc_class`, `stock_nvoc_vtable_slot`, `vbios_objvbios` without `image` |
+
+## Retrieving large results
+
+A reply over the budget is refused, never cut. First ask for less: the error's `narrow` hint (filters such as
+`object`, `chip`, `slot`, `path`, `sections`) and the tool's own paging (`limit`/`offset` on `vbios_initregs`,
+`vbios_initregs_vs_trace`, `stock_gpu_children`, `evidence_lookup`, `fw_program_census`; `page` on
+`stock_field_writers`) are the primary routes, and the error message names them first. As the fallback for every
+tool and shape, the refused reply itself can be read whole, with nothing left out, in parts:
+
+1. The refusal (`reply_too_large`) carries `reply_id`, `result_sha256`, `expires_in_seconds` and `next_request`:
+   the same call (same tool, same arguments, same `max_reply_bytes` if you gave one) plus
+   `"reply_part": {"id": REPLY_ID, "path": ""}`. Send it.
+2. That reply is an **outline** of the whole answer: `value` is the answer with its largest parts replaced by stubs
+   `{"$part": POINTER, "type": "list"|"object"|"string", "items": N, "bytes": B}`; everything else in `value` is
+   the tool's own data. `next_requests` lists one exact request per stub.
+3. Each of those requests (`"reply_part": {"id": REPLY_ID, "path": POINTER, "offset": 0}`) returns a **page**:
+   `items` (list elements, or `[key, value]` pairs of an object in the reply's key order) or `text` (characters of
+   a string), as many whole items as fit, with `reply_part.total`, `offset`, `returned`, `next_offset` and `order`.
+   While `next_offset` is not null the reply has `next_request` for the next page. `limit` caps a page's items.
+4. Put each stub's items back in its place. An item that is over the budget on its own is refused with
+   `reply_part_too_large`, which names the item (`offset`, `key` for an object member, `value_type`, `total`);
+   its `next_request` is that item's outline and its `then` continues the page after it.
+
+POINTER is a JSON Pointer (RFC 6901) into the refused reply without `vbios_lab`: `""` is the whole reply,
+`/callsites/7` the eighth call site, `/tags/GM107/slots` a key's value; in a key `~1` stands for `/` and `~0` for
+`~`. An outline of any pointer (`{"id", "path": POINTER}`) works too, for example to look inside one item.
+
+**What the parts are read from.** At the refusal the server keeps the whole reply as a snapshot in its own memory
+(nothing is written to disk) under `reply_id`. Part requests read only that snapshot: they never run the tool again,
+so parts 2..N cost no tool time and every part of one id comes from one answer. Every part carries `id`,
+`result_sha256` (SHA-256 of the whole reply's compact JSON) and `value_sha256` (of the value at the pointer), so a
+client can check that what it joined is the refused reply. A part request is refused, never answered from another
+reply, when:
+
+- the id is unknown, expired or dropped (`reply_part_expired`): snapshots are kept 900 s from the refusal, at most
+  8 of them and 32 MiB of compact JSON together (about 7 times that in memory), oldest dropped first, and none
+  survives a server restart. The error's `rerun_request` is the original call, which gives a new `reply_id`. A
+  reply over 32 MiB is not kept; its refusal says so and offers only the narrower routes.
+- the id belongs to another call (`reply_part_mismatch`, naming that call's tool and arguments).
+- an input the snapshot was made from changed since (`reply_part_stale`, naming what changed, with
+  `rerun_request`): the files of `vbioslab/`, the config file, the corpus index, the stock object, the configured
+  traces, the git HEAD of the configured nvdriver, nvdriver_src, swref and envytools checkouts, files named in the
+  arguments (images, paths, trace, index_path, firmware_root), the stock HAL bind cache for `stock_hal`,
+  `stock_callsites`, `stock_gpu_children` and `stock_gpu_hal_slot`, and the evidence caches for `evidence_*`.
+  Other caches and uncommitted files inside the checkouts are not checked.
+
+Example, `stock_callsites` with `slot` `0x28` on the configured 580.178.04 object (1,295,122 bytes, over even the
+maximum budget, and no narrower argument exists): the refusal names `{"slot":"0x28","reply_part":{"id":"…",
+"path":""}}`; the outline stubs `/callsites` (4,359 sites); 21 pages of about 64 KB follow, 23 calls in all, and the
+joined reply is byte-identical to the unpaged result.
 
 ## VBIOS decoding (corpus index or image path)
 
@@ -136,7 +188,7 @@ Input: `keys` (evidence keys; none lists all keys). Returns each key's layer, nv
 function or PR behind it. An unknown key is an error that lists the valid keys. See [layers.md](layers.md).
 
 ### `vbios_initregs`
-Inputs: `image`; filters `role`, `register`, `block`, `kind`; paging `offset` and `limit` (default 200);
+Inputs: `image`; filters `role`, `register`, `block`, `kind`; paging `offset` and `limit` (default 25, at most 200);
 `format` (`json` or `tsv`); `public_lengths`. Returns the static register, mask and data operands of the
 image's init scripts with the conditions in force, strap indices and copy sources, `matched`, `truncated`,
 `next_offset`, `complete` and `evidence_layers`. Scripts are never executed. Limit: `public_lengths` opts into
