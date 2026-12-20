@@ -33,6 +33,22 @@ class SwrefAvailabilityTests(unittest.TestCase):
                 self.assertEqual(registers.nvidia_names(0), [{"name": "NV_PMC_BOOT_0", "header": "gr100/dev_pmc.h"}])
                 self.assertEqual(registers.nvidia_names(4), [])
 
+    def test_names_in_one_header_have_a_stable_order(self):
+        # Two defines at one address in one header (as NV_PMC_BOOT_0 / NV_PMC_ZB_BOOT_0 can be): the order must not
+        # depend on the process hash seed.
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "gr100").mkdir()
+            Path(d, "gr100", "dev_pmc.h").write_text(
+                "#define NV_PMC_ZB_BOOT_0                                 0x00000000 /* R--4R */\n"
+                "#define NV_PMC_BOOT_0                                    0x00000000 /* R--4R */\n")
+            code = ("import sys; sys.path.insert(0, %r); import registers; registers.SWREF = %r; "
+                    "print([n['name'] for n in registers.nvidia_names(0)])"
+                    % (str(Path(registers.__file__).parent), d))
+            outs = {subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                                   env={**os.environ, "PYTHONHASHSEED": str(s)}).stdout for s in range(8)}
+        self.assertEqual(outs, {"['NV_PMC_BOOT_0', 'NV_PMC_ZB_BOOT_0']\n"})
+
 
 if __name__ == "__main__":
     unittest.main()

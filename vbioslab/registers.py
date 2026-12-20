@@ -105,7 +105,7 @@ def nvidia_names(address):
             raise FileNotFoundError(f"configured swref directory {SWREF} has no register defines "
                                     f"({headers} .h files); expected open-gpu-kernel-modules src/common/inc/swref/published")
         _swref = index
-    return [{"name": n, "header": h} for n, h in sorted(_swref.get(address, ()), key=lambda x: x[1])]
+    return [{"name": n, "header": h} for n, h in sorted(_swref.get(address, ()), key=lambda x: (x[1], x[0]))]
 
 def literal_pattern(address):
     """PCRE for a hex literal equal to address: any leading zeros, any underscores, any case."""
