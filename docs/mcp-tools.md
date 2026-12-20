@@ -22,15 +22,16 @@ schemas; `tests/test_docs.py` checks registered tool and input names against thi
   with a `reason` (missing, unconfigured, uncached or failed input); `partial` with its `coverage`. Unknown names
   are errors that list the valid values. Tools build these with `vbioslab/reply.py`.
 - **Reply size.** Every `tools/call` reply line is limited to 65,536 bytes by default. A larger answer is not cut:
-  the reply is an error of type `reply_too_large` with `reply_bytes`, `budget_bytes`, how to narrow the request
-  (`narrow`) and which paging arguments the tool has (`paging`). Every tool also takes `max_reply_bytes` (4,096 to
-  1,048,576) to raise the limit for one call; larger answers need the command line or library. Why 64 KiB: it is
-  below Claude Code's default limit of 25,000 tokens per tool result (about 75 KB of JSON), so a client never
-  cuts an answer itself, and above every focused answer measured in a 34-call first-call battery on the
-  configured corpus (largest 43,840 bytes, `fw_list chip=GV100`). Whole-object defaults exceed it and get the
-  error instead: `vbios_profile sections=[memory_tables]` (81 KB), `vbios_initregs` (94 KB), `stock_fields`
-  without arguments (67 KB), `fw_vbios_ucodes` for one image (111 KB), `stock_hal object=ClockManager`
-  (139 KB), `stock_gpu_children` (145 KB) and `vbios_initregs_vs_trace` (402 KB).
+  the reply is an error of type `reply_too_large` with `reply_bytes`, `budget_bytes`, `next_request` (the exact
+  request that starts retrieving the whole answer in parts, see [Retrieving large results](#retrieving-large-results)),
+  how to narrow the request instead (`narrow`) and which paging arguments the tool has (`paging`). Every tool also
+  takes `max_reply_bytes` (4,096 to 1,048,576) to raise the limit for one call. Why 64 KiB: it is below Claude
+  Code's default limit of 25,000 tokens per tool result (about 75 KB of JSON), so a client never cuts an answer
+  itself, and above every focused answer measured in a 34-call first-call battery on the configured corpus
+  (largest 43,840 bytes, `fw_list chip=GV100`). Whole-object answers exceed it, for example
+  `vbios_profile sections=[memory_tables]` (82 KB), `stock_fields` without arguments (67 KB), `fw_vbios_ucodes`
+  for one image (111 KB), `stock_hal object=ClockManager` (139 KB) and `stock_callsites function=_nv037826rm`
+  (12.9 MB); each is retrieved whole with `reply_part`.
 - **Errors.** A tool failure is a reply with `isError: true` whose text is `{"error": {"type", "message", ...},
   "vbios_lab": ...}`; `invalid_argument` names the valid arguments or values before the tool runs. Protocol
   errors use JSON-RPC codes: -32700 unparseable line, -32600 not a request, -32601 unknown method, -32602 unknown
@@ -63,6 +64,41 @@ schemas; `tests/test_docs.py` checks registered tool and input names against thi
 | nvdriver / envytools / swref / traces | `nv_register`, `vbios_initregs_vs_trace`, `evidence_lookup`, `nvrs_vbios`, `fw_disasm` |
 | nvgpu headers | `nvgpu_hw`, `nv_names_check` |
 | Nothing | `vbios_cite`, `stock_fields`, `stock_nvoc_class`, `stock_nvoc_vtable_slot`, `vbios_objvbios` without `image` |
+
+## Retrieving large results
+
+Any reply the budget refuses can be retrieved whole, with nothing left out, by repeating the same call (same tool,
+same arguments, same `max_reply_bytes` if you gave one) with the server argument `reply_part`. Every tool takes it.
+
+1. The refused call's error has `next_request`: the same call plus `"reply_part": {"path": ""}`. Send it.
+2. That reply is an **outline** of the whole answer: `value` is the answer with its largest parts replaced by stubs
+   `{"$part": POINTER, "type": "list"|"object"|"string", "items": N, "bytes": B}`; everything else in `value` is
+   the tool's own data. `next_requests` lists one exact request per stub.
+3. Each of those requests (`"reply_part": {"path": POINTER, "offset": 0}`) returns a **page**: `items` (list
+   elements, or `[key, value]` pairs of an object in the reply's key order) or `text` (characters of a string),
+   as many whole items as fit, with `reply_part.total`, `offset`, `returned`, `next_offset` and `order`. While
+   `next_offset` is not null the reply has `next_request` for the next page. `limit` caps a page's items.
+4. Put each stub's items back in its place. An item that is over the budget on its own is refused with
+   `reply_part_too_large`, whose `next_request` is that item's outline and whose `then` continues the page after it.
+
+POINTER is a JSON Pointer (RFC 6901) into the reply as the tool would have sent it, without `vbios_lab`: `""` is
+the whole reply, `/callsites/7` the eighth call site, `/tags/GM107/slots` a key's value; in a key `~1` stands
+for `/` and `~0` for `~`. An outline of any pointer (`{"path": POINTER}`) works too, for example to look inside
+one item.
+
+Every part carries `result_sha256` (SHA-256 of the whole reply's compact JSON) and `value_sha256` (of the value at
+the pointer): parts with one `result_sha256` come from one answer, and the joined value has `value_sha256`. The
+server keeps the last 8 whole replies (at most 256 MB, 30 minutes) by tool and arguments, so the requests of one
+retrieval do not rerun a slow tool; `reply_part.computed` says whether a part came from a run of this call or from
+that memo. A tool whose answer changes between runs (new cache entries, a changed checkout) gives a different
+`result_sha256`; start again from step 1 then.
+
+Example, `stock_callsites` with `slot` `0x28` on the configured 580.178.04 object (1,295,122 bytes, over even the
+maximum budget): the refusal names `{"slot":"0x28","reply_part":{"path":""}}`; the outline stubs `/callsites`
+(4,359 sites); 21 pages of about 64 KB follow, 23 calls in all, and the joined reply is byte-identical to the
+unpaged result. A tool's own paging (`limit`/`offset` on `vbios_initregs`, `vbios_initregs_vs_trace`,
+`stock_gpu_children`, `evidence_lookup`, `fw_program_census`; `page` on `stock_field_writers`) stays the cheaper
+way to read a long list page by page; `reply_part` is the route that works for every tool and every shape.
 
 ## VBIOS decoding (corpus index or image path)
 
@@ -136,7 +172,7 @@ Input: `keys` (evidence keys; none lists all keys). Returns each key's layer, nv
 function or PR behind it. An unknown key is an error that lists the valid keys. See [layers.md](layers.md).
 
 ### `vbios_initregs`
-Inputs: `image`; filters `role`, `register`, `block`, `kind`; paging `offset` and `limit` (default 200);
+Inputs: `image`; filters `role`, `register`, `block`, `kind`; paging `offset` and `limit` (default 25, at most 200);
 `format` (`json` or `tsv`); `public_lengths`. Returns the static register, mask and data operands of the
 image's init scripts with the conditions in force, strap indices and copy sources, `matched`, `truncated`,
 `next_offset`, `complete` and `evidence_layers`. Scripts are never executed. Limit: `public_lengths` opts into
@@ -144,8 +180,8 @@ the envytools frame for opcode 0xb2, which is unconfirmed (inference); off by de
 [board.md](board.md).
 
 ### `vbios_initregs_vs_trace`
-Inputs: `image`, `chip`, `trace`, `format`. Compares static write records with observed stock BAR0 trace
-events. Each row keeps `static_firmware_evidence`, `observed_trace` and `inference` apart. A trace with lost
+Inputs: `image`, `chip`, `trace`, `format`; paging `offset` and `limit` (default 25, at most 500; `rows_total`
+and `next_offset` in the reply). Compares static write records with observed stock BAR0 trace events. Each row keeps `static_firmware_evidence`, `observed_trace` and `inference` apart. A trace with lost
 events is incomplete: absence there is not evidence. Needs a configured trace (nvdriver or `traces`).
 
 ### `vbios_objvbios`

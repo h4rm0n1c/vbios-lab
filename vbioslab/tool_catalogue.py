@@ -37,7 +37,7 @@ CATALOGUE = {
         register="Keep records for this register address (integer or hex string).",
         block="Keep records whose register is in this 4 KiB block (address & ~0xfff).",
         kind="Keep records of this kind: main, called or condition_table.",
-        limit="Records per page (default 200).",
+        limit="Records per page, 1 to 200 (default 25); matched counts them all.",
         offset="Index of the first record of the page (default 0); use next_offset from the previous page.",
         format="json (default) or tsv.",
         public_lengths="Use the unconfirmed public envytools length for opcode 0xb2 (labelled inference; default false).")},
@@ -86,11 +86,13 @@ CATALOGUE = {
         format="json (default) or tsv (one row per register and trace).")},
     "vbios_initregs_vs_trace": {"effects": ("subprocess",),
                                 "effects_note": "reads trace files with git in the nvdriver checkout",
-                                "narrow": "use the tool's paging or filters", "params": _p(
+                                "narrow": "lower limit and page with offset/next_offset", "params": _p(
         image=IMAGE,
         chip="Chip of the trace, e.g. GM107 or GP104.",
         trace="Name of a configured trace (default: the chip's trace).",
-        format="json (default) or tsv.")},
+        format="json (default) or tsv.",
+        offset="Index of the first compared row (default 0); use next_offset from the previous page.",
+        limit="Rows per page, 1 to 500 (default 25); rows_total counts them all.")},
     "vbios_find": {"effects": READ, "narrow": "lower limit or add filters", "params": _p(
         text="Text in the path, board name or BIOS version (case-insensitive).",
         device="PCI device id text (hex, e.g. 1b80).",
@@ -262,6 +264,9 @@ CATALOGUE = {
 
 BUDGET_PARAM = "max_reply_bytes"
 BUDGET_DESCRIPTION = "Reply byte limit (default %d, max %d); see reply_too_large errors."
+# Server arguments on every tool, removed before the tool runs (mcp_server._call_tool); no tool may take them itself.
+# reply_part's schema is retrieval.SCHEMA (PART_SCHEMA at the end), so its description lives with the code serving it.
+PART_PARAM = "reply_part"
 
 
 def entry(name):
@@ -304,6 +309,7 @@ def schema(name, props, required, default_budget, max_budget):
             spec["description"] = params[key]
         out[key] = spec
     out[BUDGET_PARAM] = {"type": "integer", "description": BUDGET_DESCRIPTION % (default_budget, max_budget)}
+    out[PART_PARAM] = dict(PART_SCHEMA)
     return {"type": "object", "properties": out, "required": list(required)}
 
 
@@ -323,8 +329,18 @@ def audit(tools):
                 problems.append("input %s.%s has no description" % (name, key))
         for key in set(e["params"]) - set(props):
             problems.append("catalogue describes %s.%s, which the tool does not take" % (name, key))
-        if BUDGET_PARAM in props:
-            problems.append("tool %s takes %s itself; the server reserves it" % (name, BUDGET_PARAM))
+        for reserved in (BUDGET_PARAM, PART_PARAM):
+            if reserved in props:
+                problems.append("tool %s takes %s itself; the server reserves it" % (name, reserved))
     for name in set(CATALOGUE) - set(tools):
         problems.append("catalogue lists %s, which is not registered" % name)
     return problems
+
+
+def _part_schema():
+    import retrieval
+    assert retrieval.PARAM == PART_PARAM
+    return retrieval.SCHEMA
+
+
+PART_SCHEMA = _part_schema()

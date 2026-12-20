@@ -1,0 +1,283 @@
+"""0.9.1 recovery, evidence retrieval under the reply budget: every reply the 64 KiB guard refuses can be retrieved
+whole through further MCP requests (reply_part), and the parts join to exactly the reply the tool returns unpaged.
+
+Each test sends the refused request through mcp_server.handle (the code path of a real tools/call), follows the
+reply_too_large error's next_request and every next_requests/next_request it is given, checks that no reply is over
+the budget, that pages are contiguous (offset, returned, total, next_offset) with no item missing or repeated, that
+every part names the same result_sha256, and that the joined value is byte-identical (reply.dumps) to the tool
+function's own result. On 0.9.0 and on the 0.9.1 candidate 0d68c2d there is no such route: reply_part is an unknown
+argument and the error names no next request, so these tests fail there.
+
+The real-data classes use the configured inputs (corpus index and images, stock object with Unicorn Python, nvdriver
+source) and are skipped by name when they are missing. Stock HAL runs go to a private cache.
+"""
+import hashlib, json, os, sys, tempfile, unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "vbioslab"))
+import mcp_server, reply  # noqa: E402
+
+sys.modules.setdefault("mcp_server", mcp_server)
+BUDGET = reply.DEFAULT_BUDGET
+GV100 = "62a3a9e68f7d5c8cc88f624c61b6548065a9c06f3ad898338b6fe794176a8ac8"   # nvidia-titan-v-32768 (raw IFR)
+GP104 = "00cc71a32fc36e7bc777bb1f36f2ab37a8b804da9aa37d4bd69fa4bac671f728"   # gainward-gtx-1070-8192 (raw IFR)
+
+
+def sha(value):
+    return hashlib.sha256(reply.dumps(value).encode()).hexdigest()
+
+
+class Client:
+    """A client that only does what the replies tell it: follow next_request(s) until the reply is whole."""
+
+    def __init__(self, test, budget=BUDGET):
+        self.test, self.budget, self.calls, self.max_bytes, self.results = test, budget, 0, 0, set()
+
+    def send(self, name, arguments):
+        res = mcp_server.handle({"jsonrpc": "2.0", "id": 7, "method": "tools/call",
+                                 "params": {"name": name, "arguments": arguments}})
+        size = reply.wire_size(res, 7)
+        self.calls += 1
+        self.max_bytes = max(self.max_bytes, size)
+        budget = arguments.get("max_reply_bytes", reply.DEFAULT_BUDGET)
+        self.test.assertLessEqual(size, budget, "a reply over the budget left the server")
+        return json.loads(res["content"][0]["text"]), bool(res.get("isError"))
+
+    def first(self, name, arguments):
+        """The whole reply of a call, through reply_part when the call is refused."""
+        body, err = self.send(name, arguments)
+        if not err:
+            body.pop("vbios_lab")
+            return body, False
+        self.test.assertEqual(body["error"]["type"], "reply_too_large", body["error"].get("message"))
+        nxt = body["error"]["next_request"]
+        self.test.assertEqual(nxt["name"], name)
+        self.test.assertEqual(nxt["arguments"]["reply_part"], {"path": ""})
+        self.test.assertIn(json.dumps(nxt["arguments"]["reply_part"], separators=(",", ":")),
+                           body["error"]["message"], "the message names the exact next request")
+        return self.outline(nxt), True
+
+    def _part(self, req):
+        body, err = self.send(req["name"], req["arguments"])
+        if not err:
+            meta = body["reply_part"]
+            self.results.add(meta["result_sha256"])
+            self.test.assertEqual(len(self.results), 1, "the parts come from one result")
+        return body, err
+
+    def outline(self, req):
+        body, err = self._part(req)
+        self.test.assertFalse(err, body)
+        meta, value = body["reply_part"], body["value"]
+        self.test.assertEqual(meta["kind"], "outline")
+        wanted = {r["arguments"]["reply_part"]["path"]: r for r in body.get("next_requests", [])}
+        self.test.assertEqual(len(wanted), meta["stubs"])
+
+        def fill(v):
+            if isinstance(v, dict) and "$part" in v and set(v) == {"$part", "type", "items", "bytes"}:
+                got = self.pages(wanted.pop(v["$part"]))
+                self.test.assertEqual(len(got), v["items"])
+                return got
+            if isinstance(v, dict):
+                return {k: fill(x) for k, x in v.items()}
+            if isinstance(v, list):
+                return [fill(x) for x in v]
+            return v
+        value = fill(value)
+        self.test.assertEqual(wanted, {}, "every stub is in the outline")
+        self.test.assertEqual(sha(value), meta["value_sha256"])
+        return value
+
+    def pages(self, req):
+        out, expected, kind, total = [], 0, None, None
+        while req is not None:
+            body, err = self._part(req)
+            if err:   # one item over the budget on its own: its outline, then the rest of the value
+                self.test.assertEqual(body["error"]["type"], "reply_part_too_large", body)
+                item_req = body["error"]["next_request"]
+                item_path = item_req["arguments"]["reply_part"]["path"]
+                key = item_path.rsplit("/", 1)[1].replace("~1", "/").replace("~0", "~")
+                item = self.outline(item_req)
+                out.append([key, item] if kind == "object" else item)
+                expected += 1
+                req = body["error"].get("then")
+                continue
+            meta = body["reply_part"]
+            self.test.assertEqual(meta["kind"], "page")
+            self.test.assertEqual(meta["offset"], expected, "pages are contiguous")
+            kind, total = meta["type"], total if total is not None else meta["total"]
+            self.test.assertEqual(meta["total"], total)
+            chunk = body["text"] if kind == "string" else body["items"]
+            self.test.assertEqual(meta["returned"], len(chunk))
+            self.test.assertGreater(meta["returned"], 0)
+            out.extend(chunk)
+            expected += len(chunk)
+            self.test.assertEqual(meta["next_offset"], expected if expected < total else None)
+            req = body.get("next_request")
+            self.test.assertEqual(req is None, meta["next_offset"] is None)
+        self.test.assertEqual(expected, total, "no item missing or repeated")
+        if kind == "object":
+            keys = [k for k, _ in out]
+            self.test.assertEqual(len(keys), len(set(keys)))
+            return dict(out)
+        return "".join(out) if kind == "string" else out
+
+
+def library(name, arguments):
+    """The tool's own result, unpaged, as the server would send it (without provenance)."""
+    result = mcp_server.TOOLS[name][0](**arguments)
+    body = dict(result) if isinstance(result, dict) and "vbios_lab" not in result else {"result": result}
+    return json.loads(reply.dumps(body))
+
+
+class RetrievalCase(unittest.TestCase):
+    def whole(self, name, arguments, must_refuse=True, budget=BUDGET):
+        client = Client(self, budget)
+        args = dict(arguments)
+        if budget != BUDGET:
+            args["max_reply_bytes"] = budget
+        got, refused = client.first(name, args)
+        if must_refuse:
+            self.assertTrue(refused, "%s %s fits the budget; the test needs a refused query" % (name, arguments))
+        want = library(name, arguments)
+        self.assertEqual(sha(got), sha(want), "the parts join to the unpaged result")
+        if refused:
+            self.assertEqual(client.results, {sha(want)})
+        return client, want
+
+
+CONFIGURED_INDEX = os.environ.get("VBIOSLAB_INDEX", os.path.expanduser("~/.cache/vbios-lab/corpus-inventory.json"))
+
+
+def _real_corpus():
+    from unittest import mock
+    try:
+        with mock.patch.object(mcp_server, "INDEX", CONFIGURED_INDEX):
+            return os.path.isfile(CONFIGURED_INDEX) and all(
+                os.path.isfile(mcp_server.image_path(sha[:16])) for sha in (GP104, GV100))
+    except Exception:
+        return False
+
+
+def _real_stock():
+    import stockhal
+    paths = stockhal.configured()
+    return all(paths.get(k) and os.path.exists(paths[k]) for k in ("stock_object", "unicorn_python"))
+
+
+def _real_nvdriver():
+    import registers
+    return bool(registers.NVDRIVER) and os.path.isdir(registers.NVDRIVER)
+
+
+class MechanismTests(RetrievalCase):
+    """The route itself, on a real decoder's output for a synthetic image (runs with no configured inputs)."""
+
+    @classmethod
+    def setUpClass(cls):
+        import synth
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.image = os.path.join(cls.tmp.name, "synth.rom")
+        with open(cls.image, "wb") as f:
+            f.write(synth.build(full=True, pascal=True))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_refused_profile_is_retrieved_whole_at_the_smallest_budget(self):
+        args = {"image": self.image}
+        sections = [k for k in library("vbios_profile", args)["sections"]]
+        client, want = self.whole("vbios_profile", {"image": self.image, "sections": sections},
+                                  budget=reply.MIN_BUDGET)
+        self.assertGreater(client.calls, 2)
+
+    def test_stock_fields_no_arguments(self):
+        """The bundled stock field registry (no configured input): 66,856 bytes unfiltered in 0d68c2d."""
+        client, want = self.whole("stock_fields", {})
+        self.assertEqual(want["count"], len(want["fields"]))
+
+    def test_part_arguments_are_checked(self):
+        for part, text in (({"offset": 0}, "needs path"), ({"path": "x"}, "not a JSON Pointer"),
+                           ({"path": "", "limit": 3}, "needs offset"), ({"path": "", "offset": -1}, ">= 0"),
+                           ({"path": "", "bogus": 1}, "takes path, offset and limit"),
+                           ({"path": "/nope"}, "keys there: 'identity'")):
+            body, err = Client(self).send("vbios_profile", {"image": self.image, "reply_part": part})
+            self.assertTrue(err)
+            self.assertEqual(body["error"]["type"], "invalid_argument")
+            self.assertIn(text, body["error"]["message"])
+
+    def test_every_tool_advertises_reply_part(self):
+        import tool_catalogue
+        for tool in mcp_server.tools_list():
+            self.assertIn("reply_part", tool["inputSchema"]["properties"], tool["name"])
+        self.assertEqual(tool_catalogue.audit(mcp_server.TOOLS), [])
+
+
+@unittest.skipUnless(_real_stock(), "stock object and Unicorn Python are not configured")
+class StockRetrievalTests(RetrievalCase):
+    """stock_hal object-only and stock_callsites replies are 61 KB to 12.9 MB on the configured 580.178.04 object;
+    in 0d68c2d no argument combination returns them whole (slot=0x28 alone is 1.3 MB, over the maximum budget)."""
+
+    def test_stock_hal_object_only_all_tags(self):
+        saved = os.environ.get("VBIOSLAB_STOCKHAL_CACHE")
+        with tempfile.TemporaryDirectory() as tmp:
+            os.environ["VBIOSLAB_STOCKHAL_CACHE"] = tmp
+            mcp_server._stock_hal_results.clear()
+            try:
+                client, want = self.whole("stock_hal", {"object": "ClockManager"})
+            finally:
+                os.environ.pop("VBIOSLAB_STOCKHAL_CACHE")
+                if saved is not None:
+                    os.environ["VBIOSLAB_STOCKHAL_CACHE"] = saved
+                mcp_server._stock_hal_results.clear()
+        self.assertEqual(len(want["tags"]), 12)
+        self.assertGreater(len(want["slots"]), 100)
+
+    def test_stock_callsites_slot_over_the_maximum_budget(self):
+        client, want = self.whole("stock_callsites", {"slot": "0x28"})
+        self.assertGreater(len(want["callsites"]), 4000)
+        self.assertGreater(len(reply.dumps(want)), reply.MAX_BUDGET)
+
+    def test_stock_callsites_caller_and_function(self):
+        self.whole("stock_callsites", {"slot": "0x40", "object": "ClockManager"})
+        self.whole("stock_callsites", {"function": "_nv037810rm"}, must_refuse=False)
+
+
+@unittest.skipUnless(_real_corpus(), "the configured corpus index or its images are missing")
+class CorpusRetrievalTests(RetrievalCase):
+    """Whole sections, one image's ucode table and corpus lists over the configured index (other test modules point
+    mcp_server.INDEX at their own fixtures, so this class sets it for its run)."""
+
+    @classmethod
+    def setUpClass(cls):
+        from unittest import mock
+        cls.patch = mock.patch.object(mcp_server, "INDEX", CONFIGURED_INDEX)
+        cls.patch.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.patch.stop()
+
+    def test_profile_whole_section(self):
+        self.whole("vbios_profile", {"image": GP104[:16], "sections": ["memory_tables"]})
+
+    def test_one_image_ucode_table(self):
+        client, want = self.whole("fw_vbios_ucodes", {"image": GV100[:16]})
+        self.assertGreater(len(want["images"]), 0)
+
+    def test_corpus_lists_without_a_limit(self):
+        client, want = self.whole("vbios_find", {"limit": 100000})
+        self.assertEqual(want["returned"], want["count"])
+        self.whole("vbios_census", {"group_by": ["chip", "generation", "file_kind", "bios_version"], "limit": 100000})
+
+
+@unittest.skipUnless(_real_nvdriver(), "nvdriver source is not configured")
+class RegisterRetrievalTests(RetrievalCase):
+    def test_one_register_with_many_source_references(self):
+        client, want = self.whole("nv_register", {"address": "0x1000", "chip": "GV100"})
+        self.assertGreater(len(want["nvdriver_semantic"]["references"]), 1000)
+
+
+if __name__ == "__main__":
+    unittest.main()
