@@ -276,7 +276,9 @@ with close names. `stock_field_writers` inputs: `offset` (required), `width`, `c
 is not proven. `limit` defaults to 100 (maximum 1000); `page` accepts `limit` and `offset`, and the response
 reports the page and total so every writer can be reached. `stock_register_refs` input: `address`. It searches
 helpers whose register-address argument is established; other helper arguments stay unclassified. Replies
-identify found, not found, or partial coverage. Need the stock object and Capstone. See
+identify found, not found, or partial coverage, with `scope` (the helpers searched) and `not_searched` (what is outside
+the search); this is the same wording as `nv_register`'s `stock_static`, and `not_found` does not mean the stock driver
+never accesses the register. Need the stock object and Capstone. See
 [stock-callsites.md](stock-callsites.md).
 
 Setup: the three tools (and `nv_register`'s `stock_static`) read a callsite index that a lookup never builds, as a
@@ -345,10 +347,15 @@ selected explicitly in `sources`; other sources are only run when selected. Each
   the rnndb list (envytools not configured or not built) a chip in neither other list is accepted unchecked and the
   reply says so in `chip_check` (`not_available` with reason).
 - **Names.** `name` and `block` are the envytools rnndb name (with a field decode when `value` is given); names on
-  older chips are `name_on_other_chips` and are not claims about this chip. `nvidia_names` splits NVIDIA swref
+  older chips are `name_on_other_chips` and are not claims about this chip. When rnndb has no register at the
+  address, `lookup` prints the enclosing block plus an offset (`PTIMER+0xff0`); that is not a name: `name` is null,
+  `block` gives the block and `name_evidence_status` is `not_found` with that in `name_evidence_scope`. `nvidia_names` splits NVIDIA swref
   names at the numeric address into `requested_family` (headers in the requested chip's family directory;
   `same_chip` marks its own chip directory) and `other_chips_and_devices` (other GPU families, NVSwitch, PCIe
-  bridges, display classes, `nv_ref.h`); `nvidia_names_evidence_status` describes `requested_family` only. Each
+  bridges, display classes, `nv_ref.h`); `nvidia_names_evidence_status` describes BAR0 register names
+  (`inside_device_range`) in `requested_family` only, as does `requested_family_register_evidence_status`. Other
+  defines in `requested_family` at the value (PCI config offsets, context-switch image offsets) have
+  `requested_family_other_symbols_evidence_status` and `requested_family_other_symbols_count`. Each
   name carries `family_dir`, `chip_dir`, `device_class` and `address_space`: `inside_device_range` (the header
   declares a `/* RW--D */` device range holding the address, given in `device_range`),
   `outside_declared_device_ranges` (an offset in another space, such as PCI configuration space or a
@@ -368,7 +375,9 @@ selected explicitly in `sources`; other sources are only run when selected. Each
   in vector and test files.
 - **nvdriver semantic candidates** (`nvdriver_semantic`): `result_kind: candidates`. `candidates` are lines where a
   named constant, `NAME + OFFSET` or a stride/helper family evaluates to the address (`candidate_count` counts
-  distinct path/line/via triples, `candidate_lines` distinct lines); `ambiguous` are names with several values.
+  distinct path/line/via triples, `candidate_lines` distinct lines); `ambiguous` are uses of names with several
+  values, `ambiguous_count` all of them (not capped). Candidates and ambiguous rows are paged with
+  `nvdriver_offset`/`nvdriver_limit`; `next_offset` covers both.
   This is text analysis: a constant that merely equals the address (status codes, zero values) is a candidate too.
   Paths containing `/tests/` or `_tests` are left out unless `include_tools_tests`.
 - **nvdriver revisions** (`nvdriver_revisions`): the nvdriver commit behind each nvdriver-backed source of the

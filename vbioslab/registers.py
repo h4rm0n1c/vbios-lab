@@ -154,6 +154,20 @@ def name(chip, address, value=None):
     # Without a value lookup decodes the fields of 0, which reads like an observation: keep the name only.
     return text if value is not None else text.split(" => ")[0].strip()
 
+_RANGE_PLUS = re.compile(r"^(.*)\+(0x[0-9a-f]+|0)$")
+
+def range_placeholder(chip, address, text):
+    """envytools lookup prints `X+offset` in two cases (rnn/rnndec.c trymatch): a byte inside a wider register
+    (PTIMER.TIME_LOW+0x2: X is a register) and, when no register matches, the enclosing array or block plus the offset
+    (PTIMER+0xff0, PTIMER+0). The second is not a register name. Returns (range, offset) for it, else None. The two
+    print alike, so X is a register only when lookup gives exactly X at address - offset."""
+    m = _RANGE_PLUS.match(text.split(" => ")[0].strip()) if isinstance(text, str) else None
+    if not m:
+        return None
+    rng, off = m.group(1), int(m.group(2), 16)
+    base = name(chip, address - off) if off else None  # a register at its own address prints no "+0"
+    return None if isinstance(base, str) and base == rng else (rng, off)
+
 _swref = None
 _REG = re.compile(r"^#define\s+(NV_\w+)\s+0x([0-9A-Fa-f]+)\s*/\*\s*[RWC-]{2}-\d?R\s*\*/", re.M)
 
@@ -235,13 +249,24 @@ def scoped_nvidia_names(chip, address):
                    "from the requested chip's family directory (`same_chip` marks its own chip directory); "
                    "`other_chips_and_devices` are other chips, NVSwitch, bridges, display classes and nv_ref.h, not "
                    "names for this chip. A name is a BAR0 register name only when `address_space` is "
-                   "`inside_device_range`."}
+                   "`inside_device_range`: `requested_family_register_evidence_status` covers those only, and "
+                   "`requested_family_other_symbols_evidence_status` the other defines at this value (offsets in "
+                   "another space such as PCI config, unit- or context-image-relative offsets)."}
+    # A define equal to the value is a BAR0 register name only inside a device range its header declares; a
+    # context-switch image offset (NV_CTXSW_*_OFFSET = 0) must never read as the register's NVIDIA name.
+    regs = [x for x in same if x["address_space"] == "inside_device_range"]
     if family_dir and os.path.isdir(family_dir):
-        out["requested_family_evidence_status"] = "found" if same else "not_found"
-        if not same:
-            out["requested_family_scope"] = "swref headers under %s/" % fam
+        out["requested_family_register_evidence_status"] = "found" if regs else "not_found"
+        if not regs:
+            out["requested_family_register_scope"] = (
+                "swref headers under %s/: defines at this value inside a device range their header declares" % fam)
+        out["requested_family_other_symbols_evidence_status"] = "found" if len(same) > len(regs) else "not_found"
+        out["requested_family_other_symbols_count"] = len(same) - len(regs)
+        out["requested_family_other_symbols_count_counts"] = (
+            "defines in requested_family whose address_space is not inside_device_range: not BAR0 register names")
     else:
-        out["requested_family_evidence_status"] = "not_available"
+        for k in ("register", "other_symbols"):
+            out["requested_family_%s_evidence_status" % k] = "not_available"
         out["requested_family_reason"] = ("swref has no %s/ directory for chip %s" % (fam, chip) if fam else
                                           "chip %s has no swref family directory (swref covers Kepler and later)" % chip)
     return out
@@ -759,6 +784,9 @@ def covering_traces(chip, trace=None):
 def _semantic_candidates(sem, include_tests, offset=0, limit=None):
     """semantic.references() as labelled candidates: a value match from text analysis, not a confirmed reference."""
     cands = sem.get("references") or []
+    # semantic.references() returns every ambiguous row (no cap); they are paged like the candidates, so a page
+    # never repeats rows another page already gave.
+    amb = sem.get("ambiguous") or []
     return {"result_kind": "candidates", "commit": sem.get("commit"), "address": sem.get("address"),
             "candidate_count": len(cands),
             "count_counts": "distinct (path, line, via) candidates where a named constant, NAME + OFFSET or a "
@@ -776,8 +804,14 @@ def _semantic_candidates(sem, include_tests, offset=0, limit=None):
             # hundreds of candidates, which alone exceeded the reply budget whatever nvdriver_limit was).
             "candidates": cands[offset:offset + limit] if limit else cands,
             **({"offset": offset, "returned": len(cands[offset:offset + limit]),
-                "next_offset": offset + limit if offset + limit < len(cands) else None} if limit else {}),
-            "ambiguous": sem.get("ambiguous", [])}
+                "next_offset": offset + limit if offset + limit < max(len(cands), len(amb)) else None} if limit else {}),
+            "ambiguous_count": len(amb),
+            "ambiguous_count_counts": "all (path, line, name) uses, in this scope, of a constant name defined with "
+                                      "several values (one equal to the address) where the using file does not settle "
+                                      "which applies; not capped. Paged with nvdriver_offset/nvdriver_limit like "
+                                      "candidates; next_offset covers both lists",
+            "ambiguous": amb[offset:offset + limit] if limit else amb,
+            **({"ambiguous_returned": len(amb[offset:offset + limit])} if limit else {})}
 
 def nvdriver_revisions(by_source):
     """The nvdriver commit behind each nvdriver-backed source of one reply, and whether they agree."""
@@ -804,15 +838,28 @@ def register(chip, address, value=None, sources=("name", "nvdriver", "traces"), 
             r["name_evidence_status"] = "not_available"
             r["name_evidence_reason"] = found["error"]
         else:
-            r["name"] = found
-            r["block"] = block(found)
-            r["name_on_other_chips"] = None
-            r["name_evidence_status"] = "found" if found else "not_found"
-            if not found: r["name_evidence_scope"] = "envytools rnndb for requested chip and configured fallback chips"
+            placeholder = range_placeholder(chip, a, found)
+            if placeholder:
+                # lookup found no register, only the enclosing block (PTIMER+0xff0): a location, never a name.
+                r["name"] = None
+                r["block"] = block(placeholder[0])
+                r["name_on_other_chips"] = None
+                r["name_evidence_status"] = "not_found"
+                r["name_evidence_scope"] = (
+                    "envytools rnndb for %s has no register at this address in block %s (lookup gives only the "
+                    "enclosing range %s at offset 0x%x, which is not a register name); name_on_other_chips gives "
+                    "the names the configured fallback chips have there, if any" % (chip, r["block"], placeholder[0], placeholder[1]))
+            else:
+                r["name"] = found
+                r["block"] = block(found)
+                r["name_on_other_chips"] = None
+                r["name_evidence_status"] = "found" if found else "not_found"
+                if not found: r["name_evidence_scope"] = "envytools rnndb for requested chip and configured fallback chips"
         if r["name"] is None and "name_error" not in r:
             # rnndb often stops at Maxwell; the same address on an older chip is a lead, not a name for this chip.
             other = {c: name(c, a) for c in FALLBACK_CHIPS if c.upper() != str(chip).upper()}
-            r["name_on_other_chips"] = {c: n for c, n in other.items() if isinstance(n, str) and n} or None
+            r["name_on_other_chips"] = {c: n for c, n in other.items()
+                                        if isinstance(n, str) and n and not range_placeholder(c, a, n)} or None
             if r["name_on_other_chips"]:
                 r["block_on_other_chips"] = block(next(iter(r["name_on_other_chips"].values())))
         try:
@@ -826,12 +873,16 @@ def register(chip, address, value=None, sources=("name", "nvdriver", "traces"), 
             r["nvidia_names_evidence_reason"] = swref_error or "swref is not configured"
         else:
             nn = r["nvidia_names"]
-            r["nvidia_names_evidence_status"] = nn["requested_family_evidence_status"]
+            # BAR0 register names of the requested family only; other symbols at the value have their own status.
+            r["nvidia_names_evidence_status"] = nn["requested_family_register_evidence_status"]
             others = len(nn["other_chips_and_devices"])
-            if nn["requested_family_evidence_status"] == "not_found":
-                r["nvidia_names_evidence_scope"] = ("swref headers under %s/ (the requested chip's family); %d name(s) "
-                                                    "from other chips and devices are listed apart" % (nn["requested_family_dir"], others))
-            elif nn["requested_family_evidence_status"] == "not_available":
+            if nn["requested_family_register_evidence_status"] == "not_found":
+                r["nvidia_names_evidence_scope"] = (
+                    "BAR0 register names (defines inside a declared device range) in swref headers under %s/ (the "
+                    "requested chip's family); %d other symbol(s) at this value in requested_family are not BAR0 "
+                    "register names (requested_family_other_symbols_evidence_status) and %d name(s) from other chips "
+                    "and devices are listed apart" % (nn["requested_family_dir"], nn["requested_family_other_symbols_count"], others))
+            elif nn["requested_family_register_evidence_status"] == "not_available":
                 r["nvidia_names_evidence_reason"] = "%s; %d name(s) from other chips and devices are listed apart" % (
                     nn["requested_family_reason"], others)
         fn = falcon_registers.falcon_names(a)
