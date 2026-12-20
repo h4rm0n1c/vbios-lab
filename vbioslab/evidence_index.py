@@ -708,7 +708,8 @@ def lookup(query, limit=20, rebuild=False, offset=0):
         groups[kind]["hits"].append({"source_kind": kind, "location": location, "text": sentence,
                                       "evidence_tag": tag, "rank": rank, **extra})
     for group in groups.values():
-        group["hits"].sort(key=lambda h: (h.get("rank", 9), h["location"]))
+        # Hits keep the selection order (rank, path, number, numeric line), the one order every page size shares; a
+        # per-page re-sort by the location text ("x:544" before "x:7") made concatenated pages depend on the limit.
         for hit in group["hits"]: hit.pop("rank", None)
         group["returned"] = len(group["hits"])
         group["evidence_status"] = ("not_available" if group.get("configured") is False or group.get("error") else
