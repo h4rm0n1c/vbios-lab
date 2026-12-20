@@ -25,6 +25,16 @@ VBIOSLAB_ENVYTOOLS=/path/to/envytools python3 -m unittest tests.test_known_sourc
 or as part of `python3 -m unittest discover -s tests`. Without envytools or without the vendored
 sources the classes skip with a named reason.
 
+For validation that must prove this optional group ran, set
+`VBIOSLAB_REQUIRE_OPTIONAL=envytools`. A missing or unbuilt `envyas`/`envydis` tree, missing vendored
+source/snippet inputs, or another setup skip then fails the known-source class with a clear error.
+Ordinary installations retain the named-skip behavior. Example full-suite command:
+
+```
+VBIOSLAB_ENVYTOOLS=/path/to/envytools VBIOSLAB_REQUIRE_OPTIONAL=envytools \
+  python3 -m unittest discover -s tests -q
+```
+
 ## What this group does NOT cover (no independent ground truth)
 
 - **v6-only forms**: `fa/7`, `fe/5`, `f9/3`, `fuc6op` opcodes and GP104 PMU behaviour. Nouveau's open
