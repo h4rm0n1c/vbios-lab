@@ -196,9 +196,11 @@ the envytools frame for opcode 0xb2, which is unconfirmed (inference); off by de
 [board.md](board.md).
 
 ### `vbios_initregs_vs_trace`
-Inputs: `image`, `chip`, `trace`, `format`; paging `offset` and `limit` (default 25, at most 500; `rows_total`
-and `next_offset` in the reply). Compares static write records with observed stock BAR0 trace events. Each row keeps `static_firmware_evidence`, `observed_trace` and `inference` apart. A trace with lost
-events is incomplete: absence there is not evidence. Needs a configured trace (nvdriver or `traces`).
+Inputs: `image`, `chip`, `trace`, `format`, `offset`, `limit`. Compares static write records with observed stock
+BAR0 trace events. Each row keeps `static_firmware_evidence`, `observed_trace` and `inference` apart. A trace with lost
+events is incomplete: absence there is not evidence. Needs a configured trace (nvdriver or `traces`). Rows are paged:
+`limit` (1 to 500, default 25) rows from `offset` (default 0); the reply gives `rows_total` and `next_offset`
+(GM107 against its trace has 1,082 rows).
 
 ### `vbios_objvbios`
 Inputs: `query` (an OBJVBIOS offset such as `0x3f4`, a stock getter such as `_nv060038rm`, or a vbios-lab

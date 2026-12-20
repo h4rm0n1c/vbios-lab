@@ -1254,7 +1254,7 @@ def _too_large(name, size, budget, args, budget_arg, snap):
     (the catalogue's narrowing hint), the tool's own paging, and as the fallback the whole refused reply in parts
     (retrieval.py: reply_id and the exact first request)."""
     entry = tool_catalogue.entry(name) or {}
-    paging = list(entry.get("paging") or ())
+    paging = list(tool_catalogue.PAGING.get(name, ()))
     how = []
     if entry.get("narrow"):
         how.append("ask for less: " + entry["narrow"])
