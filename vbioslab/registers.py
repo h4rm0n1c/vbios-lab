@@ -88,15 +88,23 @@ def nvidia_names(address):
     chip directory of each header. Array registers (`(i)` forms) are not indexed."""
     global _swref
     if _swref is None:
-        _swref = {}
+        # os.walk() of a missing directory yields nothing; that is missing evidence, not "NVIDIA publishes no name".
+        if SWREF and not os.path.isdir(SWREF):
+            raise FileNotFoundError(f"configured swref directory does not exist: {SWREF}")
+        index, headers = {}, 0
         for root, _dirs, files in (os.walk(SWREF) if SWREF else ()):
             for fn in files:
                 if fn.endswith(".h"):
+                    headers += 1
                     path = os.path.join(root, fn)
                     with open(path, errors="replace") as f:
                         for m in _REG.finditer(f.read()):
-                            _swref.setdefault(int(m.group(2), 16), set()).add(
+                            index.setdefault(int(m.group(2), 16), set()).add(
                                 (m.group(1), os.path.relpath(path, SWREF)))
+        if SWREF and not index:
+            raise FileNotFoundError(f"configured swref directory {SWREF} has no register defines "
+                                    f"({headers} .h files); expected open-gpu-kernel-modules src/common/inc/swref/published")
+        _swref = index
     return [{"name": n, "header": h} for n, h in sorted(_swref.get(address, ()), key=lambda x: x[1])]
 
 def literal_pattern(address):
