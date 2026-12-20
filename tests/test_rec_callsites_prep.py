@@ -120,7 +120,7 @@ class ColdLookupTests(Isolated):
         with patch.object(mcp_server, "t_stock_hal", return_value=searched):
             answer = tools_callsites.t_stock_callsites(function="_nv030444rm")
         self.assertEqual(answer["evidence_status"], "partial")
-        self.assertEqual(len(answer["callsites"]), 1)
+        self.assertEqual(len(answer["callsites_slot_candidates"]), 1)   # receiver unresolved: a slot candidate
         self.assertIn(COMMAND, answer["prepare"])
 
 
@@ -158,7 +158,10 @@ class PrepareTests(Isolated):
         Path(self.cache_dir, self.digest + ".json").write_text(json.dumps(self.index()))
         with patch.object(tools_callsites, "_build_index", side_effect=no_build):
             answer = tools_callsites.t_stock_callsites(slot="0xef8")
-        self.assertEqual(sorted(answer), ["callsites", "evidence", "object", "slot"])
+        # 0.9.1 consumer review #10: a slot answer also states its evidence_status, scope, counts and that
+        # direct calls are not indexed; nothing from preparation or readiness leaks into it.
+        self.assertEqual(sorted(answer), ["callsites", "counts", "direct_calls", "evidence", "evidence_status",
+                                          "object", "scope", "slot"])
         self.assertEqual(answer["callsites"][0]["instruction"], "0x6ab5c3e")
 
     def test_status_reports_readiness_and_builds_nothing(self):
@@ -168,7 +171,7 @@ class PrepareTests(Isolated):
              contextlib.redirect_stdout(out):
             rc = tools_callsites.main(["--status"])
         report = json.loads(out.getvalue())
-        self.assertEqual(rc, 0)
+        self.assertEqual(rc, 1)            # README: exit status 1 means something is still not prepared
         self.assertFalse(report["ready"])
         self.assertEqual(report["index"]["status"], "absent")
         self.assertEqual(report["prepare"], COMMAND)
@@ -202,7 +205,7 @@ class ConfiguredColdTests(unittest.TestCase):
             out = subprocess.run([sys.executable, "-m", "vbioslab", "callsites-prepare", "--status"],
                                  cwd=os.path.join(HERE, ".."), env=env, capture_output=True, text=True, timeout=300)
             self.assertEqual(os.listdir(td), [])
-        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(out.returncode, 1, out.stderr)    # not ready: README's exit status 1 (upgrade D4)
         report = json.loads(out.stdout)
         self.assertEqual(report["index"]["status"], "absent")
         self.assertIn(report["bindings"]["status"], ("complete", "partial"))

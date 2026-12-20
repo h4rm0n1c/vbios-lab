@@ -121,7 +121,7 @@ class RegisterSummaryTests(unittest.TestCase):
             registers.TRACES = [{"name": "q", "chip": "GM107", "path": path, "format": "qemu-vfio"}]
             registers._trace_cache.clear()
             result = registers.compare_initregs([{"role": "add", "register": 0x2070c, "data": 0xf7, "mask": 0xffffff00}], "GM107", trace="q")
-            counts = result["register_counts"]["q"]
+            counts = result["registers_with_status"]["q"]
             self.assertNotIn("not_seen", counts, counts)
             self.assertEqual(counts.get("not_statically_comparable_add"), 1, counts)
         finally:

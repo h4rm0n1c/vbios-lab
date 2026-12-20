@@ -200,7 +200,21 @@ Inputs: `image`, `chip`, `trace`, `format`, `offset`, `limit`. Compares static w
 BAR0 trace events. Each row keeps `static_firmware_evidence`, `observed_trace` and `inference` apart. A trace with lost
 events is incomplete: absence there is not evidence. Needs a configured trace (nvdriver or `traces`). Rows are paged:
 `limit` (1 to 500, default 25) rows from `offset` (default 0); the reply gives `rows_total` and `next_offset`
-(GM107 against its trace has 1,082 rows).
+(GM107 against its trace has 1,082 rows). `rows_sha256` is the SHA-256 of the compact JSON of all rows in order
+(every page carries the same value; `rows_sha256_scheme` states it), so joined pages can be checked.
+
+There is one row per static record, so a register written by several records has several rows. The summary keeps
+every status: `row_counts` counts rows per status; `registers_with_status` counts, per status, the registers with at
+least one row of it (a register is counted under each of its statuses, so these do not sum to `registers_total`);
+`register_status_sets` counts each register once under the exact set of its rows' statuses (for example
+`written_diff+written_match`), and these sum to `registers_total`; `by_block_status_sets` is the same per 4 KiB
+block; `register_overlaps` counts registers with both a matching and a differing write, with only matching rows, and
+with a differing write and no match; `mixed_registers` lists every register whose rows have more than one status. `status_legend` defines each status: `written_match` means some observed write satisfied the record's operand,
+not necessarily the first (compare `first_observed_write` with `first_matching_write`). In the 0.9.1 candidate (e0a0b21) a
+`register_counts` summary gave each register one status by an unstated priority (match, then diff, then the others),
+which hid differing writes and the not-comparable ADD records; it is removed. GM107 (image fd7bf204b922789a) against
+trace.20Y2jOXn: 679 registers, 608 with only matching rows, 624 with at least one matching row, 8 with a differing
+write (6 of them also with a matching row), 15 with a not-statically-comparable record (copy 6, NV_COPY 2, ADD 7).
 
 ### `vbios_objvbios`
 Inputs: `query` (an OBJVBIOS offset such as `0x3f4`, a stock getter such as `_nv060038rm`, or a vbios-lab
@@ -248,7 +262,16 @@ tools and the evidence index's image base.
 ### `stock_callsites`, `stock_field_writers`, `stock_register_refs`
 `stock_callsites` inputs: one of `slot`, `function`, `caller`; optional `object`. Indirect `call [reg+disp]`
 and tail `jmp` sites; a displacement match is a candidate `[I]`, and a receiver class is given only where a
-recognised GPU pointer chain proves it. `stock_field_writers` inputs: `offset` (required), `width`, `caller`,
+recognised GPU pointer chain proves it. Direct calls are not indexed (`direct_calls` in every reply says so).
+Every reply carries `evidence_status`, `scope` and `counts` (sites, distinct callers, resolved and unresolved
+receivers, sites per displacement, and `what` they count); `instruction`, `source_instruction` and `displacement`
+are hex strings in every mode. `function` returns every site at a displacement where the function is bound, in three
+groups with their own counts: `callsites_proven` (receiver resolved to the object bound there),
+`callsites_slot_candidates` (receiver unresolved: calls through that slot on any object, not calls of the function)
+and `callsites_ownership_conflict` (receiver resolved to another class, or not established as the bound object; each
+row's `ownership` says which). Only the proven group is attribution; `counts.sites_at_bound_slots` is their sum.
+`caller` lists the sites inside that function, not its callers. An unknown `function` or `caller` name is an error
+with close names. `stock_field_writers` inputs: `offset` (required), `width`, `caller`,
 `address`, `limit`, `page`. Candidate stores to `[base+disp]` overlapping the offset; the base object's type
 is not proven. `limit` defaults to 100 (maximum 1000); `page` accepts `limit` and `offset`, and the response
 reports the page and total so every writer can be reached. `stock_register_refs` input: `address`. It searches

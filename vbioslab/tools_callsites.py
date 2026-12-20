@@ -494,11 +494,12 @@ def main(argv=None):
         description="Prepare what stock_callsites, stock_field_writers and stock_register_refs read: build the stock "
                     "callsite index when absent and run the stock_hal binders of objects/chips without a cached run. "
                     "Prints a JSON readiness report; exit 1 when something is still not prepared.")
-    parser.add_argument("--status", action="store_true", help="report readiness only; build and run nothing")
+    parser.add_argument("--status", action="store_true",
+                        help="report readiness only; build and run nothing (exit 1 when not ready)")
     args = parser.parse_args(argv)
     report = readiness() if args.status else prepare()
     print(json.dumps(report, indent=1, sort_keys=True))
-    return 0 if args.status or report["ready"] else 1
+    return 0 if report["ready"] else 1
 
 
 def _offset(value):
@@ -526,6 +527,43 @@ def _format_sites(sites, object_name=None):
     return output
 
 
+_SITE_KINDS = ("memory-indirect call and tail jmp ([reg+disp]) and retpoline thunk call/jmp after a [reg+disp] "
+               "load")
+DIRECT_CALLS = {"included": False,
+                "reason": "the callsite index records indirect call/tail-call sites only; direct `call`/`jmp` to a "
+                          "symbol is not indexed, so direct callers of a function are not in this reply"}
+
+
+def _site_counts(rows, what):
+    """Counts of a callsite list, each saying what it counts."""
+    by_disp = {}
+    for disp in sorted(_offset(r["displacement"]) for r in rows):
+        by_disp[f"0x{disp:x}"] = by_disp.get(f"0x{disp:x}", 0) + 1
+    resolved = sum(1 for r in rows if (r.get("receiver") or {}).get("class"))
+    return {"callsites": len(rows), "distinct_callers": len({r.get("caller") for r in rows}),
+            "receiver_resolved": resolved, "receiver_unresolved": len(rows) - resolved,
+            "by_displacement": by_disp, "what": what}
+
+
+def _known_function_names(index):
+    """Names a function= or caller= query can mean: the stock symbol map plus every caller in the index. None when
+    the symbol map is not available (then a name cannot be checked)."""
+    smap = evidence_index._symbol_map()
+    if smap.get("status") != "available":
+        return None
+    return set(smap["name_to_address"]) | {s.get("caller") for s in index["sites"] if s.get("caller")}
+
+
+def _require_function(kind, name, index):
+    """UnknownName (listing close names) for a name that is no stock symbol; returns whether it was checked."""
+    known = _known_function_names(index)
+    if known is None:
+        return False
+    if name not in known and name.casefold() not in {k.casefold() for k in known}:
+        raise reply.UnknownName(kind, name, known)
+    return True
+
+
 def t_stock_callsites(slot=None, function=None, caller=None, object=None):
     """Find indirect callsites by slot displacement, bound function, or caller."""
     chosen = sum(v is not None for v in (slot, function, caller))
@@ -535,37 +573,94 @@ def t_stock_callsites(slot=None, function=None, caller=None, object=None):
         index = _index()
     except IndexNotPrepared as exc:
         return _not_prepared(exc, slot=slot, function=function, caller=caller, object=object)
-    if slot is None and function is None and caller is None:
-        return {"sites": _format_sites(index["sites"], object), "evidence": index["evidence"]}
     sites = index["sites"]
     if slot is not None:
         target = _offset(slot)
         rows = [s for s in sites if s["displacement"] == target]
         rows = _format_sites(rows, object)
-        return {"slot": f"0x{target:x}", "object": object, "callsites": rows, "evidence": index["evidence"]}
+        out = {"slot": f"0x{target:x}", "object": object,
+               "evidence_status": "found" if rows else "not_found",
+               "scope": f"every indexed indirect call/tail-call site ({_SITE_KINDS}) in the configured stock object's "
+                        f".text whose displacement is 0x{target:x}, on any receiver",
+               "counts": _site_counts(rows, f"indirect call/tail-call sites through displacement 0x{target:x} on any "
+                                           f"receiver (the receiver's class is proven only where receiver.class is "
+                                           f"set); not calls of any one function"),
+               "callsites": rows, "direct_calls": DIRECT_CALLS, "evidence": index["evidence"]}
+        return out
     if caller is not None:
         needle = caller.casefold()
         rows = [s for s in sites if s.get("caller", "").casefold() == needle]
+        checked = True if rows else _require_function("caller", caller, index)
         rows = _format_sites(rows, object)
-        return {"caller": caller, "object": object, "callsites": rows, "evidence": index["evidence"]}
+        out = {"caller": caller, "object": object,
+               "evidence_status": "found" if rows else "not_found",
+               "scope": f"every indexed indirect call/tail-call site ({_SITE_KINDS}) inside the stock function "
+                        f"{caller} (caller = the function that contains the site)",
+               "counts": _site_counts(rows, f"indirect call/tail-call sites inside {caller}"),
+               "callsites": rows, "direct_calls": DIRECT_CALLS, "evidence": index["evidence"]}
+        if not checked:
+            out["name_check"] = "not done: the stock symbol map is not available, so an unknown name also gives no sites"
+        return out
     import mcp_server
     searched = mcp_server.t_stock_hal(function=function)
     bindings = searched["bindings"]
+    if not bindings:
+        _require_function("function", function if function.startswith("_") else
+                          __import__("stockhal").FUNCTIONS.get(function, function), index)
     offsets = {}
     for binding in bindings:
         offsets.setdefault(_offset(binding["slot"]), []).append(binding)
-    found = [s for s in sites if s["displacement"] in offsets]
-    rows = []
-    for site in found:
-        row = dict(site)
+    class_names, _binders = _nvoc_receiver_metadata()
+    known_classes = set(class_names.values()) | {"GPU"}
+    groups = {"proven": [], "slot_candidates": [], "ownership_conflict": []}
+    for site in (s for s in sites if s["displacement"] in offsets):
+        bound = offsets[site["displacement"]]
+        row = _format_sites([site])[0]
         # object, slot and tags only: form provenance and not_run_tags are in the top-level bindings
-        row["bindings"] = [{k: b[k] for k in ("object", "slot", "tags")} for b in offsets[site["displacement"]]]
-        rows.append(row)
-    out = {"function": function, "bindings": bindings, "callsites": rows, "evidence": index["evidence"]}
+        row["bindings"] = [{k: b[k] for k in ("object", "slot", "tags")} for b in bound]
+        receiver = (site.get("receiver") or {}).get("class")
+        objects = [b["object"] for b in bound]
+        if receiver is None:
+            groups["slot_candidates"].append(row)
+        elif receiver in objects:
+            groups["proven"].append(row)
+        else:
+            unknown = [o for o in objects if o not in known_classes]
+            row["ownership"] = (f"receiver resolved to {receiver}; bound object(s) {', '.join(unknown)} have no known "
+                                f"class, so whether {receiver} is one of them is not established" if unknown else
+                                f"receiver resolved to {receiver}, which is not an object bound to {function} at this "
+                                f"slot ({', '.join(objects)}): a call on another object")
+            groups["ownership_conflict"].append(row)
+    displacements = ", ".join(f"0x{off:x}" for off in sorted(offsets)) or "none"
+    at = f"at a slot displacement where a binding of {function} was found ({displacements})"
+    what = {
+        "proven": f"sites {at} whose receiver the scanner resolved to the object bound there (attribution as sure as "
+                  f"that binding's form_status)",
+        "slot_candidates": f"sites {at} whose receiver class is not resolved: calls through that slot on an object of "
+                           f"unproven type, possibly bound to another function; candidates, not calls of {function}",
+        "ownership_conflict": f"sites {at} whose receiver the scanner resolved to a class that is not an object bound "
+                              f"there, or not established as one (each row's ownership says which); not attributed",
+    }
+    total = sum(len(g) for g in groups.values())
+    out = {"function": function, "bindings": bindings,
+           "counts": {**{name: _site_counts(rows, what[name]) for name, rows in groups.items()},
+                      "sites_at_bound_slots": total,
+                      "what": (f"every indexed indirect call/tail-call site ({_SITE_KINDS}) {at}, in three groups; only "
+                               f"proven is attribution to {function}. sites_at_bound_slots is the sum of the groups "
+                               f"and is not a count of calls of {function}. Direct calls are not included.")},
+           "callsites_proven": groups["proven"],
+           "callsites_slot_candidates": groups["slot_candidates"],
+           "callsites_ownership_conflict": groups["ownership_conflict"],
+           "direct_calls": DIRECT_CALLS, "evidence": index["evidence"]}
     # The bindings come from cached stock_hal runs; with chips or objects missing, an empty or short list of
     # call sites is not a negative answer (same coverage as stock_hal function=).
     out["evidence_status"] = ("partial" if searched["evidence_status"] == "partial"
-                              else "found" if rows else "not_found")
+                              else "found" if total else "not_found")
+    out["scope"] = (f"indirect call/tail-call sites of the callsite index at the slot displacements of the "
+                    f"function's stock_hal bindings ({searched.get('scope') or 'stock_hal function='}); direct calls are not "
+                    f"indexed")
+    if out["evidence_status"] == "partial":
+        out["coverage"] = "stock_hal bindings are incomplete: see binding_coverage"
     out["binding_coverage"] = searched["coverage"]
     if "run_missing" in searched:
         out["run_missing"] = searched["run_missing"] + " (on stock_hal function=, then repeat this call)"
@@ -646,7 +741,7 @@ def t_stock_register_refs(address):
 
 TOOLS = {
     "stock_callsites": (t_stock_callsites,
-        "Search indirect call and tail-call sites in the configured stock object by HAL slot displacement, bound stock function, or caller. Receiver classes are annotated only when a recognized GPU pointer chain proves the class; other sites include an unresolved reason. Optional object adds per-chip bindings. Reads the prepared index (python3 -m vbioslab callsites-prepare); without it the reply is not_available naming that command.",
+        "Search indirect call and tail-call sites in the configured stock object by HAL slot displacement, bound stock function, or caller (sites inside that function). Direct calls are not indexed. Receiver classes are annotated only when a recognized GPU pointer chain proves the class; other sites include an unresolved reason. function= returns every site at a displacement where the function is bound, in three groups with their own counts: callsites_proven (receiver resolved to the bound object), callsites_slot_candidates (receiver unresolved: calls through that slot on any object, not calls of the function) and callsites_ownership_conflict (receiver resolved to another class, or not established as the bound object). Every reply has evidence_status, scope and counts (each saying what it counts); an unknown function or caller name is an error. Optional object adds per-chip bindings. Reads the prepared index (python3 -m vbioslab callsites-prepare); without it the reply is not_available naming that command.",
         {"slot": {"type": "string"}, "function": {"type": "string"}, "caller": {"type": "string"}, "object": {"type": "string"}}, []),
     "stock_field_writers": (t_stock_field_writers,
         "Find candidate stock stores to [base+disp] overlapping an object offset. Indexed forms are labeled; base object type remains unproven. Reads the prepared callsite index, as stock_callsites.",

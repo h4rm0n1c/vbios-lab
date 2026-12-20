@@ -288,7 +288,7 @@ class ServerTests(unittest.TestCase):
         mcp_server.registers._trace_cache.clear()
         try:
             joined = mcp_server.t_initregs_vs_trace(path, "GP107", format="tsv")
-            self.assertEqual(joined["register_counts"]["synthetic-join"],
+            self.assertEqual(joined["registers_with_status"]["synthetic-join"],
                              {"partial": 2, "written_match": 1})
             self.assertIn("static_firmware_evidence", joined["evidence_layers"])
             self.assertIn("status", joined["tsv"])

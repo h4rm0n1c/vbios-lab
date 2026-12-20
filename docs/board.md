@@ -172,7 +172,8 @@ row per operand; both formats include image-relative `offset` and absolute `file
 
 MCP `vbios_initregs_vs_trace(image, chip, trace?)` compares every static write record with observed stock BAR0
 events. It reports written-match, written-diff, read-only and not-seen rows, the first matching write's trace
-segment, lost-event context for not-seen registers, and per-block distinct-register summaries. JSON separates
+segment, lost-event context for not-seen registers, and per-register and per-block summaries that keep every
+status a register's rows have (see `vbios_initregs_vs_trace` in [mcp-tools.md](mcp-tools.md)). JSON separates
 static firmware evidence, observed trace programming and inference. Masked writes compare bits controlled by
 `R=(R&mask)|data`; strap-indexed rows identify the matching strap value when one appears in the trace.
 

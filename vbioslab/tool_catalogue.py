@@ -57,7 +57,7 @@ CATALOGUE = {
         object="Recorded class or seed object to bind (e.g. ClockManager). One of object, binder or function is required.",
         binder="Stock binder function to run directly; not with object.",
         tags=STOCK_TAGS,
-        slot="One slot (byte offset in the object, integer or hex) to report per chip.",
+        slot="One slot (byte offset in the object, integer or hex) to report per chip; not_found carries the scope searched.",
         function="Reverse search: stock function name or alias; returns cached bindings of it and names uncached objects.",
         form="Binder call form; must agree with a verified row when one exists.",
         on_class="Class the binder must be recorded for; a binder of another class is refused.",
@@ -153,8 +153,8 @@ CATALOGUE = {
                                         "object runs stock_hal, which writes that cache",
                         "narrow": "use caller, or omit object", "params": _p(
         slot="HAL slot displacement (hex string). Give exactly one of slot, function, caller.",
-        function="Stock function bound in a HAL slot.",
-        caller="Stock function containing the call sites.",
+        function="Stock function bound in a HAL slot: sites at its bound displacements in three groups (proven, slot candidates, ownership conflict); only proven is attribution; direct calls not indexed.",
+        caller="Stock function containing the call sites (its own indirect calls, not its callers).",
         object="Class whose per-chip bindings to add to each site.")},
     "stock_field_writers": {"effects": READ,
                             "effects_note": "reads the prepared stock callsite index (python3 -m vbioslab "

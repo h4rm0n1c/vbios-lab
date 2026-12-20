@@ -98,6 +98,12 @@ Examples:
 {"object":"ClockManager","diff":["GM204","GP104"]}
 ```
 
-The first answer gives each requested tag's function at the slot. A `function` query scans cached runs of the seeded objects and NVOC classes and reports each `(object, slot, tags)` binding with its chip coverage. A `diff` query returns only slots whose functions differ, including a missing binding on one side. By default, slot tables cover all 12 supported tags: GM107, GM108, GM200, GM204, GM206, GP100, GP102, GP104, GP106, GP107, GP108 and GV100.
+The first answer gives each requested tag's function at the slot; a slot the executed binders did not write is
+`not_found` with `scope` (the binders and the executed tags searched): it means those binders did not write it, not
+what the object holds there. In the default answer every per-tag slot table (`tags.<TAG>.slots`) is keyed by hex
+offset (`"0x120"`) in numeric order, the notation of the `slots` list and of every other slot field (the 0.9.1 candidate
+e0a0b21 used decimal string keys in string order). Tags come in requested order and each tag's record as
+`slots`, `properties`, then other keys sorted, whether the run came from the bind cache or was just executed, so
+the same answer has the same `result_sha256` either way (the candidate's order, and hash, depended on the cache). A `function` query scans cached runs of the seeded objects and NVOC classes and reports each `(object, slot, tags)` binding with its chip coverage. A `diff` query returns only slots whose functions differ, including a missing binding on one side. By default, slot tables cover all 12 supported tags: GM107, GM108, GM200, GM204, GM206, GP100, GP102, GP104, GP106, GP107, GP108 and GV100.
 
 `regress/clockmanager-c-evaluator-slots.txt` holds the slot table of nvdriver's C evaluator for ClockManager (2,568 entries), an independent cross-check; the `stock-hal-clockmanager` regression case compares it with the executed binders. The committed test suite covers table and diff behavior without requiring local configuration; a real ClockManager test runs when all three paths are configured.

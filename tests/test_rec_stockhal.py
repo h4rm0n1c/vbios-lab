@@ -161,10 +161,12 @@ class FunctionCoverageTests(StockEnv):
                  "evidence": "scan [I]"}
         with mock.patch.object(tools_callsites, "_index", return_value=index):
             r = tools_callsites.t_stock_callsites(function=PERF_FUNCTION)
-        self.assertEqual(len(r["callsites"]), 1)
+        # A site with no resolved receiver is a slot candidate (0.9.1 consumer review #4: three groups).
+        self.assertEqual(len(r["callsites_slot_candidates"]), 1)
         self.assertEqual(r["evidence_status"], "partial")
         self.assertIn("Perf", r["binding_coverage"]["partial"])
-        self.assertEqual(r["callsites"][0]["bindings"], [{"object": "Perf", "slot": "0x138", "tags": ["GM107"]}])
+        self.assertEqual(r["callsites_slot_candidates"][0]["bindings"],
+                         [{"object": "Perf", "slot": "0x138", "tags": ["GM107"]}])
 
 
 def _not_executed(binder):

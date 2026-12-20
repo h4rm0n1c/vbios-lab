@@ -11,7 +11,7 @@ complete object SHA-256 and can be redirected with
 Lookups never build the index. Building scans every `.text` function: on 580.178.04 it took 152 s (146.8 s in the
 scanner, 61,392,622 bytes written), against about 1.1 to 1.7 s for a warm lookup, which loads that file. Prepare it
 once with `python3 -m vbioslab callsites-prepare`; it also runs the `stock_hal` binders that `function=` lookups
-need (243 s cold for the 45 objects missing from a typical cache). `--status` reports readiness and builds nothing.
+need (243 s cold for the 45 objects missing from a typical cache). `--status` reports readiness and builds nothing; like a full run, it exits 1 when something is not prepared.
 A lookup without the index answers `evidence_status: not_available` with `reason`, `prepare` and `index`; the index
 records when, from which object and in how many seconds it was built (`built`).
 
@@ -26,7 +26,34 @@ Queries select exactly one of:
 `slot` returns every instruction with that displacement. With `object`, the response annotates those rows with
 the functions installed in that object's slot for each supported chip. `function` asks `stock_hal` for all seeded
 object/slot/chip bindings, then returns call sites with matching displacements. `caller` lists that function's
-indirect sites and can add the same object binding annotation.
+indirect sites (the sites inside it, not its callers) and can add the same object binding annotation.
+
+Every answer carries `evidence_status`, `scope`, `counts` and `direct_calls`. The index holds indirect sites only, so
+direct `call`/`jmp` to a function never appears (`direct_calls.included: false`). `counts` gives the number of sites,
+distinct callers, sites whose receiver class is resolved and unresolved, and sites per displacement, with `what`
+saying what they count. Addresses and displacements are hex strings in every mode (in the 0.9.1 candidate `function`
+rows had decimal integers).
+
+A `function` answer keeps every site at a displacement where the function is bound, in three groups, each with its
+own counts and `what`; there is no list that mixes them:
+
+- `callsites_proven`: the scanner resolved the receiver to the object bound there. Only this group attributes a
+  site to the function, and only as surely as that binding's `form_status`.
+- `callsites_slot_candidates`: the receiver class is not resolved. These are calls through the slot on an object of
+  unproven type, possibly bound to another function: candidates, not calls of the function.
+- `callsites_ownership_conflict`: the receiver was resolved to a class that is not an object bound there (a call on
+  another object), or the bound object is an unnamed seed whose class is not known, so ownership is not established.
+  Each row's `ownership` says which.
+
+`counts.sites_at_bound_slots` is the sum of the three. For `_nv037826rm` (bound at 0x28 of 15 classes and at 0x128
+of OBJGPIO): 0 proven, 4,831 slot candidates in 2,339 callers (4,359 at 0x28, 472 at 0x128) and 4 ownership conflicts
+at 0x128, whose receivers the scanner resolved to ConfidentialCompute, OBJUVM, GraphicsManager and KernelDisplay;
+4,835 sites in all. The 0.9.1 candidate e0a0b21 listed all 4,835 as one list of sites of the function. For
+`_nv030444rm` (GPU slot 0x2e0, GM107 only): 0 proven, 117 slot candidates in 95 callers, 0 conflicts; on other
+chips that GPU slot holds another function.
+
+An unknown `function` or `caller` name is an error listing close names (checked against the stock symbol map and
+the index callers); when the symbol map is not available, a `caller` answer says `name_check: not done`.
 
 A displacement match is a candidate [I]: it does not prove that the instruction's base register points to the
 queried object's type. Binding information describes the seeded stock HAL object and chip, independently of
