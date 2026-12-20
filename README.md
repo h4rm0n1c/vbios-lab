@@ -5,8 +5,22 @@ and what the structures whose layout is established say about each board.
 It is a research instrument. It does not replace [envytools](https://github.com/envytools/envytools), which
 decodes far more; it uses envytools as one of its sources and as a reference.
 
-Version 0.8.1. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
+Version 0.9.0. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
 Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
+
+## 0.9.0
+
+Adds P-state 4.0 domain identity and Falcon program census/exploration. The inventory schema remains
+`vbios-lab/inventory/2`; the tool version changes to 0.9.0, so an inventory update rereads every image before
+reusing records. Existing `pstate40_*` summary fields and the decoded P-state domain record are additive.
+
+- **P-state 4.0 domain identity:** `python3 -m vbioslab pstate40-domains FILE [--interpretation r580-178.04|r470] [--json]` reports header selector/order/presence, domain identities, status and provenance. R580 178.04 static interpretation and R470 reader interpretation are separate. `VBIOSLAB_PSTATE40_INTERPRETATION` selects the default rule. Evidence labels mean: `r580-pstate40` = stock static rule; `pstate40-domains` = inference; `pstate40-names` = observation.
+- **Falcon program census:** `python3 -m vbioslab program-census [--source vbios|stock|firmware] [--index INVENTORY.json] [--out CENSUS.json]` and MCP `fw_program_census` report deduplicated programs, source provenance, segmentation, reachability, families and sites. This is static analysis. Unknown FUC6 operations stop by default. Inferred FUC6 semantics, the aperture model, and GV100 trace inputs are opt-in and off by default; supplied trace inputs retain their provenance and are not stock trace replay.
+- **Evidence boundary:** 18/18 Nouveau sources assemble word-identically to committed headers; that is encoding verification only. Document-derived semantics use envydis/`isa.rst` names and forms. The `ieX`/`ta` acceptance without pending interrupt and `ret` from a manually pushed address are interpreter strictness relaxations. `$flags` bits 18/22 take names from envydis where `isa.rst` marks them `???`. Hardware observations are limited to values recorded by traces; none of the above encoding or document evidence is presented as a hardware observation.
+- **Dependencies and tests:** Python standard library suffices for core use. Known-source assembly checks need configured envytools. Corpus and stock-object tests need their respective local sources; absent optional inputs cause named skips. The complete suite passes both with this host's configured sources and in an empty environment with the documented skips.
+- **Vendored Nouveau provenance:** selected Linux v6.19 FUC sources and generated headers are inventoried in `tests/known_source/LICENSES.tsv`, attributed in `ATTRIBUTION.md`, and retain MIT notices (generated headers use SPDX MIT). Preserve copyright and permission notices in copies and substantial portions in repository and release archives. GPL FUC material is excluded.
+
+**Rechecking:** because the tool-version stamp changes, `--update` performs a full inventory reread. Recheck clients that consume inventory/profile/census/select responses because P-state 4.0 fields are additive. Recheck exploratory Falcon consumers because unknown operations stop by default and inferred execution requires an explicit opt-in. Static consumer/provenance reporting is the next 0.9.x investigation, outside this release.
 
 ## 0.8.1
 
