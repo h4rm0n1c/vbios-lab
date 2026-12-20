@@ -17,10 +17,11 @@ REFS = [({"kind": "nvdriver", "path": "HANDOFF.md", "line": n}, 1) for n in (7, 
 class EvidenceOrderTests(unittest.TestCase):
     def _all(self, limit):
         out, offset = [], 0
+        # nvdriver hits come from the direct search at the resolved commit (0.9.1), not from the index.
+        scan = {"refs": [({**r}, k) for r, k in REFS], "commit": "c" * 40, "commit_is_configured_revision": True,
+                "lines": {("nvdriver", r["path"], r["line"]): "GV100 line" for r, _k in REFS}}
         with patch.object(ei, "_load_index", return_value=({}, True, 0.0, {})), \
-             patch.object(ei, "_select_refs", return_value=list(REFS)), \
-             patch.object(ei, "_read_index_context",
-                          side_effect=lambda refs, md: {("nvdriver", r["path"], r["line"]): "GV100 line" for r in refs}), \
+             patch.object(ei, "_scan_nvdriver", side_effect=lambda terms: scan), \
              patch.object(ei, "_nvdriver", return_value="/x"), patch.object(ei, "_revision", return_value="r"), \
              patch.object(ei, "_research_dirs", return_value=[]), patch.dict(os.environ, {"VBIOSLAB_GITHUB_REPO": ""}):
             while offset is not None:

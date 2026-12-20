@@ -24,7 +24,7 @@ def t_evidence_refresh(repo=None):
 
 TOOLS = {
     "evidence_lookup": (t_evidence_lookup,
-                        "Search accumulated nvdriver, research, vbios-lab, and cached GitHub knowledge for a symbol, address, OBJVBIOS offset, RM control, class, table/BIT name, or issue/PR number. GitHub lookup reads cache only. Results are grouped by source with counts and evidence tags. `limit` (1..200, default 20) hits per source from `offset`; each source reports next_offset while hits remain.",
+                        "Search accumulated nvdriver, research, vbios-lab, and cached GitHub knowledge for a symbol, address, OBJVBIOS offset, RM control, class, table/BIT name, issue/PR number, or any text of 3+ characters (matched case-insensitively in every line). nvdriver is searched at the configured revision's commit, named in the reply. GitHub lookup reads cache only. Results are grouped by source with counts, evidence tags, evidence_status and the exact scope searched (partial with coverage when the index is older than the sources). `limit` (1..200, default 20) hits per source from `offset`; each source reports next_offset while hits remain.",
                         {"query": {"type": "string"}, "limit": {"type": "integer"}, "offset": {"type": "integer"}}, ["query"]),
     "evidence_refresh": (t_evidence_refresh,
                          "Explicitly refresh the configured GitHub repository evidence cache (requires authenticated gh).",

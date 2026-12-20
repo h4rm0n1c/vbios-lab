@@ -174,7 +174,8 @@ CATALOGUE = {
     "evidence_lookup": {"effects": ("subprocess", "cache_write"),
                         "effects_note": "runs git in the configured repositories and caches the evidence index",
                         "narrow": "lower limit or page with offset", "params": _p(
-        query="Symbol, address, OBJVBIOS offset, RM control, class, table or BIT name, or issue/PR number.",
+        query="Symbol, address, OBJVBIOS offset, RM control, class, table or BIT name, issue/PR number, or any "
+              "text of at least 3 characters (case-insensitive, every line of every source).",
         limit="Results per source, 1 to 200 (default 20).",
         offset="Per-source result offset for paging; each source reports next_offset (default 0).")},
     "evidence_refresh": {"effects": ("network", "subprocess", "cache_write"),
