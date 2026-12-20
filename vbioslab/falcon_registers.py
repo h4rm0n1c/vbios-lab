@@ -272,13 +272,14 @@ REGISTERS = {
     },
     "0x268": {
         "conflicts": [
-            "no envytools rnndb name and no NVIDIA published GPU Falcon header name in the held sources",
+            "no envytools rnndb name and no NVIDIA published GPU Falcon header name in the cited sources",
         ],
         "names": [
             _name("DMEM_BOUNDARY", "nvdriver",
                   "src/nvidia/src/gpu/pmu_dmem.rs, pmu_ls_start.rs, falcon_ls_start.rs, acr_load.rs",
                   "GP104/GV100 PMU identity and behavior from phase-1 F3 evidence: firmware I/O 0x268; "
-                  "GV100 stock trace reads host 0x10a268=0x100; nvdriver calls the register DMEM_BOUNDARY",
+                  "nvdriver reports/original-mmiotrace-b3-first/b3-bar0.txt (not distributed with vbios-lab) records "
+                  "register 0x10a268=0x100 on the traced board; nvdriver calls the register DMEM_BOUNDARY",
                   "supported", "supported",
                   aliases=["FALCON_DMEM_BOUNDARY"],
                   fields=[], note="nvdriver uses (value << 8) as a DMEM port byte boundary and sets "
@@ -290,7 +291,7 @@ REGISTERS = {
         "unidentified": True,
         "conflicts": [],
         "names": [],
-        "note": "unidentified: no public header, envytools rnndb, TSEC source, nvdriver source or held "
+        "note": "unidentified: no public header, envytools rnndb, TSEC source, nvdriver source or cited "
                 "trace defines this offset; phase-1 firmware reads it, clears bit 0 and writes it back "
                 "before f9/3. No name is assigned.",
     },

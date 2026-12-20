@@ -722,7 +722,7 @@ def _parse_gr_bootloader(raw):
 
     Legacy size 0x240 uses {magic, version, dmem_offset, code_offset,
     code_size}; compact size 0x120 has code immediately after a 0x20-byte
-    header. Both are empirical geometry matches; absent a held format source,
+    header. Both are empirical geometry matches; absent a documented format source,
     both boundaries are reported heuristic.
     """
     if len(raw) < 32:

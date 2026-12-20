@@ -410,7 +410,7 @@ class FalconExecTests(unittest.TestCase):
         self.assertIn("non-32-bit high-aperture access is unestablished", out["reason"])
 
     def test_gv100_trace_inputs_opt_in_serves_only_observed_reads(self):
-        # OPT-IN experiment: supply only the held-trace static GV100 reads and
+        # OPT-IN experiment: supply only the recorded static GV100 reads and
         # stop at the first unsupported aperture access (PBUS+0x70).
         rows = [
             {"pc": 0, "size": 3, "asm": "mov $r1 0x14000a00"},
@@ -430,6 +430,8 @@ class FalconExecTests(unittest.TestCase):
         self.assertIn("read32 D[0x14001070]", out["reason"])
         self.assertIn("external register access through the aperture", out["reason"])
         self.assertIn("gv100_trace_inputs", out)
+        self.assertIn("nvdriver reports/original-mmiotrace-b3-first/b3-bar0.txt", out["gv100_trace_inputs"])
+        self.assertIn("not distributed with vbios-lab", out["gv100_trace_inputs"])
         events = out["trace"]["aperture_inputs"]
         self.assertEqual(len(events), 1)
         self.assertEqual((events[0]["pc"], events[0]["address"], events[0]["value"],

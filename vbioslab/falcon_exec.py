@@ -31,16 +31,16 @@ class Falcon:
     INFERRED_FUC6_DMEM_TAG_WIDTH = 16
     INFERRED_FUC6_DMEM_VA_MAX = 1 << (INFERRED_FUC6_DMEM_TAG_WIDTH + 8)
     # OPT-IN EXPERIMENT (off by default): GV100 aperture read values that are
-    # independently observed in the held host BAR0 trace v100-sxm2-b3-stock-580
-    # (nvdriver origin/master:reports/original-mmiotrace-b3-first/b3-bar0.txt).
-    # Only static identity reads normally observed on the same board/boot are
-    # listed.  Any other aperture access still stops in the inferred model.
+    # Recorded values from the traced board's BAR0 trace v100-sxm2-b3-stock-580.
+    # Trace source: nvdriver reports/original-mmiotrace-b3-first/b3-bar0.txt;
+    # that trace file is not distributed with vbios-lab. Only static identity
+    # reads recorded on that board/boot are listed; other aperture accesses stop.
     GV100_TRACE_APERTURE_READS = {
         0x14000a00: {
             "register": "PMC.NEW_ID (NV_PMC_BOOT_42)",
             "value": 0x140a1000,
             "trace": "v100-sxm2-b3-stock-580",
-            "source": "reports/original-mmiotrace-b3-first/b3-bar0.txt",
+            "source": "nvdriver reports/original-mmiotrace-b3-first/b3-bar0.txt (not distributed with vbios-lab)",
             "trace_lines": [5, 8],
             "observed_mark": "nv_rs bind 0000:b3:00.0",
             "timing": "read at lines 5 and 8 (timestamps 217259.472087/217259.472119), "
@@ -49,14 +49,14 @@ class Falcon:
             "state_dependence": "static boot identity value: 2 reads both 0x140a1000, "
                                 "0 writes in the trace; writes during lost spans are not observable",
             "why_applies": "the GV100 PMU loads D[0x14000a00] (space 1, offset 0xa00) at PC 0x4879 "
-                           "after writing I/O 0x164 bit 16; the same board/boot host read observed "
-                           "this static identity register before PMU start and never wrote it",
+                           "after writing I/O 0x164 bit 16; a read recorded on the same traced board/boot "
+                           "returned this static identity value before PMU start, with no write recorded",
         },
         0x14088000: {
             "register": "PPCI.PCIID",
             "value": 0x1db510de,
             "trace": "v100-sxm2-b3-stock-580",
-            "source": "reports/original-mmiotrace-b3-first/b3-bar0.txt",
+            "source": "nvdriver reports/original-mmiotrace-b3-first/b3-bar0.txt (not distributed with vbios-lab)",
             "trace_lines": [138920, 165436],
             "observed_mark": "nv_rs workload start",
             "timing": "read at line 138920 (217502.892800), 8529 lines / 3.180296 trace-time "
@@ -66,8 +66,8 @@ class Falcon:
                                 "0x1db510de, 0 writes; no lost-event span between lines 138920 and "
                                 "165436 (last lost span at line 138662)",
             "why_applies": "the GV100 PMU loads D[0x14088000] (space 1, offset 0x88000) at PC 0x4887 "
-                           "if reached; observed pre-start and unchanged post-start on the same "
-                           "board/boot, consistent with a static PCI ID register",
+                           "if reached; the value was recorded before and after PMU start on the same "
+                           "traced board/boot, consistent with a static PCI ID register",
         },
     }
 
@@ -333,8 +333,9 @@ class Falcon:
             result["reason"] = f"[inferred {self.inferred_fuc6_dmem_vm}] {reason}"
         if self.gv100_trace_inputs:
             result["gv100_trace_inputs"] = (
-                "OPT-IN EXPERIMENT: only trace-observed static GV100 aperture read inputs "
-                "from held trace v100-sxm2-b3-stock-580 are supplied; other aperture accesses stop")
+                "OPT-IN EXPERIMENT: only static GV100 aperture read values recorded on traced board "
+                "v100-sxm2-b3-stock-580 are supplied from nvdriver reports/original-mmiotrace-b3-first/"
+                "b3-bar0.txt (trace not distributed with vbios-lab); other aperture accesses stop")
         return result
 
     FLAG_BITS = (("c", 8), ("o", 9), ("s", 10), ("z", 11),
