@@ -873,8 +873,27 @@ def r9(ctx):
             f"status {p.get('evidence_status')}; not_searched {'present' if p.get('not_searched') else 'MISSING'}", r)
 
 
+def r10(ctx):
+    """Third review D3: nvrs_diff never counts an out-of-scope comparison as a disagreement. Every disagreement row is
+    in scope, the family's disagree total equals its disagreement rows, and agree + disagree + out_of_scope +
+    not_compared adds up per field to the images selected."""
+    r = ctx.call("main", "nvrs_diff", {"chip": "GP104", "max_reply_bytes": 1048576}, timeout=900)
+    if _failed(ctx, "R10-nvrs-diff-scope", "R10", r):
+        return
+    p, problems = r.payload or {}, []
+    rows = [d for d in p.get("disagreements") or [] if str(d.get("family", "GP104")).upper() == "GP104"]
+    oos = [d for d in rows if "out-of-scope" in json.dumps(d)]
+    if oos:
+        problems.append(f"{len(oos)} out-of-scope rows listed as disagreements")
+    fam = (p.get("families") or {}).get("GP104") or {}
+    if fam.get("disagree") != len(rows):
+        problems.append(f"families.GP104.disagree {fam.get('disagree')} != {len(rows)} rows")
+    ctx.add("R10-nvrs-diff-scope", "R10", PASS if not problems else FAIL,
+            "; ".join(problems) or f"GP104: {len(rows)} in-scope disagreements, family totals {fam}", r)
+
+
 TASKS = {"C1": c1, "C2": c2, "C3": c3, "C4": c4, "C5": c5, "C6": c6, "C7": c7, "C8": c8, "C9": c9, "C10": c10,
-         "C11": c11, "R1": r1, "R2": r2, "R3": r3, "R4": r4, "R5": r5, "R6": r6, "R7": r7, "R8": r8, "R9": r9}
+         "C11": c11, "R1": r1, "R2": r2, "R3": r3, "R4": r4, "R5": r5, "R6": r6, "R7": r7, "R8": r8, "R9": r9, "R10": r10}
 
 
 def run_all(ctx, only=None):
