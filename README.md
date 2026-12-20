@@ -19,53 +19,46 @@ instructions. Empty strings are treated as absent, invalid views/sections name v
 ID prefixes are rejected. Library and CLI output remain full fidelity; the MCP binding keeps one corpus plus active
 filtered page sets cached per server process. See [docs/mcp-tools.md](docs/mcp-tools.md#fw_program_census).
 
+### First-time setup (in order)
+
+1. Write `~/.config/vbios-lab/config.json` (README "Local sources" lists the keys; every input is optional).
+2. Build the corpus inventory over every directory that holds your images (about 1-2 minutes for 86,000 files):
+   `python3 -m vbioslab inventory ~/.cache/vbios-lab/corpus-inventory.json DIR...`. It records its roots and build time.
+3. If a stock object is configured: `python3 -m vbioslab callsites-prepare` (about 6 minutes: the call-site index, then
+   the stock HAL binder runs that `stock_callsites function=` needs). `--status` reports readiness without building and
+   exits 1 while anything is unprepared.
+4. Optional, before the first `evidence_lookup`: `python3 -m vbioslab evidence-rebuild` (about 2 minutes); GitHub
+   evidence needs `evidence_refresh` (network and `gh`).
+5. The `nvrs_*` tools need the nvrs bridge, built once with `cargo` from the nvdriver checkout and its pinned toolchain
+   (`rust-toolchain.toml`); a tool that cannot build it says so and gives the command.
+
+First calls build caches: `fw_program_census` about 50 s, `nv_register` 10-30 s; later calls take seconds.
+
 ### Upgrade an existing installation
 
-Stop every vbios-lab MCP server before changing its cache. Keep the old cache tree so its index and cached research
-remain available for comparison, then build a fresh corpus inventory with this version. For example:
+Stop every vbios-lab MCP server first. Rebuild what this version reads differently, and carry forward what is still
+valid. Measured on the 0.9.0 -> 0.9.1 upgrade (86,336 files): about 12 minutes; the kept old tree is about 1-2.6 GB.
 
 ```sh
-mv ~/.cache/vbios-lab ~/.cache/vbios-lab.before-0.9.1
-mkdir -p ~/.cache/vbios-lab
+cd ~/.cache && cp -a vbios-lab vbios-lab.before-0.9.1        # keep the old tree for comparison (delete it later)
+python3 -c 'import json,sys; h=json.load(open(sys.argv[1])); r=h["records"]; print(len(r), "files;", len({x["sha256"] for x in r if x.get("nvidia")}), "distinct NVIDIA images")' vbios-lab.before-0.9.1/corpus-inventory.json
 ```
 
-The old index records file paths, not a separate source-directory manifest. After the move, print candidate roots
-from those paths with:
+1. **Corpus inventory: rebuild.** `vbios_find`, `vbios_census`, `vbios_select`, `fw_program_census` (with `vbios`),
+   `nvrs_diff` and `vbios_pairwise` refuse an inventory written by another version. The refusal gives the exact
+   command with the old index's roots and counts, for example
+   `python3 -m vbioslab inventory ~/.cache/vbios-lab/corpus-inventory.json /data/roms-a /data/roms-b`. Rebuild over
+   **all** roots (an omitted root gives a valid but incomplete inventory) and compare the printed counts with the old
+   ones above; account for any source-tree change. `VBIOSLAB_ALLOW_INDEX_MISMATCH=1` uses an old index knowingly; replies
+   then carry `version_match: false` and a warning.
+2. **Stock call-site index: rebuild** with `python3 -m vbioslab callsites-prepare` (about 6 minutes). Until then the
+   call-site tools answer `not_available` naming this command (never "no call sites").
+3. **Keep as they are:** `nvrs-bridge/` (keyed by the nvdriver commit; rebuilding needs cargo and the pinned
+   toolchain) and `github/` (restoring it needs the network). Do not move them away.
+4. **Rebuild on use or explicitly:** the evidence index (`python3 -m vbioslab evidence-rebuild`, about 2 minutes; do
+   it after any GitHub refresh), the program census and stock HAL caches (rebuilt automatically when their key changes).
 
-```sh
-python3 - ~/.cache/vbios-lab.before-0.9.1/corpus-inventory.json <<'PY'
-import json, os, sys
-paths = [r["path"] for r in json.load(open(sys.argv[1]))["records"] if r.get("path")]
-common = os.path.commonpath(paths)
-roots = sorted({os.path.join(common, os.path.relpath(p, common).split(os.sep)[0]) for p in paths})
-print("\n".join(roots))
-PY
-```
-
-Run `python3 -m vbioslab inventory ~/.cache/vbios-lab/corpus-inventory.json DIR...` with **all** those source
-directories. Do not rebuild from only one of several roots: omitted roots produce a valid but incomplete inventory.
-Compare the command's file and image counts with the old inventory and account for any source-tree changes before
-starting the MCP server. Keep the previous cache tree until representative queries are checked.
-
-`vbios_find`, `vbios_census` and `vbios_select` refuse an inventory whose `tool` stamp differs from the server
-version. The error names both versions, gives the `python3 -m vbioslab inventory OUT.json DIR...` rebuild command,
-and names `VBIOSLAB_ALLOW_INDEX_MISMATCH=1` as an explicit override. Prefer rebuilding; using the override leaves
-`version_match: false` and adds the mismatch warning to the reply. A generated inventory records its writer in the
-top-level `tool` field, and successful replies from these three corpus tools carry `index.version_match: true`.
-
-`fw_program_census` applies the same stamp check when its `sources` includes `vbios` (the default): it refuses a
-mismatched inventory before building, and its replies carry the inventory provenance under `index`.
-
-Other caches are keyed by their schema or input fingerprints. A cache miss or changed key rebuilds that cache on
-use; keep the renamed old cache tree if you need the prior data. Evidence lookup can use a cached index with a
-warning when source metadata changed; run `python3 -m vbioslab evidence-rebuild` to refresh it explicitly.
-The `nvrs_vbios` bridge is rebuilt with `cargo` from the nvdriver checkout when its build stamp no longer matches; that
-uses the checkout's pinned toolchain (`rust-toolchain.toml`), which rustup downloads into `~/.rustup` on first use.
-
-**Census analysis limitation:** the current census extraction does not recognize Falcon `iord`/`iords` reads, so
-`io_accesses` and `io_register` matches cover only extracted sites. An absent register match is not evidence of no
-read. Reachable coverage is low (median about 13%); empty filtered results are not negative evidence, including for
-writes. MCP replies mark this limitation explicitly.
+Check a few representative queries (`index.version_match: true`) before deleting `vbios-lab.before-0.9.1`.
 
 ## 0.9.0
 
