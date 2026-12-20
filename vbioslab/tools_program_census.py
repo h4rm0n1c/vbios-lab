@@ -20,7 +20,7 @@ def fw_program_census(program_id=None, family=None, opcode_form=None,
 
 TOOLS = {
     "fw_program_census": (fw_program_census,
-        "Deduplicate Falcon code sections across VBIOS, configured stock records and Linux firmware; return provenance, segmentation evidence, reachable-code analysis, instruction sites, ancestry families and query results. Output includes short code-hash IDs, never firmware bytes or whole-image hashes.",
+        "Deduplicate Falcon code sections across VBIOS, configured stock records and Linux firmware; return static provenance, segmentation evidence, reachable-code analysis, instruction sites, ancestry families and query results. Reachability and inferred semantics do not claim observed execution. Falcon inferred semantics, aperture modeling, and GV100 trace inputs are opt-in and off by default; unknown operations stop by default. Output includes short code-hash IDs, never firmware bytes or whole-image hashes.",
         {"program_id": S, "family": S, "opcode_form": S, "io_register": I, "high_part": I,
          "limit": {"type": "integer"}, "sources": {"type": "array", "items": S},
          "index_path": S, "chips": {"type": "array", "items": S}, "firmware_root": S}, [])
