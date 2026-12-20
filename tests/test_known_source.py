@@ -33,6 +33,14 @@ KNOWN = os.path.join(HERE, "known_source")
 SOURCES = os.path.join(KNOWN, "nouveau", "nvkm")
 SNIPPETS = os.path.join(KNOWN, "snippets")
 
+
+def _unavailable(reason):
+    """Skip optional validation in ordinary installs, or fail when explicitly required."""
+    required = {x.strip() for x in os.environ.get("VBIOSLAB_REQUIRE_OPTIONAL", "").split(",") if x.strip()}
+    if "envytools" in required:
+        raise RuntimeError("VBIOSLAB_REQUIRE_OPTIONAL=envytools: " + reason)
+    raise unittest.SkipTest(reason)
+
 IMAGES = [
     ("subdev/pmu/fuc/gf100.fuc3", "fuc3"),
     ("subdev/pmu/fuc/gt215.fuc3", "fuc3"),
@@ -80,7 +88,7 @@ def _envytools_dir():
 
 def _tool(path, name):
     if not os.path.isfile(path):
-        raise unittest.SkipTest("%s is missing from the configured envytools tree" % name)
+        _unavailable("%s is missing from the configured envytools tree" % name)
     return path
 
 
@@ -154,14 +162,14 @@ class _KnownSourceBase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         if not os.path.isdir(SOURCES):
-            raise unittest.SkipTest("vendored Nouveau fuc sources are missing at tests/known_source/nouveau/nvkm")
+            _unavailable("vendored Nouveau fuc sources are missing at tests/known_source/nouveau/nvkm")
         cls.envytools, reason = _envytools_dir()
         if not cls.envytools:
-            raise unittest.SkipTest(reason)
+            _unavailable(reason)
         cls.envydis = _tool(os.path.join(cls.envytools, "build", "envydis", "envydis"), "envydis")
         cls.envyas = _tool(os.path.join(cls.envytools, "build", "envydis", "envyas"), "envyas")
         if not shutil.which("cpp"):
-            raise unittest.SkipTest("C preprocessor cpp is not available")
+            _unavailable("C preprocessor cpp is not available")
         cls.tmp = tempfile.TemporaryDirectory()
 
     @classmethod
@@ -253,7 +261,7 @@ class DocumentedSnippetTests(_KnownSourceBase):
     def setUpClass(cls):
         super().setUpClass()
         if not os.path.isdir(SNIPPETS):
-            raise unittest.SkipTest("vendored snippet files are missing at tests/known_source/snippets")
+            _unavailable("vendored snippet files are missing at tests/known_source/snippets")
 
     def _run_case(self, case):
         path = os.path.join(SNIPPETS, case["id"] + ".asm")
