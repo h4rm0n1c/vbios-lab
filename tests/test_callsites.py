@@ -105,6 +105,9 @@ class ScannerTests(unittest.TestCase):
                      "stock object, Unicorn Python and nvdriver are not configured")
 class ConfiguredStockTests(unittest.TestCase):
     def test_memory_system_ef8_includes_known_caller(self):
+        import tools_callsites
+        if tools_callsites._index_readiness()["status"] != "prepared":
+            self.skipTest("stock callsite index not prepared (python3 -m vbioslab callsites-prepare)")
         result = t_stock_callsites(slot="0xef8", object="MemorySystem")
         self.assertIn("_nv045880rm", {row["caller"] for row in result["callsites"]})
 

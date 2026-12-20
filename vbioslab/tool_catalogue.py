@@ -70,8 +70,8 @@ CATALOGUE = {
         query="RM control id (integer or hex), handler symbol (handler:NAME) or owner class.",
         dossier="Add nvdriver source files, cached open PRs and GitHub cache age (default false).")},
     "nv_register": {"effects": ("subprocess", "cache_write"),
-                    "effects_note": "runs envytools lookup and git in the nvdriver checkout; stock_static builds the "
-                                    "stock callsite index cache",
+                    "effects_note": "runs envytools lookup and git in the nvdriver checkout; stock_static reads the "
+                                    "prepared stock callsite index (python3 -m vbioslab callsites-prepare builds it)",
                     "narrow": "fewer addresses; a smaller sources subset; query=first_read",
                     "params": _p(
         address="One register address (integer or hex string). Give address or addresses.",
@@ -144,14 +144,17 @@ CATALOGUE = {
     "vbios_cite": {"effects": READ, "narrow": "give keys", "params": _p(
         keys="Evidence keys (the evidence lists in profile output); none lists all keys.")},
     "stock_callsites": {"effects": ("cache_write", "subprocess"),
-                        "effects_note": "builds the stock callsite index cache; function and object run stock_hal",
+                        "effects_note": "reads the prepared stock callsite index and never builds it (python3 -m "
+                                        "vbioslab callsites-prepare does); function reads the stock_hal bind cache; "
+                                        "object runs stock_hal, which writes that cache",
                         "narrow": "use caller, or omit object", "params": _p(
         slot="HAL slot displacement (hex string). Give exactly one of slot, function, caller.",
         function="Stock function bound in a HAL slot.",
         caller="Stock function containing the call sites.",
         object="Class whose per-chip bindings to add to each site.")},
-    "stock_field_writers": {"effects": ("cache_write",),
-                            "effects_note": "builds the stock callsite index cache",
+    "stock_field_writers": {"effects": READ,
+                            "effects_note": "reads the prepared stock callsite index (python3 -m vbioslab "
+                                            "callsites-prepare builds it)",
                             "narrow": "give width, caller or address", "params": _p(
         offset="Object byte offset the store must overlap (hex string).",
         width="Keep stores of exactly this many bytes.",
@@ -159,8 +162,9 @@ CATALOGUE = {
         address="Keep the store at this instruction address (hex string).",
         limit="Writer rows per page, 1 to 1000 (default 100).",
         page="Paging object {limit, offset}: offset is the row offset (named page because offset is the object byte offset); the reply's page.next_offset gives the next page")},
-    "stock_register_refs": {"effects": ("cache_write",),
-                            "effects_note": "builds the stock callsite index cache",
+    "stock_register_refs": {"effects": READ,
+                            "effects_note": "reads the prepared stock callsite index (python3 -m vbioslab "
+                                            "callsites-prepare builds it)",
                             "narrow": None, "params": _p(
         address="Register address (hex string).")},
     "evidence_lookup": {"effects": ("subprocess", "cache_write"),

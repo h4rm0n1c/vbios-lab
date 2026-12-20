@@ -199,12 +199,13 @@ class Catalogue(unittest.TestCase):
     def test_annotations_say_which_tools_write_run_programs_or_use_the_network(self):
         tools = self.tools()
         for name in ("evidence_refresh", "stock_hal", "nvrs_vbios", "fw_index", "fw_program_census", "nv_register",
-                     "stock_register_refs", "evidence_lookup", "stock_gpu_children"):
+                     "stock_callsites", "evidence_lookup", "stock_gpu_children"):
             self.assertFalse(tools[name]["annotations"]["readOnlyHint"], name)
             self.assertIn("Effects:", tools[name]["description"])
         self.assertTrue(tools["evidence_refresh"]["annotations"]["openWorldHint"])
         self.assertIn("network", tools["evidence_refresh"]["description"])
-        for name in ("vbios_profile", "vbios_read", "vbios_census", "stock_fields"):
+        for name in ("vbios_profile", "vbios_read", "vbios_census", "stock_fields", "stock_register_refs",
+                     "stock_field_writers"):
             self.assertTrue(tools[name]["annotations"]["readOnlyHint"], name)
             self.assertFalse(tools[name]["annotations"]["openWorldHint"], name)
 

@@ -204,6 +204,12 @@ helpers whose register-address argument is established; other helper arguments s
 identify found, not found, or partial coverage. Need the stock object and Capstone. See
 [stock-callsites.md](stock-callsites.md).
 
+Setup: the three tools (and `nv_register`'s `stock_static`) read a callsite index that a lookup never builds, as a
+cold build takes minutes. Run `python3 -m vbioslab callsites-prepare` once per stock object (`--status` reports
+readiness without building). Without the index the reply is `not_available` with `reason`, `prepare` (the command)
+and `index` (path, object SHA-256, schema, and `found` when the file there is of another schema). A `function`
+answer that is `partial` because `stock_hal` bindings are missing also carries `prepare`: the same command runs them.
+
 ### `stock_nvoc_class`, `stock_gpu_children`, `stock_gpu_hal_slot`, `stock_nvoc_vtable_slot`
 `stock_nvoc_class`: `class_id` (id, name, or `GPU+0xOFFSET`); returns the class row (descriptor,
 constructor, parents, stage bodies, GPU child offset) from `nvoc_classes.json`; an unknown id returns

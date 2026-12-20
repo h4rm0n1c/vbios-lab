@@ -28,6 +28,8 @@
                                                                 deduplicated Falcon code, reachability, families and sites
     python3 -m vbioslab pstate40-domains FILE [--interpretation r580-178.04|r470] [--json]
                                                                 P-state 4.0 domain identity under the named driver rule
+    python3 -m vbioslab callsites-prepare [--status]            build the stock callsite index and stock_hal bindings
+                                                                that stock_callsites/field_writers/register_refs read
 """
 import os, runpy, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -49,6 +51,10 @@ def main():
         args = sys.argv[2:]
         subcmd = {"evidence": "lookup", "evidence-refresh": "refresh", "evidence-rebuild": "rebuild"}[command]
         return evidence_index.main([subcmd] + args)
+    if len(sys.argv) >= 2 and sys.argv[1] == "callsites-prepare":
+        sys.path.insert(0, HERE)
+        import tools_callsites
+        return tools_callsites.main(sys.argv[2:])
     if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
         print(__doc__); return 2
     if sys.argv[1] == "pstate40-domains" and len(sys.argv) == 3 and sys.argv[2] in ("--help", "-h"):
