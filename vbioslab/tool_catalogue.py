@@ -61,7 +61,8 @@ CATALOGUE = {
         on_class="Class the binder must be recorded for; a binder of another class is refused.",
         compact="With fields: return only the field results (default false).",
         fields="Offsets (integers/hex strings) or {offset, width} objects whose bytes the binders wrote.",
-        diff="Exactly two chip tags to compare slot by slot.")},
+        diff="Exactly two chip tags to compare slot by slot.",
+        run_missing="With function: run the binders of objects/chips not yet cached so the answer is complete (about 2 s per object; can take minutes). Default false: the reply reports partial coverage instead.")},
     "stock_control": {"effects": ("subprocess", "cache_write"),
                       "effects_note": "runs nvdriver's decode_rmapi_tables.py with the Unicorn Python and caches the "
                                       "table; dossier runs rg over nvdriver_src",
@@ -160,9 +161,10 @@ CATALOGUE = {
         address="Register address (hex string).")},
     "evidence_lookup": {"effects": ("subprocess", "cache_write"),
                         "effects_note": "runs git in the configured repositories and caches the evidence index",
-                        "narrow": "lower limit", "params": _p(
+                        "narrow": "lower limit or page with offset", "params": _p(
         query="Symbol, address, OBJVBIOS offset, RM control, class, table or BIT name, or issue/PR number.",
-        limit="Results per source (default 20).")},
+        limit="Results per source, 1 to 200 (default 20).",
+        offset="Per-source result offset for paging; each source reports next_offset (default 0).")},
     "evidence_refresh": {"effects": ("network", "subprocess", "cache_write"),
                          "effects_note": "read-only gh api GET calls to GitHub; rewrites the GitHub cache",
                          "narrow": None, "params": _p(
@@ -224,7 +226,9 @@ CATALOGUE = {
         class_id="Class id (integer or hex), class name, or GPU+0xOFFSET for the class at a GPU child offset.")},
     "stock_gpu_children": {"effects": ("cache_write",),
                            "effects_note": "executes stock code in Unicorn in-process; caches the child lists",
-                           "narrow": "fewer tags", "params": _p(tags=STOCK_TAGS)},
+                           "narrow": "fewer tags or page with offset/limit", "params": _p(tags=STOCK_TAGS,
+        offset="Row offset for paging over (tag, child) rows (default 0).",
+        limit="Rows per page, 1 to 1000 (default 100).")},
     "stock_gpu_hal_slot": {"effects": READ, "effects_note": "executes stock code in Unicorn in-process",
                            "narrow": "fewer tags", "params": _p(
         slot="8-byte-aligned byte offset in the GPU object (integer or hex), e.g. 0x2e0.",
