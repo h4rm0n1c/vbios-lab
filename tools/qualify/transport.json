@@ -30,7 +30,7 @@
   "vbios_find": {"default": {}, "realistic": {"chip": "GM107", "limit": 5}},
   "vbios_profile": {"default": {"image": "{gv100_image}"}, "realistic": {"image": "{gv100_image}", "sections": ["voltage"]}},
   "nvrs_vbios": {"default": {"image": "{gv100_image}"}, "realistic": {"image": "{gv100_image}", "commands": ["volt-devices"]}},
-  "nvrs_diff": {"default": {}, "realistic": {"chip": "GV100"}},
+  "nvrs_diff": {"default": {}, "default_error_ok": "needs chip over MCP (owner decision 1); the refusal names the full-corpus command line", "realistic": {"chip": "GV100"}},
   "vbios_locate": {"default": {"image": "{gv100_image}", "offset": "0x100"}, "realistic": {"image": "{gv100_image}", "offset": "0x4e89"}},
   "vbios_read": {"default": {"image": "{gv100_image}", "offset": "0"}, "realistic": {"image": "{gv100_image}", "offset": "0x4e89", "length": 32}},
   "vbios_census": {"default": {}, "realistic": {"where": ["generation=Maxwell1"], "group_by": ["chip"]}},
@@ -73,7 +73,7 @@
   {"tool": "stock_gpu_hal_slot", "args": {"slot": "0x2e0", "tags": ["NO_SUCH_CHIP"]}, "name": "NO_SUCH_CHIP"},
   {"tool": "fw_info", "args": {"source": "stock", "chip": "GV100", "image": "no_such_ucode"}, "name": "no_such_ucode"},
   {"tool": "nvrs_vbios", "args": {"image": "{gv100_image}", "commands": ["no_such_command"]}, "name": "no_such_command"},
-  {"tool": "nvgpu_hw", "args": {"name": "NO_SUCH_REGISTER_NAME"}, "name": "NO_SUCH_REGISTER_NAME"},
+  {"tool": "nvgpu_hw", "args": {"name": "irqsset", "chip": "no_such_chip"}, "name": "no_such_chip"},
   {"tool": "fw_program_census", "args": {"view": "family", "family": "no_such_family"}, "name": "no_such_family"}
  ],
  "robustness": [
@@ -91,6 +91,7 @@
   {"tool": "fw_program_census", "args": {"view": "programs"}, "limit": 20, "rows_key": "programs", "full_limit": 1000000},
   {"tool": "evidence_lookup", "args": {"query": "GV100"}, "limit": 20, "rows_key": "sources.nvdriver.hits", "total_key": "count", "full_limit": 200},
   {"tool": "stock_field_writers", "args": {"offset": "0x3f4"}, "limit": 3, "rows_key": "writers", "page_param": "page", "full_limit": 1000},
-  {"tool": "stock_gpu_children", "args": {"tags": ["GM107", "GV100"]}, "limit": 25, "rows_key": "rows", "full_limit": 1000}
+  {"tool": "stock_gpu_children", "args": {"tags": ["GM107", "GV100"]}, "limit": 25, "rows_key": "rows", "full_limit": 1000},
+  {"tool": "vbios_initregs_vs_trace", "args": {"image": "{gm107_image}", "chip": "GM107", "trace": "{trace}"}, "limit": 40, "rows_key": "rows", "total_key": "rows_total", "full_limit": 500}
  ]
 }

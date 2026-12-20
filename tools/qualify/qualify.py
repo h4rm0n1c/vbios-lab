@@ -99,9 +99,16 @@ def names_rejected(reply, name, control=None):
         c = control()
         return isinstance(c, mcpclient.Reply) and not c.is_error
     for d in walk(reply.payload):
+        # Per-source labels count too (nv_register: nvidia_names_evidence_status + nvidia_names_evidence_reason): the
+        # name must then appear in that source's own reason/scope, not just anywhere in the reply.
         if ("error" in d and d["error"]) or d.get("evidence_status") in NONANSWER:
             if name in json.dumps(d):
                 return True
+        for k, v in d.items():
+            if k.endswith("_evidence_status") and v in NONANSWER:
+                stem = k[:-len("status")]
+                if any(name in str(d.get(stem + s, "")) for s in ("reason", "scope")):
+                    return True
     return False
 
 
