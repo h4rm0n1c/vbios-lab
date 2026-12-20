@@ -354,7 +354,12 @@ def nvdriver_refs(address, rev=None, limit=MAX_REFS, include_tools_tests=False, 
     commit = index.get("_resolved_commit", rev)
     return {"rev": commit, "requested_rev": index.get("_requested_rev", rev), "count": len(rows),
             "count_counts": "distinct source lines holding at least one hex literal equal to the address "
-                            "(one row per line; `occurrences` counts the literal tokens on the line)",
+                            "(one row per line; `occurrences` counts the literal tokens on the line); a text match, "
+                            "register use or not, so not a count of references to the register",
+            **({"small_address_warning":
+                "0x%x is a small value that occurs as an ordinary constant (zero, flags, indices, sizes): nearly all of "
+                "these lines are unrelated to the register; do not cite this count as register references" % address}
+               if address <= 0xff else {}),
             "occurrences": sum(r["occurrences"] for r in rows),
             "files": dict(sorted(files.items(), key=lambda kv: -kv[1])),
             "by_file_class": {k: {"lines": v["lines"], "occurrences": v["occurrences"], "files": len(v["files"])}

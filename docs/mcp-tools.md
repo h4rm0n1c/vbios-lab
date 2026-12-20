@@ -371,7 +371,8 @@ selected explicitly in `sources`; other sources are only run when selected. Each
   PMU/PDAEMON Falcon block (`0x10a000+offset`), `falcon_names` is a separate attributed name layer from
   public/community sources, with source, licence, version, applicability, confidence, evidence status, fields and
   conflicts; it never overwrites `name`, needs no configured source, and reports `0x26c` as unidentified.
-- **nvdriver literal references** (`nvdriver`): `git grep` for hex literals at one nvdriver commit (`rev`) over
+- **nvdriver hex-literal text matches** (`nvdriver`; register use or not, and noise for small addresses, which carry
+  `small_address_warning`): `git grep` for hex literals at one nvdriver commit (`rev`) over
   every text file under `src/` and `kernel-open/`. This includes the test, fixture, vector and documentation files
   inside `src/`; only the top-level `tools/` and `tests/` directories need `include_tools_tests`. One row per source
   line: `count` is lines, `occurrences` the literal tokens equal to the address (a line with `0x0` four times is

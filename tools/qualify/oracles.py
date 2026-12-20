@@ -892,8 +892,41 @@ def r10(ctx):
             "; ".join(problems) or f"GP104: {len(rows)} in-scope disagreements, family totals {fam}", r)
 
 
+def r11(ctx):
+    """Fourth review: stock_callsites function= leads with attribution_status consistent with its groups, and states
+    the GPU-receiver blind spot for a GPU-slot function."""
+    r = ctx.call("main", "stock_callsites", {"function": "_nv030444rm"})
+    if _failed(ctx, "R11-attribution-status", "R11", r):
+        return
+    p = r.payload or {}
+    n = {g: len(p.get("callsites_" + g) or []) for g in ("proven", "slot_candidates", "ownership_conflict")}
+    want = "proven" if n["proven"] else ("unproven" if sum(n.values()) else "none")
+    keys = list(p)
+    gpu = any(b.get("object") == "GPU" for b in p.get("bindings") or [])
+    ok = (p.get("attribution_status") == want and keys.index("attribution_status") < keys.index("counts")
+          and (not gpu or "GPU object itself" in (p.get("attribution") or "")))
+    ctx.add("R11-attribution-status", "R11", PASS if ok else FAIL,
+            f"groups {n}; attribution_status {p.get('attribution_status')} (want {want}); GPU-bound {gpu}", r)
+
+
+def r12(ctx):
+    """Fourth review: nvdriver literal counts are labelled text matches; a small address carries the warning."""
+    out = {}
+    for addr in ("0x0", "0x10a004"):
+        r = ctx.call("main", "nv_register", {"chip": "GV100", "address": addr, "sources": ["nvdriver"],
+                                              "nvdriver_limit": 1})
+        if _failed(ctx, "R12-nvdriver-count-label", "R12", r):
+            return
+        out[addr] = (r.payload or {}).get("nvdriver") or {}
+    ok = ("small_address_warning" in out["0x0"] and "small_address_warning" not in out["0x10a004"]
+          and "not a count of references" in str(out["0x0"].get("count_counts")))
+    ctx.add("R12-nvdriver-count-label", "R12", PASS if ok else FAIL,
+            f"0x0 warning {'present' if 'small_address_warning' in out['0x0'] else 'MISSING'}; 0x10a004 warning "
+            f"{'absent' if 'small_address_warning' not in out['0x10a004'] else 'PRESENT'}", r)
+
+
 TASKS = {"C1": c1, "C2": c2, "C3": c3, "C4": c4, "C5": c5, "C6": c6, "C7": c7, "C8": c8, "C9": c9, "C10": c10,
-         "C11": c11, "R1": r1, "R2": r2, "R3": r3, "R4": r4, "R5": r5, "R6": r6, "R7": r7, "R8": r8, "R9": r9, "R10": r10}
+         "C11": c11, "R1": r1, "R2": r2, "R3": r3, "R4": r4, "R5": r5, "R6": r6, "R7": r7, "R8": r8, "R9": r9, "R10": r10, "R11": r11, "R12": r12}
 
 
 def run_all(ctx, only=None):

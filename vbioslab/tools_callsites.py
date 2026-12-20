@@ -642,7 +642,19 @@ def t_stock_callsites(slot=None, function=None, caller=None, object=None):
                               f"there, or not established as one (each row's ownership says which); not attributed",
     }
     total = sum(len(g) for g in groups.values())
-    out = {"function": function, "bindings": bindings,
+    n = {k: len(v) for k, v in groups.items()}
+    gpu_bound = any(b.get("object") == "GPU" for b in bindings)
+    # Fourth consumer review: the headline must say whether anything is attributed, before any count is quoted.
+    attribution = {
+        "attribution_status": "proven" if n["proven"] else ("unproven" if total else "none"),
+        "attribution": (f"{n['proven']} site(s) proven to call {function}; {n['slot_candidates']} slot candidate(s) and "
+                        f"{n['ownership_conflict']} ownership conflict(s) are not calls of {function}"
+                        + ("; 0 proven is not evidence that it is never called (direct calls are not indexed"
+                           + (", and a receiver that is the GPU object itself is never resolved, so a GPU-slot "
+                              "function cannot have proven sites here" if gpu_bound else "") + ")"
+                           if not n["proven"] else "")),
+    }
+    out = {"function": function, **attribution, "bindings": bindings,
            "counts": {**{name: _site_counts(rows, what[name]) for name, rows in groups.items()},
                       "sites_at_bound_slots": total,
                       "what": (f"every indexed indirect call/tail-call site ({_SITE_KINDS}) {at}, in three groups; only "
@@ -658,7 +670,11 @@ def t_stock_callsites(slot=None, function=None, caller=None, object=None):
                               else "found" if total else "not_found")
     out["scope"] = (f"indirect call/tail-call sites of the callsite index at the slot displacements of the "
                     f"function's stock_hal bindings ({searched.get('scope') or 'stock_hal function='}); direct calls are not "
-                    f"indexed")
+                    f"indexed" + ("; the receiver resolver follows GPU child pointers only, so a call whose receiver is "
+                                  "the GPU object itself stays a slot candidate (GPU-slot functions are never proven)"
+                                  if gpu_bound else "")
+                    + "; evidence_status describes the sites at bound slots (any group), attribution_status whether any "
+                      "is attributed")
     if out["evidence_status"] == "partial":
         out["coverage"] = "stock_hal bindings are incomplete: see binding_coverage"
     out["binding_coverage"] = searched["coverage"]

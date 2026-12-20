@@ -1211,7 +1211,7 @@ TOOLS = {
     "nv_register": (t_register, "Register address(es) -> envytools rnndb name and block (field decode when `value` is given; names "
                     "on older chips when rnndb has none; `not_available` for a chip rnndb does not know), NVIDIA swref names split into "
                     "`requested_family` (the chip's family directory) and `other_chips_and_devices`, each with its header's address_space "
-                    "(only `inside_device_range` is a BAR0 name), nvdriver literal references (one row per source line with `occurrences`; "
+                    "(only `inside_device_range` is a BAR0 name), nvdriver hex-literal text matches (register use or not; one row per source line with `occurrences`; addresses <= 0xff carry a small_address_warning; "
                     "every file under src/ and kernel-open/, including test, vector and doc files there, counted in `by_file_class`; top-level "
                     "tools/ and tests/ only with include_tools_tests) and `nvdriver_semantic` candidates (text analysis, not confirmed references), "
                     "`nvdriver_revisions` (the nvdriver commit of each source; `consistent` false and a warning when they differ), "
