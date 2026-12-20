@@ -2,6 +2,9 @@
 for every input. mcp_server.py merges it into tools/list; tests/test_rec_structure.py fails when a registered tool or
 input is missing here, or an entry names a tool or input that no longer exists.
 
+"paging" names the tool's own paging inputs (row offset and page size), which reply_too_large offers before the
+generic reply_part route; a tool's other "offset" or "limit" inputs (an object offset, a result cap) are not paging.
+
 Effects (MCP annotations follow from them):
     read         reads files and configured inputs only (readOnlyHint: true)
     cache_write  writes a cache (under ~/.cache/vbios-lab or the temp directory) or temporary files
@@ -29,7 +32,7 @@ CATALOGUE = {
         image_a="First image: path or SHA-256 prefix of an indexed image.",
         image_b="Second image: path or SHA-256 prefix of an indexed image.")},
     "vbios_coverage": {"effects": READ, "narrow": None, "params": _p(include_identity_conflicts=CONFLICTS)},
-    "vbios_initregs": {"effects": READ,
+    "vbios_initregs": {"paging": ("offset", "limit"), "effects": READ,
                        "narrow": "filter by role, register, block or kind; lower limit and page with offset/next_offset",
                        "params": _p(
         image=IMAGE,
@@ -84,7 +87,7 @@ CATALOGUE = {
         sources="Subset of name, nvdriver, traces.",
         include_tools_tests="Also search nvdriver tools/ and tests/ (default false).",
         format="json (default) or tsv (one row per register and trace).")},
-    "vbios_initregs_vs_trace": {"effects": ("subprocess",),
+    "vbios_initregs_vs_trace": {"paging": ("offset", "limit"), "effects": ("subprocess",),
                                 "effects_note": "reads trace files with git in the nvdriver checkout",
                                 "narrow": "use the tool's paging or filters", "params": _p(
         image=IMAGE,
@@ -150,7 +153,7 @@ CATALOGUE = {
         function="Stock function bound in a HAL slot.",
         caller="Stock function containing the call sites.",
         object="Class whose per-chip bindings to add to each site.")},
-    "stock_field_writers": {"effects": ("cache_write",),
+    "stock_field_writers": {"paging": ("page", "limit"), "effects": ("cache_write",),
                             "effects_note": "builds the stock callsite index cache",
                             "narrow": "give width, caller or address", "params": _p(
         offset="Object byte offset the store must overlap (hex string).",
@@ -163,7 +166,7 @@ CATALOGUE = {
                             "effects_note": "builds the stock callsite index cache",
                             "narrow": None, "params": _p(
         address="Register address (hex string).")},
-    "evidence_lookup": {"effects": ("subprocess", "cache_write"),
+    "evidence_lookup": {"paging": ("offset", "limit"), "effects": ("subprocess", "cache_write"),
                         "effects_note": "runs git in the configured repositories and caches the evidence index",
                         "narrow": "lower limit or page with offset", "params": _p(
         query="Symbol, address, OBJVBIOS offset, RM control, class, table or BIT name, or issue/PR number.",
@@ -228,7 +231,7 @@ CATALOGUE = {
         chips="Compare only with these chips' headers (default all configured).")},
     "stock_nvoc_class": {"effects": READ, "narrow": None, "params": _p(
         class_id="Class id (integer or hex), class name, or GPU+0xOFFSET for the class at a GPU child offset.")},
-    "stock_gpu_children": {"effects": ("cache_write",),
+    "stock_gpu_children": {"paging": ("offset", "limit"), "effects": ("cache_write",),
                            "effects_note": "executes stock code in Unicorn in-process; caches the child lists",
                            "narrow": "fewer tags or page with offset/limit", "params": _p(tags=STOCK_TAGS,
         offset="Row offset for paging over (tag, child) rows (default 0).",
@@ -240,7 +243,7 @@ CATALOGUE = {
     "stock_nvoc_vtable_slot": {"effects": READ, "narrow": None, "params": _p(
         class_id="Class id (integer or hex) or class name.",
         slot="Byte offset of the engine-stage method slot (integer or hex).")},
-    "fw_program_census": {"effects": ("subprocess", "cache_write", "build"),
+    "fw_program_census": {"paging": ("offset", "limit"), "effects": ("subprocess", "cache_write", "build"),
                           "effects_note": "disassembles every program with envydis on a cold cache; writes the census "
                                           "cache",
                           "narrow": "choose a view; page with limit and offset", "params": _p(
@@ -329,6 +332,9 @@ def audit(tools):
                 problems.append("input %s.%s has no description" % (name, key))
         for key in set(e["params"]) - set(props):
             problems.append("catalogue describes %s.%s, which the tool does not take" % (name, key))
+        for key in e.get("paging") or ():
+            if key not in props:
+                problems.append("tool %s pages with %s, which it does not take" % (name, key))
         for reserved in (BUDGET_PARAM, PART_PARAM):
             if reserved in props:
                 problems.append("tool %s takes %s itself; the server reserves it" % (name, reserved))

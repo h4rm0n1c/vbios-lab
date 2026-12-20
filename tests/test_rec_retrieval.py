@@ -351,6 +351,12 @@ class SnapshotTests(RetrievalCase):
         e = self.refuse(Client(self), "stock_fields", {})
         message = e["message"]
         self.assertLess(message.index("ask for less: give object, offset or chip"), message.index("fallback"))
+        self.assertIsNone(e["paging"], "stock_fields' offset is an object offset, not paging")
+        self.assertNotIn("page with", message)
+        import tool_catalogue
+        paged = sorted(n for n in mcp_server.TOOLS if (tool_catalogue.entry(n) or {}).get("paging"))
+        self.assertEqual(paged, ["evidence_lookup", "fw_program_census", "stock_field_writers", "stock_gpu_children",
+                                 "vbios_initregs", "vbios_initregs_vs_trace"])
 
 
 @unittest.skipUnless(_real_stock(), "stock object and Unicorn Python are not configured")
