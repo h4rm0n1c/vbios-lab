@@ -65,6 +65,10 @@ def _stock_configured():
 class AttributionFollowUpTests(unittest.TestCase):
     """Second focused verification (8540045): caller=+object= attribution, conflicts on classes never run, proven on an
     inferred form. Real configured index; skips by name if the callsite index is not prepared."""
+    def _run(self, obj):
+        import mcp_server
+        return obj in (mcp_server.t_stock_hal(function="_nv033954rm").get("cached_objects") or [])
+
     def _call(self, **kw):
         import tools_callsites
         r = tools_callsites.t_stock_callsites(**kw)
@@ -80,13 +84,20 @@ class AttributionFollowUpTests(unittest.TestCase):
     def test_conflict_on_a_class_never_run_is_not_a_negative(self):
         r = self._call(function="_nv033954rm")
         rows = {x["instruction"]: x["ownership"] for x in r["callsites_ownership_conflict"]}
-        self.assertIn("not established", rows["0x64a5d31"])          # KernelDisplay: no stock_hal run
-        self.assertIn("a call on another object", rows["0x6c067e6"])  # OBJUVM: run, slot holds another function
+        self.assertIn("not established", rows["0x64a5d31"])          # KernelDisplay: never has a stock_hal run
+        # OBJUVM: the wording depends on whether this cache holds an OBJUVM run (prepared caches do).
+        if self._run("OBJUVM"):
+            self.assertIn("a call on another object", rows["0x6c067e6"])
+        else:
+            self.assertIn("not established", rows["0x6c067e6"])
 
     def test_negative_on_an_inferred_receiver_form_is_hedged(self):
         r = self._call(function="_nv033954rm", object="OBJGPIO")
         rows = {x["instruction"]: x["ownership"] for x in r["callsites_ownership_conflict"]}
-        self.assertIn("if OBJUVM's inferred call form is right", rows["0x6c067e6"])
+        if self._run("OBJUVM"):
+            self.assertIn("if OBJUVM's inferred call form is right", rows["0x6c067e6"])
+        else:
+            self.assertNotIn("a call on another object", rows["0x6c067e6"])
         self.assertIn("object applies to caller= and slot= only", r["object_ignored"])
         self.assertIn("resolver's GPU child-pointer chains", r["evidence"])
 
