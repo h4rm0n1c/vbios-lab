@@ -806,8 +806,42 @@ def r4(ctx):
              + f"; direct_calls stated: {bool(p.get('direct_calls'))}"), r)
 
 
+def r6(ctx):
+    """stock_hal fields= over a bound slot (fresh review #1): every slot= answer that names a function must appear in
+    fields= for the same offset as a function pointer, never as 'not written'."""
+    r = ctx.call("main", "stock_hal", {"object": "ClockManager", "tags": ["GM107"], "max_reply_bytes": 1048576})
+    if _failed(ctx, "R6-fields-bound-slots", "R6", r):
+        return
+    slots = ((r.payload or {}).get("tags") or {}).get("GM107", {}).get("slots") or {}
+    sample = sorted(slots, key=lambda k: int(k, 16))[:3] + sorted(slots, key=lambda k: int(k, 16))[-2:]
+    f = ctx.call("main", "stock_hal", {"object": "ClockManager", "tags": ["GM107"], "compact": True,
+                                       "fields": [{"offset": s, "width": 8} for s in sample]})
+    if _failed(ctx, "R6-fields-bound-slots", "R6", f):
+        return
+    rows = {x["offset"]: x for x in (((f.payload or {}).get("tags") or {}).get("GM107") or {}).get("fields") or []}
+    bad = [s for s in sample if not any(p.get("function") == slots[s] for p in (rows.get(s) or {}).get("function_pointers") or [])]
+    ctx.add("R6-fields-bound-slots", "R6", PASS if slots and not bad else FAIL,
+            f"{len(slots)} bound slots; fields for {sample} report the bound function: "
+            + ("all" if not bad else f"missing for {bad}"), f)
+
+
+def r7(ctx):
+    """nv_register with a lossy trace (fresh review #2): counts from a trace that lost events are partial, never found."""
+    r = ctx.call("main", "nv_register", {"chip": "GV100", "address": "0x0", "sources": ["traces"]})
+    if _failed(ctx, "R7-lossy-trace-partial", "R7", r):
+        return
+    p = r.payload or {}
+    lost = sum(int(x.get("lost_events_between_first_and_last") or 0) for x in p.get("traces") or [])
+    meta_lost = sum(int(m.get("lost_events") or 0) for m in p.get("trace_meta") or [] if isinstance(m, dict))
+    st = p.get("traces_evidence_status")
+    if not (lost or meta_lost):
+        return ctx.add("R7-lossy-trace-partial", "R7", NA, "no lossy trace configured for GV100", r)
+    ctx.add("R7-lossy-trace-partial", "R7", PASS if st == "partial" else FAIL,
+            f"GV100 0x0: lost events between first and last {lost} (trace total {meta_lost}); status {st}", r)
+
+
 TASKS = {"C1": c1, "C2": c2, "C3": c3, "C4": c4, "C5": c5, "C6": c6, "C7": c7, "C8": c8, "C9": c9, "C10": c10,
-         "C11": c11, "R1": r1, "R2": r2, "R3": r3, "R4": r4, "R5": r5}
+         "C11": c11, "R1": r1, "R2": r2, "R3": r3, "R4": r4, "R5": r5, "R6": r6, "R7": r7}
 
 
 def run_all(ctx, only=None):

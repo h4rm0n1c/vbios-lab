@@ -510,10 +510,13 @@ class LocalSourceRetrievalTests(RetrievalCase):
 @unittest.skipUnless(_real_nvdriver(), "nvdriver source is not configured")
 class RegisterRetrievalTests(RetrievalCase):
     def test_one_register_with_many_source_references(self):
-        client, want = self.whole("nv_register", {"address": "0x1000", "chip": "GV100"})
+        # nvdriver lines and semantic candidates page with nvdriver_offset/limit (default 40); the largest page is still
+        # over the budget for this address and is read whole through reply_part.
+        client, want = self.whole("nv_register", {"address": "0x1000", "chip": "GV100", "nvdriver_limit": 1000})
         # 0.9.1: semantic matches are labelled candidates (result_kind), not headlined as references.
         self.assertEqual(want["nvdriver_semantic"]["result_kind"], "candidates")
-        self.assertGreater(len(want["nvdriver_semantic"]["candidates"]), 1000)
+        self.assertGreater(want["nvdriver_semantic"]["candidate_count"], 1000)
+        self.assertEqual(len(want["nvdriver_semantic"]["candidates"]), 1000)
 
 
 if __name__ == "__main__":
