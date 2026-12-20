@@ -188,7 +188,7 @@ class FalconNameTests(unittest.TestCase):
         self.assertTrue(any("IO_ADDR_TYPE" in c and "PRIV_DIRECT" in c for c in fn["conflicts"]))
         for entry in fn["names"]:
             for key in ("source", "author", "licence", "version", "where", "applicability",
-                        "confidence", "evidence_status", "fields"):
+                        "confidence", "name_evidence", "fields"):
                 self.assertTrue(entry.get(key), (entry.get("name"), key))
 
     def test_falcon_name_entries_cover_conflicts_and_unidentified_register(self):
@@ -209,7 +209,7 @@ class FalconNameTests(unittest.TestCase):
             self.assertTrue(file_entry["conflicts"], address)
             for entry in file_entry["names"]:
                 self.assertIn("licence", entry)
-                self.assertIn("evidence_status", entry)
+                self.assertIn("name_evidence", entry)
                 self.assertIn("confidence", entry)
                 self.assertIn("applicability", entry)
         with patch.object(registers, "name", return_value=None), patch.object(registers, "nvidia_names", return_value=[]):

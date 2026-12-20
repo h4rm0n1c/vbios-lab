@@ -67,9 +67,9 @@ _SOURCE = {
     },
 }
 
-def _name(name, source_key, where, applicability, confidence, evidence_status, fields=None, note=None, **extra):
+def _name(name, source_key, where, applicability, confidence, name_evidence, fields=None, note=None, **extra):
     out = {"name": name, **_SOURCE[source_key], "where": where, "applicability": applicability,
-           "confidence": confidence, "evidence_status": evidence_status, "fields": fields or []}
+           "confidence": confidence, "name_evidence": name_evidence, "fields": fields or []}
     if note:
         out["note"] = note
     out.update(extra)
