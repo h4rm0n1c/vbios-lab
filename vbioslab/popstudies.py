@@ -682,6 +682,14 @@ def extreme_tgp(r):
     e = tgp_entry(r); return bool(e and (e["rated"] >= 800000 or e["max"] >= 800000))
 def same(a, b): return json.dumps(norm(a), sort_keys=True) == json.dumps(norm(b), sort_keys=True)
 
+NONCOMPARABLE_STATUSES = {"undecoded", "refused", "unsupported"}
+
+def noncomparable(a, b):
+    """A pair is not comparable for a section when neither side decoded it."""
+    sa = (a or {}).get("status", "absent")
+    sb = (b or {}).get("status", "absent")
+    return sa in NONCOMPARABLE_STATUSES and sb in NONCOMPARABLE_STATUSES
+
 def identities(C, R, with_vendor=True):
     grp = collections.defaultdict(list)
     for r in R:
@@ -700,13 +708,14 @@ def pairs_of(C, grp):
         vs = sorted(byv, key=vkey)
         for a, b in zip(vs, vs[1:]):
             ra, rb = byv[a], byv[b]
-            ch = [s for s in SECT if not same(ra["decoded"].get(s, {}), rb["decoded"].get(s, {}))]
+            nc = [s for s in SECT if noncomparable(ra["decoded"].get(s), rb["decoded"].get(s))]
+            ch = [s for s in SECT if s not in nc and not same(ra["decoded"].get(s, {}), rb["decoded"].get(s, {}))]
             if tokset(ra) != tokset(rb): ch.append("BIT token set")
             if (ra["observed"].get("P") or {}).get("size") != (rb["observed"].get("P") or {}).get("size"): ch.append("BIT 'P' size")
             hsa = (ra["decoded"].get("virtual_pstate", {}).get("header") or {}).get("header_size")
             hsb = (rb["decoded"].get("virtual_pstate", {}).get("header") or {}).get("header_size")
             ta, tb = tgp_entry(ra), tgp_entry(rb)
-            pairs.append(dict(gen=C.gen(ra), key=k, a=a, b=b, ra=ra, rb=rb, changed=ch, same_branch=a[:8] == b[:8],
+            pairs.append(dict(gen=C.gen(ra), key=k, a=a, b=b, ra=ra, rb=rb, changed=ch, not_comparable=nc, same_branch=a[:8] == b[:8],
                               extreme=extreme_tgp(ra) or extreme_tgp(rb), vp_hs=(hsa, hsb) if hsa != hsb else None,
                               tgp_changed=(ta is not None or tb is not None) and not same(ta or {}, tb or {})))
     return pairs, reduced
@@ -732,12 +741,14 @@ def study4(C, out, figure=True):
         ("images left out because they share a BIOS version within an identity", len(reduced)),
         ("of these, with decoded content identical to the image kept", sum(1 for _, _, a, b in reduced if all(same(a["decoded"].get(s, {}), b["decoded"].get(s, {})) for s in SECT)))])
     chg = collections.Counter((x["gen"], s) for x in pairs for s in x["changed"])
+    nc_count = collections.Counter((x["gen"], s) for x in pairs for s in x["not_comparable"])
     present = collections.defaultdict(set)                 # sections that some image of the generation has ('–' otherwise)
     for r in R:
         for s in SECT:
             if (r["decoded"].get(s) or {}).get("status", "absent") != "absent": present[C.gen(r)].add(s)
     S = SECT + ["BIT token set", "BIT 'P' size"]
-    tsv(f"{out}/section_changes.tsv", ["section"] + [f"{g}_changed" for g in G] + [f"{g}_pairs" for g in G], [[s] + [chg[(g, s)] for g in G] + [tot[g] for g in G] for s in S])
+    tsv(f"{out}/section_changes.tsv", ["section"] + [f"{g}_changed" for g in G] + [f"{g}_not_comparable" for g in G] + [f"{g}_pairs" for g in G],
+        [[s] + [chg[(g, s)] for g in G] + [nc_count[(g, s)] for g in G] + [tot[g] for g in G] for s in S])
     GG = [g for g in G if tot[g]]
     def cell(g, ss):
         if all(s in SECT and s not in present[g] for s in ss): return "–"
@@ -761,7 +772,8 @@ def study4(C, out, figure=True):
                       ("Display (DCB)", ["display"]), ("InfoROM declaration", ["inforom"]), ("BIT token set", ["BIT token set"]), ("BIT 'P' data size", ["BIT 'P' size"])]:
         mrows.append([label] + [cell(g, ss) for g in GG])
     nc = collections.Counter(x["gen"] for x in pairs if not x["changed"])
-    mrows.append(["No decoded change"] + [str(nc[g]) for g in GG])
+    mrows.append(["Section pairs not comparable (both undecoded/refused/unsupported)"] + [str(sum(nc_count[(g, s)] for s in SECT)) for g in GG])
+    mrows.append(["No decoded change"] + [str(sum(1 for x in pairs if x["gen"] == g and not x["changed"] and not x["not_comparable"])) for g in GG])
     D.t(["Section"] + [f"{g} ({tot[g]})" for g in GG], mrows)
     D.h("New branch vs rebuild")
     D.p("Pairs with a change in P-state, Virtual P-state or Power Policy content. New branch: the first three version fields change.")
@@ -785,9 +797,9 @@ def study4(C, out, figure=True):
     D.t(["Device", "Subsystem", "Vendor", "From", "To"], [x["key"] + (x["a"], x["b"]) for x in pairs if "BIT token set" in x["changed"]])
     D.write(f"{out}/tables.md")
     prow = sorted(pairs, key=lambda x: (G.index(x["gen"]), x["key"], vkey(x["a"])))
-    tsv(f"{out}/pairs.tsv", ["gen", "device", "subsystem", "vendor", "from", "to", "same_branch", "extreme_tgp", "tgp_entry_changed", "vp_header_sizes", "changed"],
+    tsv(f"{out}/pairs.tsv", ["gen", "device", "subsystem", "vendor", "from", "to", "same_branch", "extreme_tgp", "tgp_entry_changed", "vp_header_sizes", "changed", "not_comparable"],
         [[x["gen"], *x["key"], x["a"], x["b"], x["same_branch"], x["extreme"], x["tgp_changed"], "%s->%s" % x["vp_hs"] if x["vp_hs"] else "",
-          ";".join(x["changed"]) or "-"] for x in prow])
+          ";".join(x["changed"]) or "-", ";".join(x["not_comparable"]) or "-"] for x in prow])
     if not figure or not GG: return
     M = [[chg[(g, s)] / tot[g] for g in GG] for s in S]
     heatmap(S, M, [f"{g}\n({tot[g]} pairs)" for g in GG],

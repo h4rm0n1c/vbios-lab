@@ -18,8 +18,8 @@ import zlib
 
 import firmware
 
-SCHEMA = 12
-ALGORITHM = "falcon-program-census-12"
+SCHEMA = 13
+ALGORITHM = "falcon-program-census-13"
 DEFAULT_STOCK_CHIPS = ("GP104", "GV100", "TU102", "TU116", "GA100", "GA102")
 DEFAULT_FAMILY_THRESHOLD = 0.65
 _BRANCH = re.compile(r"^(l?call|call|l?bra|bra)\b")
@@ -227,14 +227,20 @@ def _site_data(rows, pcs, constants, dmem_sizes, code, base):
         if placeholder:
             unnamed.append({"pc": f"0x{pc:x}", "form": form, "listing": asm, "bytes": raw.hex(),
                             "context": context(pc)})
-        io_match = re.search(r"\b(iord|iowr|iords|iowrs)\s+I\[([^]]+)\]", asm)
+        io_match = re.search(r"\b(iord|iowr|iords|iowrs)\s+(?:(\$r\d+)\s+)?I\[([^]]+)\]", asm)
         if io_match:
-            op, operand = io_match.groups()
-            value = int(operand, 16) if operand.startswith("0x") else constants.get(pc, {}).get(operand)
+            op, destination, operand = io_match.groups()
+            value = int(operand, 16) if operand.startswith("0x") else None
+            if value is None:
+                bm = re.fullmatch(r"(\$r\d+)(?:\s*\+\s*(0x[0-9a-fA-F]+|\d+))?", operand)
+                if bm and bm.group(1) in constants.get(pc, {}):
+                    value = constants[pc][bm.group(1)] + (int(bm.group(2), 0) if bm.group(2) else 0)
             access = {"pc": f"0x{pc:x}", "operation": op, "register": value,
                        "register_hex": f"0x{value:x}" if value is not None else None,
                        "register_name": io_names.get(value, "UNNAMED_IN_FALCON_RNNDB") if value is not None else None,
                        "listing": asm, "resolution": "constant" if value is not None else "unresolved"}
+            if op.startswith("iord") and destination:
+                access["destination_register"] = destination
             if op.startswith("iowr"):
                 vm = re.search(r"\]\s+(\$r\d+|-?0x[0-9a-fA-F]+)\b", asm)
                 if vm:
@@ -850,10 +856,14 @@ def _safe_context(ctx):
 
 def _public_program(pid, p, family_id):
     contexts = [_safe_context(c) for c in p["contexts"]]
-    images = sorted({c["provenance"].get("image") for c in contexts
-                     if c["source"] == "vbios" and c["provenance"].get("image")})
-    image_identities = {c["provenance"].get("image_identity_internal") for c in p["contexts"]
-                        if c["source"] == "vbios" and c["provenance"].get("image_identity_internal")}
+    image_names = collections.defaultdict(set)
+    for c in p["contexts"]:
+        prov = c.get("provenance") or {}
+        if c["source"] != "vbios" or not prov.get("image"): continue
+        identity = prov.get("image_identity_internal")
+        image_names[identity or f"name:{prov['image']}"].add(prov["image"])
+    image_records = sorted(image_names.items(), key=lambda x: (sorted(x[1])[0], x[0]))
+    images = sorted({name for names in image_names.values() for name in names})
     devices = sorted({c["provenance"].get("device") for c in contexts
                       if c["source"] == "vbios" and c["provenance"].get("device") is not None})
     programs_by_source = collections.Counter(c["source"] for c in contexts)
@@ -865,7 +875,10 @@ def _public_program(pid, p, family_id):
             "decoder_variants": sorted(p["isas"]),
             "falcon_version_method": "chip-generation mapping; see provenance contexts",
             "generations": sorted(p["generations"]), "chips": sorted(p["chips"]),
-            "device_ids": devices, "corpus_image_count": len(image_identities or images), "corpus_images": images,
+            "device_ids": devices, "corpus_image_count": len(image_records or images), "corpus_images": images,
+            "corpus_image_identities": [{"name": sorted(names)[0], "sha256": identity if not identity.startswith("name:") else None}
+                                         for identity, names in image_records],
+            "io_register_unresolved_count": sum(1 for access in p.get("io", []) if access.get("register") is None),
             "source_context_counts": dict(sorted(programs_by_source.items())),
             "segmentation_confidence": p["segmentation_confidence"],
             "segmentation_fields": sorted({json.dumps(c.get("segmentation_fields", {}), sort_keys=True) for c in contexts}),

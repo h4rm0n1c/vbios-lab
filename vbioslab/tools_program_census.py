@@ -17,14 +17,15 @@ SECTION_FIELDS = {
     "provenance": ("source", "chip", "generation", "engine", "application", "application_id", "target", "target_id",
                    "falcon_version", "version_method", "firmware_version", "segmentation_confidence", "dmem_size", "base", "entry_points", "segmentation_fields", "provenance"),
     "unnamed_sites": ("pc", "form", "listing", "bytes", "context"),
-    "io_accesses": ("pc", "operation", "register", "register_hex", "register_name", "listing", "resolution", "value_register", "value", "value_hex", "value_resolution"),
+    "io_accesses": ("pc", "operation", "destination_register", "register", "register_hex", "register_name", "listing", "resolution", "value_register", "value", "value_hex", "value_resolution"),
     "high_address_accesses": ("pc", "operation", "width", "address", "address_hex", "address_register", "address_offset", "address_source", "high_part", "low_part", "dmem_threshold", "threshold_rule", "listing", "context"),
     "unresolved_data_accesses": ("pc", "operation", "width", "address", "address_hex", "address_register", "address_offset", "address_source", "listing", "context"),
     "read_derived_data_accesses": ("pc", "operation", "width", "address_register", "read_origins", "known_high_parts", "source_contexts", "listing", "context"),
 }
 VIEWS = ("programs", "families", "family", "program", "sites", "decode_failures", "source_errors")
 PROGRAM_FIELDS = ("program_id", "family_id", "engine", "application", "target", "falcon_version", "generations",
-                  "chips", "device_ids", "corpus_image_count", "segmentation_confidence", "reachable_code")
+                  "chips", "device_ids", "corpus_image_count", "corpus_images", "corpus_image_identities",
+                  "io_register_unresolved_count", "segmentation_confidence", "reachable_code")
 SITE_FILTERS = ("family", "engine", "chip", "opcode_form", "io_register", "high_part")
 _CENSUS_CACHE = {}
 _CENSUS_CACHE_KEY = None
@@ -32,7 +33,7 @@ _SITE_CACHE_KEY = None
 _SITE_CACHE = None
 _PROGRAMS_CACHE_KEY = None
 _PROGRAMS_CACHE = None
-IO_READ_LIMITATION = "I/O reads (iord/iords) are not extracted in this census version; absence is not evidence. io_accesses counts only extracted sites."
+IO_READ_LIMITATION = "I/O reads (iord/iords) and writes are extracted where decoded; unresolved register operands are retained with register=null and counted by io_register_unresolved_count."
 LOW_COVERAGE_LIMITATION = "Reachable coverage is low (median about 13%); an empty filtered result is not negative evidence, including for writes."
 
 
@@ -44,7 +45,8 @@ def _summary(p):
             "reachable_code": {k: reach[k] for k in ("bytes", "instructions", "coverage") if k in reach},
             "section_counts": {k: len(p.get(k) or []) if isinstance(p.get(k), list) else
                                 len(p.get(k) or {}) if isinstance(p.get(k), dict) else 0 for k in SECTIONS},
-            "section_count_limitations": {"io_accesses": IO_READ_LIMITATION}}
+            "section_count_limitations": {"io_accesses": IO_READ_LIMITATION},
+            "io_register_unresolved_count": p.get("io_register_unresolved_count", 0)}
 
 
 def _page(items, limit, offset):
@@ -157,7 +159,7 @@ def _match_filters(p, args):
 
 def _site_summary(site, category):
     fields = {"unnamed_sites": ("pc", "form", "listing", "bytes"),
-              "io_accesses": ("pc", "operation", "register", "register_hex", "register_name", "resolution", "value", "value_hex"),
+              "io_accesses": ("pc", "operation", "destination_register", "register", "register_hex", "register_name", "resolution", "value", "value_hex"),
               "high_address_accesses": ("pc", "operation", "high_part", "address", "address_hex", "width"),
               "unresolved_data_accesses": ("pc", "operation", "width", "address_source", "address_register", "address_offset"),
               "read_derived_data_accesses": ("pc", "operation", "width", "address", "address_hex", "read_origins", "known_high_parts")}[category]
@@ -199,7 +201,7 @@ def _site_items(ps, args):
         if not _match_filters(p, args): continue
         for category in ("unnamed_sites", "io_accesses", "high_address_accesses", "unresolved_data_accesses", "read_derived_data_accesses"):
             for site in p.get(category, []):
-                if args.get("opcode_form") and site.get("form") != args["opcode_form"]: continue
+                if args.get("opcode_form") and args["opcode_form"] not in (site.get("form"), site.get("operation")): continue
                 if args.get("io_register") is not None:
                     iv = int(args["io_register"], 0) if isinstance(args["io_register"], str) else int(args["io_register"])
                     if site.get("register") != iv: continue
@@ -302,7 +304,7 @@ def fw_program_census(view=None, program_id=None, family=None, section=None, opc
 
 TOOLS = {"fw_program_census": (fw_program_census,
     "Progressive Falcon census. No arguments returns compact aggregate totals and view guidance. Explicit views: " + ", ".join(VIEWS) +
-    ". Detail pages use limit/offset; escaped MCP response budget is 24 KiB and may shorten a page. I/O reads (iord/iords) are not extracted; io_accesses counts are incomplete. Reachable coverage is low (median about 13%), so empty filtered results are not negative evidence. Use the CLI/library for full details.",
+    ". Detail pages use limit/offset; escaped MCP response budget is 24 KiB and may shorten a page. I/O reads and writes are extracted where decoded; unresolved register operands are counted explicitly. Reachable coverage is low (median about 13%), so empty filtered results are not negative evidence. Use the CLI/library for full details.",
     {"view": S, "program_id": S, "family": S, "section": S, "opcode_form": S, "io_register": I, "high_part": I,
      "engine": S, "chip": S, "limit": {"type": "integer"}, "offset": {"type": "integer"},
      "sources": {"type": "array", "items": S}, "index_path": S, "chips": {"type": "array", "items": S}, "firmware_root": S}, [])}
