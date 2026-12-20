@@ -203,12 +203,12 @@ def scripts(b, base, exp, bitdir, keep_ops=False, public_lengths=False):
     """Section: BIT 'I' pointers, the main scripts of the script table and the subroutines they call."""
     tok = token_I(b, base, bitdir)
     if tok is None:
-        return section("absent", ["init-I"], reason="no BIT 'I' token")
+        return section("absent", ["init-I"], evidence_status="not_available", reason="no BIT 'I' token")
     ver, size, words = tok
     ptrs = {I_NAMES[k]: w for k, w in enumerate(words[:len(I_NAMES)]) if w is not None}
     tbl = ptrs.get("script_table_ptr")
     if not tbl:
-        return section("absent", ["init-I"], version=ver, pointers=ptrs, reason="no script table pointer")
+        return section("absent", ["init-I"], evidence_status="not_available", version=ver, pointers=ptrs, reason="no script table pointer")
     strap = strap_count(b, base, bitdir)
     a = base + resolve(tbl, exp)
     mains = []
@@ -334,7 +334,7 @@ OPERANDS = {
     0x48: (("addr", "masked write", "data", "setbits"),),
     0x58: (("startreg", "sequence write", None, "data"),),
     0x59: (("addr", "masked write", "andmask", "data"),),
-    0x5f: (("addr", "read", None, None), ("destaddr", "masked write", "destandmask", None)),
+    0x5f: (("addr", "read", None, None), ("destaddr", "NV_COPY", "destandmask", None)),
     0x65: (("addr", "write", None, "value1"), ("addr", "write", None, "value2")),
     0x6e: (("addr", "masked write", "mask", "data"),),
     0x7a: (("addr", "write", None, "data"),),
@@ -344,7 +344,7 @@ OPERANDS = {
     0x90: (("addr", "read", None, None), ("destaddr", "write", None, None)),
     0x91: (("addr", "write", None, "data"),),
     0x96: (("addr", "read", "andmask", None), ("destaddr", "masked write", "destandmask", None)),
-    0x97: (("addr", "masked write", "mask", "add"),),
+    0x97: (("addr", "add", "mask", "add"),),
     0xa1: (("reg", "masked write", "mask", "data"),),
     0xa2: (("reg", "masked write", "mask", "data"),),
     0xaf: (("addr", "write", None, "data"),),
@@ -487,6 +487,7 @@ def registers(path, public_lengths=False):
                                                 "mask": mask, "data": data, "conditional": conditional,
                                                 "in_script_conditions": list(active_conditions), **extra}
                                 if role == "strap-indexed write":
+                                    row["role"] = "strap-selected write"
                                     row["strap_dependent"] = True
                                     if isinstance(data, list):
                                         row["strap_values"] = [{"strap_index": s, "value": v} for s, v in enumerate(data)]
@@ -601,8 +602,10 @@ def registers(path, public_lengths=False):
     per_script = [{**{k: script.get(k) for k in ("kind", "rel", "complete", "end", "stop_opcode", "stop_offset", "framed_by_inference")},
                    "index": i} for part in ("main_scripts", "called_scripts")
                   for i, script in enumerate(sec.get(part, []))]
+    no_token = sec.get("evidence_status") == "not_available"
     return {"image": os.path.abspath(path), "records": records, "scripts": per_script,
-            "complete": all(s["complete"] for s in per_script),
+            "complete": bool(per_script) and all(s["complete"] for s in per_script) and not no_token,
+            "evidence_status": "not_available" if no_token else ("found" if per_script else "not_found"),
             "evidence_layers": {"records": "static firmware evidence; never executed", "public_lengths": "inference (envytools, unconfirmed) when opted in"},
             "summary": summary}
 

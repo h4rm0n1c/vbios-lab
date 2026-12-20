@@ -29,7 +29,7 @@ src/common/inc/swref/published), VBIOSLAB_NVDRIVER_REV / "nvdriver_rev", VBIOSLA
 {"name", "chip", "path"} or {"name", "chip", "git": "REV:PATH"} added to the built-in list). A source that is not
 configured is reported as such; nothing else fails.
 """
-import collections, gzip, json, os, re, subprocess, sys
+import collections, gzip, hashlib, json, os, re, subprocess, sys
 import falcon_registers
 
 HOME = os.path.expanduser("~")
@@ -161,7 +161,7 @@ def _trace_text(t):
         raise FileNotFoundError(t["git"])
     return out.stdout
 
-MAX_WRITES = 64
+MAX_WRITES = None
 
 def _trace_index(t):
     """(index, meta). index: {offset: {"reads", "writes", "first", "last", "writes_list"}}, where first/last are
@@ -182,10 +182,12 @@ def _trace_index(t):
             continue
         p = line.split()
         if t.get("format") == "qemu-vfio":
-            q = re.search(r"vfio_region_(read|write)\s+\([^)]*:region0\+0x([0-9a-fA-F]+),\s*(\d+)\)\s*=\s*0x([0-9a-fA-F]+)", line)
+            q = re.search(r"vfio_region_(read|write)\s+\([^)]*:region0\+0x([0-9a-fA-F]+),\s*(?:(0x[0-9a-fA-F]+),\s*)?(\d+)\)(?:\s*=\s*(0x[0-9a-fA-F]+))?", line)
             if not q:
                 continue
-            kind, off, width, val = ("R" if q.group(1) == "read" else "W"), int(q.group(2), 16), int(q.group(3)), int(q.group(4), 16)
+            kind, off = ("R" if q.group(1) == "read" else "W"), int(q.group(2), 16)
+            val = int(q.group(3) or q.group(5), 16)
+            width = int(q.group(4))
         else:
             if len(p) < 3 or p[0] not in ("R", "W"):
                 continue
@@ -200,7 +202,7 @@ def _trace_index(t):
         e["last"] = ev
         if kind == "R" and e["first_read"] is None: e["first_read"] = ev
         e["accesses_list"].append(ev)
-        if kind == "W" and len(e["writes_list"]) < MAX_WRITES:
+        if kind == "W":
             e["writes_list"].append({"line": n, "value": ev["value"], "mark": mark})
     spans = []
     for item in lost:
@@ -270,7 +272,7 @@ def _matches(record, value):
         if mask is None or data is None: return False
         controlled = (~mask | data) & 0xffffffff
         return (value & controlled) == (data & controlled)
-    if role == "strap-indexed write":
+    if role in ("strap-indexed write", "strap-selected write"):
         for item in record.get("strap_values", []):
             if value == item["value"]: return item["strap_index"]
         vals = data if isinstance(data, list) else []
@@ -280,17 +282,22 @@ def _matches(record, value):
         return True if value in vals else False
     return False
 
-def compare_initregs(records, chip, trace=None):
+def compare_initregs(records, chip, trace=None, image_identity=None, offset=0, limit=100):
     """Compare static firmware write operands with observed trace writes; never executes firmware semantics."""
-    traces = [t for t in TRACES if not chip or not t.get("chip") or t["chip"].upper() == chip.upper()]
+    traces = [t for t in TRACES if t.get("chip") and chip and t["chip"].upper() == chip.upper()]
     if trace:
         traces = [t for t in traces if t["name"] == trace or t.get("path") == trace]
         if not traces and os.path.isfile(os.path.expanduser(trace)):
             traces = [{"name": os.path.basename(trace), "chip": chip, "path": os.path.expanduser(trace)}]
-        if not traces: raise ValueError("trace %r is not configured for chip %s" % (trace, chip))
+        if not traces: raise ValueError("trace %r is not configured for chip %s; valid traces: %s" % (trace, chip, ", ".join(t["name"] for t in TRACES)))
+    if not traces:
+        raise ValueError("no configured trace for chip %s; valid trace chips: %s" % (chip, ", ".join(sorted({t.get("chip", "unknown") for t in TRACES}))))
+    image_identity = image_identity or {"chip": chip, "board": None}
+    mismatches = [t for t in traces if t.get("chip") and image_identity.get("chip") and t["chip"].upper() != image_identity["chip"].upper()]
+    requested_mismatch = bool(chip and image_identity.get("chip") and chip.upper() != image_identity["chip"].upper())
     rows = []
     for rec in records:
-        if not ("write" in rec.get("role", "") or rec.get("role") == "copy") or rec.get("register") is None: continue
+        if not ("write" in rec.get("role", "") or rec.get("role") in ("copy", "NV_COPY", "add")) or rec.get("register") is None: continue
         for t in traces:
             idx, meta = _trace_index(t)
             hit = idx.get(rec["register"], {"reads": 0, "writes": 0, "writes_list": []})
@@ -299,13 +306,14 @@ def compare_initregs(records, chip, trace=None):
             for ev in written:
                 m = _matches(rec, int(ev["value"], 16))
                 if m is True or (isinstance(m, int) and not isinstance(m, bool)): matched.append((ev, m))
-            if rec.get("role") == "copy" and written:
-                src = idx.get(rec.get("source_register"), {})
-                srcvals = {v["value"] for v in src.get("writes_list", [])}
-                matched = [(ev, "copy_source_trace_value") for ev in written if ev["value"] in srcvals]
+            if rec.get("role") in ("copy", "NV_COPY", "add"):
+                status = {"copy": "not_statically_comparable_copy", "NV_COPY": "not_statically_comparable_nv_copy", "add": "not_statically_comparable_add"}[rec.get("role")]
+                matched = []
             unconstrained = (rec.get("role") == "masked write" and rec.get("mask") is not None
                              and rec.get("data") is not None and ((~rec["mask"] | rec["data"]) & 0xffffffff) == 0)
-            if matched and unconstrained:
+            if rec.get("role") in ("copy", "NV_COPY", "add"):
+                ev, strap_match = None, None
+            elif matched and unconstrained:
                 # R = (R & 0xffffffff) | 0 constrains no bit: every observed value agrees, which says nothing.
                 status = "written_unconstrained"
                 ev, strap_match = matched[0]
@@ -317,11 +325,15 @@ def compare_initregs(records, chip, trace=None):
             elif hit["reads"]:
                 status = "read_only"; ev = None; strap_match = None
             else:
-                status = "not_seen"; ev = None; strap_match = None
+                status = "not_available" if meta["lost_events"] else "not_seen"; ev = None; strap_match = None
             first_observed = written[0] if written else None
             seg = segment_at(t, ev["line"]) if ev else None
             observed_seg = segment_at(t, first_observed["line"]) if first_observed else None
-            loss_spans = meta["lost_marks"] if status == "not_seen" else []
+            loss_spans = []
+            if meta["lost_events"] and status in ("written_diff", "read_only", "not_seen", "not_available"):
+                status_before_loss = "not_seen" if status == "not_available" else status
+                status = "partial"
+                loss_spans = meta["lost_marks"]
             basis = ("identity masked operation; any observed value is consistent" if rec.get("role") == "masked write"
                      and rec.get("mask") == 0xffffffff and rec.get("data") == 0 else None)
             row = {"static_firmware_evidence": {k: rec.get(k) for k in ("kind", "index", "offset", "opcode", "role", "register", "mask", "data", "source_register", "strap_values") if k in rec},
@@ -330,6 +342,7 @@ def compare_initregs(records, chip, trace=None):
                                       "first_observed_segment": observed_seg,
                                       "trace_lost_events": meta["lost_events"],
                                       "lost_event_spans_before_possible_use": loss_spans,
+                                      **({"status_before_loss": status_before_loss} if loss_spans else {}),
                                       **({"comparison_basis": basis} if basis else {})},
                    "inference": "static write expectation compared with observed BAR0 trace"}
             if strap_match is not None: row["observed_trace"]["matched_strap_index"] = strap_match
@@ -343,17 +356,47 @@ def compare_initregs(records, chip, trace=None):
     for (trace_name, reg), statuses in grouped.items():
         substantive = [s for s, basis in statuses if basis is None]
         if not substantive: substantive = [s for s, _basis in statuses]
-        status = next(st for st in ("written_match", "written_diff", "written_unconstrained", "read_only", "not_seen")
+        status = next(st for st in ("written_match", "written_diff", "written_unconstrained", "read_only", "partial", "not_seen",
+                                    "not_statically_comparable_copy", "not_statically_comparable_nv_copy", "not_statically_comparable_add")
                       if st in substantive or st == "not_seen")
         block_name = "0x%06x" % (reg & ~0xfff)
         by_trace_block[(trace_name, block_name)][status] += 1
         trace_counts[trace_name][status] += 1
     summary = {trace_name: {block_name: dict(sorted(counts.items())) for (tr, block_name), counts in by_trace_block.items()
                             if tr == trace_name} for trace_name in trace_counts}
-    return {"chip": chip, "evidence_layers": {"static_firmware_evidence": "script operands only; not execution",
+    total = len(rows)
+    rows = rows[offset:offset + limit]
+    return {"chip": chip, "image_identity": image_identity,
+            "identity_status": "cross_chip" if (mismatches or requested_mismatch) else "matched_chip_board_unverified",
+            "identity_note": ("Cross-chip comparison refused: image chip %s, requested chip %s" % (image_identity.get("chip"), chip)) if requested_mismatch else (("Cross-chip comparison: image chip %s, trace chip(s) %s" % (image_identity.get("chip"), ", ".join(t.get("chip", "unknown") for t in mismatches))) if mismatches else "Chip identities match; trace board identity is not configured, so board match is unverified"),
+            "trace_provenance": [{"name": t["name"], "chip": t.get("chip"), "resolved_commit": _trace_commit(t),
+                                  **({"source_sha256": _trace_digest(t)} if t.get("path") else {})} for t in traces],
+            "evidence_status": "partial" if meta_has_losses(traces) else "found",
+            "rows_total": total, "offset": offset, "limit": limit, "next_offset": offset + limit if offset + limit < total else None,
+            "evidence_layers": {"static_firmware_evidence": "script operands only; not execution",
             "observed_trace": "stock BAR0 trace events", "inference": "comparison rule per opcode role"},
             "rows": rows, "register_counts": {t: dict(sorted(c.items())) for t, c in trace_counts.items()},
             "by_block": summary}
+
+def _trace_commit(t):
+    ref = t.get("git", "").split(":", 1)[0]
+    if not ref or not NVDRIVER:
+        return None
+    try:
+        p = subprocess.run(["git", "-C", NVDRIVER, "rev-parse", ref], capture_output=True, text=True, timeout=10)
+        return p.stdout.strip() if p.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+def _trace_digest(t):
+    digest = hashlib.sha256()
+    with open(os.path.expanduser(t["path"]), "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+def meta_has_losses(traces):
+    return any(_trace_index(t)[1].get("lost_events", 0) for t in traces)
 
 def trace_hits(address, chip=None, trace=None, query="all"):
     """Per trace: the same keys whether or not the address was accessed (zeros and nulls when it was not)."""

@@ -54,7 +54,7 @@ class InitRegisterTests(unittest.TestCase):
         rows = self.parse(code)["records"]
         self.assertEqual([r["register"] for r in rows], [0x5000, 0x5008])
         self.assertEqual([r["data"] for r in rows], [values[:strap_count], values[strap_count:]])
-        self.assertTrue(all(r["role"] == "strap-indexed write" for r in rows))
+        self.assertTrue(all(r["role"] == "strap-selected write" for r in rows))
         self.assertTrue(rows[0]["strap_dependent"])
         self.assertEqual(rows[0]["strap_values"], [{"strap_index": i, "value": v} for i, v in enumerate(values[:strap_count])])
 

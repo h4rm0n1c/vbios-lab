@@ -275,7 +275,7 @@ class ServerTests(unittest.TestCase):
         default = mcp_server.t_initregs(path)
         first = mcp_server.t_initregs(path, limit=2)
         second = mcp_server.t_initregs(path, offset=first["next_offset"], limit=2, format="tsv")
-        self.assertEqual(default["limit"], 200)
+        self.assertEqual(default["limit"], 25)
         self.assertEqual(first["limit"], 2)
         self.assertEqual(first["next_offset"], 2)
         self.assertEqual([r["register"] for r in first["records"]], ["0x1000", "0x1004"])
@@ -284,12 +284,12 @@ class ServerTests(unittest.TestCase):
         with open(trace_path, "w") as f:
             f.write("MARK 0 bind\nW 1000 0x1 1\nW 1004 0x99 2\nMARK 0 Lost 5 events.\nMARK 1 work\n")
         saved = mcp_server.registers.TRACES
-        mcp_server.registers.TRACES = [{"name": "synthetic-join", "chip": "GP104", "path": trace_path}]
+        mcp_server.registers.TRACES = [{"name": "synthetic-join", "chip": "GP107", "path": trace_path}]
         mcp_server.registers._trace_cache.clear()
         try:
-            joined = mcp_server.t_initregs_vs_trace(path, "GP104", format="tsv")
+            joined = mcp_server.t_initregs_vs_trace(path, "GP107", format="tsv")
             self.assertEqual(joined["register_counts"]["synthetic-join"],
-                             {"not_seen": 1, "written_diff": 1, "written_match": 1})
+                             {"partial": 2, "written_match": 1})
             self.assertIn("static_firmware_evidence", joined["evidence_layers"])
             self.assertIn("status", joined["tsv"])
         finally:

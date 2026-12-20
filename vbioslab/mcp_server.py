@@ -411,23 +411,27 @@ def t_register(address=None, addresses=None, chip=None, image=None, value=None, 
         return {"chip": chip, "traces": res.get("traces"), "tsv": "\n".join(lines)}
     return res
 
-def t_initregs_vs_trace(image, chip, trace=None, format="json"):
+def t_initregs_vs_trace(image, chip, trace=None, format="json", offset=0, limit=25):
+    if offset < 0 or limit < 1 or limit > 500: raise ValueError("offset must be >= 0 and limit must be 1..500")
     static = initscript.registers(image_path(image))
-    out = registers.compare_initregs(static["records"], chip, trace)
+    identity = vprofile.build(image_path(image)).get("identity", {})
+    image_chip = identity.get("family_inferred") or identity.get("chip") or identity.get("family") or chip
+    if chip and image_chip and chip.upper() != image_chip.upper():
+        raise ValueError("cross-chip comparison refused: image identifies as %s, requested trace chip is %s" % (image_chip, chip))
+    out = registers.compare_initregs(static["records"], image_chip, trace, {"chip": image_chip, "board": identity.get("board") or identity.get("pci_ids_name")}, offset, limit)
     out.update(image=static["image"], static_complete=static["complete"], scripts=static["scripts"])
     if format == "tsv":
-        import csv, io
         cols = ("block", "trace", "status", "register", "role", "data", "matched_strap_index", "first_matching_write", "segment", "trace_lost_events", "inference")
-        stream = io.StringIO(); w = csv.DictWriter(stream, fieldnames=cols, delimiter="\t", lineterminator="")
-        w.writeheader()
+        lines = ["\t".join(cols)]
         for row in out["rows"]:
             s, o = row["static_firmware_evidence"], row["observed_trace"]
-            w.writerow({"block": "0x%06x" % (s["register"] & ~0xfff), "trace": o["trace"], "status": o["status"],
+            values = {"block": "0x%06x" % (s["register"] & ~0xfff), "trace": o["trace"], "status": o["status"],
                         "register": "0x%x" % s["register"], "role": s["role"], "data": json.dumps(s.get("data")),
                         "matched_strap_index": o.get("matched_strap_index"), "first_matching_write": json.dumps(o.get("first_matching_write")),
                         "segment": json.dumps(o.get("segment")), "trace_lost_events": o["trace_lost_events"],
-                        "inference": row["inference"]})
-        out["tsv"] = stream.getvalue()
+                        "inference": row["inference"]}
+            lines.append("\t".join(str(values.get(c, "")) for c in cols))
+        return {k: v for k, v in out.items() if k != "rows"} | {"tsv": "\n".join(lines), "tsv_columns": list(cols)}
     return out
 
 def t_objvbios(query, image=None):
@@ -704,7 +708,7 @@ def t_nvrs_diff(chip=None, include_identity_conflicts=False):
     return nvrs_diff(require_index(), chip, include_identity_conflicts)
 
 
-def t_initregs(image, role=None, register=None, block=None, kind=None, offset=0, limit=200, format="json", public_lengths=False):
+def t_initregs(image, role=None, register=None, block=None, kind=None, offset=0, limit=25, format="json", public_lengths=False):
     """Static init-script register operands of one image, filtered; numbers in hex."""
     r = initscript.registers(image_path(image), public_lengths=public_lengths)
     want_reg = int(register, 0) if isinstance(register, str) else register
@@ -713,7 +717,7 @@ def t_initregs(image, role=None, register=None, block=None, kind=None, offset=0,
             if (role is None or x.get("role") == role) and (kind is None or x.get("kind") == kind)
             and (want_reg is None or x.get("register") == want_reg)
             and (want_blk is None or (x.get("register") is not None and x["register"] & ~0xfff == want_blk))]
-    if offset < 0 or limit < 1: raise ValueError("offset must be >= 0 and limit >= 1")
+    if offset < 0 or limit < 1 or limit > 200: raise ValueError("offset must be >= 0 and limit must be 1..200")
     page = recs[offset:offset + limit]
     numeric = {"offset", "file_offset", "register", "mask", "data", "stop_offset", "source_register",
                "source_shift", "source_mask", "destination_shift", "destination_mask", "value"}
@@ -726,13 +730,14 @@ def t_initregs(image, role=None, register=None, block=None, kind=None, offset=0,
     out = {"image": r["image"], "summary": r["summary"], "matched": len(recs), "offset": offset,
            "limit": limit, "truncated": offset + limit < len(recs),
            "next_offset": offset + limit if offset + limit < len(recs) else None,
-           "complete": r["complete"], "scripts": r["scripts"], "evidence_layers": r["evidence_layers"], "records": hexed}
+           "complete": r["complete"], "evidence_status": r.get("evidence_status", "found"),
+           "scripts": r["scripts"], "evidence_layers": r["evidence_layers"], "records": hexed}
     if format == "tsv":
-        cols = tuple(dict.fromkeys(k for row in hexed for k in row))
-        import csv, io
-        stream = io.StringIO(); writer = csv.DictWriter(stream, fieldnames=cols, delimiter="\t", lineterminator="")
-        writer.writeheader(); writer.writerows({k: json.dumps(v, sort_keys=True) if isinstance(v, (dict, list)) else v for k, v in row.items()} for row in hexed)
-        out["tsv"] = stream.getvalue()
+        cols = ("kind", "index", "offset", "file_offset", "opcode", "name", "role", "register", "mask", "data", "conditional")
+        lines = ["\t".join(cols)]
+        for row in hexed:
+            lines.append("\t".join(json.dumps(row.get(c), sort_keys=True) if isinstance(row.get(c), (dict, list)) else str(row.get(c, "")) for c in cols))
+        return {k: v for k, v in out.items() if k != "records"} | {"tsv": "\n".join(lines), "tsv_columns": list(cols)}
     return out
 
 
