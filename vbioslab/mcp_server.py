@@ -538,16 +538,8 @@ def t_register(address=None, addresses=None, chip=None, image=None, value=None, 
         except (OSError, RuntimeError) as exc:
             return {"evidence_status": "not_available", "reason": str(exc)}
         if out.get("evidence_status") in ("found", "not_found", "partial"):
-            # What was searched, exactly: not_found here must not read as "the stock driver never accesses it".
-            helpers = ", ".join("%s (%s, %s argument)" % (h, tools_callsites._REGISTER_HELPERS.get(h, "?"), arg)
-                                for h, (arg, _ev) in sorted(tools_callsites._REGISTER_ARGUMENTS.items()))
-            out["scope"] = ("calls in the configured stock object to the stock register-access helpers whose argument "
-                            "register is established (%s) where that argument is a constant equal to this address "
-                            "after same-basic-block MOV/LEA propagation" % helpers)
-            out["not_searched"] = ("accesses through other helpers or wrappers, inlined MMIO, computed or indexed "
-                                   "addresses (indexed forms are only listed in non_constant_candidates) and values set "
-                                   "in another basic block; not_found therefore does not mean the stock driver never "
-                                   "reads or writes this register (stock BAR0 traces show observed accesses)")
+            # What was searched, exactly (the standalone tool's own wording, from one helper).
+            out.update(tools_callsites.register_refs_scope())
         return out
     def cross_check(row):
         # A static not_found next to observed trace accesses of the same register: say which to believe.

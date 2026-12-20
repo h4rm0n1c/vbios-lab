@@ -735,8 +735,22 @@ def t_stock_register_refs(address):
             "references": rows, "non_constant_candidates": non_constant,
             "evidence_status": ("partial" if has_candidates else "found") if rows else "not_found",
             **({"coverage": "includes a tail-call address from an uninterrupted local predecessor assignment; other branch paths may differ"} if has_candidates else {}),
-            "scope": "configured stock object; established helper argument registers and constant references",
+            **register_refs_scope(),
             "limits": "Known helper symbols and same-basic-block MOV/LEA propagation only. non_constant_candidates share a static offset but the register argument may include a dynamic base/index and is not asserted equal to the queried address."}
+
+
+def register_refs_scope():
+    """What stock_register_refs (and nv_register stock_static, which calls it) searched and did not search: one
+    wording for both, so not_found never reads as "the stock driver never accesses this register"."""
+    helpers = ", ".join("%s (%s, %s argument)" % (h, _REGISTER_HELPERS.get(h, "?"), arg)
+                        for h, (arg, _ev) in sorted(_REGISTER_ARGUMENTS.items()))
+    return {"scope": ("calls in the configured stock object to the stock register-access helpers whose argument "
+                      "register is established (%s) where that argument is a constant equal to this address "
+                      "after same-basic-block MOV/LEA propagation" % helpers),
+            "not_searched": ("accesses through other helpers or wrappers, inlined MMIO, computed or indexed "
+                             "addresses (indexed forms are only listed in non_constant_candidates) and values set "
+                             "in another basic block; not_found therefore does not mean the stock driver never "
+                             "reads or writes this register (stock BAR0 traces show observed accesses)")}
 
 
 TOOLS = {
@@ -748,6 +762,6 @@ TOOLS = {
         {"offset": {"type": "string"}, "width": {"type": "integer"}, "caller": {"type": "string"}, "address": {"type": "string"}, "limit": {"type": "integer"},
          "page": {"type": "object", "properties": {"limit": {"type": "integer"}, "offset": {"type": "integer"}}}}, ["offset"]),
     "stock_register_refs": (t_stock_register_refs,
-        "Find known stock register-access helper calls with this constant register argument. Returns reader and writer functions; other argument forms remain unclassified. Reads the prepared callsite index, as stock_callsites.",
+        "Find known stock register-access helper calls with this constant register argument. Returns reader and writer functions; other argument forms remain unclassified. `scope` and `not_searched` say what was searched and what was not (the same text as nv_register stock_static): not_found does not mean the stock driver never accesses the register. Reads the prepared callsite index, as stock_callsites.",
         {"address": {"type": "string"}}, ["address"]),
 }
