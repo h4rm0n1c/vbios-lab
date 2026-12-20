@@ -1,6 +1,6 @@
 # Stock HAL bindings
 
-The `stock_hal` MCP tool executes selected 580.178.04 binders in Unicorn and returns the functions installed in each eight-byte object slot, grouped by chip tag. It also reports non-pointer bytes written by the binder. This is direct stock evidence (`executed stock binder in Unicorn [D]`), with unknown external functions returning zero and the runner's memory helpers implemented in Python.
+The `stock_hal` MCP tool executes selected 580.178.04 binders in Unicorn and returns the functions installed in each eight-byte object slot, grouped by chip tag. It also reports non-pointer bytes written by the binder. An answer is direct stock evidence (`[D]`) only when every binder ran on a verified call form; on an unverified or inferred form it is `[I]` (see [Labels](#labels)). Unknown external functions return zero and the runner's memory helpers are implemented in Python.
 
 Configure these paths with environment variables or `~/.config/vbios-lab/config.json`:
 
@@ -51,6 +51,26 @@ One resolver (`stockhal.plan`) applies the same rules on every path: the library
 
 Which answers carry what: the default answer, `slot`, `diff` and `fields` answers carry `form`, `form_status`, `form_basis`, `classes` (and `forms`, `class_check`, `form_warning` when they apply). A `function` answer is built from cached runs and has no single form: each binding names the `form` it was run on and its `form_status`, and the top-level `form_status` is `mixed`.
 
+### Labels
+
+Each label has one meaning in `stock_hal` (default, `slot`, `diff`, `fields` and `function` answers), `stock_gpu_hal_slot`, `stock_gpu_children` and `stock_callsites function=`:
+
+| Label | Meaning |
+|---|---|
+| `executed` / `not_executed` | whether the run for one chip completed in Unicorn; a `not_executed` chip has no bindings, so it is never "no difference" or "all different" |
+| `form_status` | how the call form (argument order) was chosen: `verified`, `unverified` or `inferred` (table above). It never describes which chips or objects were covered |
+| `evidence_status` | coverage of the answer: `found`, `not_found` (searched completely; `scope`), `not_available` (no chip executed; `not_executed` gives why) or `partial` (`not_executed` or `coverage` says what is missing) |
+| `[D]` | the bindings or bytes came from executing stock binders whose call forms are all verified |
+| `[I]` | the execution used at least one unverified or inferred call form; a wrong form can complete and leave other values |
+
+`stock_gpu_hal_slot` and `stock_gpu_children` run the GPU binder `_nv005978rm`, whose row is `unverified`, so they carry `form_status: unverified` and `[I]`, the same as `stock_hal binder=_nv005978rm`. Before 0.9.1 they said `[D]`.
+
+### Function answers and chip coverage
+
+A `function` answer reads completed cached runs only. It searches the seeded objects and every NVOC class with `hal_binders`, and reports which requested chips have a run: `coverage` gives `objects_searched`, `objects_complete`, and the incomplete objects grouped as `partial` (object -> requested tags with no run), `uncached` (no run on any requested tag), `needs_discovery` (no call form chosen yet) and `not_runnable` (object -> the resolver's refusal); a binding whose object misses chips carries `not_run_tags`. When anything is missing `evidence_status` is `partial`: the function may be bound on a chip or object that has no run. `run_missing: true` runs the missing objects and chips first (one process per object; measured about 2 s per object for 12 chips, about 6 s when the form must be discovered; results are cached) and reports each run in `runs`. Before 0.9.1 an object with a run on one chip was counted as cached and the answer listed only that chip.
+
+A `diff` is refused when either chip was not executed.
+
 `python3 vbioslab/stockhal.py x --audit-discovery` (with the configured Unicorn Python) runs the discovery heuristic (the same scoring, without requiring function pointers) on each verified binder and compares its pick with the recorded form. Forms `obj_gpu` and `obj_gpu_rm` are the same call for a two-argument binder, so they tie and discovery takes the first.
 
 Seeded objects are `ClockManager`, `OBJVOLT`, `Pmgr`, `OBJGPIO` and `Pmu` (all verified rows), and `MemorySystem`, `KernelMemorySystem`, `MemoryManager`, `OBJFBFLCN` and `GPU` (recorded forms, `unverified`). Every binder with a row (also Therm and Perf) can be queried directly by name. The data file holds 12 verified and 9 unverified rows. ClockManager invokes `_nv005865rm`, `_nv005866rm` and `_nv005867rm` in order on the same object. The verified rows, read from the create-function call sites in Ghidra:
@@ -78,6 +98,6 @@ Examples:
 {"object":"ClockManager","diff":["GM204","GP104"]}
 ```
 
-The first answer gives each requested tag's function at the slot. A `function` query scans the seeded binders and reports each `(object, slot, tags)` binding. A `diff` query returns only slots whose functions differ, including a missing binding on one side. By default, slot tables cover all 12 supported tags: GM107, GM108, GM200, GM204, GM206, GP100, GP102, GP104, GP106, GP107, GP108 and GV100.
+The first answer gives each requested tag's function at the slot. A `function` query scans cached runs of the seeded objects and NVOC classes and reports each `(object, slot, tags)` binding with its chip coverage. A `diff` query returns only slots whose functions differ, including a missing binding on one side. By default, slot tables cover all 12 supported tags: GM107, GM108, GM200, GM204, GM206, GP100, GP102, GP104, GP106, GP107, GP108 and GV100.
 
 `regress/clockmanager-c-evaluator-slots.txt` holds the slot table of nvdriver's C evaluator for ClockManager (2,568 entries), an independent cross-check; the `stock-hal-clockmanager` regression case compares it with the executed binders. The committed test suite covers table and diff behavior without requiring local configuration; a real ClockManager test runs when all three paths are configured.

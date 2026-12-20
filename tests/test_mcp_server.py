@@ -171,7 +171,7 @@ class ServerTests(unittest.TestCase):
                  mock.patch.object(evidence_index, "_github_cache_path", return_value=__import__("pathlib").Path(cache)), \
                  mock.patch.object(evidence_index, "CFG", {"github_repo": "org/repo"}), \
                  mock.patch.object(mcp_server.shutil, "which", return_value="/usr/bin/rg"), \
-                 mock.patch.object(mcp_server.subprocess, "run", return_value=mock.Mock(stdout=os.path.join(tmp, "gpu.rs"))):
+                 mock.patch.object(mcp_server.subprocess, "run", return_value=mock.Mock(returncode=0, stderr="", stdout=os.path.join(tmp, "gpu.rs"))):
                 out = mcp_server.t_stock_control("0x20809001", dossier=True)
         self.assertEqual(out["dossier"]["handlers"], ["_nv057541rm"])
         self.assertEqual([p["number"] for p in out["dossier"]["open_prs_cached_diffs"]], [17])

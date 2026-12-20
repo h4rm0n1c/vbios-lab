@@ -9,7 +9,9 @@ schemas; `tests/test_docs.py` checks registered tool and input names against thi
 - **Images** are given as a file path, or as a SHA-256 prefix (at least 8 hex digits) of an image in the corpus
   index. A prefix needs the index; a path does not.
 - **Numbers**: addresses and offsets are integers or strings (`"0x3f4"`). Replies give hex strings.
-- **Evidence labels.** `[D]` direct evidence from the stock 580.178.04 driver, including static reading and direct Unicorn execution;
+- **Evidence labels.** `[D]` direct evidence from the stock 580.178.04 driver: static reading, or Unicorn execution
+  of binders whose call forms are all verified (an execution on an unverified or inferred call form is `[I]`; see
+  [stock-hal.md](stock-hal.md#labels));
   `[O]` recorded observation (a trace line or a file's bytes), `[E]` emulator-side observation, `[I]` inference. The VBIOS decoders use evidence keys instead; see
   [layers.md](layers.md) and `vbios_cite`. A candidate match is never a proof of a type or an owner; where a tool
   can only offer candidates its reply says so.
@@ -120,17 +122,20 @@ the objvbios map. Each row has width, name, meaning, evidence tag, citation, chi
 tag is `I` is inference. Needs nothing configured. See [stock-fields.md](stock-fields.md).
 
 ### `stock_hal`
-Inputs: `object`, `binder`, `tags`, `slot`, `function`, `form`, `on_class`, `compact`, `fields`, `diff`.
-At least one of `object`, `binder` or `function` is required.
-Runs stock HAL binders in Unicorn per chip tag and returns the function bound at each slot, the bytes the binder writes, slot and function queries and a two-chip diff. Default, slot, diff and fields answers carry `form_status`, `form_basis` and `classes`; a function answer has no single form and reports form provenance per binding. `compact` with `fields` omits slot and property tables. Refusals: a `form` that differs from a verified row; a direct binder with no recorded form and no `form` argument; a binder of another class than `on_class`; binders of different classes in one list; or a class/seed run whose selected form produces no function pointers ("not executed"). Needs `stock_object`, `unicorn_python` and
+Inputs: `object`, `binder`, `tags`, `slot`, `function`, `form`, `on_class`, `compact`, `fields`, `diff`,
+`run_missing`. At least one of `object`, `binder` or `function` is required.
+Runs stock HAL binders in Unicorn per chip tag and returns the function bound at each slot, the bytes the binder writes, slot and function queries and a two-chip diff. Default, slot, diff and fields answers carry `form_status`, `form_basis` and `classes`; a function answer has no single form and reports form provenance per binding. `compact` with `fields` omits slot and property tables. A `function` answer reads cached runs only and says per object which requested chips have a run (`evidence_status: partial`, `coverage`, and `not_run_tags` on a binding whose object misses chips); `run_missing: true` runs the missing objects and chips first (measured about 2 s per object, 6 s when a form must be discovered; cached afterwards). Every answer carries `evidence_status`. Refusals: a `form` that differs from a verified row; a direct binder with no recorded form and no `form` argument; a binder of another class than `on_class`; binders of different classes in one list; a class/seed run whose selected form produces no function pointers ("not executed"); a `diff` where either chip was not executed; `form`, `on_class`, `slot`, `diff` or `fields` with `function`. Needs `stock_object`, `unicorn_python` and
 `nvdriver`. See [stock-hal.md](stock-hal.md).
 
 ### `stock_control`
 Inputs: `query` (RM control id, handler symbol or owner class), `dossier`. Returns the control's handler,
 owner class and parameter metadata, decoded by nvdriver's `decode_rmapi_tables.py` and cached per stock
-object hash. With `dossier`, adds the nvdriver source files that mention each handler (needs `nvdriver_src`
-and ripgrep; `source_locations_note` says when the search did not run), open pull requests whose cached diff
-mentions the control, and the age of the GitHub cache. No live GitHub request is made.
+object hash, decoder script hash and name headers; `decoder_revision` is the nvdriver revision that produced
+the cached table. With `dossier`, adds the nvdriver source files that mention each handler (needs `nvdriver_src`
+and ripgrep; `source_locations_status`, `source_locations_note` and `source_search_errors` say when the search did
+not run or failed), open pull requests whose cached diff mentions the control (`open_prs_status`; partial when
+open pull requests have no cached diff, `github_cache_error` when the cache is missing or unreadable), and the
+age of the GitHub cache. No live GitHub request is made.
 
 ### `stock_address`
 Inputs: `address` (a Ghidra address) or `section` with `offset`. Returns the ELF section, section offset and
@@ -149,9 +154,11 @@ object and Capstone. See [stock-callsites.md](stock-callsites.md).
 ### `stock_nvoc_class`, `stock_gpu_children`, `stock_gpu_hal_slot`, `stock_nvoc_vtable_slot`
 `stock_nvoc_class`: `class_id` (id, name, or `GPU+0xOFFSET`); returns the class row (descriptor,
 constructor, parents, stage bodies, GPU child offset) from `nvoc_classes.json`; an unknown id returns
-`known: false`. `stock_gpu_children`: `tags`; executes the GPU binder and the child-list function per chip
-and returns class ids, names, instance counts and descriptors. `stock_gpu_hal_slot`: `slot`, `tags`; the
-function the GPU binder installs at an aligned byte offset. `stock_nvoc_vtable_slot`: `class_id`, `slot`;
+`known: false`. `stock_gpu_children`: `tags`, `offset`, `limit` (default 100, at most 1000); executes the GPU
+binder and the child-list function per chip and returns a per-tag summary and one row per (tag, child) with class
+id, name, instance count and descriptor, paged (`total_rows`, `next_offset`). `stock_gpu_hal_slot`: `slot`, `tags`; the
+function the GPU binder installs at an aligned byte offset. Both carry the GPU binder's `form_status`
+(`unverified` today), so they are labelled `[I]` like `stock_hal binder=_nv005978rm`. `stock_nvoc_vtable_slot`: `class_id`, `slot`;
 the recorded engine-stage wrapper/body in the GV100 spine only. The last covers stage methods only: an
 empty match means the slot is not recorded. The two executing tools need `stock_object` and
 `unicorn_python`. See [nvoc.md](nvoc.md).

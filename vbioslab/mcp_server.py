@@ -468,13 +468,25 @@ def _form_provenance(result):
     return {k: result.get(k) for k in keys if k in result or k in ("form", "form_status", "form_basis", "classes")}
 
 
-def t_stock_hal(object=None, binder=None, form=None, tags=None, slot=None, function=None, diff=None, fields=None, compact=False, on_class=None):
+# Measured 2026-12-20 on the configured 580.178.04 object, one stockhal.py process per object, 12 tags:
+# a recorded form takes about 2 s (OBJVOLT 1.9 s, Perf 1.9 s), discovery plus the run about 6 s (Fan 5.5 s).
+_STOCK_RUN_SECONDS = {"run": 2, "discover": 6}
+
+
+def t_stock_hal(object=None, binder=None, form=None, tags=None, slot=None, function=None, diff=None, fields=None, compact=False, on_class=None, run_missing=False):
     """Query cached stock HAL bindings produced by the configured Unicorn Python."""
+    import copy
+    import time
     import stockhal
     if not object and not binder and not function:
         raise ValueError("provide object or binder")
     if object and binder:
         raise ValueError("provide object or binder, not both")
+    if function and (object or binder or form or on_class or slot is not None or diff or fields):
+        raise ValueError("function searches every indexed object on its own recorded call form; object, binder, "
+                         "form, on_class, slot, diff and fields do not apply to it (tags and run_missing do)")
+    if run_missing and not function:
+        raise ValueError("run_missing applies only to function; object and binder answers always run missing chips")
     target = object or binder or (None if function else "ClockManager")
     import json as _json
     with open(os.path.join(os.path.dirname(__file__), "nvoc_classes.json")) as metadata_file:
@@ -523,30 +535,90 @@ def t_stock_hal(object=None, binder=None, form=None, tags=None, slot=None, funct
         objects = {name: seed["binders"] for name, seed in stockhal.SEEDS.items()}
         objects.update({name: binders for name, binders in class_binders.items()})
         indexed = stockhal.cached_bindings(needle, objects, selected, digest)
+        runs = {}
+        if run_missing:
+            for name, cov in sorted(indexed["coverage"].items()):
+                if cov["status"] in ("complete", "not_runnable"):
+                    continue
+                todo = cov.get("missing_tags") or list(selected)
+                started = time.monotonic()
+                try:
+                    data = run_one(name, todo)
+                    failed = {t: rec["not_executed"] for t, rec in data.get("tags", {}).items() if "not_executed" in rec}
+                    runs[name] = {"tags": todo, **({"not_executed": failed} if failed else {})}
+                except Exception as exc:  # one object's failure is reported with it; the others still run
+                    runs[name] = {"tags": todo, "error": f"{type(exc).__name__}: {exc}"}
+                runs[name]["seconds"] = round(time.monotonic() - started, 1)
+            stockhal._FUNCTION_INDEX_CACHE.clear()
+            indexed = stockhal.cached_bindings(needle, objects, selected, digest)
+        coverage = indexed["coverage"]
+        incomplete = {name: cov for name, cov in sorted(coverage.items()) if cov["status"] != "complete"}
+        groups = {"partial": {}, "uncached": [], "needs_discovery": [], "not_runnable": {}}
+        for name, cov in incomplete.items():
+            if cov["status"] == "partial":
+                groups["partial"][name] = cov["missing_tags"]
+            elif cov["status"] == "not_runnable":
+                groups["not_runnable"][name] = cov["reason"]
+            else:
+                groups[cov["status"]].append(name)
         grouped, how = {}, {}
         for row in indexed["bindings"]:
             grouped.setdefault((row["object"], int(row["slot"], 0)), set()).add(row["tag"])
             how[row["object"]] = (row["form"], row["form_status"])
         statuses = {st for _f, st in how.values()}
-        return {"function": needle,
-                "bindings": [{"object": obj, "slot": f"0x{off:x}",
-                              "tags": [t for t in selected if t in hit_tags],
-                              "form": how[obj][0], "form_status": how[obj][1]}
-                             for (obj, off), hit_tags in sorted(grouped.items())],
-                "form_status": (next(iter(statuses)) if len(statuses) == 1 else "mixed") if statuses else None,
-                "form_note": "bindings come from cached runs; each names the form it was run on and how that form "
-                             "was chosen (verified, unverified or inferred). Cache entries written before the call "
-                             "forms were recorded are not read.",
-                "cached_objects": indexed["cached_objects"],
-                "uncached_objects": sorted(set(objects) - set(indexed["cached_objects"])),
-                "evidence": "inverted completed stock HAL bind-cache rows [D]"}
+        bindings = []
+        for (obj, off), hit_tags in sorted(grouped.items()):
+            entry = {"object": obj, "slot": f"0x{off:x}", "tags": [t for t in selected if t in hit_tags],
+                     "form": how[obj][0], "form_status": how[obj][1]}
+            if coverage[obj].get("missing_tags"):
+                entry["not_run_tags"] = coverage[obj]["missing_tags"]   # no run there: bound or not is unknown
+            bindings.append(entry)
+        reply = {"function": needle,
+                 "evidence_status": "partial" if incomplete else ("found" if bindings else "not_found"),
+                 "bindings": bindings,
+                 "form_status": (next(iter(statuses)) if len(statuses) == 1 else "mixed") if statuses else None,
+                 "form_note": "bindings come from cached runs; each names the form it was run on and how that form "
+                              "was chosen (verified, unverified or inferred). form_status describes call forms only, "
+                              "never which chips or objects were searched: that is evidence_status and coverage. "
+                              "Cache entries written before the call forms were recorded are not read.",
+                 "scope": "completed cached runs of %d objects (stock_hal seeds and NVOC classes with hal_binders) "
+                          "on the requested tags" % len(objects),
+                 "coverage": {"requested_tags": selected, "objects_searched": len(objects),
+                              "objects_complete": len(coverage) - len(incomplete),
+                              **{k: v for k, v in groups.items() if v},
+                              "legend": "partial: object -> requested tags with no run; uncached: no run on any "
+                                        "requested tag; needs_discovery: no call form chosen yet (a run discovers "
+                                        "one, reported inferred); not_runnable: object -> resolver refusal"},
+                 "cached_objects": indexed["cached_objects"],
+                 "uncached_objects": sorted(set(objects) - set(indexed["cached_objects"])),
+                 "evidence": "inverted completed stock HAL bind-cache rows; a binding is [D] when its form_status "
+                             "is verified and [I] otherwise"}
+        runnable = [n for n, c in incomplete.items() if c["status"] != "not_runnable"]
+        if runnable and not run_missing:
+            seconds = sum(_STOCK_RUN_SECONDS["discover" if incomplete[n]["status"] == "needs_discovery" else "run"]
+                          for n in runnable)
+            reply["run_missing"] = (f"{len(runnable)} objects have no run on some requested tags, so the function "
+                                    f"may be bound there; call again with run_missing=true to run them (estimate "
+                                    f"about {seconds} s, cached afterwards) or narrow tags")
+        if runs:
+            reply["runs"] = runs
+        return reply
 
-    result = run_one(target, selected)
+    # A private copy: the in-process cache must not gain this request's fields, slots or labels.
+    result = copy.deepcopy(run_one(target, selected))
+    evidence = stockhal.executed_evidence(result.get("form_status"))
+    result["evidence"] = evidence
+    not_executed = {tag: result["tags"][tag]["not_executed"] for tag in selected
+                    if "not_executed" in result["tags"].get(tag, {})}
     normalized = {tag: {int(off): fn for off, fn in rec.get("slots", {}).items()}
                   for tag, rec in result["tags"].items()}
     sensitivity = _chip_sensitivity(result, selected)
     if diff:
         a, b = selected
+        if not_executed:
+            raise RuntimeError("diff refused: not executed on " + "; ".join(f"{t}: {r}" for t, r in not_executed.items())
+                               + ". A chip without a run has no bindings to compare, so no slot can be called the "
+                               "same or different")
         rows = [{"slot": f"0x{off:x}", "tag_a": normalized.get(a, {}).get(off),
                  "tag_b": normalized.get(b, {}).get(off)}
                 for off in sorted(set(normalized.get(a, {})) | set(normalized.get(b, {})))
@@ -554,16 +626,26 @@ def t_stock_hal(object=None, binder=None, form=None, tags=None, slot=None, funct
         props = {tag: {p["offset"]: p["hex"] for p in result["tags"].get(tag, {}).get("properties", [])} for tag in (a, b)}
         prow = [{"offset": f"0x{off:x}", "tag_a": props[a].get(off), "tag_b": props[b].get(off)}
                 for off in sorted(set(props[a]) | set(props[b])) if props[a].get(off) != props[b].get(off)]
-        return {"object": result["object"], "diff": [a, b], "differing_slots": rows, "differing_properties": prow,
-                "chip_sensitivity": sensitivity, **_form_provenance(result),
-                "evidence": "executed stock binder in Unicorn [D]"}
+        out = {"object": result["object"], "diff": [a, b],
+               "evidence_status": "found" if rows or prow else "not_found",
+               "differing_slots": rows, "differing_properties": prow,
+               "chip_sensitivity": sensitivity, **_form_provenance(result), "evidence": evidence}
+        if not (rows or prow):
+            out["scope"] = "every function-pointer slot and written property byte of both executed runs"
+        return out
+
+    def status(found):
+        if len(not_executed) == len(selected):
+            return "not_available"
+        return "partial" if not_executed else ("found" if found else "not_found")
+
     if slot is not None:
         offset = int(slot, 0) if isinstance(slot, str) else int(slot)
+        values = {tag: result["tags"][tag].get("slots", {}).get(str(offset)) for tag in selected}
         return {"object": result["object"], "slot": f"0x{offset:x}",
-                "tags": {tag: result["tags"][tag].get("slots", {}).get(str(offset)) for tag in selected},
-                "not_executed": {tag: result["tags"][tag]["not_executed"] for tag in selected if "not_executed" in result["tags"][tag]},
-                "chip_sensitivity": sensitivity, **_form_provenance(result),
-                "evidence": "executed stock binder in Unicorn [D]"}
+                "evidence_status": status(any(values.values())),
+                "tags": values, "not_executed": not_executed,
+                "chip_sensitivity": sensitivity, **_form_provenance(result), "evidence": evidence}
     if fields:
         requested = []
         for item in fields:
@@ -586,7 +668,8 @@ def t_stock_hal(object=None, binder=None, form=None, tags=None, slot=None, funct
                     names = result["binders"]
                     writer = f"binder {names[0]}" if len(names) == 1 else f"binders {', '.join(names)}"
                     fields_out.append({"offset": f"0x{o:x}", "width": w, "value": "0x" + encoded,
-                                       "evidence": f"[E] written 0x{encoded} by {writer}"})
+                                       "evidence": f"written 0x{encoded} by {writer} "
+                                                   f"{stockhal.evidence_tag(result.get('form_status'))}"})
                 else:
                     fields_out.append({"offset": f"0x{o:x}", "width": w, "value": None,
                                        "evidence": "not written by the executed binders"})
@@ -596,6 +679,9 @@ def t_stock_hal(object=None, binder=None, form=None, tags=None, slot=None, funct
                         "tags": {tag: normalized.get(tag, {}).get(off) for tag in selected}}
                        for off in offsets]
     result["chip_sensitivity"] = sensitivity
+    result["evidence_status"] = status(bool(offsets) or any(rec.get("properties") for rec in result["tags"].values()))
+    if not_executed:
+        result["not_executed"] = not_executed
     if compact and fields:
         result = {k: v for k, v in result.items() if k not in ("binders", "properties", "slots")}
         result["tags"] = {tag: {"fields": rec.get("fields", [])} for tag, rec in result.get("tags", {}).items()}
@@ -609,7 +695,7 @@ def t_stock_control(query, dossier=False):
     import evidence_index as ei
     source = stockhal.configured().get("nvdriver_src") or stockhal.configured().get("nvdriver")
     handlers = sorted({row.get("handler") for row in result.get("controls", []) if row.get("handler")})
-    locations = []
+    locations, source_errors, truncated = [], {}, []
     locations_note = None
     if not (source and os.path.isdir(source)):
         locations_note = "source locations not searched: nvdriver_src (or nvdriver) is not configured"
@@ -617,14 +703,36 @@ def t_stock_control(query, dossier=False):
         locations_note = "source locations not searched: ripgrep (rg) is not installed"
     else:
         for handler in handlers:
-            p = subprocess.run(["rg", "-l", "-F", handler, source], capture_output=True, text=True)
-            locations.extend({"handler": handler, "path": path} for path in p.stdout.splitlines()[:20])
+            try:
+                p = subprocess.run(["rg", "-l", "-F", "--", handler, source], capture_output=True, text=True, timeout=300)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                source_errors[handler] = f"{type(exc).__name__}: {exc}"
+                continue
+            if p.returncode not in (0, 1):   # rg: 0 matches, 1 no match, anything else an error
+                source_errors[handler] = f"rg exit {p.returncode}: " + ((p.stderr or "").strip()[-500:] or "no message")
+            paths = p.stdout.splitlines()
+            if len(paths) > 20:
+                truncated.append({"handler": handler, "files": len(paths), "listed": 20})
+            locations.extend({"handler": handler, "path": path} for path in paths[:20])
+    if locations_note:
+        locations_status = "not_available"
+    elif source_errors:
+        locations_status = "partial" if len(source_errors) < len(handlers) or locations else "not_available"
+    else:
+        locations_status = "found" if locations else "not_found"
     pr_hits = []
     repo = os.environ.get("VBIOSLAB_GITHUB_REPO") or ei.CFG.get("github_repo")
     cache = ei._github_cache_path(repo) if repo else None
     updated = None
     cache_age_hours = None
-    if cache and cache.is_file():
+    github_error = None
+    pr_items = unknown_state = open_prs = open_without_diff = 0
+    prs_reason = None
+    if not repo:
+        github_error = "no GitHub repository configured (VBIOSLAB_GITHUB_REPO or github_repo)"
+    elif not (cache and cache.is_file()):
+        github_error = f"no GitHub cache for {repo} at {cache}; evidence_refresh writes it"
+    else:
         try:
             payload = json.loads(cache.read_text())
             updated = payload.get("updated_at")
@@ -633,20 +741,63 @@ def t_stock_control(query, dossier=False):
                 if stamp.tzinfo is None:
                     stamp = stamp.replace(tzinfo=ei._dt.timezone.utc)
                 cache_age_hours = max(0, round((ei._dt.datetime.now(ei._dt.timezone.utc) - stamp).total_seconds() / 3600, 1))
-            ids = {str(row.get("id", "")).lower() for row in result.get("controls", [])}
+            ids = set()
+            for row in result.get("controls", []):
+                try:
+                    value = int(row.get("id"), 0) if isinstance(row.get("id"), str) else int(row.get("id"))
+                    ids |= {str(value), f"0x{value:x}", f"0x{value:08x}"}
+                except (TypeError, ValueError):
+                    pass
             needles = ids | {str(row.get("handler", "")).lower() for row in result.get("controls", [])}
             for item in payload.get("items", []):
-                if (not item.get("is_pull_request") and not item.get("pull_request")) or item.get("state") != "OPEN":
+                if not item.get("is_pull_request") and not item.get("pull_request"):
                     continue
+                pr_items += 1
+                if "state" not in item:       # evidence_refresh (cache schema 1) stores no state and no diff
+                    unknown_state += 1
+                    continue
+                if item.get("state") != "OPEN":
+                    continue
+                open_prs += 1
                 diff = item.get("diff") or item.get("patch") or ""
-                if diff and any(n and n in diff.lower() for n in needles):
+                if not diff:
+                    open_without_diff += 1
+                elif any(n and n in diff.lower() for n in needles):
                     pr_hits.append({"number": item.get("number"), "url": item.get("html_url"), "title": item.get("title")})
-        except (OSError, ValueError):
-            pass
-    result["dossier"] = {"handlers": handlers, "source_locations": locations, "open_prs_cached_diffs": pr_hits, "source_locations_note": locations_note,
-                         "github_cache_updated_at": updated, "github_cache_age_hours": cache_age_hours,
-                         "github_cache_stale": None if cache_age_hours is None else cache_age_hours > 168,
-                         "note": "Open PR matches require cached diff/patch text; no live GitHub request was made."}
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
+            github_error = f"GitHub cache {cache} could not be read: {type(exc).__name__}: {exc}"
+            pr_hits = []
+    if github_error:
+        prs_status = "not_available"
+    elif pr_items and unknown_state == pr_items:
+        prs_status = "not_available"
+        prs_reason = (f"the GitHub cache records no state for any of its {pr_items} pull requests (and no diff "
+                      "text), so open pull requests cannot be identified or matched")
+    elif unknown_state or open_without_diff:
+        prs_status = "partial"
+    else:
+        prs_status = "found" if pr_hits else "not_found"
+    dossier = {"handlers": handlers,
+               "source_locations_status": locations_status, "source_locations": locations,
+               "source_locations_note": locations_note,
+               "open_prs_status": prs_status, "open_prs_cached_diffs": pr_hits,
+               "github_cache_updated_at": updated, "github_cache_age_hours": cache_age_hours,
+               "github_cache_stale": None if cache_age_hours is None else cache_age_hours > 168,
+               "note": "Open PR matches require cached diff/patch text; no live GitHub request was made."}
+    if source_errors:
+        dossier["source_search_errors"] = source_errors
+    if truncated:
+        dossier["source_locations_truncated"] = truncated
+    if locations_status == "not_found":
+        dossier["source_locations_scope"] = f"files under {source} (rg, honouring ignore files) naming each handler"
+    if github_error:
+        dossier["github_cache_error"] = github_error
+    else:
+        dossier["open_prs_coverage"] = {"pull_requests": pr_items, "without_state": unknown_state,
+                                        "open": open_prs, "open_without_cached_diff": open_without_diff}
+    if prs_reason:
+        dossier["open_prs_reason"] = prs_reason
+    result["dossier"] = dossier
     return result
 
 def t_stock_address(address=None, section=None, offset=None):
@@ -797,10 +948,10 @@ TOOLS = {
                        {"query": S, "image": S}, ["query"]),
     "stock_fields": (t_stock_fields, "Stock-derived NVOC field facts by exact object class and optional byte offset/chip. OBJVBIOS BIT-sourced fields are merged from the authoritative objvbios map.",
                      {"object": S, "offset": I, "chip": S}, []),
-    "stock_hal": (t_stock_hal, "Query stock 580.178.04 HAL bindings per chip. `object` selects a recorded class; `binder` selects a function and optional verified `form`; `fields` returns requested offsets and widths with executed-binder write evidence. `function` reverse-searches runnable class binders; `slot` and `diff` select bindings. Default, `slot`, `diff` and `fields` answers carry `form_status`, `form_basis` and `classes`; a `function` answer has no single form and reports `form` and `form_status` per binding. A verified row fixes the form and a conflicting request is refused. A direct binder with no row needs a caller-supplied form and is reported unverified; a class-target binder without a row or supplied form can go to discovery, whose pick is reported inferred. `on_class` refuses a binder recorded for another class, and binders from different classes cannot share an object. A class/seed run whose selected form produces no function pointers is reported not executed. `compact` with `fields` returns just field results, omitting slot and property tables. Requires stock object and Unicorn Python.",
+    "stock_hal": (t_stock_hal, "Query stock 580.178.04 HAL bindings per chip. `object` selects a recorded class; `binder` selects a function and optional verified `form`; `fields` returns requested offsets and widths with executed-binder write evidence. `function` reverse-searches cached runs of the seeded and NVOC classes and reports per object which requested chips were run (`evidence_status` partial and `coverage` when any are missing; `run_missing` runs them, about 2 s per object, 6 s with discovery). `slot` and `diff` select bindings; `diff` is refused when either chip was not executed. Default, `slot`, `diff` and `fields` answers carry `form_status`, `form_basis` and `classes`; a `function` answer has no single form and reports `form` and `form_status` per binding. A verified row fixes the form and a conflicting request is refused. A direct binder with no row needs a caller-supplied form and is reported unverified; a class-target binder without a row or supplied form can go to discovery, whose pick is reported inferred. `on_class` refuses a binder recorded for another class, and binders from different classes cannot share an object. A class/seed run whose selected form produces no function pointers is reported not executed. `compact` with `fields` returns just field results, omitting slot and property tables. Executed answers are [D] only when every call form is verified, else [I]; `evidence_status` gives coverage. Requires stock object and Unicorn Python.",
                    {"object": S, "binder": S, "tags": {"type": "array", "items": S}, "slot": I,
                     "function": S, "form": S, "on_class": S, "compact": {"type": "boolean"}, "fields": {"type": "array", "items": {"oneOf": [I, {"type": "object", "properties": {"offset": I, "width": {"type": "integer"}}, "required": ["offset"]}]}},
-                    "diff": {"type": "array", "items": S}}, []),
+                    "diff": {"type": "array", "items": S}, "run_missing": {"type": "boolean"}}, []),
     "stock_control": (t_stock_control, "Query stock 580.178.04 RM controls by id, handler symbol, or owner class, using nvdriver's decode_rmapi_tables.py. Cached by stock object hash.",
                       {"query": {"type": ["integer", "string"]}, "dossier": {"type": "boolean"}}, ["query"]),
     "nv_register": (t_register, "Register address(es) -> envytools rnndb name and block (field decode when `value` is given; names "
