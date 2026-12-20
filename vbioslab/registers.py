@@ -108,17 +108,25 @@ def literal_pattern(address):
 _nvref_cache = {}
 
 def _nvdriver_index(rev, include_tools_tests=False):
-    key = (rev, include_tools_tests)
-    if key in _nvref_cache: return _nvref_cache[key]
     if not NVDRIVER:
         return None
+    resolved = subprocess.run(["git", "-C", NVDRIVER, "rev-parse", "--verify", rev + "^{commit}"],
+                              capture_output=True, text=True, timeout=30)
+    if resolved.returncode:
+        raise RuntimeError("nvdriver revision %r could not be resolved (git exit %d): %s" %
+                           (rev, resolved.returncode, resolved.stderr.strip()))
+    commit = resolved.stdout.strip()
+    key = (commit, include_tools_tests)
+    if key in _nvref_cache: return _nvref_cache[key]
     paths = ["src", "kernel-open"] + (["tools", "tests"] if include_tools_tests else [])
     pat = r"(?i)\b0x[0-9a-f]+(?:_[0-9a-f]+)*\b"
     out = subprocess.run(["git", "-C", NVDRIVER, "grep", "-n", "-i", "-P", "-I", "-e", pat,
-                          rev, "--", *paths], capture_output=True, text=True, timeout=120)
+                          commit, "--", *paths], capture_output=True, text=True, timeout=120)
+    if out.returncode not in (0, 1):
+        raise RuntimeError("nvdriver git grep failed at %s (git exit %d): %s" % (commit, out.returncode, out.stderr.strip()))
     idx = {}
     for line in out.stdout.splitlines():
-        parts = line[len(rev) + 1:].split(":", 2)
+        parts = line[len(commit) + 1:].split(":", 2)
         if len(parts) != 3: continue
         path, lineno, source_line = parts
         kind = "src" if path.startswith("src/") else "kernel" if path.startswith("kernel-open/") else "tool" if path.startswith("tools/") else "test"
@@ -128,21 +136,25 @@ def _nvdriver_index(rev, include_tools_tests=False):
             except ValueError: continue
             idx.setdefault(value, []).append({"kind": kind, "path": path, "line": int(lineno), "literal": lit,
                                               "text": source_line[:220]})
+    idx["_resolved_commit"] = commit
     _nvref_cache[key] = idx
     return idx
 
 def nvdriver_refs(address, rev=None, limit=MAX_REFS, include_tools_tests=False, literal_index=None):
     rev = rev or NVDRIVER_REV
     index = literal_index if literal_index is not None else _nvdriver_index(rev, include_tools_tests)
+    if isinstance(index, dict) and index.get("_error"):
+        return {"evidence_status": "not_available", "reason": index["_error"]}
     if index is None:
-        return {"error": "nvdriver not configured (VBIOSLAB_NVDRIVER or \"nvdriver\" in %s)" % CONFIG_FILE}
+        return {"evidence_status": "not_available", "reason": "nvdriver not configured (VBIOSLAB_NVDRIVER or \"nvdriver\" in %s)" % CONFIG_FILE}
     hits = index.get(address, [])
     lines = ["%s:%d:%s" % (h["path"], h["line"], h["text"]) for h in hits]
     files = {}
     for l in lines:
         f = l.split(":", 1)[0]
         files[f] = files.get(f, 0) + 1
-    return {"rev": rev, "count": len(lines), "files": dict(sorted(files.items(), key=lambda kv: -kv[1])),
+    return {"rev": index.get("_resolved_commit", rev), "count": len(lines), "files": dict(sorted(files.items(), key=lambda kv: -kv[1])),
+            "evidence_status": "found" if lines else "not_found", "scope": "nvdriver src and kernel-open" + (" plus tools/tests" if include_tools_tests else ""),
             "lines": [dict(h, text=("%s:%d:%s" % (h["path"], h["line"], h["text"]))[:220]) for h in hits[:limit]],
             "truncated": len(lines) > limit}
 
@@ -251,7 +263,7 @@ def traces_meta(chip=None):
             continue
         try:
             out.append({"trace": t["name"], "chip": t.get("chip"), **_trace_index(t)[1]})
-        except (OSError, FileNotFoundError) as e:
+        except (OSError, subprocess.SubprocessError) as e:
             out.append({"trace": t["name"], "error": str(e)})
     return out
 
@@ -408,7 +420,7 @@ def trace_hits(address, chip=None, trace=None, query="all"):
             continue
         try:
             idx, meta = _trace_index(t)
-        except (OSError, FileNotFoundError) as e:
+        except (OSError, subprocess.SubprocessError) as e:
             out.append({"trace": t["name"], "error": str(e)})
             continue
         e = idx.get(address) or {"reads": 0, "writes": 0, "first": None, "last": None, "first_read": None, "accesses_list": [], "writes_list": []}
@@ -438,37 +450,78 @@ def register(chip, address, value=None, sources=("name", "nvdriver", "traces"), 
     a = _addr(address)
     r = {"chip": chip, "address": "0x%x" % a}
     if "name" in sources:
-        found = name(chip, a, value)
+        try:
+            found = name(chip, a, value)
+        except (OSError, subprocess.SubprocessError) as e:
+            found = {"error": "envytools lookup failed: %s" % e}
         if isinstance(found, dict):  # envytools not configured or not built
             r.update(name=None, name_error=found["error"], block=None, name_on_other_chips=None)
+            r["name_evidence_status"] = "not_available"
+            r["name_evidence_reason"] = found["error"]
         else:
             r["name"] = found
             r["block"] = block(found)
             r["name_on_other_chips"] = None
+            r["name_evidence_status"] = "found" if found else "not_found"
+            if not found: r["name_evidence_scope"] = "envytools rnndb for requested chip and configured fallback chips"
         if r["name"] is None and "name_error" not in r:
             # rnndb often stops at Maxwell; the same address on an older chip is a lead, not a name for this chip.
             other = {c: name(c, a) for c in FALLBACK_CHIPS if c.upper() != str(chip).upper()}
             r["name_on_other_chips"] = {c: n for c, n in other.items() if n} or None
             if r["name_on_other_chips"]:
                 r["block_on_other_chips"] = block(next(iter(r["name_on_other_chips"].values())))
-        r["nvidia_names"] = nvidia_names(a)
+        try:
+            r["nvidia_names"] = nvidia_names(a)
+            swref_error = None
+        except OSError as e:
+            r["nvidia_names"] = []
+            swref_error = str(e)
+        if not SWREF or swref_error:
+            r["nvidia_names_evidence_status"] = "not_available"
+            r["nvidia_names_evidence_reason"] = swref_error or "swref is not configured"
+        else:
+            r["nvidia_names_evidence_status"] = "found" if r["nvidia_names"] else "not_found"
+            if not r["nvidia_names"]: r["nvidia_names_evidence_scope"] = "configured NVIDIA swref headers"
         fn = falcon_registers.falcon_names(a)
         if fn is not None:
             r["falcon_names"] = fn
     if "nvdriver" in sources:
-        r["nvdriver"] = nvdriver_refs(a, include_tools_tests=include_tools_tests, literal_index=literal_index)
         try:
-            import semantic  # named constants, BASE + OFFSET, strides/helpers; kept apart from literal hits
-            r["nvdriver_semantic"] = semantic.references(a, include_tests=include_tools_tests)
-        except (FileNotFoundError, OSError) as e:
-            r["nvdriver_semantic"] = {"error": str(e)}
+            r["nvdriver"] = nvdriver_refs(a, include_tools_tests=include_tools_tests, literal_index=literal_index)
+        except (OSError, subprocess.SubprocessError, RuntimeError) as e:
+            r["nvdriver"] = {"evidence_status": "not_available", "reason": str(e)}
+        if r["nvdriver"].get("evidence_status") == "not_available":
+            r["nvdriver_semantic"] = {"evidence_status": "not_available", "reason": r["nvdriver"].get("reason", "nvdriver source unavailable")}
+        else:
+            try:
+                import semantic  # named constants, BASE + OFFSET, strides/helpers; kept apart from literal hits
+                sem_index = semantic.build(rev=r["nvdriver"].get("rev", NVDRIVER_REV))
+                sem = semantic.references(a, index=sem_index, include_tests=include_tools_tests)
+                sem["evidence_status"] = "found" if sem.get("count") else "not_found"
+                sem["scope"] = "nvdriver semantic constants, offsets and bounded stride/helper analysis at " + str(sem.get("commit"))
+                r["nvdriver_semantic"] = sem
+            except (FileNotFoundError, OSError, subprocess.SubprocessError, RuntimeError) as e:
+                r["nvdriver_semantic"] = {"evidence_status": "not_available", "reason": str(e)}
     if "traces" in sources:
         r["traces"] = trace_hits(a, chip, trace, query)
+        if trace and not any(t.get("trace") == trace for t in TRACES):
+            r["traces_evidence_status"] = "not_available"
+            r["traces_evidence_reason"] = "unknown trace %r; configured traces: %s" % (trace, ", ".join(t["name"] for t in TRACES))
+        elif any(t.get("error") for t in r["traces"]):
+            r["traces_evidence_status"] = "not_available"
+            r["traces_evidence_reason"] = "; ".join(t["error"] for t in r["traces"] if t.get("error"))
+        else:
+            hits = any(t.get("reads", 0) or t.get("writes", 0) for t in r["traces"])
+            r["traces_evidence_status"] = "found" if hits else "not_found"
+            if not hits: r["traces_evidence_scope"] = "matching configured trace(s) for requested chip"
     return r
 
 def registers(chip, addresses, sources=("name", "traces"), include_tools_tests=False, trace=None, query="all"):
     """Many addresses at once, with the layer note and the trace metadata given once."""
-    literal_index = _nvdriver_index(NVDRIVER_REV, include_tools_tests) if "nvdriver" in sources else None
+    try:
+        literal_index = _nvdriver_index(NVDRIVER_REV, include_tools_tests) if "nvdriver" in sources else None
+    except (OSError, subprocess.SubprocessError, RuntimeError) as e:
+        literal_index = {"_error": str(e)}
     out = {"chip": chip, "name_layer": "envytools rnndb (community reverse engineering)",
            "registers": [register(chip, a, None, sources, include_tools_tests, literal_index, trace, query) for a in addresses]}
     if "name" in sources:

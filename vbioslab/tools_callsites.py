@@ -22,7 +22,14 @@ _REGISTER_HELPERS = {
     "_nv031157rm": "write", "_nv030927rm": "write", "_nv031338rm": "write",
     "_nv031391rm": "write", "_nv031447rm": "write", "_nv013540rm": "write",
 }
-_INDEX_SCHEMA = 7
+# Only these helper ABIs have been established from sampled call sites. Other
+# known helper names remain visible as unclassified candidates, never writers.
+_REGISTER_ARGUMENTS = {"_nv053907rm": ("ECX", "sampled"),
+                       "_nv053912rm": ("ECX", "sampled"),
+                       "_nv053913rm": ("ECX", "sampled")}
+_INDEX_SCHEMA = 8
+_PROCESS_INDEX = {}
+_PROCESS_SIGNATURES = {}
 
 
 @lru_cache(maxsize=1)
@@ -79,7 +86,7 @@ def _scan_bytes(code, symbols, image_base, start_offset=0, thunk_calls=None, fie
                 block_starts.add(int(decoded.operands[0].imm))
             if decoded.mnemonic.lower() == "jmp" and n + 1 < len(instructions):
                 block_starts.add(instructions[n + 1].address)
-    for ins in instructions:
+    for ins_idx, ins in enumerate(instructions):
         if ins.address in block_starts:
             # Jump targets may have other predecessors; discard linear state
             # rather than treating an earlier lexical load as dominating.
@@ -107,15 +114,34 @@ def _scan_bytes(code, symbols, image_base, start_offset=0, thunk_calls=None, fie
                 })
         mnemonic = ins.mnemonic.lower()
         helper = helper_calls.get(ins.address)
-        if mnemonic == "call" and helper in _REGISTER_HELPERS:
-            value = constants.get("ECX")
-            expr = symbolic.get("ECX") if value is None else None
+        if mnemonic in ("call", "jmp") and helper in _REGISTER_HELPERS:
+            argreg, confidence = _REGISTER_ARGUMENTS.get(helper, (None, "unestablished"))
+            value = constants.get(argreg) if argreg else None
+            expr = symbolic.get(argreg) if argreg and value is None else None
+            address_evidence = "constant"
+            if value is None and argreg and mnemonic == "jmp":
+                # A tail-call block can be a jump target whose other incoming
+                # edges make the linear scanner discard its state. Retain a
+                # nearby, uninterrupted immediate assignment as a labelled
+                # path candidate; callers must not mistake it for a proven
+                # all-path value.
+                for previous in reversed(instructions[max(0, ins_idx - 12):ins_idx]):
+                    prev_ops = previous.operands
+                    if previous.mnemonic.lower() in ("call", "jmp") or (previous.mnemonic.lower().startswith("j") and previous.mnemonic.lower() != "jmp"):
+                        break
+                    if prev_ops and prev_ops[0].type == X86_OP_REG and previous.reg_name(prev_ops[0].reg).upper() == argreg:
+                        if previous.mnemonic.lower().startswith("mov") and len(prev_ops) == 2 and prev_ops[1].type == X86_OP_IMM:
+                            value = int(prev_ops[1].imm) & ((1 << (8 * prev_ops[0].size)) - 1)
+                            address_evidence = "linear_predecessor_candidate"
+                        break
             register_refs.append({
                 "instruction": image_base + ins.address - start_offset,
                 "caller": caller, "helper": helper, "access": _REGISTER_HELPERS[helper],
-                "address": value, "argument_register": "ECX",
-                "status": "constant" if value is not None else "non-constant",
-                "expression": expr,
+                "address": value, "argument_register": argreg,
+                "argument_evidence": confidence,
+                "status": (("constant" if address_evidence == "constant" else "candidate") if value is not None else "non-constant") if argreg else "unestablished",
+                "address_evidence": address_evidence if value is not None else "unresolved",
+                "expression": expr, "kind": "tail" if mnemonic == "jmp" else "call",
             })
         # Limited, same-basic-block constant propagation for the helper ABI's
         # ECX register argument. MOV reg, imm and MOV reg, reg are supported.
@@ -307,11 +333,22 @@ def _index():
     obj = paths.get("stock_object")
     if not obj or not os.path.isfile(obj):
         raise RuntimeError("stock object is not configured or missing (set VBIOSLAB_STOCK_OBJECT or 'stock_object' in %s)" % stockhal.CONFIG_FILE)
-    digest = hashlib.sha256(Path(obj).read_bytes()).hexdigest()
+    stat = os.stat(obj)
+    signature = (os.path.realpath(obj), stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns)
+    digest = _PROCESS_SIGNATURES.get(signature)
+    if digest is not None:
+        cached = _PROCESS_INDEX.get((digest, _INDEX_SCHEMA))
+        if cached is not None:
+            return cached
+    else:
+        digest = hashlib.sha256(Path(obj).read_bytes()).hexdigest()
+        _PROCESS_SIGNATURES[signature] = digest
+    index_key = (digest, _INDEX_SCHEMA)
     cache = _cache_path(digest)
     try:
         saved = json.loads(cache.read_text(encoding="utf-8"))
         if saved.get("object_sha256") == digest and saved.get("schema") == _INDEX_SCHEMA:
+            _PROCESS_INDEX[index_key] = saved
             return saved
     except (OSError, ValueError, TypeError):
         pass
@@ -323,6 +360,7 @@ def _index():
         tmp.replace(cache)
     except OSError:
         pass
+    _PROCESS_INDEX[index_key] = result
     return result
 
 
@@ -394,7 +432,7 @@ def t_stock_callsites(slot=None, function=None, caller=None, object=None):
     return out
 
 
-def t_stock_field_writers(offset, width=None, caller=None, address=None):
+def t_stock_field_writers(offset, width=None, caller=None, address=None, limit=100, page=None):
     """Candidate stores to a byte range overlapping offset; receiver type is unresolved."""
     target = _offset(offset)
     wanted = None if width is None else int(width)
@@ -415,7 +453,15 @@ def t_stock_field_writers(offset, width=None, caller=None, address=None):
             q["element"] = "indexed element" if q.get("index") else "scalar"
             q["base_object"] = "unproven"
             rows.append(q)
-    return {"offset": f"0x{target:x}", "width": wanted, "caller": caller, "address": f"0x{address_key:x}" if address_key is not None else None, "writers": rows,
+    if page is not None and not isinstance(page, dict):
+        raise ValueError("page must be an object with optional limit and offset")
+    limit = int(page.get("limit", limit)) if page is not None else int(limit)
+    start = int(page.get("offset", 0)) if page is not None else 0
+    if limit < 1 or limit > 1000 or start < 0:
+        raise ValueError("page limit must be 1..1000 and page offset must be non-negative")
+    return {"offset": f"0x{target:x}", "width": wanted, "caller": caller, "address": f"0x{address_key:x}" if address_key is not None else None,
+            "writers": rows[start:start + limit], "page": {"limit": limit, "offset": start, "total": len(rows), "next_offset": start + limit if start + limit < len(rows) else None},
+            "evidence_status": "found" if rows else "not_found", "scope": "configured stock object candidate stores matching offset and supplied filters",
             "uncertainty": "candidate store by displacement/range; base register's object type is not proven"}
 
 
@@ -425,6 +471,8 @@ def t_stock_register_refs(address):
     rows = []
     non_constant = []
     for ref in _index().get("register_refs", []):
+        if ref.get("argument_evidence") != "sampled" or ref.get("status") not in ("constant", "candidate"):
+            continue
         if ref.get("address") == target:
             row = dict(ref)
             row["instruction"] = f"0x{row['instruction']:x}"
@@ -435,10 +483,14 @@ def t_stock_register_refs(address):
             row = dict(ref)
             row["instruction"] = f"0x{row['instruction']:x}"
             non_constant.append(row)
+    has_candidates = any(r.get("address_evidence") == "linear_predecessor_candidate" for r in rows)
     return {"address": f"0x{target:x}",
             "readers": sorted({r["caller"] for r in rows if r["access"] == "read"}),
             "writers": sorted({r["caller"] for r in rows if r["access"] == "write"}),
             "references": rows, "non_constant_candidates": non_constant,
+            "evidence_status": ("partial" if has_candidates else "found") if rows else "not_found",
+            **({"coverage": "includes a tail-call address from an uninterrupted local predecessor assignment; other branch paths may differ"} if has_candidates else {}),
+            "scope": "configured stock object; established helper argument registers and constant references",
             "limits": "Known helper symbols and same-basic-block MOV/LEA propagation only. non_constant_candidates share a static offset but the register argument may include a dynamic base/index and is not asserted equal to the queried address."}
 
 
@@ -448,7 +500,8 @@ TOOLS = {
         {"slot": {"type": "string"}, "function": {"type": "string"}, "caller": {"type": "string"}, "object": {"type": "string"}}, []),
     "stock_field_writers": (t_stock_field_writers,
         "Find candidate stock stores to [base+disp] overlapping an object offset. Indexed forms are labeled; base object type remains unproven.",
-        {"offset": {"type": "string"}, "width": {"type": "integer"}, "caller": {"type": "string"}, "address": {"type": "string"}}, ["offset"]),
+        {"offset": {"type": "string"}, "width": {"type": "integer"}, "caller": {"type": "string"}, "address": {"type": "string"}, "limit": {"type": "integer"},
+         "page": {"type": "object", "properties": {"limit": {"type": "integer"}, "offset": {"type": "integer"}}}}, ["offset"]),
     "stock_register_refs": (t_stock_register_refs,
         "Find known stock register-access helper calls with this constant register argument. Returns reader and writer functions; other argument forms remain unclassified.",
         {"address": {"type": "string"}}, ["address"]),

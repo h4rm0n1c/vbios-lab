@@ -195,10 +195,12 @@ tools and the evidence index's image base.
 `stock_callsites` inputs: one of `slot`, `function`, `caller`; optional `object`. Indirect `call [reg+disp]`
 and tail `jmp` sites; a displacement match is a candidate `[I]`, and a receiver class is given only where a
 recognised GPU pointer chain proves it. `stock_field_writers` inputs: `offset` (required), `width`, `caller`,
-`address`. Candidate stores to `[base+disp]` overlapping the offset; the base object's type is not proven.
-`stock_register_refs` input: `address`. Known stock register-access helper calls with that constant
-register argument, as reader and writer functions. Other argument forms stay unclassified. Need the stock
-object and Capstone. See [stock-callsites.md](stock-callsites.md).
+`address`, `limit`, `page`. Candidate stores to `[base+disp]` overlapping the offset; the base object's type
+is not proven. `limit` defaults to 100 (maximum 1000); `page` accepts `limit` and `offset`, and the response
+reports the page and total so every writer can be reached. `stock_register_refs` input: `address`. It searches
+helpers whose register-address argument is established; other helper arguments stay unclassified. Replies
+identify found, not found, or partial coverage. Need the stock object and Capstone. See
+[stock-callsites.md](stock-callsites.md).
 
 ### `stock_nvoc_class`, `stock_gpu_children`, `stock_gpu_hal_slot`, `stock_nvoc_vtable_slot`
 `stock_nvoc_class`: `class_id` (id, name, or `GPU+0xOFFSET`); returns the class row (descriptor,
@@ -248,17 +250,18 @@ address, or DMEM accesses in `[start, end)`. Both need the stock object.
 
 ### `nv_register`
 Inputs: `address` or `addresses` (at most 256); `chip` or `image`; `value`; `sources` (subset of `name`,
-`nvdriver`, `traces`); `trace`; `query` (`all`, `first_read`, `all_access`); `include_tools_tests`; `format`
-(`json` or `tsv`). Returns the envytools rnndb name and block (with a field decode when `value` is given), the
-NVIDIA swref names, nvdriver references, stock BAR0 trace accesses (`first_read`, first and last
-access, lost-event spans) and `stock_static` (stock helper calls with the constant address). The name needs an
-envytools build and the references need an nvdriver checkout; an unconfigured source is named in
-`name_error` / `error` and the rest of the reply stays. Names on older chips are `name_on_other_chips`
+`nvdriver`, `traces`, `stock_static`); `trace`; `query` (`all`, `first_read`, `all_access`); `include_tools_tests`;
+`format` (`json` or `tsv`). Returns the envytools rnndb name and block (with a field decode when `value` is given),
+the NVIDIA swref names, nvdriver references, stock BAR0 trace accesses (`first_read`, first and last access,
+lost-event spans) and optionally `stock_static` (stock helper calls with the constant address). `stock_static`
+is selected explicitly in `sources`; other sources are only run when selected. The name needs an envytools build
+and the references need an nvdriver checkout; each selected source reports found, not found, or not available,
+with a reason or scope as applicable. Names on older chips are `name_on_other_chips`
 and are not claims about this chip. For the PMU/PDAEMON Falcon block (`0x10a000+offset`), `falcon_names` is a
 separate attributed name layer from public/community sources, with source, licence, version, applicability,
 confidence, evidence status, fields and conflicts; it never overwrites `name`, needs no configured source, and
-reports `0x26c` as unidentified. `stock_static` is `unavailable` with a reason when the stock object is
-not configured.
+reports `0x26c` as unidentified. `stock_static` reports `not_available` with a reason when the stock object
+is not configured.
 
 ### `evidence_lookup`, `evidence_refresh`
 `evidence_lookup` inputs: `query`, `limit` (1 to 200 hits per source, default 20; outside that range is an

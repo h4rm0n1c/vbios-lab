@@ -101,21 +101,24 @@ class TraceTests(unittest.TestCase):
         self.assertEqual(row["block_on_other_chips"], "PBFB")
 
     def test_nvdriver_index_scans_once_and_filters_optional_paths(self):
-        out = "origin/master:src/a.c:1:0x100c80\norigin/master:kernel-open/b.h:2:0x0010_0C80\norigin/master:tools/a.py:3:0x100c80\norigin/master:tests/a.py:4:0x100c80\n"
-        fake = type("P", (), {"stdout": out, "returncode": 0})()
+        commit = "a" * 40
+        resolved = type("P", (), {"stdout": commit + "\n", "stderr": "", "returncode": 0})()
+        out = f"{commit}:src/a.c:1:0x100c80\n{commit}:kernel-open/b.h:2:0x0010_0C80\n{commit}:tools/a.py:3:0x100c80\n{commit}:tests/a.py:4:0x100c80\n"
+        grep = type("P", (), {"stdout": out, "stderr": "", "returncode": 0})()
         registers._nvref_cache.clear()
-        with patch.object(registers, "NVDRIVER", "/nvdriver"), patch.object(registers.subprocess, "run", return_value=fake) as run:
+        with patch.object(registers, "NVDRIVER", "/nvdriver"), patch.object(registers.subprocess, "run", side_effect=[resolved, grep]) as run:
             idx = registers._nvdriver_index("origin/master")
             self.assertEqual(len(idx[0x100c80]), 4)  # mock output ignores path filters; command paths below are authoritative
-            self.assertEqual(run.call_count, 1)
-            self.assertIn("src", run.call_args.args[0])
-            self.assertNotIn("tools", run.call_args.args[0])
+            self.assertEqual(run.call_count, 2)
+            self.assertIn("rev-parse", run.call_args_list[0].args[0])
+            self.assertIn("src", run.call_args_list[1].args[0])
+            self.assertNotIn("tools", run.call_args_list[1].args[0])
         registers._nvref_cache.clear()
-        with patch.object(registers, "NVDRIVER", "/nvdriver"), patch.object(registers.subprocess, "run", return_value=fake) as run:
-            with patch("semantic.references", return_value={"count": 0, "references": []}):
+        with patch.object(registers, "NVDRIVER", "/nvdriver"), patch.object(registers.subprocess, "run", side_effect=[resolved, grep]) as run:
+            with patch("semantic.build", return_value={"commit": commit}), patch("semantic.references", return_value={"count": 0, "references": []}):
                 batch = registers.registers("GV100", ["0x100c80", "0x200"], sources=("nvdriver",), include_tools_tests=True)
-            self.assertEqual(run.call_count, 1)
-            cmd = run.call_args.args[0]
+            self.assertEqual(run.call_count, 2)
+            cmd = run.call_args_list[1].args[0]
             self.assertIn("tools", cmd); self.assertIn("tests", cmd)
             self.assertTrue(all("nvdriver" in r for r in batch["registers"]))
             self.assertEqual(batch["registers"][0]["nvdriver"]["lines"][0]["kind"], "src")
