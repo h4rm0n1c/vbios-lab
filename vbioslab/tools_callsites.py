@@ -523,6 +523,14 @@ def _format_sites(sites, object_name=None):
             row["displacement"] = f"0x{row['displacement']:x}"
         if object_name:
             row["slot_bindings"] = funcs_by_slot.get(site["displacement"], {})
+            # What object_name's slot holds applies to this site only if the receiver is an object_name.
+            receiver = (site.get("receiver") or {}).get("class")
+            row["slot_bindings_apply"] = (
+                f"yes: the receiver is resolved to {object_name}" if receiver == object_name else
+                f"no: the receiver is resolved to {receiver}, not {object_name}; slot_bindings shows what "
+                f"{object_name} holds at this displacement, not what this site calls" if receiver else
+                f"not shown: the receiver is unresolved; slot_bindings is what {object_name} holds at this displacement "
+                f"if the receiver is a {object_name}, which is not established")
         output.append(row)
     return output
 
@@ -626,10 +634,15 @@ def t_stock_callsites(slot=None, function=None, caller=None, object=None):
             groups["proven"].append(row)
         else:
             unknown = [o for o in objects if o not in known_classes]
-            row["ownership"] = (f"receiver resolved to {receiver}; bound object(s) {', '.join(unknown)} have no known "
-                                f"class, so whether {receiver} is one of them is not established" if unknown else
-                                f"receiver resolved to {receiver}, which is not an object bound to {function} at this "
-                                f"slot ({', '.join(objects)}): a call on another object")
+            run = set(searched.get("cached_objects") or [])
+            row["ownership"] = (
+                f"receiver resolved to {receiver}; bound object(s) {', '.join(unknown)} have no known class, so whether "
+                f"{receiver} is one of them is not established" if unknown else
+                f"receiver resolved to {receiver}, which has no stock_hal run, so what its slot holds is not "
+                f"established: not shown to be a call of {function} (neither confirmed nor excluded)"
+                if receiver not in run else
+                f"receiver resolved to {receiver}, whose executed binders do not put {function} at this slot "
+                f"(bound there on: {', '.join(objects)}): a call on another object, not of {function}")
             groups["ownership_conflict"].append(row)
     displacements = ", ".join(f"0x{off:x}" for off in sorted(offsets)) or "none"
     at = f"at a slot displacement where a binding of {function} was found ({displacements})"
@@ -646,9 +659,18 @@ def t_stock_callsites(slot=None, function=None, caller=None, object=None):
     n = {k: len(v) for k, v in groups.items()}
     gpu_bound = any(b.get("object") == "GPU" for b in bindings)
     # Fourth consumer review: the headline must say whether anything is attributed, before any count is quoted.
+    rank = {"verified": 0, "unverified": 1, "inferred": 2}
+    proven_objects = {(r.get("receiver") or {}).get("class") for r in groups["proven"]}
+    forms = [b.get("form_status") for b in bindings if b.get("object") in proven_objects and b.get("form_status")]
+    weakest = max(forms, key=lambda f: rank.get(f, 3)) if forms else None
     attribution = {
         "attribution_status": "proven" if n["proven"] else ("unproven" if total else "none"),
-        "attribution": (f"{n['proven']} site(s) proven to call {function}; {n['slot_candidates']} slot candidate(s) and "
+        **({"attribution_form_status": weakest} if n["proven"] else {}),
+        "attribution": (f"{n['proven']} site(s) proven to call {function}"
+                        + (f" (receiver resolved to the bound object; the binding's call form is {weakest}"
+                           + (", so this is proven only if that form is right" if weakest != "verified" else "") + ")"
+                           if n["proven"] else "")
+                        + f"; {n['slot_candidates']} slot candidate(s) and "
                         f"{n['ownership_conflict']} ownership conflict(s) are not shown to be calls of {function} "
                         f"(unattributed, neither confirmed nor excluded)"
                         + ("; 0 proven is not evidence that it is never called (direct calls are not indexed"
@@ -777,7 +799,7 @@ def register_refs_scope():
 
 TOOLS = {
     "stock_callsites": (t_stock_callsites,
-        "Search indirect call and tail-call sites in the configured stock object by HAL slot displacement, bound stock function, or caller (sites inside that function). Direct calls are not indexed. Receiver classes are annotated only when a recognized GPU pointer chain proves the class; other sites include an unresolved reason. function= leads with attribution_status (proven, unproven or none) and an attribution sentence, then returns every site at a displacement where the function is bound, in three groups with their own counts: callsites_proven (receiver resolved to the bound object), callsites_slot_candidates (receiver unresolved: calls through that slot on any object, not shown to be calls of the function; a receiver that is the GPU object itself is never resolved, so a GPU-slot function has no proven sites) and callsites_ownership_conflict (receiver resolved to another class, or not established as the bound object). A function with no stock_hal binding is not_available (no slot was searched). Every reply has evidence_status, scope and counts (each saying what it counts); an unknown function or caller name is an error. Optional object adds per-chip bindings. Reads the prepared index (python3 -m vbioslab callsites-prepare); without it the reply is not_available naming that command.",
+        "Search indirect call and tail-call sites in the configured stock object by HAL slot displacement, bound stock function, or caller (sites inside that function). Direct calls are not indexed. Receiver classes are annotated only when a recognized GPU pointer chain proves the class; other sites include an unresolved reason. function= leads with attribution_status (proven, unproven or none) and an attribution sentence, then returns every site at a displacement where the function is bound, in three groups with their own counts: callsites_proven (receiver resolved to the bound object), callsites_slot_candidates (receiver unresolved: calls through that slot on any object, not shown to be calls of the function; a receiver that is the GPU object itself is never resolved, so a GPU-slot function has no proven sites) and callsites_ownership_conflict (receiver resolved to another class, or not established as the bound object). A function with no stock_hal binding is not_available (no slot was searched). Every reply has evidence_status, scope and counts (each saying what it counts); an unknown function or caller name is an error. Optional object (with caller= or slot=) adds what that object holds at each site's displacement per chip, with slot_bindings_apply saying whether the site's receiver is that object; function= ignores it. Reads the prepared index (python3 -m vbioslab callsites-prepare); without it the reply is not_available naming that command.",
         {"slot": {"type": "string"}, "function": {"type": "string"}, "caller": {"type": "string"}, "object": {"type": "string"}}, []),
     "stock_field_writers": (t_stock_field_writers,
         "Find candidate stock stores to [base+disp] overlapping an object offset. Indexed forms are labeled; base object type remains unproven. Reads the prepared callsite index, as stock_callsites.",

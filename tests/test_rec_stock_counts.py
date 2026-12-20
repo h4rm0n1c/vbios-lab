@@ -236,7 +236,9 @@ class FunctionAttributionTests(CallsiteEnv):
                           counts["ownership_conflict"]["callsites"], counts["sites_at_bound_slots"]), (1, 1, 4, 6))
         self.assertEqual(counts["ownership_conflict"]["by_displacement"], {"0x128": 4})
         for row in r["callsites_ownership_conflict"]:
-            self.assertIn("not an object bound to _nv037826rm", row["ownership"])
+            # The stub stock_hal reply lists no cached runs, so no conflict class was run: each row must say that
+            # what the receiver's slot holds is not established (second focused verification of 8540045).
+            self.assertIn("not shown to be a call of _nv037826rm", row["ownership"])
 
     def test_receiver_of_an_unnamed_seed_slot_is_kept_as_unestablished_ownership(self):
         searched = {**SEARCHED, "bindings": [{"object": "_nv006021rm", "slot": "0x2e0", "tags": TAGS,

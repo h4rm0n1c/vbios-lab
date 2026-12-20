@@ -52,5 +52,42 @@ class VerificationFollowUpTests(unittest.TestCase):
         self.assertIn('"not_available" if not bindings', src)
 
 
+def _stock_configured():
+    try:
+        import stockhal
+        c = stockhal.configured()
+        return bool(c.get("stock_object")) and bool(c.get("unicorn_python"))
+    except Exception:
+        return False
+
+
+@unittest.skipUnless(_stock_configured(), "stock object and Unicorn Python not configured")
+class AttributionFollowUpTests(unittest.TestCase):
+    """Second focused verification (8540045): caller=+object= attribution, conflicts on classes never run, proven on an
+    inferred form. Real configured index; skips by name if the callsite index is not prepared."""
+    def _call(self, **kw):
+        import tools_callsites
+        r = tools_callsites.t_stock_callsites(**kw)
+        if r.get("evidence_status") == "not_available" and "prepare" in r:
+            self.skipTest("callsite index not prepared")
+        return r
+
+    def test_caller_object_rows_say_whether_the_binding_applies(self):
+        r = self._call(caller="_nv057600rm", object="GraphicsManager")
+        row = next(x for x in r["callsites"] if x["instruction"] == "0x64a5d31")
+        self.assertTrue(row["slot_bindings_apply"].startswith("no: the receiver is resolved to KernelDisplay"))
+
+    def test_conflict_on_a_class_never_run_is_not_a_negative(self):
+        r = self._call(function="_nv033954rm")
+        rows = {x["instruction"]: x["ownership"] for x in r["callsites_ownership_conflict"]}
+        self.assertIn("not established", rows["0x64a5d31"])          # KernelDisplay: no stock_hal run
+        self.assertIn("a call on another object", rows["0x6c067e6"])  # OBJUVM: run, slot holds another function
+
+    def test_proven_on_an_inferred_form_says_so(self):
+        r = self._call(function="_nv033954rm")
+        self.assertEqual((r["attribution_status"], r["attribution_form_status"]), ("proven", "inferred"))
+        self.assertIn("proven only if that form is right", r["attribution"])
+
+
 if __name__ == "__main__":
     unittest.main()
