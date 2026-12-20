@@ -1,0 +1,92 @@
+{
+ "about": "Transport contract for tools/qualify (part 3). Every tool the server advertises must have an entry under tools; every tool whose schema has limit+offset needs a paging entry; every tool whose format enum has tsv needs a tsv entry. {name} placeholders come from fixtures and the sandbox configuration.",
+ "budgets": {
+  "reply_bytes": 32768,
+  "tools_list_bytes": 65536,
+  "seconds": 60,
+  "why": "32 KiB per complete JSON-RPC reply (release-check prototype REPORT-C; audit: 29 of 88 captures above it). tools/list carries 37 schemas and will grow with parameter descriptions, so it gets 64 KiB. 60 s per call: interactive use; the serial server blocks every other call meanwhile."
+ },
+ "fixtures": {
+  "gm107_image": "fd7bf204b922789a",
+  "gm107_image_b": "afa9b787f215b264",
+  "gv100_image": "9fd6f2f2d851ad9e",
+  "gv100_image_b": "09868b2774f6bdd5",
+  "gp104_image": "00cc71a32fc36e7b",
+  "no_bit_i_image": "afa9b787f215b264",
+  "stock_ucode": "114fd40",
+  "stock_code_ucode": "1151738",
+  "trace": "trace.20Y2jOXn"
+ },
+ "tools": {
+  "vbios_pairwise": {"default": {"image_a": "{gv100_image}", "image_b": "{gv100_image_b}"}, "realistic": {"image_a": "{gm107_image}", "image_b": "{gm107_image_b}"}},
+  "vbios_coverage": {"default": {}, "realistic": {"include_identity_conflicts": true}},
+  "vbios_initregs": {"default": {"image": "{gv100_image}"}, "realistic": {"image": "{gm107_image}", "kind": "write", "limit": 20}},
+  "vbios_objvbios": {"default": {"query": "0x3f4"}, "realistic": {"query": "0x3f4", "image": "{gv100_image}"}},
+  "stock_fields": {"default": {}, "realistic": {"object": "OBJVBIOS", "offset": "0x3f4", "chip": "GV100"}},
+  "stock_hal": {"default": {"object": "ClockManager"}, "realistic": {"object": "Perf", "tags": ["GM107"], "compact": true}},
+  "stock_control": {"default": {"query": "0"}, "realistic": {"query": "0x10a004", "dossier": true}},
+  "nv_register": {"default": {"address": "0x1000", "chip": "GV100"}, "realistic": {"chip": "GM107", "address": "0xe4fc", "sources": ["traces"]}},
+  "vbios_initregs_vs_trace": {"default": {"image": "{gm107_image}", "chip": "GM107"}, "realistic": {"image": "{gm107_image}", "chip": "GM107", "trace": "{trace}"}},
+  "vbios_find": {"default": {}, "realistic": {"chip": "GM107", "limit": 5}},
+  "vbios_profile": {"default": {"image": "{gv100_image}"}, "realistic": {"image": "{gv100_image}", "sections": ["voltage"]}},
+  "nvrs_vbios": {"default": {"image": "{gv100_image}"}, "realistic": {"image": "{gv100_image}", "commands": ["volt-devices"]}},
+  "nvrs_diff": {"default": {}, "realistic": {"chip": "GV100"}},
+  "vbios_locate": {"default": {"image": "{gv100_image}", "offset": "0x100"}, "realistic": {"image": "{gv100_image}", "offset": "0x4e89"}},
+  "vbios_read": {"default": {"image": "{gv100_image}", "offset": "0"}, "realistic": {"image": "{gv100_image}", "offset": "0x4e89", "length": 32}},
+  "vbios_census": {"default": {}, "realistic": {"where": ["generation=Maxwell1"], "group_by": ["chip"]}},
+  "stock_address": {"default": {}, "default_error_ok": "needs an address or section", "realistic": {"section": ".text", "offset": "0x1000"}},
+  "vbios_select": {"default": {"where": []}, "realistic": {"where": ["chip=GM107"], "limit": 5}},
+  "vbios_cite": {"default": {}, "realistic": {"keys": ["bit-P"]}},
+  "stock_callsites": {"default": {}, "default_error_ok": "needs a slot, function, caller or object", "realistic": {"function": "_nv030444rm"}},
+  "stock_field_writers": {"default": {"offset": "0x0"}, "realistic": {"offset": "0x3f4", "width": 4}},
+  "stock_register_refs": {"default": {"address": "0x1000"}, "realistic": {"address": "0x10a004"}},
+  "evidence_lookup": {"default": {"query": "GV100"}, "realistic": {"query": "0x2240c", "limit": 5}},
+  "evidence_refresh": {"skip": "effect=network: syncs the GitHub cache; the qualification makes no network calls"},
+  "fw_list": {"default": {}, "default_error_ok": "default source is stock, which needs a chip", "realistic": {"source": "stock", "chip": "GV100"}},
+  "fw_info": {"default": {"source": "vbios", "image": "{gv100_image}"}, "realistic": {"source": "stock", "chip": "GV100", "image": "{stock_ucode}"}},
+  "fw_disasm": {"default": {"source": "stock", "chip": "GV100", "image": "{stock_code_ucode}"}, "realistic": {"source": "stock", "chip": "GV100", "image": "{stock_code_ucode}", "length": 256}},
+  "fw_vbios_ucodes": {"default": {"census": true}, "realistic": {"image": "{gv100_image}"}},
+  "fw_index": {"default": {"chip": "GV100", "image": "{stock_ucode}"}, "realistic": {"chip": "GV100", "image": "{stock_ucode}", "isa": "fuc5"}},
+  "fw_xref": {"default": {"chip": "GV100", "image": "{stock_ucode}"}, "default_error_ok": "needs an address or a start/end range", "realistic": {"chip": "GV100", "image": "{stock_ucode}", "start": "0x0", "end": "0x400"}},
+  "nvgpu_hw": {"default": {}, "default_error_ok": "needs a name, address or unit", "realistic": {"name": "NV_PMC_BOOT_0"}},
+  "nv_names_check": {"default": {"paths": ["{nvdriver_src}/src/nvidia/src/gpu/pmu_volt.rs"]}, "realistic": {"paths": ["{nvdriver_src}/src/nvidia/src/gpu/pmu_volt.rs"], "chips": ["GV100"]}},
+  "stock_nvoc_class": {"default": {"class_id": "ClockManager"}, "realistic": {"class_id": "OBJVBIOS"}},
+  "stock_gpu_children": {"default": {}, "realistic": {"tags": ["GM107"]}},
+  "stock_gpu_hal_slot": {"default": {"slot": "0x2e0"}, "realistic": {"slot": "0x2e0", "tags": ["GM107", "GV100"]}},
+  "stock_nvoc_vtable_slot": {"default": {"class_id": "ClockManager", "slot": "0x0"}, "realistic": {"class_id": "ClockManager", "slot": "0x2e0"}},
+  "fw_program_census": {"default": {}, "realistic": {"io_register": "0x040"}}
+ },
+ "unknown_names": [
+  {"tool": "no_such_tool", "args": {}, "name": "no_such_tool"},
+  {"tool": "vbios_profile", "args": {"image": "{gv100_image}", "sections": ["no_such_section"]}, "name": "no_such_section", "defect": "C10"},
+  {"tool": "vbios_profile", "args": {"image": "no_such_image"}, "name": "no_such_image"},
+  {"tool": "vbios_cite", "args": {"keys": ["no_such_key"]}, "name": "no_such_key", "defect": "C10"},
+  {"tool": "vbios_census", "args": {"where": ["has:no_such_section"]}, "name": "no_such_section", "defect": "C6"},
+  {"tool": "vbios_census", "args": {"where": ["generation=Maxwell"]}, "name": "Maxwell", "defect": "C6"},
+  {"tool": "vbios_census", "args": {"group_by": ["no_such_field"]}, "name": "no_such_field", "defect": "C6"},
+  {"tool": "vbios_select", "args": {"where": ["no_such_field=1"]}, "name": "no_such_field", "defect": "C6"},
+  {"tool": "nv_register", "args": {"chip": "GM107", "address": "0xe4fc", "sources": ["traces"], "trace": "no_such_trace"}, "name": "no_such_trace", "defect": "C11"},
+  {"tool": "vbios_initregs_vs_trace", "args": {"image": "{gm107_image}", "chip": "GM107", "trace": "no_such_trace"}, "name": "no_such_trace", "defect": "C5"},
+  {"tool": "stock_hal", "args": {"object": "NoSuchObject"}, "name": "NoSuchObject"},
+  {"tool": "stock_hal", "args": {"object": "ClockManager", "tags": ["NO_SUCH_CHIP"]}, "name": "NO_SUCH_CHIP"},
+  {"tool": "stock_nvoc_class", "args": {"class_id": "NoSuchClass"}, "name": "NoSuchClass"},
+  {"tool": "stock_gpu_hal_slot", "args": {"slot": "0x2e0", "tags": ["NO_SUCH_CHIP"]}, "name": "NO_SUCH_CHIP"},
+  {"tool": "fw_info", "args": {"source": "stock", "chip": "GV100", "image": "no_such_ucode"}, "name": "no_such_ucode"},
+  {"tool": "nvrs_vbios", "args": {"image": "{gv100_image}", "commands": ["no_such_command"]}, "name": "no_such_command"},
+  {"tool": "nvgpu_hw", "args": {"name": "NO_SUCH_REGISTER_NAME"}, "name": "NO_SUCH_REGISTER_NAME"},
+  {"tool": "fw_program_census", "args": {"family": "no_such_family"}, "name": "no_such_family"}
+ ],
+ "robustness": [
+  {"id": "malformed-line", "raw": "{\"jsonrpc\": \"2.0\", \"id\": 77, \"method\": ", "expect": "parse error reply, server alive", "defect": "F13"},
+  {"id": "non-rom-image", "tool": "vbios_initregs", "args": {"image": "{sandbox_config_file}"}, "expect": "isError, server alive", "defect": "F13"}
+ ],
+ "tsv": [
+  {"tool": "vbios_initregs", "args": {"image": "{gm107_image}", "limit": 15}, "rows": {"json_key": "records"}},
+  {"tool": "vbios_initregs_vs_trace", "args": {"image": "{gm107_image}", "chip": "GM107", "trace": "{trace}"}, "rows": {"json_key": "rows"}},
+  {"tool": "nv_register", "args": {"chip": "GV100", "addresses": ["0x1000", "0x1004", "0x1008"], "sources": ["name"]}, "rows": {"count": 3}}
+ ],
+ "paging": [
+  {"tool": "vbios_initregs", "args": {"image": "{gm107_image}", "format": "json"}, "limit": 25, "rows_key": "records", "full_limit": 1000000},
+  {"tool": "fw_program_census", "args": {"view": "programs"}, "limit": 20, "rows_key": "programs", "full_limit": 1000000}
+ ]
+}
