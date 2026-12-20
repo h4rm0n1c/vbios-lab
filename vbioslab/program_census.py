@@ -18,12 +18,13 @@ import zlib
 
 import firmware
 
-SCHEMA = 13
-ALGORITHM = "falcon-program-census-13"
+SCHEMA = 14
+ALGORITHM = "falcon-program-census-14"
 DEFAULT_STOCK_CHIPS = ("GP104", "GV100", "TU102", "TU116", "GA100", "GA102")
 DEFAULT_FAMILY_THRESHOLD = 0.65
 _BRANCH = re.compile(r"^(l?call|call|l?bra|bra)\b")
 _TARGET = re.compile(r"0x([0-9a-fA-F]+)(?!.*0x[0-9a-fA-F]+)")
+_VBIOS_INPUT_PATHS = {}
 
 
 def _tool_stamp():
@@ -412,6 +413,21 @@ def inspect_code(code, isa, base=0, entries=(0,), dmem_sizes=(), engine="unknown
         raise ValueError("no reachable instructions from supplied entry points")
     hist, unnamed, io, high, unresolved = _site_data(rows, pcs, constants, dmem_sizes, bytes(code), int(base))
     read_derived = _read_derived_accesses(rows, pcs, start_list)
+    io_by_pc = {int(x["pc"], 16): x for x in io}
+    high_by_pc = {int(x["pc"], 16): x for x in high}
+    opcode_sites = []
+    for pc in sorted(pcs):
+        asm = rows[pc]["asm"].strip()
+        raw = bytes(code)[pc - int(base):pc - int(base) + rows[pc]["size"]]
+        placeholder = _raw_placeholder(raw, asm)
+        form = placeholder if placeholder and placeholder != "other_unnamed" else _form(asm)
+        site = {"pc": f"0x{pc:x}", "form": form, "listing": asm}
+        if pc in io_by_pc:
+            site["operation"] = io_by_pc[pc]["operation"]
+            site["register"] = io_by_pc[pc].get("register")
+        if pc in high_by_pc:
+            site["high_part"] = high_by_pc[pc].get("high_part")
+        opcode_sites.append(site)
     reached = sum(rows[pc]["size"] for pc in pcs)
     return {"isa": isa, "base": base, "entry_points": [f"0x{x:x}" for x in start_list],
             "code_size": len(code), "reachable_bytes": reached, "reachable_instructions": len(pcs),
@@ -420,6 +436,7 @@ def inspect_code(code, isa, base=0, entries=(0,), dmem_sizes=(), engine="unknown
             "io_accesses": io, "high_address_accesses": high,
             "unresolved_data_accesses": unresolved,
             "read_derived_data_accesses": read_derived,
+            "opcode_sites": opcode_sites,
             "opcode_sequence": [_form(rows[pc]["asm"].strip()) for pc in sorted(pcs)],
             "ancestry_sequence": [_ancestry_form(rows[pc]["asm"].strip()) for pc in sorted(pcs)],
             "engine": engine}
@@ -472,6 +489,8 @@ def _source_vbios(index_path, include_conflicts=False, max_images=None):
     from corpuslib import _records, unique
     import identity
     records = unique(_records(str(index_path)))
+    _VBIOS_INPUT_PATHS[str(Path(index_path).expanduser().resolve())] = tuple(sorted(
+        {str(Path(r["path"]).expanduser().resolve()) for r in records if r.get("path")}))
     clean, conflicts = identity.partition(records)
     if include_conflicts:
         clean = records
@@ -840,6 +859,9 @@ def _merge_contexts(contexts, threshold=DEFAULT_FAMILY_THRESHOLD):
 
 def _safe_context(ctx):
     prov = dict(ctx.get("provenance") or {})
+    image_hash = prov.get("image_identity_internal")
+    source_object = prov.get("record") or prov.get("file") or prov.get("image")
+    source_hash = image_hash or hashlib.sha256(ctx["code"]).hexdigest()
     prov.pop("image_sha_internal", None)
     prov.pop("image_identity_internal", None)
     return {"source": ctx["source"], "chip": ctx["chip"], "generation": ctx["generation"],
@@ -851,17 +873,23 @@ def _safe_context(ctx):
             "segmentation_confidence": ctx.get("segmentation_confidence"),
             "segmentation_fields": ctx.get("segmentation_fields"), "provenance": prov,
             "dmem_size": ctx.get("dmem_size"), "base": ctx.get("base"),
-            "entry_points": list(ctx.get("entries", ())) }
+            "entry_points": list(ctx.get("entries", ())),
+            "image_identity": source_hash[:16],
+            "image_identity_kind": "image_sha256" if image_hash else "code_sha256",
+            "source_object": source_object}
 
 
 def _public_program(pid, p, family_id):
     contexts = [_safe_context(c) for c in p["contexts"]]
     image_names = collections.defaultdict(set)
+    image_chips = collections.defaultdict(set)
     for c in p["contexts"]:
         prov = c.get("provenance") or {}
         if c["source"] != "vbios" or not prov.get("image"): continue
         identity = prov.get("image_identity_internal")
-        image_names[identity or f"name:{prov['image']}"].add(prov["image"])
+        image_key = identity or f"name:{prov['image']}"
+        image_names[image_key].add(prov["image"])
+        image_chips[image_key].add(c.get("chip") or "unknown")
     image_records = sorted(image_names.items(), key=lambda x: (sorted(x[1])[0], x[0]))
     images = sorted({name for names in image_names.values() for name in names})
     devices = sorted({c["provenance"].get("device") for c in contexts
@@ -876,14 +904,18 @@ def _public_program(pid, p, family_id):
             "falcon_version_method": "chip-generation mapping; see provenance contexts",
             "generations": sorted(p["generations"]), "chips": sorted(p["chips"]),
             "device_ids": devices, "corpus_image_count": len(image_records or images), "corpus_images": images,
-            "corpus_image_identities": [{"name": sorted(names)[0], "sha256": identity if not identity.startswith("name:") else None}
+            "corpus_image_identities": [{"name": sorted(names)[0], "sha256": identity if not identity.startswith("name:") else None,
+                                          "chips": sorted(image_chips[identity])}
                                          for identity, names in image_records],
+            "corpus_image_counts_by_chip": {chip: sum(1 for names in image_chips.values() if chip in names)
+                                             for chip in sorted({chip for chips_ in image_chips.values() for chip in chips_})},
             "io_register_unresolved_count": sum(1 for access in p.get("io", []) if access.get("register") is None),
             "source_context_counts": dict(sorted(programs_by_source.items())),
             "segmentation_confidence": p["segmentation_confidence"],
             "segmentation_fields": sorted({json.dumps(c.get("segmentation_fields", {}), sort_keys=True) for c in contexts}),
             "provenance": contexts, "reachable_code": p.get("reachable"),
             "opcode_histogram": p.get("histogram", {}), "unnamed_sites": p.get("unnamed", []),
+            "opcode_sites": p.get("opcode_sites", []),
             "io_accesses": p.get("io", []), "high_address_accesses": p.get("high", []),
             "unresolved_data_accesses": p.get("unresolved_data", []),
             "read_derived_data_accesses": p.get("read_derived", [])}
@@ -967,11 +999,12 @@ def build_census(*, sources=("vbios", "stock", "firmware"), index_path=None,
             p["high"] = analyzed["high_address_accesses"]
             p["unresolved_data"] = analyzed["unresolved_data_accesses"]
             p["read_derived"] = analyzed["read_derived_data_accesses"]
+            p["opcode_sites"] = analyzed["opcode_sites"]
             p["_forms"] = analyzed["ancestry_sequence"]
         except (ValueError, RuntimeError, OSError) as exc:
             decode_errors.append({"program_id": pid, "reason": f"{type(exc).__name__}: {str(exc)[:240]}"})
             p["reachable"] = None
-            p["histogram"] = {}; p["unnamed"] = []; p["io"] = []; p["high"] = []; p["unresolved_data"] = []; p["read_derived"] = []
+            p["histogram"] = {}; p["unnamed"] = []; p["io"] = []; p["high"] = []; p["unresolved_data"] = []; p["read_derived"] = []; p["opcode_sites"] = []
     decoded = {pid: p for pid, p in by_digest.items() if p.get("reachable")}
     fam_by_id, family_rows, family_edges = _assign_families(decoded, float(family_threshold))
     public_programs = [_public_program(pid, p, fam_by_id.get(pid)) for pid, p in sorted(by_digest.items())]
