@@ -28,6 +28,7 @@ def nvdriver_source():
 def build(cache_dir=None):
     src = nvdriver_source()
     rev = subprocess.run(["git", "-C", str(src), "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+    dirty = bool(subprocess.run(["git", "-C", str(src), "status", "--porcelain"], check=True, capture_output=True, text=True).stdout.strip())
     cache = pathlib.Path(cache_dir) if cache_dir is not None else CACHE
     cache.mkdir(parents=True, exist_ok=True)
     main = TEMPLATE / "main.rs"
@@ -46,17 +47,17 @@ def build(cache_dir=None):
         # Run from the nvdriver checkout so rustup honors its pinned rust-toolchain.toml.
         subprocess.run(["cargo", "build", "--release", "--manifest-path", str(cache / "Cargo.toml")], check=True, cwd=src)
         stamp.write_text(json.dumps({"fingerprint": fingerprint, "nvdriver_commit": rev}, sort_keys=True) + "\n")
-    return str(binary), rev
+    return str(binary), rev, str(src), dirty
 
 
 def _run(command, image, args=(), cache_dir=None):
-    binary, rev = build(cache_dir)
+    binary, rev, src, dirty = build(cache_dir)
     proc = subprocess.run([binary, command, str(image), *map(str, args)], capture_output=True, text=True)
     if proc.returncode:
         raise RuntimeError(proc.stderr.strip() or f"nvrs bridge exited {proc.returncode}")
     try: result = json.loads(proc.stdout)
     except ValueError as e: raise RuntimeError(f"invalid JSON from nvrs bridge: {e}") from e
-    return {"nvdriver_commit": rev, "result": result}
+    return {"nvdriver_commit": rev, "nvdriver_tree": src, "nvdriver_dirty": dirty, "result": result}
 
 
 def _pmu_context(image):
@@ -86,7 +87,8 @@ def run_command(image, command, cache_dir=None):
         section = p.get("thermal") or {}
         rel = section.get("rel")
         if rel is None:
-            return {"nvdriver_commit": None, "result": {"status": "unavailable", "reason": "vbios-lab found no thermal table offset"}}
+            return {"nvdriver_commit": None, "nvdriver_tree": str(nvdriver_source()), "nvdriver_dirty": None,
+                    "result": {"status": "unavailable", "reason": "vbios-lab found no thermal table offset"}}
         offset = int(p["containers"].get("prefix_bytes") or 0) + int(rel)
         return _run(command, image, (f"0x{offset:x}",), cache_dir=cache_dir)
     if command == "pmu-groups":
@@ -119,7 +121,7 @@ def run_command(image, command, cache_dir=None):
 def nvrs_vbios(image, commands=None):
     """Run selected nvdriver transforms; each result remains separately attributed."""
     allowed = {"devinit", "rom", "pmu-groups", "volt-devices", "thermal-table"}
-    commands = commands or ["devinit", "rom", "volt-devices"]
+    commands = ["devinit"] if commands is None else commands
     out = []
     for command in commands:
         if command not in allowed:
@@ -127,11 +129,11 @@ def nvrs_vbios(image, commands=None):
         item = run_command(image, command)
         item["command"] = command
         item["evidence"] = {
-            "devinit": "nvdriver transform; GV100 PMU Devinit parser (_nv037435rm/_nv000287rm)",
-            "rom": "nvdriver transform; stock-derived (_nv059839rm acceptance; _nv060125rm descriptors; _nv016399rm prefix normalization)",
-            "pmu-groups": "nvdriver transform; [O] one V100-SXM2-16GB stock super-surface; not REA-confirmed",
-            "volt-devices": "nvdriver transform; pmu_volt::parse_vbios_volt_devices on the BIT voltage-device table",
-            "thermal-table": "nvdriver transform; thermal_vbios_table::thermal_table_records on BIT P thermal_table_ptr",
+            "devinit": "ucode/table/script offsets and sizes are parsed by nvdriver's GV100 PMU Devinit parser (_nv037435rm/_nv000287rm); status/error are parser outcomes",
+            "rom": "normalization and image descriptors are parsed by nvdriver (_nv016399rm/_nv060125rm); validation fields are stock-derived (_nv059839rm); these are parser results, not raw table copies",
+            "pmu-groups": "serialized PMU object groups produced by nvdriver; [O] one V100-SXM2-16GB stock super-surface; not REA-confirmed; payload fields are not direct VBIOS table fields",
+            "volt-devices": "dev_type and index come from BIT P[20]; pwm_period_raw=0xa0 and min_uv/max_uv are nvdriver constants; volt_step_uv is the P[20] step when esz>=26, otherwise nvdriver default 5000 (zero is also defaulted to 5000)",
+            "thermal-table": "nvdriver transform; records/version/declared from bytes at BIT P thermal_table_ptr; status/end are parser outcomes",
         }[command]
         out.append(item)
     return {"image": os.path.abspath(image), "commands": out}

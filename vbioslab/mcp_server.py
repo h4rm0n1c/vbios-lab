@@ -823,7 +823,7 @@ TOOLS = {
                       "driver-source names (pstate40-names); R470 and R580 interpretations stay separate. "
                       "containers.stock_objvbios gives stock's +0x1250/+0x124c expansion fields for this image.",
                       {"image": S, "sections": {"type": "array", "items": S}, "strap": {"type": "integer"}, "path": S}, ["image"]),
-    "nvrs_vbios": (t_nvrs_vbios, "Run nvdriver's own Rust transforms (devinit, rom, pmu-groups, volt-devices, thermal-table). Each result has the nvdriver commit and a separate evidence note; it never substitutes for vbios-lab's decode.",
+    "nvrs_vbios": (t_nvrs_vbios, "Run nvdriver's own Rust transforms (devinit, rom, pmu-groups, volt-devices, thermal-table). Without commands only devinit runs; list commands to run others. Each result has the nvdriver commit and a separate evidence note; it never substitutes for vbios-lab's decode.",
                    {"image": S, "commands": {"type": "array", "items": {"type": "string", "enum": ["devinit", "rom", "pmu-groups", "volt-devices", "thermal-table"]}},}, ["image"]),
     "nvrs_diff": (t_nvrs_diff, "Compare nvdriver Rust VBIOS transforms with vbios-lab decoders over the corpus. Identity conflicts are excluded by default with a count; set include_identity_conflicts=true to include them.",
                   {"chip": S, "include_identity_conflicts": {"type": "boolean"}}, []),

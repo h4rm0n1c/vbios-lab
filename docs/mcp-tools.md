@@ -213,7 +213,7 @@ read-only `gh api --method GET` calls and needs an authenticated `gh`. See
 [evidence-lookup.md](evidence-lookup.md).
 
 ### `nvrs_vbios`, `nvrs_diff`
-`nvrs_vbios` inputs: `image`, `commands` (`devinit`, `rom`, `pmu-groups`, `volt-devices`, `thermal-table`).
+`nvrs_vbios` inputs: `image`, `commands` (`devinit`, `rom`, `pmu-groups`, `volt-devices`, `thermal-table`). Without `commands` only `devinit` runs (0.9.1; 0.9.0 ran all five, up to about 1.2 MB); each result names its command.
 Runs nvdriver's own Rust transforms built from the configured `nvdriver_src`; each result carries the nvdriver
 commit and a separate evidence note and never replaces vbios-lab's decode. `nvrs_diff` inputs: `chip`, `include_identity_conflicts` (default false; the excluded count is in the reply).
 Compares shared decoded fields over the corpus and returns agreement counts and every disagreement with image

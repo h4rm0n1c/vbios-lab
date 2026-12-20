@@ -63,6 +63,10 @@ FIELD_SPECS = {
         "nvdriver": "dev_type values in its fixed four-device output array",
         "coordinate": "P[20] entry order", "meaning": "device type sequence, limited to first four active entries",
     },
+    "voltage.pwm_period_raw": {"nvdriver": "constant 0xa0 in pmu_volt::parse_vbios_volt_devices", "vbioslab": "not emitted", "coordinate": "raw PWM period", "meaning": "not comparable: nvdriver constant, not parsed from VBIOS"},
+    "voltage.min_uv": {"nvdriver": "MIN_SAFE_VOLT_UV constant", "vbioslab": "not emitted", "coordinate": "microvolts", "meaning": "not comparable: nvdriver constant, not parsed from VBIOS"},
+    "voltage.max_uv": {"nvdriver": "MAX_SAFE_VOLT_UV constant", "vbioslab": "not emitted", "coordinate": "microvolts", "meaning": "not comparable: nvdriver constant, not parsed from VBIOS"},
+    "voltage.step_uv": {"nvdriver": "P[20] step at +24 when esz>=26; otherwise/default-zero 5000", "vbioslab": "not emitted", "coordinate": "microvolts", "meaning": "not comparable: nvdriver constant/default semantics are not independently decoded"},
     "pmu.vfe_variables": {
         "vbioslab": "number of nonzero type entries in decoded VFE3 variable table",
         "nvdriver": "VFE VAR BOARDOBJGRP active object count in payload header",
@@ -99,6 +103,8 @@ FIELD_SPECS = {
         "coordinate": "table entry index; values are raw table units (not interpreted as temperatures)",
         "meaning": "record bytes interpreted as id and unsigned 16-bit value; only complete lists are compared",
     },
+    "thermal.version": {"vbioslab": "BIT P thermal table header", "nvdriver": "thermal_table_records version", "coordinate": "version byte", "meaning": "table format version"},
+    "thermal.declared": {"vbioslab": "BIT P thermal table declared row count", "nvdriver": "thermal_table_records declared row count", "coordinate": "entry count", "meaning": "declared complete table length"},
 }
 
 
@@ -152,7 +158,13 @@ def _comparison_rows(p, rust, family):
         add("thermal.version", lab_thermal.get("version"), tr.get("version"))
         add("thermal.declared", (lab_thermal.get("header") or {}).get("declared"), tr.get("declared"))
     else:
-        not_compared["thermal.records"] = "requires both parsers to return a complete declared thermal list"
+        if tr.get("status") in ("unavailable", "error"):
+            why = tr.get("reason", tr.get("error", tr.get("status")))
+            not_compared["thermal.records"] = f"nvdriver thermal-table unavailable: {why}"
+        elif lab_thermal.get("status") != "decoded":
+            not_compared["thermal.records"] = f"vbios-lab thermal table unavailable: status={lab_thermal.get('status', 'missing')}"
+        else:
+            not_compared["thermal.records"] = "requires complete declared thermal lists from both parsers"
     # The descriptor parser is deliberately GV100-specific; other families are not evidence.
     if family == "GV100":
         add("containers.image_chain", _lab_chain(p), _rust_chain(rrom))
@@ -195,6 +207,11 @@ def _comparison_rows(p, rust, family):
             not_compared["voltage.device_count"] = "vbios-lab reads all active rows; nvdriver API has fixed four-entry output capacity, so full counts cannot be compared"
         else:
             add("voltage.device_count", len(active), len(volt))
+    else:
+        not_compared["voltage.device_types_prefix4"] = "requires decoded BIT P[20] and parsed nvdriver volt-devices output"
+        not_compared["voltage.device_count"] = "requires decoded BIT P[20] and parsed nvdriver volt-devices output"
+    for field in ("voltage.pwm_period_raw", "voltage.min_uv", "voltage.max_uv", "voltage.step_uv"):
+        not_compared[field] = FIELD_SPECS[field]["meaning"]
 
     pmu = rust["pmu-groups"]["result"]
     grp = pmu.get("groups") or []
@@ -239,6 +256,24 @@ def _comparison_rows(p, rust, family):
         add("pmu.power_policies", lab_supported, pgp[1].bit_count())
 
     not_compared["pmu.power_devices"] = "vbios-lab has no decoder for nvdriver PWR_DEVICE object inputs/status shape"
+    covered = {row["field"] for row in rows} | set(not_compared)
+    for field in FIELD_SPECS.keys() - covered:
+        command = ("rom" if field.startswith("containers.") else "devinit" if field.startswith("devinit.")
+                   else "volt-devices" if field.startswith("voltage.") else "pmu-groups" if field.startswith("pmu.")
+                   else "thermal-table")
+        result = rust.get(command, {}).get("result", {})
+        if result.get("status") in ("unavailable", "error"):
+            not_compared[field] = f"nvdriver {command} unavailable: {result.get('reason', result.get('error', result.get('status')))}"
+        else:
+            not_compared[field] = "no comparable value was emitted by one or both parsers for this image"
+    for field in tuple(not_compared):
+        command = ("rom" if field.startswith("containers.") else "devinit" if field.startswith("devinit.")
+                   else "volt-devices" if field.startswith("voltage.") else "pmu-groups" if field.startswith("pmu.")
+                   else "thermal-table")
+        result = rust.get(command, {}).get("result", {})
+        if result.get("status") in ("unavailable", "error"):
+            why = result.get("reason", result.get("error", result.get("status")))
+            not_compared[field] = f"nvdriver {command} unavailable: {why}; {not_compared[field]}"
     return rows, not_compared
 
 
@@ -295,6 +330,7 @@ def diff(index, chip=None, include_identity_conflicts=False):
     if not include_identity_conflicts:
         records = clean_records
     rows, errors, not_compared_counts, not_compared_reasons = [], [], Counter(), {}
+    nvdriver_sources = {}
     image_ids = set()
     for rec in records:
         try:
@@ -309,9 +345,14 @@ def diff(index, chip=None, include_identity_conflicts=False):
                 except (RuntimeError, ValueError) as exc:
                     results[command] = {"nvdriver_commit": None,
                         "result": {"status": "unavailable", "reason": str(exc)}}
+                info = results[command]
+                if info.get("nvdriver_commit"):
+                    key = (info["nvdriver_tree"], info["nvdriver_commit"])
+                    nvdriver_sources[key] = bool(info.get("nvdriver_dirty"))
             compared, skipped = _comparison_rows(prof, results, family)
             rows.extend(compared)
-            image_ids.add(prof["identity"]["sha256"][:12])
+            if compared:
+                image_ids.add(prof["identity"]["sha256"][:12])
             for field, reason in skipped.items():
                 not_compared_counts[field] += 1
                 not_compared_reasons[field] = reason
@@ -351,12 +392,15 @@ def diff(index, chip=None, include_identity_conflicts=False):
             "identity_conflicts_included": len(conflict_records) if include_identity_conflicts else 0,
             "indexed_images_before_identity_filter": selected_count,
             "compared_images": len(image_ids), "fields": dict(sorted(fields.items())),
+            "nvdriver_sources": [{"tree": tree, "commit": commit, "dirty": dirty}
+                                 for (tree, commit), dirty in sorted(nvdriver_sources.items())],
             "tables": table_counts,
             "field_specs": FIELD_SPECS,
             "families": {k: dict(v) for k, v in sorted(families.items())},
             "family_fields": {fam: {field: dict(counts) for field, counts in sorted(by_field.items())}
                               for fam, by_field in sorted(family_fields.items())},
-            "not_compared": {field: {"images": count, "reason": not_compared_reasons[field]}
+            "not_compared": {field: {"evidence_status": "not_available", "images": count,
+                                     "reason": not_compared_reasons[field]}
                              for field, count in sorted(not_compared_counts.items())},
             "disagreements": disagreements, "errors": errors}
     if not include_identity_conflicts and conflict_records:
