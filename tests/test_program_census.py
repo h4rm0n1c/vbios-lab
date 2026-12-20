@@ -106,7 +106,7 @@ class CensusOverviewTests(unittest.TestCase):
         import tools_program_census as tpc
         out = tpc.census_overview(self._census(250))
         self.assertEqual(out["totals"]["programs"], 250)
-        self.assertEqual(set(out), {"schema", "algorithm", "totals", "source_counts", "views", "detail_budget_bytes", "full_detail"})
+        self.assertEqual(set(out), {"schema", "algorithm", "totals", "source_counts", "views", "detail_budget_bytes", "analysis_limitations", "full_detail"})
         self.assertLess(len(json.dumps(out)), 4096)
 
     def test_unfiltered_tool_call_returns_overview_not_full_census(self):
@@ -130,6 +130,63 @@ class CensusOverviewTests(unittest.TestCase):
             tpc.program_census.build_census = original
         self.assertIn("views", out)
 
+    def test_mcp_reuses_one_census_across_pages(self):
+        import tools_program_census as tpc
+        old_cache, old_key = dict(tpc._CENSUS_CACHE), tpc._CENSUS_CACHE_KEY
+        old_site_key, old_site_cache = tpc._SITE_CACHE_KEY, tpc._SITE_CACHE
+        old_program_key, old_programs = tpc._PROGRAMS_CACHE_KEY, tpc._PROGRAMS_CACHE
+        original = tpc.program_census.build_census
+        original_match, original_sites = tpc._match_filters, tpc._site_items
+        calls, match_calls, site_calls = [], [], []
+        tpc._CENSUS_CACHE.clear(); tpc._CENSUS_CACHE_KEY = None
+        tpc._SITE_CACHE_KEY = None; tpc._SITE_CACHE = None
+        tpc._PROGRAMS_CACHE_KEY = None; tpc._PROGRAMS_CACHE = None
+        tpc.program_census.build_census = lambda **_: (calls.append(1) or self._census(7))
+        tpc._match_filters = lambda p, a: (match_calls.append(1) or original_match(p, a))
+        tpc._site_items = lambda p, a: (site_calls.append(1) or original_sites(p, a))
+        try:
+            tpc.fw_program_census(view="programs", limit=1, offset=0)
+            tpc.fw_program_census(view="programs", limit=1, offset=1)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(len(match_calls), 7)
+            tpc.fw_program_census(view="sites", limit=1, offset=0)
+            tpc.fw_program_census(view="sites", limit=1, offset=1)
+            self.assertEqual(len(site_calls), 1)
+        finally:
+            tpc.program_census.build_census = original
+            tpc._match_filters, tpc._site_items = original_match, original_sites
+            tpc._CENSUS_CACHE.clear(); tpc._CENSUS_CACHE.update(old_cache); tpc._CENSUS_CACHE_KEY = old_key
+            tpc._SITE_CACHE_KEY = old_site_key; tpc._SITE_CACHE = old_site_cache
+            tpc._PROGRAMS_CACHE_KEY = old_program_key; tpc._PROGRAMS_CACHE = old_programs
+
+    def test_io_and_empty_filter_limitations_are_in_mcp_replies(self):
+        import tools_program_census as tpc
+        census = {"programs": [{"program_id": "abc123", "family_id": None, "engine": ["PMU"], "chips": ["GP104"],
+            "identity": {"code_size": 4}, "io_accesses": [], "high_address_accesses": [], "opcode_histogram": {},
+            "unnamed_sites": [], "provenance": [], "segmentation_fields": [], "unresolved_data_accesses": [],
+            "read_derived_data_accesses": []}], "families": [], "source_stats": {}}
+        old_cache, old_key = dict(tpc._CENSUS_CACHE), tpc._CENSUS_CACHE_KEY
+        old_site_key, old_site_cache = tpc._SITE_CACHE_KEY, tpc._SITE_CACHE
+        old_program_key, old_programs = tpc._PROGRAMS_CACHE_KEY, tpc._PROGRAMS_CACHE
+        original = tpc.program_census.build_census
+        tpc._CENSUS_CACHE.clear(); tpc._CENSUS_CACHE_KEY = None
+        tpc._SITE_CACHE_KEY = None; tpc._SITE_CACHE = None
+        tpc._PROGRAMS_CACHE_KEY = None; tpc._PROGRAMS_CACHE = None
+        tpc.program_census.build_census = lambda **_: census
+        try:
+            summary = tpc.fw_program_census(view="program", program_id="abc123")
+            self.assertIn("iord/iords", summary["section_count_limitations"]["io_accesses"])
+            empty = tpc.fw_program_census(view="programs", io_register=0)
+            self.assertTrue(any("iord/iords" in x for x in empty["limitations"]))
+            self.assertTrue(any("median about 13%" in x for x in empty["limitations"]))
+            empty_sites = tpc.fw_program_census(view="sites", io_register=0)
+            self.assertTrue(any("iord/iords" in x for x in empty_sites["limitations"]))
+        finally:
+            tpc.program_census.build_census = original
+            tpc._CENSUS_CACHE.clear(); tpc._CENSUS_CACHE.update(old_cache); tpc._CENSUS_CACHE_KEY = old_key
+            tpc._SITE_CACHE_KEY = old_site_key; tpc._SITE_CACHE = old_site_cache
+            tpc._PROGRAMS_CACHE_KEY = old_program_key; tpc._PROGRAMS_CACHE = old_programs
+
     def test_pagination_and_budget_clip(self):
         import json
         import tools_program_census as tpc
@@ -138,6 +195,7 @@ class CensusOverviewTests(unittest.TestCase):
         out = tpc._bounded({"items": ["z" * 50000], "page": {"offset": 0, "limit": 4, "returned": 1, "total": 1, "next_offset": None}})
         self.assertTrue(out["budget_shortened"])
         self.assertTrue(out["items"][0]["_clipped"])
+        self.assertEqual(len(out["items"][0]["original_sha256"]), 64)
         inner = json.dumps(out, indent=1)
         envelope = json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": inner}]}})
         self.assertLessEqual(len(envelope.encode()), tpc.DETAIL_BUDGET)
@@ -148,6 +206,8 @@ class CensusOverviewTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ambiguous"):
             tpc._program(fixture, "abc")
         self.assertFalse(tpc._match_filters({"family_id": None}, {"family": "F0001"}))
+        self.assertIn("iord/iords", tpc._filter_limitations({"io_register": 0}, 0)[0])
+        self.assertIn("median about 13%", tpc._filter_limitations({"opcode_form": "missing"}, 0)[0])
         original = tpc.program_census.build_census
         tpc.program_census.build_census = lambda **_: self._census(1)
         try:

@@ -16,8 +16,13 @@ call returns aggregate totals, per-source counts, and view guidance. Request `pr
 allowlisted; every collection uses `limit`/`offset` and a `page` object. Detail responses are capped at 24 KiB of
 serialized JSON-RPC envelope and may shorten pages; oversized individual rows carry a clipping marker and full-detail
 instructions. Empty strings are treated as absent, invalid views/sections name valid values, and ambiguous program
-ID prefixes are rejected. Library and CLI output remain full fidelity; the MCP binding keeps one corpus cached per
-server process. See [docs/mcp-tools.md](docs/mcp-tools.md#fw_program_census).
+ID prefixes are rejected. Library and CLI output remain full fidelity; the MCP binding keeps one corpus plus active
+filtered page sets cached per server process. See [docs/mcp-tools.md](docs/mcp-tools.md#fw_program_census).
+
+**Census analysis limitation:** the current census extraction does not recognize Falcon `iord`/`iords` reads, so
+`io_accesses` and `io_register` matches cover only extracted sites. An absent register match is not evidence of no
+read. Reachable coverage is low (median about 13%); empty filtered results are not negative evidence, including for
+writes. MCP replies mark this limitation explicitly.
 
 ## 0.9.0
 

@@ -1,5 +1,7 @@
 """Bounded, progressive MCP views over the Falcon program census."""
 import json
+import hashlib
+import os
 
 import program_census
 
@@ -25,6 +27,13 @@ PROGRAM_FIELDS = ("program_id", "family_id", "engine", "application", "target", 
                   "chips", "device_ids", "corpus_image_count", "segmentation_confidence", "reachable_code")
 SITE_FILTERS = ("family", "engine", "chip", "opcode_form", "io_register", "high_part")
 _CENSUS_CACHE = {}
+_CENSUS_CACHE_KEY = None
+_SITE_CACHE_KEY = None
+_SITE_CACHE = None
+_PROGRAMS_CACHE_KEY = None
+_PROGRAMS_CACHE = None
+IO_READ_LIMITATION = "I/O reads (iord/iords) are not extracted in this census version; absence is not evidence. io_accesses counts only extracted sites."
+LOW_COVERAGE_LIMITATION = "Reachable coverage is low (median about 13%); an empty filtered result is not negative evidence, including for writes."
 
 
 def _summary(p):
@@ -34,7 +43,8 @@ def _summary(p):
             "code_size": identity.get("code_size"),
             "reachable_code": {k: reach[k] for k in ("bytes", "instructions", "coverage") if k in reach},
             "section_counts": {k: len(p.get(k) or []) if isinstance(p.get(k), list) else
-                                len(p.get(k) or {}) if isinstance(p.get(k), dict) else 0 for k in SECTIONS}}
+                                len(p.get(k) or {}) if isinstance(p.get(k), dict) else 0 for k in SECTIONS},
+            "section_count_limitations": {"io_accesses": IO_READ_LIMITATION}}
 
 
 def _page(items, limit, offset):
@@ -46,8 +56,10 @@ def _page(items, limit, offset):
 
 def _clip(value, fields=None):
     raw = json.dumps(value, separators=(",", ":"), default=str)
+    canonical = json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode()
     identity = {k: value[k] for k in ("pc", "form", "operation", "category", "program_id") if isinstance(value, dict) and k in value}
     return {"_clipped": True, "original_bytes": len(raw.encode()), "identity": identity,
+            "original_sha256": hashlib.sha256(canonical).hexdigest(),
             "omitted_fields": fields or list(value) if isinstance(value, dict) else [],
             "preview": raw[:700], "full_detail": "Use python3 -m vbioslab program-census or the program_census library."}
 
@@ -115,6 +127,7 @@ def census_overview(census):
                   "families": "limit, offset", "family": "family, limit, offset", "program": "program_id; optional section, limit, offset",
                   "sites": "filters, limit, offset", "decode_failures": "limit, offset", "source_errors": "limit, offset"},
         "detail_budget_bytes": DETAIL_BUDGET,
+        "analysis_limitations": [IO_READ_LIMITATION, LOW_COVERAGE_LIMITATION],
         "full_detail": "Use python3 -m vbioslab program-census or program_census library for full records."}
 
 
@@ -151,17 +164,78 @@ def _site_summary(site, category):
     return {k: site[k] for k in fields if k in site}
 
 
+def _project_section_item(item, section):
+    if not isinstance(item, dict) or section not in SECTION_FIELDS:
+        return item
+    allowed = SECTION_FIELDS[section]
+    out = {}
+    for key in allowed:
+        if key not in item: continue
+        value = item[key]
+        if section == "provenance" and key == "provenance" and isinstance(value, dict):
+            value = {n: v for n, v in value.items() if n in ("image", "device", "subsystem") and isinstance(v, (str, int, float, bool, type(None)))}
+        elif section == "provenance" and key == "segmentation_fields" and isinstance(value, dict):
+            value = {n: value[n] for n in ("code_start", "descriptor_version", "dmem_load_size", "dmem_offset", "imem_load_size", "stored_size", "uncompressed_size") if n in value}
+        out[key] = value
+    return out
+
+
+def _filters_present(args):
+    return any(args.get(k) is not None and args.get(k) != "" for k in SITE_FILTERS)
+
+
+def _filter_limitations(args, total):
+    notes = []
+    if args.get("io_register") is not None:
+        notes.append(IO_READ_LIMITATION)
+    if total == 0 and _filters_present(args):
+        notes.append(LOW_COVERAGE_LIMITATION)
+    return notes
+
+
+def _site_items(ps, args):
+    sites = []
+    for p in ps:
+        if not _match_filters(p, args): continue
+        for category in ("unnamed_sites", "io_accesses", "high_address_accesses", "unresolved_data_accesses", "read_derived_data_accesses"):
+            for site in p.get(category, []):
+                if args.get("opcode_form") and site.get("form") != args["opcode_form"]: continue
+                if args.get("io_register") is not None:
+                    iv = int(args["io_register"], 0) if isinstance(args["io_register"], str) else int(args["io_register"])
+                    if site.get("register") != iv: continue
+                if args.get("high_part") is not None:
+                    hv = int(args["high_part"], 0) if isinstance(args["high_part"], str) else int(args["high_part"])
+                    if site.get("high_part") != f"0x{hv:x}": continue
+                sites.append({"program_id": p["program_id"], "family_id": p.get("family_id"), "category": category,
+                              **_site_summary(site, category)})
+    return sites
+
+
 def fw_program_census(view=None, program_id=None, family=None, section=None, opcode_form=None, io_register=None,
                       high_part=None, engine=None, chip=None, limit=DEFAULT_LIMIT, offset=0,
                       sources=None, index_path=None, chips=None, firmware_root=None):
     source_key = tuple(sources or ("vbios", "stock", "firmware"))
     chip_key = tuple(chips or program_census.DEFAULT_STOCK_CHIPS)
-    key = (source_key, index_path, chip_key, firmware_root)
-    if key not in _CENSUS_CACHE:
+    env_key = tuple(os.environ.get(name) for name in ("VBIOSLAB_CONFIG", "VBIOSLAB_INDEX", "VBIOSLAB_ENVYTOOLS",
+                                                       "VBIOSLAB_FIRMWARE_ROOT", "VBIOSLAB_PROGRAM_CACHE"))
+    try:
+        envydis = program_census.firmware._cfg_path("VBIOSLAB_ENVYTOOLS", "envytools") / "build/envydis/envydis"
+        stat = envydis.stat()
+        tool_key = (str(envydis), stat.st_size, stat.st_mtime_ns)
+    except (OSError, RuntimeError):
+        tool_key = None
+    cache_key = (source_key, index_path, chip_key, firmware_root, env_key, tool_key)
+    global _CENSUS_CACHE_KEY, _SITE_CACHE_KEY, _SITE_CACHE, _PROGRAMS_CACHE_KEY, _PROGRAMS_CACHE
+    if cache_key != _CENSUS_CACHE_KEY:
         _CENSUS_CACHE.clear()  # keep at most one corpus resident in addition to active result
-        _CENSUS_CACHE[key] = program_census.build_census(sources=source_key,
+        _CENSUS_CACHE[cache_key] = program_census.build_census(sources=source_key,
             index_path=index_path, chips=chip_key, firmware_root=firmware_root)
-    census = _CENSUS_CACHE[key]
+        _CENSUS_CACHE_KEY = cache_key
+        _SITE_CACHE_KEY = None
+        _SITE_CACHE = None
+        _PROGRAMS_CACHE_KEY = None
+        _PROGRAMS_CACHE = None
+    census = _CENSUS_CACHE[cache_key]
     args = locals()
     # Empty strings are absent; numbers remain valid zero filters.
     for k, v in list(args.items()):
@@ -172,12 +246,21 @@ def fw_program_census(view=None, program_id=None, family=None, section=None, opc
     ps = census.get("programs", []); fams = census.get("families", [])
     view = args["view"]
     if view == "programs":
-        items = [_summary(p) for p in ps if _match_filters(p, args)]
-        items, page = _page(items, limit, offset); return _bounded({"view": view, "programs": items, "page": page})
+        filter_key = tuple((k, args.get(k)) for k in SITE_FILTERS)
+        programs_key = (cache_key, filter_key)
+        if programs_key != _PROGRAMS_CACHE_KEY:
+            _PROGRAMS_CACHE = [p for p in ps if _match_filters(p, args)]
+            _PROGRAMS_CACHE_KEY = programs_key
+        matched = _PROGRAMS_CACHE
+        selected, page = _page(matched, limit, offset)
+        items = [_summary(p) for p in selected]
+        return _bounded({"view": view, "programs": items, "page": page,
+                         "limitations": _filter_limitations(args, len(matched))})
     if view == "families":
+        selected, page = _page(fams, limit, offset)
         items = [{"family_id": f.get("family_id"), "member_count": len(f.get("members", [])),
-                  **{k: f[k] for k in ("method", "relationship", "threshold") if k in f}} for f in fams]
-        items, page = _page(items, limit, offset); return _bounded({"view": view, "families": items, "page": page})
+                  **{k: f[k] for k in ("method", "relationship", "threshold") if k in f}} for f in selected]
+        return _bounded({"view": view, "families": items, "page": page})
     if view == "family":
         key = str(args["family"] or "").lower()
         if not key: raise ValueError("family is required for view=family")
@@ -190,33 +273,22 @@ def fw_program_census(view=None, program_id=None, family=None, section=None, opc
         if args["section"]:
             if args["section"] not in SECTIONS: raise ValueError("unknown section; valid sections: " + ", ".join(SECTIONS))
             data = p.get(args["section"]) or []
-            items = list(data.items()) if isinstance(data, dict) else data
-            if args["section"] in SECTION_FIELDS:
-                allowed = SECTION_FIELDS[args["section"]]
-                items = [{k: ({n: v for n, v in item[k].items() if n in ("image", "device", "subsystem") and isinstance(v, (str, int, float, bool, type(None)))}
-                               if args["section"] == "provenance" and k == "provenance" and isinstance(item.get(k), dict)
-                               else {n: item[k][n] for n in ("code_start", "descriptor_version", "dmem_load_size", "dmem_offset", "imem_load_size", "stored_size", "uncompressed_size") if n in item[k]}
-                               if args["section"] == "provenance" and k == "segmentation_fields" and isinstance(item.get(k), dict)
-                               else item[k]) for k in allowed if k in item} if isinstance(item, dict) else item for item in items]
-            items, page = _page(items, limit, offset)
-            return _bounded({"view": view, "program_id": p["program_id"], "section": args["section"], "items": items, "page": page})
+            data = list(data.items()) if isinstance(data, dict) else data
+            selected, page = _page(data, limit, offset)
+            selected = [_project_section_item(item, args["section"]) for item in selected]
+            limitations = [IO_READ_LIMITATION] if args["section"] == "io_accesses" else []
+            return _bounded({"view": view, "program_id": p["program_id"], "section": args["section"], "items": selected, "page": page,
+                             "limitations": limitations})
         return _bounded({"view": view, **_summary(p)})
     if view == "sites":
-        sites = []
-        for p in ps:
-            if not _match_filters(p, args): continue
-            for category in ("unnamed_sites", "io_accesses", "high_address_accesses", "unresolved_data_accesses", "read_derived_data_accesses"):
-                for site in p.get(category, []):
-                    if args.get("opcode_form") and site.get("form") != args["opcode_form"]: continue
-                    if args.get("io_register") is not None:
-                        iv = int(args["io_register"], 0) if isinstance(args["io_register"], str) else int(args["io_register"])
-                        if site.get("register") != iv: continue
-                    if args.get("high_part") is not None:
-                        hv = int(args["high_part"], 0) if isinstance(args["high_part"], str) else int(args["high_part"])
-                        if site.get("high_part") != f"0x{hv:x}": continue
-                    sites.append({"program_id": p["program_id"], "family_id": p.get("family_id"), "category": category,
-                                  **_site_summary(site, category)})
-        items, page = _page(sites, limit, offset); return _bounded({"view": view, "sites": items, "page": page})
+        filter_key = tuple((k, args.get(k)) for k in SITE_FILTERS)
+        site_key = (cache_key, filter_key)
+        if site_key != _SITE_CACHE_KEY:
+            _SITE_CACHE = _site_items(ps, args)
+            _SITE_CACHE_KEY = site_key
+        items, page = _page(_SITE_CACHE, limit, offset)
+        limitations = [IO_READ_LIMITATION] + _filter_limitations(args, page["total"])
+        return _bounded({"view": view, "sites": items, "page": page, "limitations": list(dict.fromkeys(limitations))})
     if view == "decode_failures":
         items = [{k: row[k] for k in ("program_id", "reason") if k in row}
                  for row in census.get("decode_failures", []) if isinstance(row, dict)]
@@ -230,7 +302,7 @@ def fw_program_census(view=None, program_id=None, family=None, section=None, opc
 
 TOOLS = {"fw_program_census": (fw_program_census,
     "Progressive Falcon census. No arguments returns compact aggregate totals and view guidance. Explicit views: " + ", ".join(VIEWS) +
-    ". Detail pages use limit/offset; escaped MCP response budget is 24 KiB and may shorten a page. Use the CLI/library for full details.",
+    ". Detail pages use limit/offset; escaped MCP response budget is 24 KiB and may shorten a page. I/O reads (iord/iords) are not extracted; io_accesses counts are incomplete. Reachable coverage is low (median about 13%), so empty filtered results are not negative evidence. Use the CLI/library for full details.",
     {"view": S, "program_id": S, "family": S, "section": S, "opcode_form": S, "io_register": I, "high_part": I,
      "engine": S, "chip": S, "limit": {"type": "integer"}, "offset": {"type": "integer"},
      "sources": {"type": "array", "items": S}, "index_path": S, "chips": {"type": "array", "items": S}, "firmware_root": S}, [])}
