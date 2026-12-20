@@ -819,6 +819,8 @@ TOOLS = {
                       "BIT tokens, every table pointer in stored/image/file coordinates, section list. `sections` returns those sections "
                       "in full (e.g. memory_tables, operating_points, power_sensors, display, voltage_map). `strap` selects memory configs. "
                       "`path` returns one subtree instead (e.g. memory_tables.clock, containers.images[2]); a bad step lists the keys. "
+                      "P-state 4.0 labels distinguish the stock static rule (r580-pstate40), inference (pstate40-domains), and observation "
+                      "(pstate40-names); R470 and R580 interpretations stay separate. "
                       "containers.stock_objvbios gives stock's +0x1250/+0x124c expansion fields for this image.",
                       {"image": S, "sections": {"type": "array", "items": S}, "strap": {"type": "integer"}, "path": S}, ["image"]),
     "nvrs_vbios": (t_nvrs_vbios, "Run nvdriver's own Rust transforms (devinit, rom, pmu-groups, volt-devices, thermal-table). Each result has the nvdriver commit and a separate evidence note; it never substitutes for vbios-lab's decode.",
