@@ -33,6 +33,17 @@ class NvdriverRefsPagingTests(unittest.TestCase):
         self.assertIn("nvdriver_offset", props)
         self.assertIn("nvdriver_limit", props)
 
+    def test_semantic_candidates_page_with_nvdriver_limit(self):
+        # Shape of semantic.references(): references with path/line/via; 0x18 on nvdriver master has 417.
+        sem = {"commit": "e4159100", "address": "0x18", "references": [
+            {"path": "src/a.rs", "line": i, "via": "constant", "text": "X = 0x18"} for i in range(7)]}
+        pages, off = [], 0
+        while off is not None:
+            s = registers._semantic_candidates(sem, False, off, 3)
+            pages += s["candidates"]; off = s["next_offset"]
+            self.assertEqual(s["candidate_count"], 7)
+        self.assertEqual(pages, sem["references"])
+
 
 if __name__ == "__main__":
     unittest.main()

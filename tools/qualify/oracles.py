@@ -713,25 +713,101 @@ def r2(ctx):
 
 
 def r5(ctx):
-    """nv_register nvdriver rows: one row per source line (review #5: 60,678 rows were 14,444 lines); pages over the
-    lines reconstruct count rows with no duplicate (path, line)."""
-    rows, offset, count = [], 0, None
-    while offset is not None and len(rows) < 20000:
+    """nv_register nvdriver rows: one row per source line (review #5: 60,678 rows were 14,444 lines); paging with
+    nvdriver_offset/limit reconstructs `count` lines with no duplicate (path, line), and the semantic candidates page
+    with them to candidate_count (0x18 has hundreds, which alone exceeded the budget before)."""
+    rows, cands, offset, count, ccount, r = [], [], 0, None, None, None
+    while offset is not None and len(rows) + len(cands) < 40000:
         r = ctx.call("main", "nv_register", {"chip": "GV100", "address": "0x18", "sources": ["nvdriver"],
                                               "nvdriver_offset": offset, "nvdriver_limit": 50})
         if _failed(ctx, "R5-nvdriver-lines-unique", "R5", r):
             return
         n = (r.payload or {}).get("nvdriver") or {}
-        count = n.get("count")
+        s = (r.payload or {}).get("nvdriver_semantic") or {}
+        count, ccount = n.get("count"), s.get("candidate_count")
         rows += [(x.get("path"), x.get("line")) for x in n.get("lines") or []]
-        offset = n.get("next_offset")
-    ok = count is not None and len(rows) == count == len(set(rows))
+        cands += [json.dumps(c, sort_keys=True) for c in s.get("candidates") or []]
+        nxt = [o for o in (n.get("next_offset"), s.get("next_offset")) if o is not None]
+        offset = min(nxt) if nxt else None
+    ok = count is not None and len(rows) == count == len(set(rows)) and ccount is not None and len(cands) == ccount
     ctx.add("R5-nvdriver-lines-unique", "R5", PASS if ok else FAIL,
-            f"count {count}; paged rows {len(rows)}; distinct (path, line) {len(set(rows))}", r)
+            f"lines: count {count}, paged {len(rows)}, distinct (path, line) {len(set(rows))}; semantic candidates: "
+            f"count {ccount}, paged {len(cands)}", r)
+
+
+def r3(ctx):
+    """vbios_initregs_vs_trace summary (owner ruling): overlapping classes are kept and every aggregate is reproduced
+    by counting the rows themselves (review #3: the old summary hid 6 registers with a differing write)."""
+    import collections
+    t = trace_tally(ctx)
+    if not t:
+        return ctx.add("R3-summary-reconciles-with-rows", "R3", NA, "configured trace log missing")
+    args = {"image": ctx.names["gm107_image"], "chip": t["chip"], "trace": ctx.names["trace"]}
+    r, rows = all_rows(ctx, "main", "vbios_initregs_vs_trace", args, "rows")
+    if _failed(ctx, "R3-summary-reconciles-with-rows", "R3", r) or rows is None:
+        if rows is None and not isinstance(r, Exception):
+            ctx.add("R3-summary-reconciles-with-rows", "R3", FAIL, "rows could not be paged", r)
+        return
+    trace = ctx.names["trace"]
+    p = r.payload
+    statuses = collections.defaultdict(set)
+    row_counts = collections.Counter()
+    for row in rows:
+        reg, status, _w = row_fields(row)
+        if reg is None or status is None:
+            continue
+        row_counts[status] += 1
+        statuses[reg].add(status)
+    with_status = collections.Counter(s for ss in statuses.values() for s in ss)
+    sets = collections.Counter("+".join(sorted(ss)) for ss in statuses.values())
+    both = sum(1 for ss in statuses.values() if {"written_match", "written_diff"} <= ss)
+    got = {"row_counts": (p.get("row_counts") or {}).get(trace), "registers_with_status":
+           (p.get("registers_with_status") or {}).get(trace), "registers_total": (p.get("registers_total") or {}).get(trace),
+           "matching_and_differing": ((p.get("register_overlaps") or {}).get(trace) or {}).get("matching_and_differing_write")}
+    want = {"row_counts": dict(row_counts), "registers_with_status": dict(with_status), "registers_total": len(statuses),
+            "matching_and_differing": both}
+    reply_sets = (p.get("register_status_sets") or {}).get(trace)
+    sets_ok = isinstance(reply_sets, dict) and sum(v if isinstance(v, int) else len(v) for v in reply_sets.values()) == len(statuses)
+    ok = got == want and sets_ok
+    ctx.add("R3-summary-reconciles-with-rows", "R3", PASS if ok else FAIL,
+            f"{len(rows)} rows, {len(statuses)} registers; recounted from rows {want}; reply {got}; status sets sum "
+            f"{'= registers_total' if sets_ok else 'MISMATCH'} ({dict(sets)})", r)
+
+
+def r4(ctx):
+    """stock_callsites function= (owner ruling): proven, slot candidates and ownership conflicts are separate groups;
+    no site is in two groups, each group's count equals its rows, and only resolved receivers are proven."""
+    r = ctx.call("main", "stock_callsites", {"function": "_nv030444rm"})
+    if _failed(ctx, "R4-callsite-groups", "R4", r):
+        return
+    p, problems, seen = r.payload or {}, [], {}
+    groups = {"proven": "callsites_proven", "slot_candidates": "callsites_slot_candidates",
+              "ownership_conflict": "callsites_ownership_conflict"}
+    for g, key in groups.items():
+        rows = p.get(key)
+        if not isinstance(rows, list):
+            problems.append(f"no {key} list"); continue
+        if ((p.get("counts") or {}).get(g) or {}).get("callsites") != len(rows):
+            problems.append(f"{g} count != rows ({len(rows)})")
+        for row in rows:
+            k = (row.get("caller"), row.get("instruction"))
+            if k in seen:
+                problems.append(f"{k} in {seen[k]} and {g}")
+            seen[k] = g
+            cls = (row.get("receiver") or {}).get("class")
+            if g == "proven" and not cls:
+                problems.append(f"proven site {k} has no resolved receiver")
+            if g == "slot_candidates" and cls:
+                problems.append(f"candidate {k} has a resolved receiver {cls}")
+    total = sum(((p.get("counts") or {}).get(g) or {}).get("callsites", 0) for g in groups)
+    ctx.add("R4-callsite-groups", "R4", PASS if not problems else FAIL,
+            ("; ".join(problems[:4]) if problems else
+             f"{total} sites: " + ", ".join(f"{g} {len(p.get(k) or [])}" for g, k in groups.items())
+             + f"; direct_calls stated: {bool(p.get('direct_calls'))}"), r)
 
 
 TASKS = {"C1": c1, "C2": c2, "C3": c3, "C4": c4, "C5": c5, "C6": c6, "C7": c7, "C8": c8, "C9": c9, "C10": c10,
-         "C11": c11, "R1": r1, "R2": r2, "R5": r5}
+         "C11": c11, "R1": r1, "R2": r2, "R3": r3, "R4": r4, "R5": r5}
 
 
 def run_all(ctx, only=None):

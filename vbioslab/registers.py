@@ -756,7 +756,7 @@ def covering_traces(chip, trace=None):
     return [t for t in TRACES if (not chip or not t.get("chip") or t["chip"].upper() == str(chip).upper())
             and (not trace or t["name"] == trace)]
 
-def _semantic_candidates(sem, include_tests):
+def _semantic_candidates(sem, include_tests, offset=0, limit=None):
     """semantic.references() as labelled candidates: a value match from text analysis, not a confirmed reference."""
     cands = sem.get("references") or []
     return {"result_kind": "candidates", "commit": sem.get("commit"), "address": sem.get("address"),
@@ -772,7 +772,12 @@ def _semantic_candidates(sem, include_tests):
             "scope": "nvdriver semantic constants, offsets and bounded stride/helper analysis at %s over src/ and "
                      "kernel-open/%s" % (sem.get("commit"), "" if include_tests else
                                          "; paths containing /tests/ or _tests are excluded unless include_tools_tests=true"),
-            "candidates": cands, "ambiguous": sem.get("ambiguous", [])}
+            # Paged with the same nvdriver_offset/nvdriver_limit as the literal lines (an address such as 0x18 has
+            # hundreds of candidates, which alone exceeded the reply budget whatever nvdriver_limit was).
+            "candidates": cands[offset:offset + limit] if limit else cands,
+            **({"offset": offset, "returned": len(cands[offset:offset + limit]),
+                "next_offset": offset + limit if offset + limit < len(cands) else None} if limit else {}),
+            "ambiguous": sem.get("ambiguous", [])}
 
 def nvdriver_revisions(by_source):
     """The nvdriver commit behind each nvdriver-backed source of one reply, and whether they agree."""
@@ -847,7 +852,7 @@ def register(chip, address, value=None, sources=("name", "nvdriver", "traces"), 
                 import semantic  # named constants, BASE + OFFSET, strides/helpers; kept apart from literal hits
                 sem_index = semantic.build(rev=r["nvdriver"].get("rev", NVDRIVER_REV))
                 sem = semantic.references(a, index=sem_index, include_tests=include_tools_tests)
-                r["nvdriver_semantic"] = _semantic_candidates(sem, include_tools_tests)
+                r["nvdriver_semantic"] = _semantic_candidates(sem, include_tools_tests, nvdriver_offset, nvdriver_limit)
                 revisions["nvdriver_semantic"] = sem.get("commit")
             except (FileNotFoundError, OSError, subprocess.SubprocessError, RuntimeError) as e:
                 r["nvdriver_semantic"] = {"evidence_status": "not_available", "reason": str(e)}
