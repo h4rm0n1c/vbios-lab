@@ -48,8 +48,8 @@ class ScannerEvidenceTests(unittest.TestCase):
                  patch.object(tools_callsites, "_cache_path", return_value=__import__("pathlib").Path(cache)), \
                  patch.object(tools_callsites, "_build_index", return_value={"schema": tools_callsites._INDEX_SCHEMA,
                      "object_sha256": __import__("hashlib").sha256(b"test stock input").hexdigest(), "register_refs": []}) as build:
-                first = tools_callsites._index()
-                second = tools_callsites._index()
+                first = tools_callsites._index(build=True)
+                second = tools_callsites._index(build=True)
             self.assertIs(first, second)
             build.assert_called_once()
             tools_callsites._PROCESS_INDEX.clear()
@@ -59,6 +59,8 @@ class ScannerEvidenceTests(unittest.TestCase):
         obj = stockhal.configured().get("stock_object")
         if not obj or not os.path.isfile(obj):
             self.skipTest("configured stock object unavailable")
+        if tools_callsites._index_readiness()["status"] != "prepared":
+            self.skipTest("stock callsite index not prepared (python3 -m vbioslab callsites-prepare)")
         for address, expected in (("0x10a004", "_nv052215rm"), ("0x2240c", "_nv031273rm")):
             with self.subTest(address=address):
                 result = tools_callsites.t_stock_register_refs(address)

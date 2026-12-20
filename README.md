@@ -454,6 +454,7 @@ stays within a size budget (docs/mcp-tools.md, "Reading a reply"). Tools:
 - `stock_callsites`: indirect `call [register+disp]` and `jmp [register+disp]` sites in the stock object's `.text`.
   Query `slot`, `function`, or `caller`; `object` adds stock HAL's per-chip binding where applicable. Receiver
   classes are resolved only through recognized GPU pointer chains; other sites include an unresolved reason.
+  It and the next two tools need the index from `python3 -m vbioslab callsites-prepare` ("Local sources").
 - `stock_field_writers`: candidate stores overlapping an object offset, including indexed element forms and
   immediate values when present. It does not establish the base register's object type.
 - `stock_register_refs`: register addresses passed to known stock access helpers, with reader/writer functions
@@ -521,6 +522,25 @@ A source that is not configured is reported in the reply (`name_error`, `error`)
 `stock_hal` uses `stock_object` (`VBIOSLAB_STOCK_OBJECT`), `unicorn_python` (`VBIOSLAB_UNICORN_PYTHON`) and
 `nvdriver` (`VBIOSLAB_NVDRIVER`). Unlike the stdlib-only MCP server itself, the binder child process uses the
 configured Unicorn Python. Its cached tables are stored under `~/.cache/vbios-lab/stockhal/`.
+
+**Setup step for `stock_callsites`, `stock_field_writers`, `stock_register_refs` (and `nv_register`'s
+`stock_static`).** These lookups read a callsite index of the stock object and never build it, because a build
+scans every `.text` function (152 s measured for 580.178.04, beyond an MCP request's time). Prepare it once per
+stock object and vbios-lab index schema, outside the MCP server:
+
+```sh
+python3 -m vbioslab callsites-prepare            # build what is missing (cold: about 2.5 min index + 4 min bindings)
+python3 -m vbioslab callsites-prepare --status   # readiness only; builds and runs nothing
+```
+
+It builds the index under `~/.cache/vbios-lab/callsites/` (`VBIOSLAB_CALLSITES_CACHE`) when absent, then runs the
+`stock_hal` binders of every object and chip without a cached run (the bindings `stock_callsites function=` inverts;
+without them its answers are `partial`). Both steps reuse what is cached, so a warm run takes seconds. It prints a
+JSON readiness report: the index path, stock object and SHA-256, schema, build time, size and row counts, and the
+`stock_hal` coverage per object; exit status 1 means something is still not prepared. Without the index, the
+lookups reply `evidence_status: not_available` with the reason (no index, or one of another schema), `prepare` (this
+command) and `index` (what the cache holds); that is not an answer that no call sites exist. A running server reads
+the index on its next call; no restart is needed.
 
 Other configuration keys and environment overrides used by the tools:
 

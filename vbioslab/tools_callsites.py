@@ -7,8 +7,10 @@ import os
 from functools import lru_cache
 from pathlib import Path
 import sys
+import time
 
 import evidence_index
+import reply
 import stockhal
 
 
@@ -30,6 +32,17 @@ _REGISTER_ARGUMENTS = {"_nv053907rm": ("ECX", "sampled"),
 _INDEX_SCHEMA = 8
 _PROCESS_INDEX = {}
 _PROCESS_SIGNATURES = {}
+# Building the index scans every .text function of the stock object (about 150 s for 580.178.04), so lookups never
+# build it: they answer not_available and name this command, which builds it once outside the MCP server.
+PREPARE_COMMAND = "python3 -m vbioslab callsites-prepare"
+
+
+class IndexNotPrepared(RuntimeError):
+    """The callsite index for the configured stock object is not in the cache; `readiness` says what was found."""
+
+    def __init__(self, readiness):
+        self.readiness = readiness
+        super().__init__(readiness["reason"])
 
 
 @lru_cache(maxsize=1)
@@ -328,7 +341,8 @@ def _build_index(obj):
             "evidence": "indirect memory displacement matches are candidates [I], not proof of receiver type; field writers are candidate stores and base object types are not established"}
 
 
-def _index():
+def _stock_object():
+    """Configured stock object path and its SHA-256 (memoised by stat signature)."""
     paths = stockhal.configured()
     obj = paths.get("stock_object")
     if not obj or not os.path.isfile(obj):
@@ -336,23 +350,55 @@ def _index():
     stat = os.stat(obj)
     signature = (os.path.realpath(obj), stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns)
     digest = _PROCESS_SIGNATURES.get(signature)
-    if digest is not None:
-        cached = _PROCESS_INDEX.get((digest, _INDEX_SCHEMA))
-        if cached is not None:
-            return cached
-    else:
+    if digest is None:
         digest = hashlib.sha256(Path(obj).read_bytes()).hexdigest()
         _PROCESS_SIGNATURES[signature] = digest
-    index_key = (digest, _INDEX_SCHEMA)
-    cache = _cache_path(digest)
+    return obj, digest
+
+
+def _load_cache(cache, digest):
+    """(index, None) for a usable cache file, else (None, what is there instead or None when there is no file)."""
     try:
         saved = json.loads(cache.read_text(encoding="utf-8"))
-        if saved.get("object_sha256") == digest and saved.get("schema") == _INDEX_SCHEMA:
-            _PROCESS_INDEX[index_key] = saved
-            return saved
-    except (OSError, ValueError, TypeError):
-        pass
+    except FileNotFoundError:
+        return None, None
+    except (OSError, ValueError) as exc:
+        return None, f"unreadable ({type(exc).__name__})"
+    if not isinstance(saved, dict):
+        return None, "not an index"
+    if saved.get("object_sha256") != digest:
+        return None, "for another stock object"
+    if saved.get("schema") != _INDEX_SCHEMA:
+        return None, f"schema {saved.get('schema')} (this version reads schema {_INDEX_SCHEMA})"
+    return saved, None
+
+
+def _index(build=False):
+    """The callsite index of the configured stock object. Lookups pass build=False and get IndexNotPrepared on a
+    cache miss; only prepare() builds (several minutes)."""
+    obj, digest = _stock_object()
+    index_key = (digest, _INDEX_SCHEMA)
+    cached = _PROCESS_INDEX.get(index_key)
+    if cached is not None:
+        return cached
+    cache = _cache_path(digest)
+    saved, found = _load_cache(cache, digest)
+    if saved is not None:
+        _PROCESS_INDEX[index_key] = saved
+        return saved
+    if not build:
+        raise IndexNotPrepared({
+            "status": "stale" if found else "absent", "path": str(cache), "object": obj, "object_sha256": digest,
+            "schema": _INDEX_SCHEMA, **({"found": found} if found else {}),
+            "reason": (f"the stock callsite index is not prepared for the configured stock object (sha256 "
+                       f"{digest[:16]}, schema {_INDEX_SCHEMA}): " +
+                       (f"the cache file {cache} is {found}" if found else f"no cache file {cache}") +
+                       f". Build it once with `{PREPARE_COMMAND}` (several minutes, outside the MCP server), "
+                       f"then repeat this call. This is not an answer that no call sites exist.")})
+    started = time.monotonic()
     result = _build_index(obj)
+    result["built"] = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                       "seconds": round(time.monotonic() - started, 1), "object": os.path.realpath(obj)}
     try:
         cache.parent.mkdir(parents=True, exist_ok=True)
         tmp = cache.with_suffix(".tmp")
@@ -362,6 +408,97 @@ def _index():
         pass
     _PROCESS_INDEX[index_key] = result
     return result
+
+
+def _not_prepared(exc, **query):
+    """not_available lookup reply: the query, the reason, the preparation command and what the cache holds."""
+    return reply.not_available(str(exc), **{k: v for k, v in query.items() if v is not None},
+                               prepare=PREPARE_COMMAND, index={k: v for k, v in exc.readiness.items() if k != "reason"})
+
+
+# stock_hal function= coverage does not depend on the function; this name only makes the call.
+_COVERAGE_ONLY = "(callsites-prepare coverage)"
+
+
+def _bindings(run_missing=False):
+    """Coverage of the stock HAL bind cache that stock_callsites function= inverts; with run_missing, first run the
+    binders of every object and chip without a cached run (stock_hal function= run_missing=true)."""
+    import mcp_server
+    try:
+        searched = mcp_server.t_stock_hal(function=_COVERAGE_ONLY, run_missing=run_missing)
+    except (OSError, RuntimeError, ValueError) as exc:
+        return {"status": "not_available", "reason": str(exc)}
+    out = {"status": "partial" if searched["evidence_status"] == "partial" else "complete",
+           **{k: v for k, v in searched["coverage"].items() if k != "legend"}}
+    if "runs" in searched:
+        out["runs"] = searched["runs"]
+    return out
+
+
+def _index_readiness():
+    try:
+        index = _index()
+    except IndexNotPrepared as exc:
+        return dict(exc.readiness)
+    except RuntimeError as exc:
+        return {"status": "not_available", "reason": str(exc)}
+    obj, digest = _stock_object()
+    cache = _cache_path(digest)
+    built = index.get("built") or {}
+    try:
+        st = cache.stat()
+        size, mtime = st.st_size, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(st.st_mtime))
+    except OSError:
+        size = mtime = None
+    return {"status": "prepared", "path": str(cache), "bytes": size, "object": obj, "object_sha256": digest,
+            "schema": index.get("schema"), "built_at": built.get("at") or mtime,
+            "built_at_source": "recorded at build" if built.get("at") else "cache file modification time",
+            **({"build_seconds": built["seconds"]} if "seconds" in built else {}),
+            "sites": len(index.get("sites", [])), "field_writers": len(index.get("field_writers", [])),
+            "register_refs": len(index.get("register_refs", []))}
+
+
+def readiness():
+    """What stock_callsites, stock_field_writers and stock_register_refs can answer now, without building anything."""
+    index = _index_readiness()
+    bindings = _bindings()
+    return {"ready": index["status"] == "prepared" and bindings["status"] == "complete",
+            "index": index, "bindings": bindings, "prepare": PREPARE_COMMAND,
+            "note": "index: the callsite/field-writer/register-helper scan every lookup needs; bindings: the stock_hal "
+                    "bind cache that function= inverts (incomplete bindings make function= answers partial)"}
+
+
+def prepare():
+    """Build the callsite index when absent and run every stock HAL binder without a cached run."""
+    started = time.monotonic()
+    print("callsites-prepare: callsite index (a cold build scans the whole stock .text: minutes)", file=sys.stderr)
+    _index(build=True)
+    index_seconds = round(time.monotonic() - started, 1)
+    started = time.monotonic()
+    print("callsites-prepare: stock_hal bindings of objects/chips without a cached run (minutes when cold)",
+          file=sys.stderr)
+    runs = _bindings(run_missing=True)
+    report = readiness()
+    report["seconds"] = {"index": index_seconds, "bindings": round(time.monotonic() - started, 1)}
+    if runs.get("runs"):
+        report["bindings"]["runs"] = runs["runs"]
+    elif runs["status"] == "not_available":
+        report["bindings"] = runs
+    return report
+
+
+def main(argv=None):
+    import argparse
+    parser = argparse.ArgumentParser(
+        prog=PREPARE_COMMAND,
+        description="Prepare what stock_callsites, stock_field_writers and stock_register_refs read: build the stock "
+                    "callsite index when absent and run the stock_hal binders of objects/chips without a cached run. "
+                    "Prints a JSON readiness report; exit 1 when something is still not prepared.")
+    parser.add_argument("--status", action="store_true", help="report readiness only; build and run nothing")
+    args = parser.parse_args(argv)
+    report = readiness() if args.status else prepare()
+    print(json.dumps(report, indent=1, sort_keys=True))
+    return 0 if args.status or report["ready"] else 1
 
 
 def _offset(value):
@@ -394,7 +531,10 @@ def t_stock_callsites(slot=None, function=None, caller=None, object=None):
     chosen = sum(v is not None for v in (slot, function, caller))
     if chosen != 1:
         raise ValueError("provide exactly one of slot, function or caller")
-    index = _index()
+    try:
+        index = _index()
+    except IndexNotPrepared as exc:
+        return _not_prepared(exc, slot=slot, function=function, caller=caller, object=object)
     if slot is None and function is None and caller is None:
         return {"sites": _format_sites(index["sites"], object), "evidence": index["evidence"]}
     sites = index["sites"]
@@ -429,6 +569,8 @@ def t_stock_callsites(slot=None, function=None, caller=None, object=None):
     out["binding_coverage"] = searched["coverage"]
     if "run_missing" in searched:
         out["run_missing"] = searched["run_missing"] + " (on stock_hal function=, then repeat this call)"
+        out["prepare"] = (f"or run `{PREPARE_COMMAND}` once outside the MCP server: it runs every object without a "
+                          f"cached run (minutes), then repeat this call")
     return out
 
 
@@ -436,9 +578,15 @@ def t_stock_field_writers(offset, width=None, caller=None, address=None, limit=1
     """Candidate stores to a byte range overlapping offset; receiver type is unresolved."""
     target = _offset(offset)
     wanted = None if width is None else int(width)
-    index = _index()
+    if page is not None and not isinstance(page, dict):
+        raise ValueError("page must be an object with optional limit and offset")
     caller_key = caller.casefold() if caller else None
     address_key = _offset(address) if address is not None else None
+    try:
+        index = _index()
+    except IndexNotPrepared as exc:
+        return _not_prepared(exc, offset=f"0x{target:x}", width=wanted, caller=caller,
+                             address=f"0x{address_key:x}" if address_key is not None else None)
     rows = []
     for r in index.get("field_writers", []):
         disp, size = r["displacement"], r["width"]
@@ -453,8 +601,6 @@ def t_stock_field_writers(offset, width=None, caller=None, address=None, limit=1
             q["element"] = "indexed element" if q.get("index") else "scalar"
             q["base_object"] = "unproven"
             rows.append(q)
-    if page is not None and not isinstance(page, dict):
-        raise ValueError("page must be an object with optional limit and offset")
     limit = int(page.get("limit", limit)) if page is not None else int(limit)
     start = int(page.get("offset", 0)) if page is not None else 0
     if limit < 1 or limit > 1000 or start < 0:
@@ -470,7 +616,11 @@ def t_stock_register_refs(address):
     target = _offset(address)
     rows = []
     non_constant = []
-    for ref in _index().get("register_refs", []):
+    try:
+        index = _index()
+    except IndexNotPrepared as exc:
+        return _not_prepared(exc, address=f"0x{target:x}")
+    for ref in index.get("register_refs", []):
         if ref.get("argument_evidence") != "sampled" or ref.get("status") not in ("constant", "candidate"):
             continue
         if ref.get("address") == target:
@@ -496,13 +646,13 @@ def t_stock_register_refs(address):
 
 TOOLS = {
     "stock_callsites": (t_stock_callsites,
-        "Search indirect call and tail-call sites in the configured stock object by HAL slot displacement, bound stock function, or caller. Receiver classes are annotated only when a recognized GPU pointer chain proves the class; other sites include an unresolved reason. Optional object adds per-chip bindings.",
+        "Search indirect call and tail-call sites in the configured stock object by HAL slot displacement, bound stock function, or caller. Receiver classes are annotated only when a recognized GPU pointer chain proves the class; other sites include an unresolved reason. Optional object adds per-chip bindings. Reads the prepared index (python3 -m vbioslab callsites-prepare); without it the reply is not_available naming that command.",
         {"slot": {"type": "string"}, "function": {"type": "string"}, "caller": {"type": "string"}, "object": {"type": "string"}}, []),
     "stock_field_writers": (t_stock_field_writers,
-        "Find candidate stock stores to [base+disp] overlapping an object offset. Indexed forms are labeled; base object type remains unproven.",
+        "Find candidate stock stores to [base+disp] overlapping an object offset. Indexed forms are labeled; base object type remains unproven. Reads the prepared callsite index, as stock_callsites.",
         {"offset": {"type": "string"}, "width": {"type": "integer"}, "caller": {"type": "string"}, "address": {"type": "string"}, "limit": {"type": "integer"},
          "page": {"type": "object", "properties": {"limit": {"type": "integer"}, "offset": {"type": "integer"}}}}, ["offset"]),
     "stock_register_refs": (t_stock_register_refs,
-        "Find known stock register-access helper calls with this constant register argument. Returns reader and writer functions; other argument forms remain unclassified.",
+        "Find known stock register-access helper calls with this constant register argument. Returns reader and writer functions; other argument forms remain unclassified. Reads the prepared callsite index, as stock_callsites.",
         {"address": {"type": "string"}}, ["address"]),
 }

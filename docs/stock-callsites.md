@@ -8,6 +8,13 @@ symbol, Ghidra address, base register, signed displacement and instruction kind.
 complete object SHA-256 and can be redirected with
 `VBIOSLAB_CALLSITES_CACHE`.
 
+Lookups never build the index. Building scans every `.text` function: on 580.178.04 it took 152 s (146.8 s in the
+scanner, 61,392,622 bytes written), against about 1.1 to 1.7 s for a warm lookup, which loads that file. Prepare it
+once with `python3 -m vbioslab callsites-prepare`; it also runs the `stock_hal` binders that `function=` lookups
+need (243 s cold for the 45 objects missing from a typical cache). `--status` reports readiness and builds nothing.
+A lookup without the index answers `evidence_status: not_available` with `reason`, `prepare` and `index`; the index
+records when, from which object and in how many seconds it was built (`built`).
+
 Queries select exactly one of:
 
 ```json
