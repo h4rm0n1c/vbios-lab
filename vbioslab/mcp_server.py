@@ -1070,7 +1070,9 @@ def t_stock_address(address=None, section=None, offset=None):
 
 def t_nvrs_vbios(image, commands=None):
     """Run nvdriver's Rust VBIOS transforms; results are separate from vbios-lab's own decodes."""
-    return nvrs_vbios(image_path(image), commands)
+    out = nvrs_vbios(image_path(image), commands)
+    out["nvdriver_revision_note"] = _nvdriver_revision_note([c.get("nvdriver_commit") for c in out.get("commands") or []])
+    return out
 
 
 def t_nvrs_diff(chip=None, include_identity_conflicts=False):
@@ -1088,7 +1090,26 @@ def t_nvrs_diff(chip=None, include_identity_conflicts=False):
     _recs, prov = _corpus()
     out = nvrs_diff(index, chip, include_identity_conflicts)
     out["index"] = prov
+    out["nvdriver_revision_note"] = _nvdriver_revision_note([s.get("commit") for s in out.get("nvdriver_sources") or []])
     return out
+
+
+def _nvdriver_revision_note(commits):
+    """nvrs_* run nvdriver's Rust parsers from nvdriver_src; nv_register and evidence_lookup read the nvdriver
+    checkout at nvdriver_rev. Say which commits these are, and whether they differ, so results are not joined blindly."""
+    try:
+        ref = subprocess.run(["git", "-C", str(registers.NVDRIVER), "rev-parse", "--verify", "-q",
+                              registers.NVDRIVER_REV + "^{commit}"], capture_output=True, text=True).stdout.strip()
+    except (OSError, TypeError):
+        ref = ""
+    used = sorted({c for c in commits if c})
+    same = bool(ref) and used == [ref]
+    return {"nvrs_bridge_commits": used, "nv_register_evidence_lookup_commit": ref or None,
+            "same_commit": same,
+            "note": ("the nvrs transforms ran at the same nvdriver commit as nv_register/evidence_lookup" if same else
+                     "the nvrs transforms ran at nvdriver %s (nvdriver_src) but nv_register/evidence_lookup read nvdriver "
+                     "%s (nvdriver at nvdriver_rev): do not join their results as one revision"
+                     % (", ".join(c[:12] for c in used) or "?", (ref or "?")[:12]))}
 
 
 def t_initregs(image, role=None, register=None, block=None, kind=None, offset=0, limit=25, format="json", public_lengths=False):
