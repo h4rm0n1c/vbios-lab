@@ -1,5 +1,5 @@
 """Recovery regressions using the configured GM107 QEMU log and real log syntax."""
-import gzip, json, os, re, sys, unittest
+import gzip, json, os, re, sys, tempfile, unittest
 from pathlib import Path
 from unittest.mock import patch
 
@@ -45,13 +45,25 @@ class TraceRecoveryTests(unittest.TestCase):
             registers._trace_cache.clear()
 
     def test_special_roles_are_not_static_write_matches_and_missing_trace_errors(self):
-        for role, status in (("add", "not_statically_comparable_add"), ("NV_COPY", "not_statically_comparable_nv_copy"), ("copy", "not_statically_comparable_copy")):
-            rows = registers.compare_initregs([{"role": role, "register": 0x1000, "data": 1}], "GM107")
-            self.assertEqual(rows["rows"][0]["observed_trace"]["status"], status)
-        with self.assertRaisesRegex(ValueError, "no configured trace"):
-            registers.compare_initregs([], "UNKNOWN")
+        # Self-contained: a temporary QEMU log with one real-syntax write, so the hermetic gate runs this.
+        fd, path = tempfile.mkstemp(suffix=".log")
+        saved = registers.TRACES
+        try:
+            with os.fdopen(fd, "w") as f:
+                f.write("vfio_region_write  (0000:0a:00.0:region0+0x1000, 0x1, 4)\n")
+            registers.TRACES = [{"name": "q", "chip": "GM107", "path": path, "format": "qemu-vfio"}]
+            registers._trace_cache.clear()
+            for role, status in (("add", "not_statically_comparable_add"), ("NV_COPY", "not_statically_comparable_nv_copy"), ("copy", "not_statically_comparable_copy")):
+                rows = registers.compare_initregs([{"role": role, "register": 0x1000, "data": 1}], "GM107", trace="q")
+                self.assertEqual(rows["rows"][0]["observed_trace"]["status"], status)
+            with self.assertRaisesRegex(ValueError, "no configured trace"):
+                registers.compare_initregs([], "UNKNOWN")
+        finally:
+            registers.TRACES = saved
+            os.unlink(path)
+            registers._trace_cache.clear()
 
-    @unittest.skipUnless(Path("/home/harri/nvidia-vbios-acquired-20261212/modbios/roms/asus-gtx-750-1024-1737771246.rom").is_file(), "configured GM107 VBIOS unavailable")
+    @unittest.skipUnless(any(t.get("chip") == "GM107" and Path(t.get("path", "")).is_file() for t in registers.TRACES) and Path("/home/harri/nvidia-vbios-acquired-20261212/modbios/roms/asus-gtx-750-1024-1737771246.rom").is_file(), "GM107 trace not configured for the server, or GM107 VBIOS unavailable")
     def test_real_image_initregs_tsv_is_rectangular_and_records_are_omitted(self):
         import csv, io
         image = "/home/harri/nvidia-vbios-acquired-20261212/modbios/roms/asus-gtx-750-1024-1737771246.rom"
