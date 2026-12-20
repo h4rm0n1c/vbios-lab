@@ -12,7 +12,9 @@ Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
 
 Adds P-state 4.0 domain identity and Falcon program census/exploration. The inventory schema remains
 `vbios-lab/inventory/2`; the tool version changes to 0.9.0, so an inventory update rereads every image before
-reusing records. Existing `pstate40_*` summary fields and the decoded P-state domain record are additive.
+reusing records. Existing summary output gains `pstate40_selector`, `pstate40_order_linear`,
+`pstate40_presence_mask`, `pstate40_domain_status` and related domain fields; the decoded P-state record gains
+`domains` and Kepler also carries `domains_r470`.
 
 - **P-state 4.0 domain identity:** `python3 -m vbioslab pstate40-domains FILE [--interpretation r580-178.04|r470] [--json]` reports header selector/order/presence, domain identities, status and provenance. R580 178.04 static interpretation and R470 reader interpretation are separate. `VBIOSLAB_PSTATE40_INTERPRETATION` selects the default rule. Evidence labels mean: `r580-pstate40` = stock static rule; `pstate40-domains` = inference; `pstate40-names` = observation.
 - **Falcon program census:** `python3 -m vbioslab program-census [--source vbios|stock|firmware] [--index INVENTORY.json] [--out CENSUS.json]` and MCP `fw_program_census` report deduplicated programs, source provenance, segmentation, reachability, families and sites. This is static analysis. Unknown FUC6 operations stop by default. Inferred FUC6 semantics, the aperture model, and GV100 trace inputs are opt-in and off by default; supplied trace inputs retain their provenance and are not stock trace replay.
