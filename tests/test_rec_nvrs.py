@@ -53,7 +53,7 @@ class NvrsRecoveryTests(unittest.TestCase):
                    ("rom", "devinit", "volt-devices", "pmu-groups", "thermal-table")}
         rows, skipped = nvrs_diff._comparison_rows(profile, results, profile["identity"].get("family_inferred") or "unknown")
         self.assertEqual(set(nvrs_diff.FIELD_SPECS), {r["field"] for r in rows} | set(skipped))
-        for field in ("voltage.pwm_period_raw", "voltage.min_uv", "voltage.max_uv", "voltage.step_uv"):
+        for field in ("voltage.pwm_period_raw", "voltage.min_uv", "voltage.max_uv", "voltage.volt_step_uv"):
             self.assertIn(field, skipped)
             self.assertIn("constant", skipped[field])
         results["thermal-table"] = {"nvdriver_commit": None, "result": {"status": "unavailable", "reason": "regression missing-input case"}}

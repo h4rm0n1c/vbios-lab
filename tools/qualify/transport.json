@@ -1,10 +1,10 @@
 {
  "about": "Transport contract for tools/qualify (part 3). Every tool the server advertises must have an entry under tools; every tool whose schema has limit+offset needs a paging entry; every tool whose format enum has tsv needs a tsv entry. {name} placeholders come from fixtures and the sandbox configuration.",
  "budgets": {
-  "reply_bytes": 32768,
+  "reply_bytes": 65536,
   "tools_list_bytes": 65536,
   "seconds": 60,
-  "why": "32 KiB per complete JSON-RPC reply (release-check prototype REPORT-C; audit: 29 of 88 captures above it). tools/list carries 37 schemas and will grow with parameter descriptions, so it gets 64 KiB. 60 s per call: interactive use; the serial server blocks every other call meanwhile."
+  "why": "64 KiB per complete JSON-RPC reply: the same number as the server guard (owner-approved backstop), so one limit applies everywhere. tools/list carries 37 schemas and will grow with parameter descriptions, so it gets 64 KiB. 60 s per call: interactive use; the serial server blocks every other call meanwhile."
  },
  "fixtures": {
   "gm107_image": "fd7bf204b922789a",

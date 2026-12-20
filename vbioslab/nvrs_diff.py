@@ -66,7 +66,7 @@ FIELD_SPECS = {
     "voltage.pwm_period_raw": {"nvdriver": "constant 0xa0 in pmu_volt::parse_vbios_volt_devices", "vbioslab": "not emitted", "coordinate": "raw PWM period", "meaning": "not comparable: nvdriver constant, not parsed from VBIOS"},
     "voltage.min_uv": {"nvdriver": "MIN_SAFE_VOLT_UV constant", "vbioslab": "not emitted", "coordinate": "microvolts", "meaning": "not comparable: nvdriver constant, not parsed from VBIOS"},
     "voltage.max_uv": {"nvdriver": "MAX_SAFE_VOLT_UV constant", "vbioslab": "not emitted", "coordinate": "microvolts", "meaning": "not comparable: nvdriver constant, not parsed from VBIOS"},
-    "voltage.step_uv": {"nvdriver": "P[20] step at +24 when esz>=26; otherwise/default-zero 5000", "vbioslab": "not emitted", "coordinate": "microvolts", "meaning": "not comparable: nvdriver constant/default semantics are not independently decoded"},
+    "voltage.volt_step_uv": {"nvdriver": "P[20] step at +24 when esz>=26; otherwise/default-zero 5000", "vbioslab": "not emitted", "coordinate": "microvolts", "meaning": "not comparable: nvdriver constant/default semantics are not independently decoded"},
     "pmu.vfe_variables": {
         "vbioslab": "number of nonzero type entries in decoded VFE3 variable table",
         "nvdriver": "VFE VAR BOARDOBJGRP active object count in payload header",
@@ -210,7 +210,7 @@ def _comparison_rows(p, rust, family):
     else:
         not_compared["voltage.device_types_prefix4"] = "requires decoded BIT P[20] and parsed nvdriver volt-devices output"
         not_compared["voltage.device_count"] = "requires decoded BIT P[20] and parsed nvdriver volt-devices output"
-    for field in ("voltage.pwm_period_raw", "voltage.min_uv", "voltage.max_uv", "voltage.step_uv"):
+    for field in ("voltage.pwm_period_raw", "voltage.min_uv", "voltage.max_uv", "voltage.volt_step_uv"):
         not_compared[field] = FIELD_SPECS[field]["meaning"]
 
     pmu = rust["pmu-groups"]["result"]
