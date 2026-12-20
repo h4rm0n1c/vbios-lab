@@ -27,8 +27,10 @@ filtered page sets cached per server process. See [docs/mcp-tools.md](docs/mcp-t
 3. If a stock object is configured: `python3 -m vbioslab callsites-prepare` (about 6 minutes: the call-site index, then
    the stock HAL binder runs that `stock_callsites function=` needs). `--status` reports readiness without building and
    exits 1 while anything is unprepared.
-4. Optional, before the first `evidence_lookup`: `python3 -m vbioslab evidence-rebuild` (about 2 minutes); GitHub
-   evidence needs `evidence_refresh` (network and `gh`).
+4. Before the first symbol, hex or issue `evidence_lookup`: `python3 -m vbioslab evidence-rebuild` (about 1.5
+   minutes). Without it those lookups answer for nvdriver and report research, vbios-lab and GitHub `not_available`
+   naming the command; text lookups and nvdriver need no index. GitHub evidence needs `evidence_refresh` (network and
+   `gh`); run `evidence-rebuild` after it.
 5. The `nvrs_*` tools need the nvrs bridge, built once with `cargo` from the nvdriver checkout and its pinned toolchain
    (`rust-toolchain.toml`); a tool that cannot build it says so and gives the command.
 
@@ -55,8 +57,10 @@ python3 -c 'import json,sys; h=json.load(open(sys.argv[1])); r=h["records"]; pri
    call-site tools answer `not_available` naming this command (never "no call sites").
 3. **Keep as they are:** `nvrs-bridge/` (keyed by the nvdriver commit; rebuilding needs cargo and the pinned
    toolchain) and `github/` (restoring it needs the network). Do not move them away.
-4. **Rebuild on use or explicitly:** the evidence index (`python3 -m vbioslab evidence-rebuild`, about 2 minutes; do
-   it after any GitHub refresh), the program census and stock HAL caches (rebuilt automatically when their key changes).
+4. **Rebuild explicitly:** the evidence index (`python3 -m vbioslab evidence-rebuild`, about 1.5 minutes; also after
+   any GitHub refresh). A lookup never rebuilds it; an existing 0.9.0 index keeps serving until rebuilt, with the
+   sources it no longer covers reported `partial`. The program census and stock HAL caches rebuild automatically when
+   their key changes.
 
 Check a few representative queries (`index.version_match: true`) before deleting `vbios-lab.before-0.9.1`.
 
@@ -142,7 +146,8 @@ thermal records of `nvrs_vbios`) are listed here.
   (`tools/fetch_nvgpu_hw.py`) and are not part of this repository. See docs/nvgpu-hw.md.
 - **nvdriver thermal records (`nvrs_vbios` command `thermal-table`):** nvdriver's thermal table reader, compared by
   `nvrs_diff`.
-- **Evidence index:** a stale index is served with a warning; `evidence-rebuild` refreshes it.
+- **Evidence index:** a stale index is served with a warning, and the sources it no longer covers are reported
+  `partial`; `evidence-rebuild` refreshes it.
 - **Identity conflicts (`identity_conflict`):** a structural warning for two evidenced contradictions between a PCI
   id and an image: a Pascal id on a P-state 0x40 / BIT 'P' v2 size 0x30 or 0x44 layout (seven images in the
   corpus) and a Kepler id on a P-state 0x35 / BIT 'P' v1 size 0x19 layout (one image). Nothing else is examined,
@@ -558,7 +563,7 @@ register/control/class value, OBJVBIOS offset, BIT/table name, or issue/PR. Resu
 refresh it explicitly with `python3 -m vbioslab evidence-refresh [--repo OWNER/REPO]`. Configure `nvdriver`,
 `nvdriver_rev`, `research_dirs`, and `github_repo` in the standard config file. See
 [docs/evidence-lookup.md](docs/evidence-lookup.md) for configuration and cache details. Stale indexes are
-served with a warning; refresh them with `python3 -m vbioslab evidence-rebuild` or use
+served with a warning, and the sources they no longer cover are reported `partial`; refresh them with `python3 -m vbioslab evidence-rebuild` or use
 `python3 -m vbioslab evidence QUERY... --rebuild`.
 
 ## What it does
