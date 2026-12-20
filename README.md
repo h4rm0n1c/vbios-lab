@@ -53,15 +53,14 @@ and names `VBIOSLAB_ALLOW_INDEX_MISMATCH=1` as an explicit override. Prefer rebu
 `version_match: false` and adds the mismatch warning to the reply. A generated inventory records its writer in the
 top-level `tool` field, and successful replies from these three corpus tools carry `index.version_match: true`.
 
-`fw_program_census` is an exception: when its `sources` includes `vbios` (the default), 0.9.1 rebuilds a stale
-census cache by schema and input fingerprint but does not check the inventory's tool stamp. It can therefore return
-a fresh census computed from an old inventory, without index-version provenance. Rebuild the corpus inventory
-before using this tool with VBIOS input. This stamp-check gap is a candidate defect; the `vbios_lab` reply
-provenance identifies the server code, not the inventory consumed by this tool.
+`fw_program_census` applies the same stamp check when its `sources` includes `vbios` (the default): it refuses a
+mismatched inventory before building, and its replies carry the inventory provenance under `index`.
 
 Other caches are keyed by their schema or input fingerprints. A cache miss or changed key rebuilds that cache on
 use; keep the renamed old cache tree if you need the prior data. Evidence lookup can use a cached index with a
 warning when source metadata changed; run `python3 -m vbioslab evidence-rebuild` to refresh it explicitly.
+The `nvrs_vbios` bridge is rebuilt with `cargo` from the nvdriver checkout when its build stamp no longer matches; that
+uses the checkout's pinned toolchain (`rust-toolchain.toml`), which rustup downloads into `~/.rustup` on first use.
 
 **Census analysis limitation:** the current census extraction does not recognize Falcon `iord`/`iords` reads, so
 `io_accesses` and `io_register` matches cover only extracted sites. An absent register match is not evidence of no
