@@ -456,6 +456,11 @@ def block(text):
         return None
     return re.split(r"[.+\[ ]", text, maxsplit=1)[0] or None
 
+def _check_trace_name(trace):
+    """An unknown trace name is a caller error listing the valid names, never an empty or not_available answer."""
+    if trace and not any(t.get("name") == trace for t in TRACES):
+        raise ValueError("unknown trace %r; configured traces: %s" % (trace, ", ".join(t["name"] for t in TRACES) or "none"))
+
 def register(chip, address, value=None, sources=("name", "nvdriver", "traces"), include_tools_tests=False, literal_index=None, trace=None, query="all"):
     a = _addr(address)
     r = {"chip": chip, "address": "0x%x" % a}
@@ -513,11 +518,9 @@ def register(chip, address, value=None, sources=("name", "nvdriver", "traces"), 
             except (FileNotFoundError, OSError, subprocess.SubprocessError, RuntimeError) as e:
                 r["nvdriver_semantic"] = {"evidence_status": "not_available", "reason": str(e)}
     if "traces" in sources:
+        _check_trace_name(trace)
         r["traces"] = trace_hits(a, chip, trace, query)
-        if trace and not any(t.get("trace") == trace for t in TRACES):
-            r["traces_evidence_status"] = "not_available"
-            r["traces_evidence_reason"] = "unknown trace %r; configured traces: %s" % (trace, ", ".join(t["name"] for t in TRACES))
-        elif any(t.get("error") for t in r["traces"]):
+        if any(t.get("error") for t in r["traces"]):
             r["traces_evidence_status"] = "not_available"
             r["traces_evidence_reason"] = "; ".join(t["error"] for t in r["traces"] if t.get("error"))
         else:
@@ -532,6 +535,8 @@ def registers(chip, addresses, sources=("name", "traces"), include_tools_tests=F
         literal_index = _nvdriver_index(NVDRIVER_REV, include_tools_tests) if "nvdriver" in sources else None
     except (OSError, subprocess.SubprocessError, RuntimeError) as e:
         literal_index = {"_error": str(e)}
+    if "traces" in sources:
+        _check_trace_name(trace)
     out = {"chip": chip, "name_layer": "envytools rnndb (community reverse engineering)",
            "registers": [register(chip, a, None, sources, include_tools_tests, literal_index, trace, query) for a in addresses]}
     if "name" in sources:
