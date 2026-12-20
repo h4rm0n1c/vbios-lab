@@ -130,25 +130,62 @@ def canon(x):
     return json.dumps(x, sort_keys=True, separators=(",", ":"), default=str)
 
 
-def page_rows(client, tool, args, limit, rows_key, timeout, max_pages=5000):
+def _dig(payload, path):
+    """(rows, holder) for a dotted rows path such as 'sources.nvdriver.hits'; holder is the dict holding the rows."""
+    holder = payload
+    keys = path.split(".")
+    for k in keys[:-1]:
+        holder = holder.get(k) if isinstance(holder, dict) else None
+    return (holder.get(keys[-1]) if isinstance(holder, dict) else None), holder
+
+
+def _page_args(args, limit, offset, page_param=None):
+    """Paging inputs: top-level limit/offset, or one paging object (stock_field_writers uses page={limit, offset}
+    because its offset input is an object byte offset)."""
+    if page_param:
+        return {**args, page_param: {"limit": limit, "offset": offset}}
+    return {**args, "limit": limit, "offset": offset}
+
+
+def _page_info(payload, holder):
+    """The dict that carries next_offset/total: the rows' own holder when it pages itself (evidence_lookup per
+    source), else payload['page'], else the payload."""
+    if isinstance(holder, dict) and "next_offset" in holder and holder is not payload:
+        return holder
+    return payload.get("page") if isinstance(payload.get("page"), dict) else payload
+
+
+TOTAL_KEYS = ("total", "total_rows", "matched")
+
+
+def _total(info, payload, total_key=None):
+    for k in ((total_key,) if total_key else TOTAL_KEYS):
+        for d in (info, payload):
+            if isinstance(d, dict) and isinstance(d.get(k), int):
+                return d[k]
+    return None
+
+
+def page_rows(client, tool, args, limit, rows_key, timeout, max_pages=5000, page_param=None, total_key=None):
     """Follow a tool's paging to the end. Returns (rows, pages, error); page_rows.total holds the last reported
-    total (page.total, else matched), for when no unpaged reference fits the reply budget."""
+    total, for when no unpaged reference fits the reply budget."""
     offset, rows, pages = 0, [], 0
     page_rows.total = None
     while pages < max_pages:
-        r = client.call(tool, {**args, "limit": limit, "offset": offset}, timeout)
+        r = client.call(tool, _page_args(args, limit, offset, page_param), timeout)
         pages += 1
         if r.is_error or not isinstance(r.payload, dict):
             return rows, pages, f"page at offset {offset}: {r.error_text() or 'non-JSON reply'}"
-        got = r.payload.get(rows_key)
+        got, holder = _dig(r.payload, rows_key)
         if not isinstance(got, list):
             return rows, pages, f"page at offset {offset} has no '{rows_key}' list"
         if len(got) > limit:
             return rows, pages, f"limit {limit} ignored: page at offset {offset} returned {len(got)} rows"
         rows.extend(got)
-        page = r.payload.get("page") if isinstance(r.payload.get("page"), dict) else r.payload
-        if isinstance(page.get("total", r.payload.get("matched")), int):
-            page_rows.total = page.get("total", r.payload.get("matched"))
+        page = _page_info(r.payload, holder)
+        tot = _total(page, r.payload, total_key)
+        if tot is not None:
+            page_rows.total = tot
         if "next_offset" in page:
             nxt = page["next_offset"]
             if nxt is None:
@@ -395,7 +432,8 @@ def part_transport(a, rep, spec, names, sess):
             "every advertised tool has an entry" + (f" (entries for absent tools: {stale})" if stale else ""))
     for name in sorted(tools):
         props = tools[name].get("inputSchema", {}).get("properties", {})
-        if "offset" in props and "limit" in props and not any(p["tool"] == name for p in spec["paging"]):
+        pageable = ("offset" in props and "limit" in props) or "page" in props
+        if pageable and not any(p["tool"] == name for p in spec["paging"]):
             rep.add("transport", f"paging-declared/{name}", FAIL, "pageable tool without a paging check")
         fmt = props.get("format", {}).get("enum", [])
         if "tsv" in fmt and not any(t["tool"] == name for t in spec["tsv"]):
@@ -517,13 +555,15 @@ def part_transport(a, rep, spec, names, sess):
     for p in spec["paging"]:
         label = f"paging/{p['tool']}"
         props = tools.get(p["tool"], {}).get("inputSchema", {}).get("properties", {})
-        if "offset" not in props:
-            rep.add("transport", label, PASS, "tool has no offset parameter in this build; nothing to page", skipped=True)
+        pp, tk = p.get("page_param"), p.get("total_key")
+        if (pp or "offset") not in props:
+            rep.add("transport", label, PASS, "tool has no paging parameter in this build; nothing to page", skipped=True)
             continue
         args = subst(p["args"], names)
         try:
-            rows, pages, err = page_rows(sess, p["tool"], args, p["limit"], p["rows_key"], 300)
-            ref = sess.call(p["tool"], {**args, "limit": p["full_limit"], "offset": 0}, 600)
+            rows, pages, err = page_rows(sess, p["tool"], args, p["limit"], p["rows_key"], 300, page_param=pp,
+                                         total_key=tk)
+            ref = sess.call(p["tool"], _page_args(args, p["full_limit"], 0, pp), 600)
         except (TimeoutError, mcpclient.ServerDied) as e:
             rep.add("transport", label, FAIL, str(e))
             continue
@@ -532,9 +572,9 @@ def part_transport(a, rep, spec, names, sess):
         # Reference: the unpaged set when the server returns it whole; otherwise (budget refusal) the reported total.
         full, total = None, page_rows.total
         if isinstance(ref.payload, dict) and not ref.is_error:
-            page = ref.payload.get("page") if isinstance(ref.payload.get("page"), dict) else ref.payload
-            total = page.get("total", ref.payload.get("matched", total))
-            rows_full = ref.payload.get(p["rows_key"])
+            rows_full, holder = _dig(ref.payload, p["rows_key"])
+            ref_total = _total(_page_info(ref.payload, holder), ref.payload, tk)
+            total = ref_total if ref_total is not None else total
             if isinstance(rows_full, list) and (total is None or len(rows_full) == total):
                 full = rows_full
         if full is not None:
@@ -546,7 +586,8 @@ def part_transport(a, rep, spec, names, sess):
             if total != len(keys):
                 problems.append(f"pages hold {len(keys)} rows, reported total {total}")
             try:
-                other, _, err2 = page_rows(sess, p["tool"], args, max(1, p["limit"] // 3 + 1), p["rows_key"], 300)
+                other, _, err2 = page_rows(sess, p["tool"], args, max(1, p["limit"] // 3 + 1), p["rows_key"], 300,
+                                           page_param=pp, total_key=tk)
             except (TimeoutError, mcpclient.ServerDied) as e:
                 other, err2 = None, str(e)
             if err2 or [canon(r) for r in other] != keys:

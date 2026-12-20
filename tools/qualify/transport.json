@@ -54,7 +54,7 @@
   "stock_gpu_children": {"default": {}, "realistic": {"tags": ["GM107"]}},
   "stock_gpu_hal_slot": {"default": {"slot": "0x2e0"}, "realistic": {"slot": "0x2e0", "tags": ["GM107", "GV100"]}},
   "stock_nvoc_vtable_slot": {"default": {"class_id": "ClockManager", "slot": "0x0"}, "realistic": {"class_id": "ClockManager", "slot": "0x2e0"}},
-  "fw_program_census": {"default": {}, "realistic": {"io_register": "0x040"}}
+  "fw_program_census": {"default": {}, "realistic": {"view": "sites", "io_register": "0x040"}}
  },
  "unknown_names": [
   {"tool": "no_such_tool", "args": {}, "name": "no_such_tool"},
@@ -74,7 +74,7 @@
   {"tool": "fw_info", "args": {"source": "stock", "chip": "GV100", "image": "no_such_ucode"}, "name": "no_such_ucode"},
   {"tool": "nvrs_vbios", "args": {"image": "{gv100_image}", "commands": ["no_such_command"]}, "name": "no_such_command"},
   {"tool": "nvgpu_hw", "args": {"name": "NO_SUCH_REGISTER_NAME"}, "name": "NO_SUCH_REGISTER_NAME"},
-  {"tool": "fw_program_census", "args": {"family": "no_such_family"}, "name": "no_such_family"}
+  {"tool": "fw_program_census", "args": {"view": "family", "family": "no_such_family"}, "name": "no_such_family"}
  ],
  "robustness": [
   {"id": "malformed-line", "raw": "{\"jsonrpc\": \"2.0\", \"id\": 77, \"method\": ", "expect": "parse error reply, server alive", "defect": "F13"},
@@ -87,6 +87,9 @@
  ],
  "paging": [
   {"tool": "vbios_initregs", "args": {"image": "{gm107_image}", "format": "json"}, "limit": 25, "rows_key": "records", "full_limit": 1000000},
-  {"tool": "fw_program_census", "args": {"view": "programs"}, "limit": 20, "rows_key": "programs", "full_limit": 1000000}
+  {"tool": "fw_program_census", "args": {"view": "programs"}, "limit": 20, "rows_key": "programs", "full_limit": 1000000},
+  {"tool": "evidence_lookup", "args": {"query": "GV100"}, "limit": 20, "rows_key": "sources.nvdriver.hits", "total_key": "count", "full_limit": 200},
+  {"tool": "stock_field_writers", "args": {"offset": "0x3f4"}, "limit": 3, "rows_key": "writers", "page_param": "page", "full_limit": 1000},
+  {"tool": "stock_gpu_children", "args": {"tags": ["GM107", "GV100"]}, "limit": 25, "rows_key": "rows", "full_limit": 1000}
  ]
 }
