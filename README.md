@@ -19,6 +19,50 @@ instructions. Empty strings are treated as absent, invalid views/sections name v
 ID prefixes are rejected. Library and CLI output remain full fidelity; the MCP binding keeps one corpus plus active
 filtered page sets cached per server process. See [docs/mcp-tools.md](docs/mcp-tools.md#fw_program_census).
 
+### Upgrade an existing installation
+
+Stop every vbios-lab MCP server before changing its cache. Keep the old cache tree so its index and cached research
+remain available for comparison, then build a fresh corpus inventory with this version. For example:
+
+```sh
+mv ~/.cache/vbios-lab ~/.cache/vbios-lab.before-0.9.1
+mkdir -p ~/.cache/vbios-lab
+```
+
+The old index records file paths, not a separate source-directory manifest. After the move, print candidate roots
+from those paths with:
+
+```sh
+python3 - ~/.cache/vbios-lab.before-0.9.1/corpus-inventory.json <<'PY'
+import json, os, sys
+paths = [r["path"] for r in json.load(open(sys.argv[1]))["records"] if r.get("path")]
+common = os.path.commonpath(paths)
+roots = sorted({os.path.join(common, os.path.relpath(p, common).split(os.sep)[0]) for p in paths})
+print("\n".join(roots))
+PY
+```
+
+Run `python3 -m vbioslab inventory ~/.cache/vbios-lab/corpus-inventory.json DIR...` with **all** those source
+directories. Do not rebuild from only one of several roots: omitted roots produce a valid but incomplete inventory.
+Compare the command's file and image counts with the old inventory and account for any source-tree changes before
+starting the MCP server. Keep the previous cache tree until representative queries are checked.
+
+`vbios_find`, `vbios_census` and `vbios_select` refuse an inventory whose `tool` stamp differs from the server
+version. The error names both versions, gives the `python3 -m vbioslab inventory OUT.json DIR...` rebuild command,
+and names `VBIOSLAB_ALLOW_INDEX_MISMATCH=1` as an explicit override. Prefer rebuilding; using the override leaves
+`version_match: false` and adds the mismatch warning to the reply. A generated inventory records its writer in the
+top-level `tool` field, and successful replies from these three corpus tools carry `index.version_match: true`.
+
+`fw_program_census` is an exception: when its `sources` includes `vbios` (the default), 0.9.1 rebuilds a stale
+census cache by schema and input fingerprint but does not check the inventory's tool stamp. It can therefore return
+a fresh census computed from an old inventory, without index-version provenance. Rebuild the corpus inventory
+before using this tool with VBIOS input. This stamp-check gap is a candidate defect; the `vbios_lab` reply
+provenance identifies the server code, not the inventory consumed by this tool.
+
+Other caches are keyed by their schema or input fingerprints. A cache miss or changed key rebuilds that cache on
+use; keep the renamed old cache tree if you need the prior data. Evidence lookup can use a cached index with a
+warning when source metadata changed; run `python3 -m vbioslab evidence-rebuild` to refresh it explicitly.
+
 **Census analysis limitation:** the current census extraction does not recognize Falcon `iord`/`iords` reads, so
 `io_accesses` and `io_register` matches cover only extracted sites. An absent register match is not evidence of no
 read. Reachable coverage is low (median about 13%); empty filtered results are not negative evidence, including for
