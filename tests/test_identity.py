@@ -149,7 +149,11 @@ class AggregateOptIn(unittest.TestCase):
     def test_nvrs_diff_excludes_by_default_and_includes_on_request(self):
         import nvrs_diff
         from unittest import mock
-        with mock.patch.object(nvrs_diff, "_records", return_value=[self.flagged()]):
+        import nvrs
+        # The bridge build is checked once before any image is compared (an unbuildable bridge is an error, not a
+        # success with per-image failures); this test is about identity accounting, so the build is stubbed.
+        with mock.patch.object(nvrs_diff, "_records", return_value=[self.flagged()]), \
+             mock.patch.object(nvrs, "build", return_value=("bin", "rev", "src", False)):
             default = nvrs_diff.diff("index.json")
             included = nvrs_diff.diff("index.json", include_identity_conflicts=True)
         self.assertEqual((default["identity_conflicts_excluded"], default["identity_conflicts_included"],
