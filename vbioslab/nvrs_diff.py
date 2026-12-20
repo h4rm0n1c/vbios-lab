@@ -333,6 +333,10 @@ def diff(index, chip=None, include_identity_conflicts=False):
     clean_records, conflict_records = identity.partition(records)
     if not include_identity_conflicts:
         records = clean_records
+    # The bridge is needed for every image: if it cannot be built, the comparison is not available (one error), not a
+    # success with zero compared images and one build failure per image.
+    import nvrs
+    nvrs.build()
     rows, errors, not_compared_counts, not_compared_reasons = [], [], Counter(), {}
     nvdriver_sources = {}
     image_ids = set()

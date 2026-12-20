@@ -25,6 +25,9 @@ def nvdriver_source():
     return path
 
 
+_BUILD_FAILED = {}  # (cache, fingerprint) -> message, for this process
+
+
 def build(cache_dir=None):
     src = nvdriver_source()
     rev = subprocess.run(["git", "-C", str(src), "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
@@ -44,8 +47,22 @@ def build(cache_dir=None):
         (cache / "src").mkdir(parents=True, exist_ok=True)
         (cache / "Cargo.toml").write_text(cargo)
         (cache / "src/main.rs").write_text(main.read_text())
-        # Run from the nvdriver checkout so rustup honors its pinned rust-toolchain.toml.
-        subprocess.run(["cargo", "build", "--release", "--manifest-path", str(cache / "Cargo.toml")], check=True, cwd=src)
+        # Run from the nvdriver checkout so rustup honors its pinned rust-toolchain.toml. A failure is remembered for
+        # this fingerprint, so one request (nvrs_diff over many images) does not retry the build per image.
+        key = (str(cache), fingerprint)
+        if key in _BUILD_FAILED:
+            raise RuntimeError(_BUILD_FAILED[key])
+        cmd = ["cargo", "build", "--release", "--manifest-path", str(cache / "Cargo.toml")]
+        try:
+            subprocess.run(cmd, check=True, cwd=src, capture_output=True, text=True)
+        except (subprocess.CalledProcessError, FileNotFoundError) as e:
+            detail = (getattr(e, "stderr", None) or str(e)).strip().splitlines()[-1:] or [str(e)]
+            _BUILD_FAILED[key] = (
+                f"the nvrs bridge (nvdriver's Rust VBIOS parsers) is not built for nvdriver {rev[:12]} at {cache} and "
+                f"building it failed ({detail[0][:200]}). Build it once with: cd {src} && {' '.join(cmd)} (needs the "
+                f"toolchain pinned by {src}/rust-toolchain.toml), or carry the bridge cache "
+                f"(~/.cache/vbios-lab/nvrs-bridge) over from a previous installation if its nvdriver commit matches.")
+            raise RuntimeError(_BUILD_FAILED[key]) from None
         stamp.write_text(json.dumps({"fingerprint": fingerprint, "nvdriver_commit": rev}, sort_keys=True) + "\n")
     return str(binary), rev, str(src), dirty
 

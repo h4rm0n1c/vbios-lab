@@ -235,7 +235,14 @@ def main(argv=None):
         print(note)
     recs, n = build(files(args), cache)
     with open(out, "w") as stream:
-        json.dump({"schema": SCHEMA, "tool": TOOL, "layers": {
+        roots = [{"root": os.path.abspath(a), "records": sum(1 for r in recs if os.path.abspath(r["path"]).startswith(
+                    os.path.abspath(a).rstrip(os.sep) + os.sep))} for a in pos[1:] if os.path.isdir(a)]
+        import datetime
+        json.dump({"schema": SCHEMA, "tool": TOOL,
+                   "built": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+                   # The directories this inventory was made from, so an upgrade can rebuild it over the same roots.
+                   "roots": roots, **({"files_from": opts["--files-from"]} if opts.get("--files-from") else {}),
+                   "layers": {
             "observed": "bytes read from the file", "decoded": "fields by established layouts; see each section's evidence",
             "inferred": "chip and generation from the device catalogue (catalogue.py)"}, "records": recs}, stream, indent=1)
     print(len(recs), "files;", sum(r["nvidia"] for r in recs), "with an NVIDIA PCI ROM image;",

@@ -104,9 +104,14 @@ def check_stamp(prov):
     Returns a warning text or None."""
     if prov.get("version_match"):
         return None
+    roots = [r["root"] if isinstance(r, dict) else str(r) for r in (prov.get("roots") or [])]
+    basis = prov.get("roots_basis") or ""
     text = (f"corpus index {prov.get('path')} was written by {prov.get('tool')!r}, this server is {prov.get('server_tool')!r}: "
-            "fields decoded differently or added since that version read as absent or old values. Rebuild it with "
-            "`python3 -m vbioslab inventory OUT.json DIR...` (the roots are in index.roots)")
+            "fields decoded differently or added since that version read as absent or old values. Rebuild it over the "
+            f"same roots ({len(roots)}, {basis or 'from the index'}; it held {prov.get('records')} files, "
+            f"{prov.get('distinct_nvidia_images')} distinct NVIDIA images) with: "
+            f"python3 -m vbioslab inventory {prov.get('path')} {' '.join(roots) or 'DIR...'} "
+            "(keep a copy of the old file first if you want it; see README 'Upgrade an existing installation')")
     if os.environ.get(ALLOW_MISMATCH_ENV) == "1":
         return text + f"; used because {ALLOW_MISMATCH_ENV}=1"
     raise ValueError(text + f", or set {ALLOW_MISMATCH_ENV}=1 to use it knowingly")
