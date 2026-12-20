@@ -193,6 +193,31 @@ def _base_and_rom(path):
     return raw, base, kind, ifr
 
 
+
+def _nvdriver_crosscheck(path, rows, rust_devinit=True):
+    """Attach nvdriver's Rust parser results (authoritative for stock GV100 Devinit selection and range checks, and the
+    FWSEC descriptor) to the matching rows. Uses the one nvrs bridge cache (nvrs.CACHE); a failure is labelled
+    not_available on the row, never only a note."""
+    targets = (("devinit", lambda r: r["application_id"] == 4 and r.get("target_id") == 1, "nvdriver_devinit"),
+               ("fwsec", lambda r: r["application_id"] in (5, 0x85) and r.get("descriptor_version") in (2, 3),
+                "nvdriver_fwsec"))
+    for command, match, key in targets:
+        try:
+            if not rust_devinit:
+                raise LookupError("Rust stock parser not requested for corpus census")
+            import nvrs
+            res = nvrs.run_command(path, command)
+            value = res["result"] if command == "devinit" else res
+            for row in rows:
+                if match(row):
+                    row[key] = value
+        except Exception as e:
+            for row in rows:
+                if match(row):
+                    row[key + "_note"] = str(e)
+                    if rust_devinit:
+                        row[key + "_evidence_status"] = "not_available"
+
 def _falcon_table(path, rust_devinit=True):
     import bit
     import catalogue
@@ -338,33 +363,7 @@ def _falcon_table(path, rust_devinit=True):
                 rec["payload_size"] = stored_size
                 rec["_data"] = payload
         rows.append(rec)
-    # The Rust parser is authoritative for stock GV100 Devinit selection and range checks.
-    try:
-        if not rust_devinit:
-            raise LookupError("Rust stock parser not requested for corpus census")
-        import nvrs
-        bridge_cache = Path(tempfile.gettempdir()) / "vbios-lab-nvrs-bridge"
-        nv = nvrs.run_command(path, "devinit", cache_dir=bridge_cache)["result"]
-        for row in rows:
-            if row["application_id"] == 4 and row["target_id"] == 1:
-                row["nvdriver_devinit"] = nv
-    except Exception as e:
-        for row in rows:
-            if row["application_id"] == 4 and row["target_id"] == 1:
-                row["nvdriver_devinit_note"] = str(e)
-    try:
-        if not rust_devinit:
-            raise LookupError("Rust stock parser not requested for corpus census")
-        import nvrs
-        bridge_cache = Path(tempfile.gettempdir()) / "vbios-lab-nvrs-bridge"
-        fwsec = nvrs.run_command(path, "fwsec", cache_dir=bridge_cache)
-        for row in rows:
-            if row["application_id"] in (5, 0x85) and row.get("descriptor_version") in (2, 3):
-                row["nvdriver_fwsec"] = fwsec
-    except Exception as e:
-        for row in rows:
-            if row["application_id"] in (5, 0x85) and row.get("descriptor_version") in (2, 3):
-                row["nvdriver_fwsec_note"] = str(e)
+    _nvdriver_crosscheck(path, rows, rust_devinit)
     return {"path": str(path), "status": "decoded", "chip": family,
             "table": {"file_offset": f"0x{table_off:x}", "stored_pointer": f"0x{ucode_ptr:x}",
                       "expansion_adjusted": bool(exp[1] and ucode_ptr > exp[0]),
