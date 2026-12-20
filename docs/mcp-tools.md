@@ -311,7 +311,9 @@ address, or DMEM accesses in `[start, end)`. Both need the stock object.
 ### `nv_register`
 Inputs: `address` or `addresses` (at most 256); `chip` or `image`; `value`; `sources` (subset of `name`,
 `nvdriver`, `traces`, `stock_static`); `trace`; `query` (`all`, `first_read`, `all_access`); `include_tools_tests`;
-`format` (`json` or `tsv`). Returns the envytools rnndb name and block (with a field decode when `value` is given),
+`nvdriver_offset` and `nvdriver_limit` (1 to 1000, default 40); `format` (`json` or `tsv`). nvdriver reference
+lines are paged per address: `nvdriver.count` is the total, `next_offset` and `more` give the next request (an
+address such as `0x0` has tens of thousands of lines). Returns the envytools rnndb name and block (with a field decode when `value` is given),
 the NVIDIA swref names, nvdriver references, stock BAR0 trace accesses (`first_read`, first and last access,
 lost-event spans) and optionally `stock_static` (stock helper calls with the constant address). `stock_static`
 is selected explicitly in `sources`; other sources are only run when selected. The name needs an envytools build

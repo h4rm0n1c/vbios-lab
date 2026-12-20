@@ -85,6 +85,8 @@ CATALOGUE = {
         query="all (default), first_read, or all_access (ordered accesses).",
         sources="Subset of name, nvdriver, traces.",
         include_tools_tests="Also search nvdriver tools/ and tests/ (default false).",
+        nvdriver_offset="First nvdriver reference line per address (default 0); use the nvdriver next_offset.",
+        nvdriver_limit="nvdriver reference lines per address, 1 to 1000 (default 40).",
         format="json (default) or tsv (one row per register and trace).")},
     "vbios_initregs_vs_trace": {"effects": ("subprocess",),
                                 "effects_note": "reads trace files with git in the nvdriver checkout",

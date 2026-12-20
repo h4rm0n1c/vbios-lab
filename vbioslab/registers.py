@@ -59,6 +59,7 @@ TRACES += _CFG.get("traces", []) + json.loads(os.environ.get("VBIOSLAB_TRACES", 
 SWREF = _path("VBIOSLAB_SWREF", "swref")
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 MAX_REFS = 40
+MAX_REFS_LIMIT = 1000  # largest nvdriver_limit; a page that is still too large is read with reply_part
 FALLBACK_CHIPS = ("GV100", "GP104", "GP100", "GM204", "GM107", "GK104")
 
 def _addr(a):
@@ -148,7 +149,7 @@ def _nvdriver_index(rev, include_tools_tests=False):
     _nvref_cache[key] = idx
     return idx
 
-def nvdriver_refs(address, rev=None, limit=MAX_REFS, include_tools_tests=False, literal_index=None):
+def nvdriver_refs(address, rev=None, limit=MAX_REFS, include_tools_tests=False, literal_index=None, offset=0):
     rev = rev or NVDRIVER_REV
     index = literal_index if literal_index is not None else _nvdriver_index(rev, include_tools_tests)
     if isinstance(index, dict) and index.get("_error"):
@@ -163,8 +164,19 @@ def nvdriver_refs(address, rev=None, limit=MAX_REFS, include_tools_tests=False, 
         files[f] = files.get(f, 0) + 1
     return {"rev": index.get("_resolved_commit", rev), "count": len(lines), "files": dict(sorted(files.items(), key=lambda kv: -kv[1])),
             "evidence_status": "found" if lines else "not_found", "scope": "nvdriver src and kernel-open" + (" plus tools/tests" if include_tools_tests else ""),
-            "lines": [dict(h, text=("%s:%d:%s" % (h["path"], h["line"], h["text"]))[:220]) for h in hits[:limit]],
-            "truncated": len(lines) > limit}
+            "lines": [dict(h, text=("%s:%d:%s" % (h["path"], h["line"], h["text"]))[:220]) for h in hits[offset:offset + limit]],
+            **_refs_page(len(lines), offset, limit)}
+
+
+def _refs_page(total, offset, limit):
+    """Paging of nvdriver reference lines: every line is reachable with nvdriver_offset/nvdriver_limit."""
+    end = min(total, offset + limit)
+    nxt = end if end < total else None
+    page = {"offset": offset, "returned": max(0, end - offset), "next_offset": nxt, "truncated": nxt is not None}
+    if nxt is not None:
+        page["more"] = "%d more lines: repeat with nvdriver_offset=%d (nvdriver_limit up to %d per call)" % (
+            total - end, nxt, MAX_REFS_LIMIT)
+    return page
 
 _trace_cache = {}
 
@@ -461,7 +473,7 @@ def _check_trace_name(trace):
     if trace and not any(t.get("name") == trace for t in TRACES):
         raise ValueError("unknown trace %r; configured traces: %s" % (trace, ", ".join(t["name"] for t in TRACES) or "none"))
 
-def register(chip, address, value=None, sources=("name", "nvdriver", "traces"), include_tools_tests=False, literal_index=None, trace=None, query="all"):
+def register(chip, address, value=None, sources=("name", "nvdriver", "traces"), include_tools_tests=False, literal_index=None, trace=None, query="all", nvdriver_offset=0, nvdriver_limit=MAX_REFS):
     a = _addr(address)
     r = {"chip": chip, "address": "0x%x" % a}
     if "name" in sources:
@@ -502,7 +514,8 @@ def register(chip, address, value=None, sources=("name", "nvdriver", "traces"), 
             r["falcon_names"] = fn
     if "nvdriver" in sources:
         try:
-            r["nvdriver"] = nvdriver_refs(a, include_tools_tests=include_tools_tests, literal_index=literal_index)
+            r["nvdriver"] = nvdriver_refs(a, include_tools_tests=include_tools_tests, literal_index=literal_index,
+                                          offset=nvdriver_offset, limit=nvdriver_limit)
         except (OSError, subprocess.SubprocessError, RuntimeError) as e:
             r["nvdriver"] = {"evidence_status": "not_available", "reason": str(e)}
         if r["nvdriver"].get("evidence_status") == "not_available":
@@ -529,7 +542,7 @@ def register(chip, address, value=None, sources=("name", "nvdriver", "traces"), 
             if not hits: r["traces_evidence_scope"] = "matching configured trace(s) for requested chip"
     return r
 
-def registers(chip, addresses, sources=("name", "traces"), include_tools_tests=False, trace=None, query="all"):
+def registers(chip, addresses, sources=("name", "traces"), include_tools_tests=False, trace=None, query="all", nvdriver_offset=0, nvdriver_limit=MAX_REFS):
     """Many addresses at once, with the layer note and the trace metadata given once."""
     try:
         literal_index = _nvdriver_index(NVDRIVER_REV, include_tools_tests) if "nvdriver" in sources else None
@@ -538,7 +551,8 @@ def registers(chip, addresses, sources=("name", "traces"), include_tools_tests=F
     if "traces" in sources:
         _check_trace_name(trace)
     out = {"chip": chip, "name_layer": "envytools rnndb (community reverse engineering)",
-           "registers": [register(chip, a, None, sources, include_tools_tests, literal_index, trace, query) for a in addresses]}
+           "registers": [register(chip, a, None, sources, include_tools_tests, literal_index, trace, query,
+                                           nvdriver_offset, nvdriver_limit) for a in addresses]}
     if "name" in sources:
         out["falcon_name_layer"] = falcon_registers.LAYER_NOTE
     if "traces" in sources:

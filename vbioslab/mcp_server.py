@@ -512,12 +512,15 @@ def t_cite(keys=None):
     return {k: {"layer": CITES[k][0], "status": CITES[k][1], "source": CITES[k][2]} for k in keys}
 
 
-def t_register(address=None, addresses=None, chip=None, image=None, value=None, sources=None, format="json", include_tools_tests=False, trace=None, query="all"):
+def t_register(address=None, addresses=None, chip=None, image=None, value=None, sources=None, format="json", include_tools_tests=False, trace=None, query="all",
+               nvdriver_offset=0, nvdriver_limit=registers.MAX_REFS):
     """Name, nvdriver references and stock-trace accesses of one or more register addresses (at most 256)."""
     if not chip and image:
         chip = vprofile.build(image_path(image))["identity"].get("family_inferred")
     if not chip:
         raise ValueError("give chip (e.g. GP104, GV100) or an image to take it from")
+    if nvdriver_offset < 0 or not 1 <= nvdriver_limit <= registers.MAX_REFS_LIMIT:
+        raise ValueError("nvdriver_offset must be >= 0 and nvdriver_limit 1..%d" % registers.MAX_REFS_LIMIT)
     addrs = list(addresses or []) + ([address] if address is not None else [])
     if not addrs or len(addrs) > 256:
         raise ValueError("give 1..256 addresses")
@@ -534,13 +537,14 @@ def t_register(address=None, addresses=None, chip=None, image=None, value=None, 
         except (OSError, RuntimeError) as exc:
             return {"evidence_status": "not_available", "reason": str(exc)}
     if len(addrs) == 1 and format == "json":
-        r = registers.register(chip, addrs[0], value, selected_sources, include_tools_tests, trace=trace, query=query)
+        r = registers.register(chip, addrs[0], value, selected_sources, include_tools_tests, trace=trace, query=query,
+                               nvdriver_offset=nvdriver_offset, nvdriver_limit=nvdriver_limit)
         if "stock_static" in selected_sources:
             r["stock_static"] = stock_static(addrs[0])
         if "traces" in r:
             r["trace_meta"] = registers.traces_meta(chip)
         return r
-    res = registers.registers(chip, addrs, selected_sources, include_tools_tests, trace, query)
+    res = registers.registers(chip, addrs, selected_sources, include_tools_tests, trace, query, nvdriver_offset, nvdriver_limit)
     if format == "json" and "stock_static" in selected_sources:
         for row, addr in zip(res["registers"], addrs):
             row["stock_static"] = stock_static(addr)
@@ -1126,6 +1130,7 @@ TOOLS = {
                      "query": {"type": "string", "enum": ["all", "first_read", "all_access"]},
                      "sources": {"type": "array", "items": {"type": "string", "enum": ["name", "nvdriver", "traces", "stock_static"]}},
                      "include_tools_tests": {"type": "boolean"},
+                     "nvdriver_offset": {"type": "integer"}, "nvdriver_limit": {"type": "integer"},
                      "format": {"type": "string", "enum": ["json", "tsv"]}}, []),
     "vbios_initregs_vs_trace": (t_initregs_vs_trace, "Compare static VBIOS devinit write records with observed stock BAR0 trace events. Rows preserve static firmware evidence, observed trace, and inference as separate layers; no script is evaluated.",
                                   {"image": S, "chip": S, "trace": S, "format": {"type": "string", "enum": ["json", "tsv"]},
