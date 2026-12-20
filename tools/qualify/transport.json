@@ -85,6 +85,7 @@
   {"tool": "vbios_initregs_vs_trace", "args": {"image": "{gm107_image}", "chip": "GM107", "trace": "{trace}"}, "rows": {"json_key": "rows"}},
   {"tool": "nv_register", "args": {"chip": "GV100", "addresses": ["0x1000", "0x1004", "0x1008"], "sources": ["name"]}, "rows": {"count": 3}}
  ],
+ "reply_part_probe": {"tool": "stock_hal", "args": {"object": "ClockManager"}, "other_tool": "stock_fields", "other_args": {}},
  "paging": [
   {"tool": "vbios_initregs", "args": {"image": "{gm107_image}", "format": "json"}, "limit": 25, "rows_key": "records", "full_limit": 1000000},
   {"tool": "fw_program_census", "args": {"view": "programs"}, "limit": 20, "rows_key": "programs", "full_limit": 1000000},

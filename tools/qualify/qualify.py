@@ -478,16 +478,24 @@ def part_transport(a, rep, spec, names, sess):
             return rep.add("transport", label, FAIL, f"no reply in {b['seconds'] + 90}s ({e})", seconds=b["seconds"] + 90)
         except mcpclient.ServerDied as e:
             return rep.add("transport", label, FAIL, f"server died: {e}")
-        problems = []
+        problems, note = [], None
+        refusal = r.payload if r.is_error and isinstance(r.payload, dict) else {}
         if r.rpc_error:
             problems.append(f"JSON-RPC error {r.error_text()}")
+        elif (refusal.get("error") or {}).get("type") == "reply_too_large":
+            # The guard is a backstop: a refusal passes only if the whole reply is rebuilt exactly from its parts.
+            import reply_parts
+            ok, detail, stats = reply_parts.reconstruct(sess, refusal, b["seconds"] + 90, b["reply_bytes"])
+            note = f"refused at {refusal['error'].get('reply_bytes')} B; {detail} (first call {r.seconds:.1f}s)"
+            if not ok:
+                problems.append(note)
         elif r.is_error and not error_ok:
             problems.append(f"isError: {r.error_text()}")
         if r.size > b["reply_bytes"]:
             problems.append(f"reply {r.size} B > budget {b['reply_bytes']}")
         if r.seconds > b["seconds"]:
             problems.append(f"{r.seconds:.1f}s > budget {b['seconds']}s")
-        return rep.add("transport", label, FAIL if problems else PASS, "; ".join(problems) or
+        return rep.add("transport", label, FAIL if problems else PASS, "; ".join(problems) or note or
                        ("error accepted: " + error_ok if r.is_error else "ok"), bytes=r.size, seconds=r.seconds)
 
     for name in sorted(tools):
@@ -499,6 +507,23 @@ def part_transport(a, rep, spec, names, sess):
             continue
         timed(name, subst(entry["default"], names), f"default/{name}", entry.get("default_error_ok"))
         timed(name, subst(entry["realistic"], names), f"realistic/{name}")
+
+    # reply_part identity (owner decision 3): a part request for an unknown id or for a different call is refused.
+    probe = spec.get("reply_part_probe")
+    if probe:
+        args = subst(probe["args"], names)
+        r = sess.call(probe["tool"], args, b["seconds"] + 90)
+        err = (r.payload.get("error") or {}) if isinstance(r.payload, dict) else {}
+        if err.get("type") != "reply_too_large":
+            rep.add("transport", "reply_part/identity", FAIL, f"probe {probe['tool']} was not refused: {r.error_text()[:160]}")
+        else:
+            bad = sess.call(probe["tool"], {**args, "reply_part": {"id": "qualify-no-such-id", "path": ""}}, 60)
+            other = sess.call(probe["other_tool"], {**subst(probe["other_args"], names),
+                                                    "reply_part": {"id": err["reply_id"], "path": ""}}, 60)
+            kinds = [((x.payload.get("error") or {}).get("type") if isinstance(x.payload, dict) else None) for x in (bad, other)]
+            ok = kinds[0] in ("reply_part_expired", "reply_part_mismatch") and kinds[1] == "reply_part_mismatch"
+            rep.add("transport", "reply_part/identity", PASS if ok else FAIL,
+                    f"unknown id -> {kinds[0]}; id of a {probe['tool']} reply used for {probe['other_tool']} -> {kinds[1]}")
 
     for probe in spec["unknown_names"]:
         args = subst(probe["args"], names)
