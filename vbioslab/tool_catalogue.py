@@ -86,13 +86,13 @@ CATALOGUE = {
         format="json (default) or tsv (one row per register and trace).")},
     "vbios_initregs_vs_trace": {"effects": ("subprocess",),
                                 "effects_note": "reads trace files with git in the nvdriver checkout",
-                                "narrow": "lower limit and page with offset/next_offset", "params": _p(
+                                "narrow": "use the tool's paging or filters", "params": _p(
         image=IMAGE,
         chip="Chip of the trace, e.g. GM107 or GP104.",
         trace="Name of a configured trace (default: the chip's trace).",
         format="json (default) or tsv.",
-        offset="Index of the first compared row (default 0); use next_offset from the previous page.",
-        limit="Rows per page, 1 to 500 (default 25); rows_total counts them all.")},
+        offset="First comparison row of the page (default 0); use page.next_offset.",
+        limit="Comparison rows per page, 1 to 500 (default 25).")},
     "vbios_find": {"effects": READ, "narrow": "lower limit or add filters", "params": _p(
         text="Text in the path, board name or BIOS version (case-insensitive).",
         device="PCI device id text (hex, e.g. 1b80).",
