@@ -90,6 +90,15 @@ def env_for(tree, home, extra=None, audit_log=None, watch=(), inherit=KEEP_ENV):
         env["QUALIFY_AUDIT_LOG"] = str(audit_log)
         env["QUALIFY_AUDIT_WATCH"] = os.pathsep.join(str(w) for w in watch)
     shims = home / ".qualify-shims"
+    if home.is_dir():  # (an environment can be computed for a HOME not made yet; nothing is created then)
+        _write_shims(shims, home)
+        env["PATH"] = os.pathsep.join([str(shims), env.get("PATH", "")])
+    env.update({"CARGO_HOME": str(home / ".cargo"), "RUSTUP_HOME": str(home / ".rustup"), "RUSTUP_AUTO_INSTALL": "0"})
+    env.update(extra or {})
+    return env
+
+
+def _write_shims(shims, home):
     shims.mkdir(exist_ok=True)
     for name in TOOLCHAIN_SHIMS:
         s = shims / name
@@ -98,10 +107,6 @@ def env_for(tree, home, extra=None, audit_log=None, watch=(), inherit=KEEP_ENV):
                      f"echo 'qualification sandbox: {name} is disabled (no toolchain builds or downloads)' >&2\n"
                      "exit 97\n")
         s.chmod(0o755)
-    env["PATH"] = os.pathsep.join([str(shims), env.get("PATH", "")])
-    env.update({"CARGO_HOME": str(home / ".cargo"), "RUSTUP_HOME": str(home / ".rustup"), "RUSTUP_AUTO_INSTALL": "0"})
-    env.update(extra or {})
-    return env
 
 
 def toolchain_calls(root):
