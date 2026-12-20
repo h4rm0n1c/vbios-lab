@@ -1,10 +1,40 @@
 # MCP tools
 
-`python3 vbioslab/mcp_server.py` serves the tools below over stdio (JSON-RPC 2.0, standard library only). Every
-tool is read-only. The server's own tool list (`tools/list`) is the source of truth for names and input
+`python3 vbioslab/mcp_server.py` serves the tools below over stdio (JSON-RPC 2.0, standard library only). No
+tool writes the images, sources or objects it reads, but some write caches, start other programs or use the
+network: each tool's description ends with its effects (`Effects: pure read`, `cache write`, `subprocess`,
+`builds a tool on first use`, `network`) and its MCP annotations follow from them (`readOnlyHint` only for pure
+reads, `openWorldHint` only for network use). The effects and every input's description live in
+`vbioslab/tool_catalogue.py`, a closed list: `tests/test_rec_structure.py` fails when a registered tool or input
+is missing from it. The server's own tool list (`tools/list`) is the source of truth for names and input
 schemas; `tests/test_docs.py` checks registered tool and input names against this page and the README.
 
 ## Reading a reply
+
+- **Shape.** A tool reply is one text item holding compact JSON (no indentation). Its last key, `vbios_lab`,
+  says what answered: `version`, `commit` (12 hex, null outside a git checkout), `dirty` (uncommitted changes
+  under `vbioslab/`), `code` (digest of every file in `vbioslab/`) and `config` (digest of the config file and
+  every `VBIOSLAB_*` variable). `changed_since_start` appears when code or config changed on disk after the
+  server started; the answer may then come from mixed code, so restart the server. A tool whose answer is not a
+  JSON object has it under `result`.
+- **Evidence status.** A reply or row that can be empty, zero or null because of scope or missing input carries
+  `evidence_status`: `found`; `not_found` with the `scope` searched (the only negative answer); `not_available`
+  with a `reason` (missing, unconfigured, uncached or failed input); `partial` with its `coverage`. Unknown names
+  are errors that list the valid values. Tools build these with `vbioslab/reply.py`.
+- **Reply size.** Every `tools/call` reply line is limited to 65,536 bytes by default. A larger answer is not cut:
+  the reply is an error of type `reply_too_large` with `reply_bytes`, `budget_bytes`, how to narrow the request
+  (`narrow`) and which paging arguments the tool has (`paging`). Every tool also takes `max_reply_bytes` (4,096 to
+  1,048,576) to raise the limit for one call; larger answers need the command line or library. Why 64 KiB: it is
+  below Claude Code's default limit of 25,000 tokens per tool result (about 75 KB of JSON), so a client never
+  cuts an answer itself, and above every focused answer measured in a 34-call first-call battery on the
+  configured corpus (largest 43,840 bytes, `fw_list chip=GV100`). Whole-object defaults exceed it and get the
+  error instead: `vbios_profile sections=[memory_tables]` (81 KB), `vbios_initregs` (94 KB), `stock_fields`
+  without arguments (67 KB), `fw_vbios_ucodes` for one image (111 KB), `stock_hal object=ClockManager`
+  (139 KB), `stock_gpu_children` (145 KB) and `vbios_initregs_vs_trace` (402 KB).
+- **Errors.** A tool failure is a reply with `isError: true` whose text is `{"error": {"type", "message", ...},
+  "vbios_lab": ...}`; `invalid_argument` names the valid arguments or values before the tool runs. Protocol
+  errors use JSON-RPC codes: -32700 unparseable line, -32600 not a request, -32601 unknown method, -32602 unknown
+  tool or bad `arguments`. Nothing a request sends ends the server, including a decoder's `sys.exit`.
 
 - **Images** are given as a file path, or as a SHA-256 prefix (at least 8 hex digits) of an image in the corpus
   index. A prefix needs the index; a path does not.

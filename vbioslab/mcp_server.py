@@ -1,4 +1,8 @@
-"""vbios-lab as an MCP server (stdio, JSON-RPC 2.0, standard library only). Read-only.
+"""vbios-lab as an MCP server (stdio, JSON-RPC 2.0, standard library only).
+
+It never writes the images, sources or objects it reads. Some tools write caches, run other programs or use the
+network; each tool's description and annotations say which (tool_catalogue.py). Every reply is compact JSON with a
+`vbios_lab` provenance object and is bounded by a size budget (reply.py).
 
 It exposes what vbios-lab already decodes so that an agent asks the instrument instead of writing a
 throwaway parser: find an image in the corpus, read its decoded sections, translate between file,
@@ -18,6 +22,12 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+if __name__ == "__main__":
+    # Run as a script, this module is __main__; modules that `import mcp_server` later (firmware, tools_callsites,
+    # program_census) must get this instance, not a second copy with its own corpus index and caches.
+    sys.modules.setdefault("mcp_server", sys.modules[__name__])
+import reply  # noqa: E402
+import tool_catalogue  # noqa: E402
 import container  # noqa: E402
 import profile as vprofile  # noqa: E402  (vbioslab/profile.py, not the stdlib profiler)
 import initscript  # noqa: E402
@@ -864,53 +874,232 @@ def _load_tool_modules():
 _load_tool_modules()
 
 
+INSTRUCTIONS = ("Ask vbios-lab before parsing VBIOS bytes by hand: it applies container (IFR/NVGI) bases, "
+                "the expansion-ROM pointer delta and the stock table gates. For stock_hal, "
+                "runs use recorded call forms; forms that contradict verified rows and classes that "
+                "contradict recorded class data are refused, and other forms are unverified or inferred. "
+                "Replies are compact JSON; the `vbios_lab` object in each names the version, commit, dirty flag, code "
+                "and config digests that answered. A reply over the size budget is an error that says how to narrow "
+                "it; nothing is cut silently. `evidence_status` is found, not_found (with the `scope` searched), "
+                "not_available (with a `reason`) or partial (with its `coverage`): only not_found is a negative answer. "
+                "Each description ends with the tool's effects (pure read, cache write, subprocess, network).")
+
+# JSON-RPC 2.0 error codes
+PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, INTERNAL_ERROR = -32700, -32600, -32601, -32602, -32603
+ERROR_TEXT_LIMIT = 8000
+
+
+class RpcError(Exception):
+    """A protocol error, answered as a JSON-RPC error object."""
+
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+def _tool_error(kind, message, **detail):
+    """A tools/call result with isError: a JSON object naming the error, plus provenance."""
+    message = str(message)
+    if len(message) > ERROR_TEXT_LIMIT:
+        message = message[:ERROR_TEXT_LIMIT] + " ... (%d more characters)" % (len(message) - ERROR_TEXT_LIMIT)
+    return reply.text_result({"error": {"type": kind, "message": message, **detail},
+                              "vbios_lab": reply.provenance().envelope()}, is_error=True)
+
+
+def _budget(args):
+    """Remove and check the per-call budget argument; the default when absent."""
+    value = args.pop(tool_catalogue.BUDGET_PARAM, None)
+    if value is None:
+        return reply.DEFAULT_BUDGET
+    try:
+        n = int(value, 0) if isinstance(value, str) else int(value)
+    except (TypeError, ValueError):
+        n = None
+    if isinstance(value, bool) or n is None or not reply.MIN_BUDGET <= n <= reply.MAX_BUDGET:
+        raise ValueError("%s must be an integer from %d to %d (default %d)" % (
+            tool_catalogue.BUDGET_PARAM, reply.MIN_BUDGET, reply.MAX_BUDGET, reply.DEFAULT_BUDGET))
+    return n
+
+
+def _argument_problem(name, args):
+    """Unknown, missing or out-of-enum arguments, as a message naming the valid ones; None when all are valid."""
+    import difflib
+    _fn, _desc, props, required = TOOLS[name]
+    valid = sorted(props) + [tool_catalogue.BUDGET_PARAM]
+    unknown = sorted(set(args) - set(props))
+    if unknown:
+        hints = ["%s (did you mean %s?)" % (u, close[0]) if close else u
+                 for u in unknown for close in [difflib.get_close_matches(u, list(props), 1)]]
+        return "unknown argument(s) %s; %s takes: %s" % (", ".join(hints), name, ", ".join(valid))
+    missing = [r for r in required if args.get(r) is None]
+    if missing:
+        return "missing required argument(s) %s; %s takes: %s" % (", ".join(missing), name, ", ".join(valid))
+    for key, value in args.items():
+        spec = props[key]
+        if value is None:
+            continue
+        if spec.get("enum") and value not in spec["enum"]:
+            return "%s=%r is not valid; use one of: %s" % (key, value, ", ".join(map(str, spec["enum"])))
+        items = spec.get("items") or {}
+        if items.get("enum") and isinstance(value, list):
+            bad = [v for v in value if v not in items["enum"]]
+            if bad:
+                return "%s has invalid value(s) %s; use any of: %s" % (key, ", ".join(map(repr, bad)),
+                                                                      ", ".join(map(str, items["enum"])))
+    return None
+
+
+def _too_large(name, size, budget):
+    """The reply_too_large error: the size, the budget, and how to get a smaller answer."""
+    entry = tool_catalogue.entry(name) or {}
+    paging = [p for p in ("limit", "offset") if p in TOOLS[name][2]]
+    how = [entry["narrow"]] if entry.get("narrow") else []
+    if paging:
+        how.append("page with " + " and ".join(paging))
+    if size <= reply.MAX_BUDGET:
+        how.append("or repeat the call with %s=%d (at most %d)" % (tool_catalogue.BUDGET_PARAM,
+                                                                     -(-size // 1024) * 1024, reply.MAX_BUDGET))
+    else:
+        how.append("the full answer is over %d bytes even at the maximum: use the vbioslab command line or library"
+                   % reply.MAX_BUDGET)
+    message = ("%s reply is %d bytes, over the %d-byte budget, so nothing was returned (no partial answer). To get it: %s."
+               % (name, size, budget, "; ".join(how)))
+    return _tool_error("reply_too_large", message, reply_bytes=size, budget_bytes=budget,
+                       max_reply_bytes=reply.MAX_BUDGET, narrow=entry.get("narrow"), paging=paging or None)
+
+
+def _call_tool(name, args, request_id=0):
+    """Run one tool. Every outcome is a tools/call result: a tool failure, including SystemExit from code written
+    for the command line, becomes isError instead of ending the server."""
+    try:
+        budget = _budget(args)
+    except ValueError as exc:
+        return _tool_error("invalid_argument", str(exc))
+    problem = _argument_problem(name, args)
+    if problem:
+        return _tool_error("invalid_argument", problem)
+    try:
+        result = TOOLS[name][0](**args)
+    except KeyboardInterrupt:
+        raise
+    except BaseException as exc:  # noqa: B036 - SystemExit and friends from a tool must not end the server
+        text = str(exc) or repr(exc)
+        if isinstance(exc, SystemExit):  # code written for the command line; the message is the exit argument
+            text = exc.code if isinstance(exc.code, str) else "the tool called sys.exit(%r)" % (exc.code,)
+        return _tool_error(type(exc).__name__, text)
+    stamp = reply.provenance().envelope()
+    body = dict(result, vbios_lab=stamp) if isinstance(result, dict) and "vbios_lab" not in result \
+        else {"result": result, "vbios_lab": stamp}
+    out = reply.text_result(body)
+    size = reply.wire_size(out, request_id)
+    if size > budget:
+        return _too_large(name, size, budget)
+    return out
+
+
+def tools_list():
+    """The advertised tools: description with effects, honest annotations, every input described."""
+    return [{"name": n, "description": d.rstrip() + " " + tool_catalogue.effects_text(n),
+             "annotations": tool_catalogue.annotations(n),
+             "inputSchema": tool_catalogue.schema(n, props, req, reply.DEFAULT_BUDGET, reply.MAX_BUDGET)}
+            for n, (_f, d, props, req) in TOOLS.items()]
+
+
 def handle(msg):
-    method, mid = msg.get("method"), msg.get("id")
+    """The result for one JSON-RPC message (None for a notification). Protocol errors raise RpcError."""
+    if not isinstance(msg, dict) or not isinstance(msg.get("method"), str):
+        raise RpcError(INVALID_REQUEST, "a request is a JSON object with a string method")
+    method, mid = msg["method"], msg.get("id")
+    params = msg.get("params")
+    if params is None:
+        params = {}
+    if not isinstance(params, dict):
+        raise RpcError(INVALID_PARAMS, "params must be an object")
     if method == "initialize":
         return {"protocolVersion": PROTOCOL, "capabilities": {"tools": {}},
-                "serverInfo": {"name": "vbios-lab", "version": __version__},
-                "instructions": "Ask vbios-lab before parsing VBIOS bytes by hand: it applies container (IFR/NVGI) bases, "
-                                "the expansion-ROM pointer delta and the stock table gates. For stock_hal, "
-                                "runs use recorded call forms; forms that contradict verified rows and classes that "
-                                "contradict recorded class data are refused, and other forms are unverified or inferred. "
-                                "Read-only."}
+                "serverInfo": {"name": "vbios-lab", "version": __version__}, "instructions": INSTRUCTIONS}
     if method == "tools/list":
-        return {"tools": [{"name": n, "description": d, "annotations": {"readOnlyHint": True},
-                           "inputSchema": {"type": "object", "properties": props, "required": req}}
-                          for n, (_f, d, props, req) in TOOLS.items()]}
+        return {"tools": tools_list()}
     if method == "tools/call":
-        name = (msg.get("params") or {}).get("name")
-        args = (msg.get("params") or {}).get("arguments") or {}
-        if name not in TOOLS:
-            raise ValueError(f"unknown tool {name}")
-        try:
-            result = TOOLS[name][0](**args)
-            return {"content": [{"type": "text", "text": json.dumps(result, indent=1, default=str)}]}
-        except Exception as exc:  # a tool error is a result, not a protocol error
-            return {"content": [{"type": "text", "text": f"{type(exc).__name__}: {exc}"}], "isError": True}
+        import difflib
+        name, args = params.get("name"), params.get("arguments")
+        if not isinstance(name, str) or name not in TOOLS:
+            close = difflib.get_close_matches(str(name), list(TOOLS), 2)
+            raise RpcError(INVALID_PARAMS, "unknown tool %r%s; tools: %s" % (
+                name, "; did you mean %s?" % " or ".join(close) if close else "", ", ".join(sorted(TOOLS))))
+        if args is None:
+            args = {}
+        if not isinstance(args, dict):
+            raise RpcError(INVALID_PARAMS, "arguments must be an object")
+        return _call_tool(name, dict(args), mid if mid is not None else 0)
     if method == "ping":
         return {}
     if mid is None:
-        return None  # notification
-    raise ValueError(f"unknown method {method}")
+        return None  # an unknown notification needs no reply
+    raise RpcError(METHOD_NOT_FOUND, "unknown method %r" % method)
+
+
+def _process(msg):
+    """The JSON-RPC reply object for one decoded message, or None when none is due."""
+    is_dict = isinstance(msg, dict)
+    if is_dict and "method" not in msg and ("result" in msg or "error" in msg):
+        return None  # a reply from the client; this server sends no requests
+    mid = msg.get("id") if is_dict else None
+    try:
+        result = handle(msg)
+    except KeyboardInterrupt:
+        raise
+    except RpcError as exc:
+        if is_dict and "method" in msg and mid is None:
+            return None  # notifications get no reply, even an error
+        return {"jsonrpc": "2.0", "id": mid, "error": {"code": exc.code, "message": str(exc)}}
+    except BaseException as exc:  # noqa: B036 - nothing a request does may end the server
+        if mid is None:
+            return None
+        return {"jsonrpc": "2.0", "id": mid,
+                "error": {"code": INTERNAL_ERROR, "message": "%s: %s" % (type(exc).__name__, exc)}}
+    if mid is None:
+        return None
+    return {"jsonrpc": "2.0", "id": mid, "result": result}
+
+
+def _reply_for_line(raw):
+    """The reply (object, list or None) for one input line."""
+    try:
+        msg = json.loads(raw.decode("utf-8"))  # MCP stdio messages are UTF-8
+    except UnicodeDecodeError as exc:
+        return {"jsonrpc": "2.0", "id": None, "error": {"code": PARSE_ERROR, "message": "line is not UTF-8: %s" % exc}}
+    except (ValueError, RecursionError) as exc:
+        return {"jsonrpc": "2.0", "id": None, "error": {"code": PARSE_ERROR, "message": "parse error: %s" % exc}}
+    if isinstance(msg, list):
+        if not msg:
+            return {"jsonrpc": "2.0", "id": None, "error": {"code": INVALID_REQUEST, "message": "empty batch"}}
+        return [r for r in map(_process, msg) if r is not None] or None
+    return _process(msg)
 
 
 def main():
-    for line in sys.stdin:
-        if not line.strip():
+    """Serve stdin/stdout. The protocol owns the original stdout; anything else that writes to stdout (a print in a
+    library, a child process such as cmake) goes to stderr instead of corrupting the stream."""
+    try:
+        fd = sys.stdout.fileno()
+        out = os.fdopen(os.dup(fd), "wb")
+        sys.stdout.flush()
+        os.dup2(sys.stderr.fileno(), fd)
+    except (AttributeError, OSError, ValueError):
+        out = sys.stdout.buffer
+    reply.provenance()  # fix the code and config identity at start
+    for raw in sys.stdin.buffer:
+        if not raw.strip():
+            continue
+        payload = _reply_for_line(raw)
+        if payload is None:
             continue
         try:
-            msg = json.loads(line)
-        except ValueError:
-            continue
-        try:
-            result = handle(msg)
-            if msg.get("id") is not None:
-                print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}), flush=True)
-        except Exception as exc:
-            if msg.get("id") is not None:
-                print(json.dumps({"jsonrpc": "2.0", "id": msg["id"],
-                                  "error": {"code": -32603, "message": f"{type(exc).__name__}: {exc}"}}), flush=True)
+            out.write((reply.dumps(payload) + "\n").encode())
+            out.flush()
+        except BrokenPipeError:
+            return
 
 
 if __name__ == "__main__":
