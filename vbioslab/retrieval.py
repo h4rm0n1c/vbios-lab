@@ -340,7 +340,8 @@ def serve(tool, args, budget_arg, budget, part, whole, computed, provenance, req
         return body
     kind, total, chunk = page(value, offset, limit, budget, make_body, request_id)
     if not chunk and offset < total:
-        item = join(path, offset if kind != "object" else list(value)[offset])
+        key = list(value)[offset] if kind == "object" else offset
+        item = join(path, key)
         if kind == "string":
             return error_body("reply_part_too_large", "not even one character fits the budget; raise "
                               "max_reply_bytes", provenance), True
@@ -348,7 +349,7 @@ def serve(tool, args, budget_arg, budget, part, whole, computed, provenance, req
         return error_body("reply_part_too_large",
                           "item %d of %r is over the %d-byte budget on its own; get its outline with the "
                           "next_request, then continue this value at offset %d" % (offset, path, budget, offset + 1),
-                          provenance, next_request=nxt,
+                          provenance, value_type=kind, total=total, offset=offset, key=key, next_request=nxt,
                           then=request(tool, args, budget_arg, path, offset + 1, limit) if offset + 1 < total
                           else None), True
     return make_body(kind, total, chunk), False

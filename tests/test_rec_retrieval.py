@@ -94,11 +94,13 @@ class Client:
             body, err = self._part(req)
             if err:   # one item over the budget on its own: its outline, then the rest of the value
                 self.test.assertEqual(body["error"]["type"], "reply_part_too_large", body)
-                item_req = body["error"]["next_request"]
-                item_path = item_req["arguments"]["reply_part"]["path"]
-                key = item_path.rsplit("/", 1)[1].replace("~1", "/").replace("~0", "~")
-                item = self.outline(item_req)
-                out.append([key, item] if kind == "object" else item)
+                e = body["error"]
+                self.test.assertEqual(e["offset"], expected, "the refused item is the next one")
+                kind, total = e["value_type"], total if total is not None else e["total"]
+                item_path = e["next_request"]["arguments"]["reply_part"]["path"]
+                self.test.assertTrue(item_path.endswith("/" + str(e["key"]).replace("~", "~0").replace("/", "~1")))
+                item = self.outline(e["next_request"])
+                out.append([e["key"], item] if kind == "object" else item)
                 expected += 1
                 req = body["error"].get("then")
                 continue
@@ -219,20 +221,39 @@ class StockRetrievalTests(RetrievalCase):
     """stock_hal object-only and stock_callsites replies are 61 KB to 12.9 MB on the configured 580.178.04 object;
     in 0d68c2d no argument combination returns them whole (slot=0x28 alone is 1.3 MB, over the maximum budget)."""
 
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.saved = os.environ.get("VBIOSLAB_STOCKHAL_CACHE")
+        os.environ["VBIOSLAB_STOCKHAL_CACHE"] = cls.tmp.name     # stock_hal object runs write here only
+        mcp_server._stock_hal_results.clear()
+
+    @classmethod
+    def tearDownClass(cls):
+        os.environ.pop("VBIOSLAB_STOCKHAL_CACHE")
+        if cls.saved is not None:
+            os.environ["VBIOSLAB_STOCKHAL_CACHE"] = cls.saved
+        mcp_server._stock_hal_results.clear()
+        cls.tmp.cleanup()
+
     def test_stock_hal_object_only_all_tags(self):
-        saved = os.environ.get("VBIOSLAB_STOCKHAL_CACHE")
-        with tempfile.TemporaryDirectory() as tmp:
-            os.environ["VBIOSLAB_STOCKHAL_CACHE"] = tmp
-            mcp_server._stock_hal_results.clear()
-            try:
-                client, want = self.whole("stock_hal", {"object": "ClockManager"})
-            finally:
-                os.environ.pop("VBIOSLAB_STOCKHAL_CACHE")
-                if saved is not None:
-                    os.environ["VBIOSLAB_STOCKHAL_CACHE"] = saved
-                mcp_server._stock_hal_results.clear()
+        client, want = self.whole("stock_hal", {"object": "ClockManager"})
         self.assertEqual(len(want["tags"]), 12)
         self.assertGreater(len(want["slots"]), 100)
+
+    def test_an_item_over_the_budget_is_outlined(self):
+        """At the smallest budget one chip's bindings (an object member) are over the budget on their own: the
+        page refuses that item, names its key, its outline request and the page after it."""
+        args = {"object": "ClockManager", "max_reply_bytes": reply.MIN_BUDGET}
+        body, err = Client(self, reply.MIN_BUDGET).send("stock_hal", dict(args, reply_part={"path": "/tags",
+                                                                                            "offset": 0}))
+        self.assertTrue(err)
+        e = body["error"]
+        self.assertEqual((e["type"], e["value_type"], e["key"], e["offset"], e["total"]),
+                         ("reply_part_too_large", "object", "GM107", 0, 12))
+        self.assertEqual(e["next_request"]["arguments"]["reply_part"], {"path": "/tags/GM107"})
+        self.assertEqual(e["then"]["arguments"]["reply_part"], {"path": "/tags", "offset": 1})
+        self.whole("stock_hal", {"object": "ClockManager"}, budget=reply.MIN_BUDGET)
 
     def test_stock_callsites_slot_over_the_maximum_budget(self):
         client, want = self.whole("stock_callsites", {"slot": "0x28"})

@@ -79,7 +79,8 @@ same arguments, same `max_reply_bytes` if you gave one) with the server argument
    as many whole items as fit, with `reply_part.total`, `offset`, `returned`, `next_offset` and `order`. While
    `next_offset` is not null the reply has `next_request` for the next page. `limit` caps a page's items.
 4. Put each stub's items back in its place. An item that is over the budget on its own is refused with
-   `reply_part_too_large`, whose `next_request` is that item's outline and whose `then` continues the page after it.
+   `reply_part_too_large`, which names the item (`offset`, `key` for an object member, `value_type`, `total`);
+   its `next_request` is that item's outline and its `then` continues the page after it.
 
 POINTER is a JSON Pointer (RFC 6901) into the reply as the tool would have sent it, without `vbios_lab`: `""` is
 the whole reply, `/callsites/7` the eighth call site, `/tags/GM107/slots` a key's value; in a key `~1` stands
