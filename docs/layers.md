@@ -14,7 +14,9 @@
    stock function that was read for vbios-lab and has no nvdriver record yet ("read"); the topic file in docs/
    is then the record. Kepler rules from NVIDIA's R470 driver have the layer "stock-derived (R470)". The README
    ("Layers") lists every status value.
-4. **Inference.** Anything concluded from comparison or naming: "this table follows the board", "this value is
+4. **Source-named.** A name taken from driver source code (currently the P-state 4.0 domain names, layer
+   `pstate40-names`), not observed in the file or on hardware.
+5. **Inference.** Anything concluded from comparison or naming: "this table follows the board", "this value is
    in mW", "this byte is a temperature", the chip from the PCI id (catalogue), the subsystem location in a 0x14-byte NPDE. Always marked, never mixed into the
    layers above.
 
