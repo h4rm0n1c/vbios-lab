@@ -225,7 +225,7 @@ CITES = {
                          "the r580 lookup produces only keys 0 and 1 for selector 1 (stored keys 0,1,3,4,5,6,7,8,10,11, "
                          "direct index by key); the r470 mapping is the existing kepler.py reader (selector -> clock "
                          "list by position); driver interpretation is always stated in the section"),
-    "pstate40-names": ("observed", "n/a", "domain names MCLK 0x10, GPC2CLK 0x1000, SYS2CLK 0x8000 as kepler.py cites "
+    "pstate40-names": ("source-named", "n/a", "domain names MCLK 0x10, GPC2CLK 0x1000, SYS2CLK 0x8000 as kepler.py cites "
                        "them (nvdriver master gsp_clk_offset.rs, gpu.rs GP100_*); other masks stay hex"),
     "r470-pstate40": ("stock-derived (R470)", "reader", "P+0x00: _nv000215rm accepts 0x40 (_nv009421rm), 0x50, 0x60; header "
                       "_nv000251rm (version 0x40, header >= 27, format 7b1d1b3w1b2d..); entry _nv009438rm (base >= 16, clock "

@@ -177,6 +177,9 @@ its evidence key in `evidence_by_field`:
   for R470); `unsupported` (version not 0x40); `truncated`; `absent`. A clock count above the block size is
   walked as the block size and marked `clock_count_above_block` / `capped_note`.
 
+The `pstate40-names` evidence label is `source-named`: these three names are cited from nvdriver source. It does not
+mean that hardware observation supplied or confirmed the names. Separate stock-reply observations are described below.
+
 The two interpretations are not merged: under `r470`, selector 1 maps every clock entry 0..11 including
 `0x20000` at entry 2 and `0x800` at entry 9; under `r580-178.04` only keys 0 and 1 resolve (public
 `0x8000`, `0x10000`, OR `0x18000`). 580 and 470 agree for selector 3 and 4.

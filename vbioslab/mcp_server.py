@@ -819,8 +819,8 @@ TOOLS = {
                       "BIT tokens, every table pointer in stored/image/file coordinates, section list. `sections` returns those sections "
                       "in full (e.g. memory_tables, operating_points, power_sensors, display, voltage_map). `strap` selects memory configs. "
                       "`path` returns one subtree instead (e.g. memory_tables.clock, containers.images[2]); a bad step lists the keys. "
-                      "P-state 4.0 labels distinguish the stock static rule (r580-pstate40), inference (pstate40-domains), and observation "
-                      "(pstate40-names); R470 and R580 interpretations stay separate. "
+                      "P-state 4.0 labels distinguish the stock static rule (r580-pstate40), inference (pstate40-domains), and "
+                      "driver-source names (pstate40-names); R470 and R580 interpretations stay separate. "
                       "containers.stock_objvbios gives stock's +0x1250/+0x124c expansion fields for this image.",
                       {"image": S, "sections": {"type": "array", "items": S}, "strap": {"type": "integer"}, "path": S}, ["image"]),
     "nvrs_vbios": (t_nvrs_vbios, "Run nvdriver's own Rust transforms (devinit, rom, pmu-groups, volt-devices, thermal-table). Each result has the nvdriver commit and a separate evidence note; it never substitutes for vbios-lab's decode.",
@@ -836,13 +836,13 @@ TOOLS = {
     "vbios_census": (t_census, "Count distinct corpus images matching vbioslab select conditions, grouped by fields "
                      "(e.g. chip, generation, file_kind, bit.M.version, decoded.memory.clock.version, pstate40_*). "
                      "P-state 4.0 labels distinguish the stock static rule (r580-pstate40), inference "
-                     "(pstate40-domains), and observation (pstate40-names); R470 and R580 interpretations stay separate.",
+                     "(pstate40-domains), and driver-source names (pstate40-names); R470 and R580 interpretations stay separate.",
                      {"where": {"type": "array", "items": S}, "group_by": {"type": "array", "items": S}, "limit": {"type": "integer"}}, []),
     "stock_address": (t_stock_address, "Translate a Ghidra stock .text address to ELF section offset and file offset, or reverse a section offset. Includes nearby relocation entries.",
                       {"address": S, "section": S, "offset": S}, []),
     "vbios_select": (t_select, "Distinct corpus images matching vbioslab select conditions. Rows and aggregate counts mark identity conflicts, including those beyond limit. "
                      "P-state 4.0 labels distinguish the stock static rule (r580-pstate40), inference "
-                     "(pstate40-domains), and observation (pstate40-names); R470 and R580 interpretations stay separate.",
+                     "(pstate40-domains), and driver-source names (pstate40-names); R470 and R580 interpretations stay separate.",
                      {"where": {"type": "array", "items": S}, "limit": {"type": "integer"}}, ["where"]),
     "vbios_cite": (t_cite, "Evidence keys behind decoded sections (the `evidence` lists in profile output): layer, nvdriver status, "
                    "stock function or PR. No keys: list all.", {"keys": {"type": "array", "items": S}}, []),
