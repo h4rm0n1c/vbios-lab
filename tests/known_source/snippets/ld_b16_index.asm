@@ -1,0 +1,4 @@
+mov $r2 0x10
+mov $r3 0x1
+ld b16 $r1 D[$r2+$r3*0x2]
+exit

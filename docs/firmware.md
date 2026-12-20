@@ -97,3 +97,13 @@ Falcon-table images. It reports table shapes, populated and empty descriptor
 counts, descriptor versions, payload availability, and how many table pointers
 use the expansion delta. It counts only app IDs present in BIT 'p'; it does
 not claim this is the full set of firmware uploaded by a running stock driver.
+
+## Reusable program census
+
+`fw_program_census` builds an inventory across the configured VBIOS index, supported stock descriptors, and `/lib/firmware/nvidia` (or a configured firmware root). The CLI is `python3 -m vbioslab program-census [--source vbios|stock|firmware]`; repeat `--source` to select multiple inputs, use `--index` for an inventory path, `--chip` to select stock chips, `--firmware-root` to select Linux firmware, and `--out` for JSON output. `--program-id`, `--family`, `--opcode-form`, `--io-register`, and `--high-part` query the census and return matching programs and sites.
+
+Program IDs are short prefixes of SHA-256 over the extracted code section. Whole-image hashes and payload bytes are not returned. BIT 'p' V1 code is delimited by `imem_load_size`, with `dmem_offset` / `dmem_load_size` delimiting following data; V2/V3 code is the parser's `imem_load_size` segment (V3 signatures are outside it). Stock code uses record-specific paired-loader, image, or code-size fields. The bootloader parser recognizes recurring GR `*_bl.bin` shapes and labels inferred boundaries as heuristic. Each context exposes segmentation confidence and its boundary fields.
+
+Reachability is recursive descent from descriptor entry points, following direct calls/branches and fallthrough; unknown indirect control flow is unresolved. Constant propagation is a small Falcon register analysis that intersects constants at CFG joins and kills register constants across calls. Opcode forms are normalized mnemonics, not semantic instruction equivalence. Similarity families are connected components of reachable normalized five-form Jaccard similarity at 0.65, constrained to equal ISA and engine sets. Identical code is one program (a duplicate); a multi-program family means shared ancestry under that heuristic; different families are independent only under this test, not a claim of historical independence.
+
+Cache entries contain output metadata/sites only, keyed by source metadata, code-section digests, algorithm/schema version and envydis build identity. Missing configured sources appear in source statistics; envydis failures are listed per program instead of being counted as decoded.

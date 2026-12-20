@@ -1,0 +1,3 @@
+mov $r2 0x80
+xbit $r1 $r2 0x7
+exit

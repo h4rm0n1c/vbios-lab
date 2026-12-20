@@ -1,0 +1,3 @@
+mov $r2 0x2
+muls $r3 $r2 -0x1
+exit

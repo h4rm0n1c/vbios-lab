@@ -1,0 +1,3 @@
+mov $r1 0x1
+cmps b32 $r1 -0x1
+exit

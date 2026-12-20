@@ -192,7 +192,10 @@ NVIDIA swref names, nvdriver references, stock BAR0 trace accesses (`first_read`
 access, lost-event spans) and `stock_static` (stock helper calls with the constant address). The name needs an
 envytools build and the references need an nvdriver checkout; an unconfigured source is named in
 `name_error` / `error` and the rest of the reply stays. Names on older chips are `name_on_other_chips`
-and are not claims about this chip. `stock_static` is `unavailable` with a reason when the stock object is
+and are not claims about this chip. For the PMU/PDAEMON Falcon block (`0x10a000+offset`), `falcon_names` is a
+separate attributed name layer from public/community sources, with source, licence, version, applicability,
+confidence, evidence status, fields and conflicts; it never overwrites `name`, needs no configured source, and
+reports `0x26c` as unidentified. `stock_static` is `unavailable` with a reason when the stock object is
 not configured.
 
 ### `evidence_lookup`, `evidence_refresh`
@@ -217,3 +220,6 @@ the configured NVIDIA nvgpu hardware headers; every match gives chip, unit, head
 field or value), value and expression. `nv_names_check` inputs: `paths` (required), `chips`. Compares Rust and
 C numeric constants in the paths with those headers and returns `source_constants` (how many it read),
 `findings` (conflicts), `ambiguous` and `unknown_count` with `unknown_sample` (the first 100) apart. Both need `nvgpu_hw` configured. See [nvgpu-hw.md](nvgpu-hw.md).
+
+### `fw_program_census`
+Inputs: `program_id`, `family`, `opcode_form`, `io_register`, `high_part`, `limit`, `sources`, `index_path`, `chips`, and `firmware_root`. It builds (or reads a tool/input-keyed cache of) deduplicated Falcon code sections from the selected VBIOS, stock, and Linux firmware sources, then returns provenance, descriptor boundaries, decoder version/method, reachability, opcode/site information, ancestry families, and matching programs/sites. Without filters it returns the census; with filters it returns both the programs containing the value and their site listings. Whole-image hashes and firmware bytes are omitted.

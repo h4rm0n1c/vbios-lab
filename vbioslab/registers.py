@@ -11,6 +11,10 @@
 - nvidia_names: the NVIDIA-published names at the address in open-gpu-kernel-modules
   src/common/inc/swref/published (any chip; each with its header path, so the chip is visible). Sparse before
   Turing.
+- falcon_names: for the PMU/PDAEMON Falcon block (0x10a000+offset), a separate attributed list of Falcon
+  register names from explicit public/community sources (envytools, NVIDIA headers, libtegra/Switchbrew,
+  nvdriver), each with source, licence, version, applicability, confidence, evidence status and fields.
+  It never overwrites `name`; conflicting names and bitfields are both kept (falcon_registers.py).
 - nvdriver: one cached literal index from `git grep` of src and kernel-open at a fixed revision (default
   origin/master); tools/tests are opt-in. Hits are text matches, so a constant that equals the address may appear.
 - traces: per stock BAR0 trace (format `R|W <bar0 offset> <value> <time>` plus `MARK <time> <text>`), the reads and
@@ -26,6 +30,7 @@ src/common/inc/swref/published), VBIOSLAB_NVDRIVER_REV / "nvdriver_rev", VBIOSLA
 configured is reported as such; nothing else fails.
 """
 import collections, gzip, json, os, re, subprocess, sys
+import falcon_registers
 
 HOME = os.path.expanduser("~")
 CONFIG_FILE = os.environ.get("VBIOSLAB_CONFIG", os.path.join(HOME, ".config", "vbios-lab", "config.json"))
@@ -404,6 +409,9 @@ def register(chip, address, value=None, sources=("name", "nvdriver", "traces"), 
             if r["name_on_other_chips"]:
                 r["block_on_other_chips"] = block(next(iter(r["name_on_other_chips"].values())))
         r["nvidia_names"] = nvidia_names(a)
+        fn = falcon_registers.falcon_names(a)
+        if fn is not None:
+            r["falcon_names"] = fn
     if "nvdriver" in sources:
         r["nvdriver"] = nvdriver_refs(a, include_tools_tests=include_tools_tests, literal_index=literal_index)
         try:
@@ -420,6 +428,8 @@ def registers(chip, addresses, sources=("name", "traces"), include_tools_tests=F
     literal_index = _nvdriver_index(NVDRIVER_REV, include_tools_tests) if "nvdriver" in sources else None
     out = {"chip": chip, "name_layer": "envytools rnndb (community reverse engineering)",
            "registers": [register(chip, a, None, sources, include_tools_tests, literal_index, trace, query) for a in addresses]}
+    if "name" in sources:
+        out["falcon_name_layer"] = falcon_registers.LAYER_NOTE
     if "traces" in sources:
         out["traces"] = traces_meta(chip)
     return out

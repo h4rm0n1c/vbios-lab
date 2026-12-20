@@ -4,8 +4,10 @@ import os
 import struct
 import sys
 import tempfile
+import types
 import unittest
 import shutil
+from pathlib import Path
 from unittest.mock import patch
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -104,6 +106,30 @@ class FirmwareSyntheticTests(unittest.TestCase):
     def test_falcon_listing_pc_is_hex_byte_offset(self):
         rows = firmware._parse_falcon_listing("00009936: 7e 10 5e 00           lcall 0x5e10\n")
         self.assertEqual(rows, [{"pc": 0x9936, "size": 4, "asm": "lcall 0x5e10"}])
+
+    def test_envydis_base_and_length_are_passed_as_hex(self):
+        # envytools envydis.c reads -b and -l with sscanf("%x").
+        seen = {}
+        def fake_run(args, **kwargs):
+            seen["args"] = args
+            return types.SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
+        with patch.object(firmware, "_cfg_path", return_value=Path("/nonexistent")), \
+                patch.object(Path, "exists", return_value=True), \
+                patch.object(firmware.subprocess, "run", side_effect=fake_run):
+            firmware._envydis("fuc5", bytes(0x100), 0x3920, 0x100)
+        args = seen["args"]
+        self.assertEqual(args[args.index("-b") + 1], "3920")
+        self.assertEqual(args[args.index("-l") + 1], "100")
+
+    @unittest.skipUnless(os.path.isfile(os.path.join(os.path.expanduser(registers._CFG.get("envytools", "")),
+                                                     "build/envydis/envydis")),
+                         "envytools envydis is not configured")
+    def test_envydis_pc_relative_target_uses_decode_base(self):
+        # Synthetic encoding of the envydis falcon.c row 0x933 (bra sz REG1 IMM8 e LFBTARG):
+        # bra b32 $r10 0x0 e <PC + 0x10>. LFBTARG is a pc-relative 16-bit field.
+        rows = firmware._parse_falcon_listing(
+            firmware._envydis("fuc5", bytes([0xb3, 0xa9, 0x00, 0x10, 0x00]), 0x1200, 5))
+        self.assertEqual(rows, [{"pc": 0x1200, "size": 5, "asm": "bra b32 $r10 0x0 e 0x1210"}])
 
     def test_falcon_index_invalidates_overwritten_base_and_keeps_indexed_operand(self):
         listing = (
