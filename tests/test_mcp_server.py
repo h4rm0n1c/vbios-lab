@@ -336,7 +336,10 @@ class ServerTests(unittest.TestCase):
         self.assertIn("contradict verified rows", instructions)
         self.assertIn("contradict recorded class data", instructions)
         self.assertIn("unverified or inferred", instructions)
-        self.assertTrue(all(t["annotations"]["readOnlyHint"] for t in replies[2]["result"]["tools"]))
+        hints = {t["name"]: t["annotations"] for t in replies[2]["result"]["tools"]}
+        self.assertTrue(hints["vbios_profile"]["readOnlyHint"])  # pure reads only (tool_catalogue.py)
+        self.assertFalse(hints["evidence_refresh"]["readOnlyHint"])
+        self.assertTrue(hints["evidence_refresh"]["openWorldHint"])
         self.assertIn("raw-ifr", replies[3]["result"]["content"][0]["text"])
         self.assertIn("error", replies[4])
 

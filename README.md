@@ -369,8 +369,10 @@ driver code): `objvbios_map.json` (docs/objvbios-map.md), `nvoc_classes.json` (d
 
 ## As an MCP server
 
-`python3 vbioslab/mcp_server.py` serves the decoders over MCP (stdio, standard library only, read-only), so an
-agent asks the instrument instead of parsing bytes by hand. Tools:
+`python3 vbioslab/mcp_server.py` serves the decoders over MCP (stdio, standard library only), so an agent asks the
+instrument instead of parsing bytes by hand. It never writes its inputs; each tool's description states whether it
+writes caches, runs other programs or uses the network, and every reply carries a `vbios_lab` provenance object and
+stays within a size budget (docs/mcp-tools.md, "Reading a reply"). Tools:
 
 - `vbios_find`: corpus images by text, device id, chip, generation or BIOS version.
 - `vbios_profile`: one image; by default identity, containers (IFR base, expansion-ROM delta), BIT tokens and
