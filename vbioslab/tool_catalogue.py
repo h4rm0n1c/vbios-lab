@@ -90,7 +90,9 @@ CATALOGUE = {
         image=IMAGE,
         chip="Chip of the trace, e.g. GM107 or GP104.",
         trace="Name of a configured trace (default: the chip's trace).",
-        format="json (default) or tsv.")},
+        format="json (default) or tsv.",
+        offset="First comparison row of the page (default 0); use page.next_offset.",
+        limit="Comparison rows per page, 1 to 500 (default 25).")},
     "vbios_find": {"effects": READ, "narrow": "lower limit or add filters", "params": _p(
         text="Text in the path, board name or BIOS version (case-insensitive).",
         device="PCI device id text (hex, e.g. 1b80).",
