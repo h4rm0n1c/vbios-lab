@@ -429,6 +429,11 @@ class CorpusRetrievalTests(RetrievalCase):
         self.whole("vbios_profile", {"image": GP104[:16], "sections": ["memory_tables"]})
 
     def test_one_image_ucode_table(self):
+        # One image's table runs the nvdriver Rust bridge from the temp directory; a missing bridge would be built
+        # with cargo on first use, which a test must not do.
+        bridge = os.path.join(tempfile.gettempdir(), "vbios-lab-nvrs-bridge", "target", "release", "nvrs-bridge")
+        if not os.path.isfile(bridge):
+            self.skipTest("the nvrs bridge is not built in %s (this test does not build it)" % os.path.dirname(bridge))
         client, want = self.whole("fw_vbios_ucodes", {"image": GV100[:16]})
         self.assertGreater(len(want["images"]), 0)
 
