@@ -14,7 +14,7 @@ nouveau/nvkm/subdev/pmu/fuc/idle.fuc	Copyright 2013 Red Hat Inc.	MIT-style permi
 nouveau/nvkm/subdev/pmu/fuc/kernel.fuc	Copyright 2013 Red Hat Inc.	MIT-style permission notice in file	yes
 nouveau/nvkm/subdev/pmu/fuc/macros.fuc	Copyright 2013 Red Hat Inc.	MIT-style permission notice in file	yes
 nouveau/nvkm/subdev/pmu/fuc/memx.fuc	Copyright 2013 Red Hat Inc.	MIT-style permission notice in file	yes
-nouveau/nvkm/subdev/pmu/fuc/os.h	(generated header; see .fuc wrapper/source)	SPDX: MIT	yes
+nouveau/nvkm/subdev/pmu/fuc/os.h	(hand-written header; included by .fuc sources)	SPDX: MIT	yes
 nouveau/nvkm/subdev/pmu/fuc/perf.fuc	Copyright 2013 Red Hat Inc.	MIT-style permission notice in file	yes
 nouveau/nvkm/subdev/pmu/fuc/test.fuc	Copyright 2013 Red Hat Inc.	MIT-style permission notice in file	yes
 nouveau/nvkm/engine/gr/fuc/com.fuc	Copyright 2011 Red Hat Inc.	MIT-style permission notice in file	yes
@@ -45,7 +45,7 @@ nouveau/nvkm/engine/gr/fuc/hubgk208.fuc5.h	(generated header; see .fuc wrapper/s
 nouveau/nvkm/engine/gr/fuc/hubgm107.fuc5	Copyright 2013 Red Hat Inc.	MIT-style permission notice in file	yes
 nouveau/nvkm/engine/gr/fuc/hubgm107.fuc5.h	(generated header; see .fuc wrapper/source)	SPDX: MIT	yes
 nouveau/nvkm/engine/gr/fuc/macros.fuc	Copyright 2013 Red Hat Inc.	MIT-style permission notice in file	yes
-nouveau/nvkm/engine/gr/fuc/os.h	(generated header; see .fuc wrapper/source)	SPDX: MIT	yes
+nouveau/nvkm/engine/gr/fuc/os.h	(hand-written header; included by .fuc sources)	SPDX: MIT	yes
 nouveau/nvkm/engine/ce/fuc/com.fuc	Copyright 2011 Red Hat Inc.	MIT-style permission notice in file	yes
 nouveau/nvkm/engine/ce/fuc/gf100.fuc3	(no copyright line; wrapper includes com.fuc)	no licence text in wrapper; inherits included source (MIT)	yes
 nouveau/nvkm/engine/ce/fuc/gf100.fuc3.h	(generated header; see .fuc wrapper/source)	SPDX: MIT	yes
