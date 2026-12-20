@@ -121,10 +121,13 @@ class FirmwareSyntheticTests(unittest.TestCase):
         self.assertEqual(args[args.index("-b") + 1], "3920")
         self.assertEqual(args[args.index("-l") + 1], "100")
 
-    @unittest.skipUnless(os.path.isfile(os.path.join(os.path.expanduser(registers._CFG.get("envytools", "")),
-                                                     "build/envydis/envydis")),
-                         "envytools envydis is not configured")
     def test_envydis_pc_relative_target_uses_decode_base(self):
+        if not _envydis_built():
+            reason = "envytools envydis is not configured or is not built"
+            required = {x.strip() for x in os.environ.get("VBIOSLAB_REQUIRE_OPTIONAL", "").split(",") if x.strip()}
+            if "envytools" in required:
+                self.fail("VBIOSLAB_REQUIRE_OPTIONAL=envytools: " + reason)
+            self.skipTest(reason)
         # Synthetic encoding of the envydis falcon.c row 0x933 (bra sz REG1 IMM8 e LFBTARG):
         # bra b32 $r10 0x0 e <PC + 0x10>. LFBTARG is a pc-relative 16-bit field.
         rows = firmware._parse_falcon_listing(
