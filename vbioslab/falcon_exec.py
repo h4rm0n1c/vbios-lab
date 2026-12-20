@@ -706,10 +706,15 @@ class Falcon:
             self.regs[int(m[1][1:])] = self.read(self.sp, 32, pc)
             self.sp = (self.sp + 4) & self.sp_mask
             return
-        # Stack-multiple semantics were rederived from local GP102 PMU LS
-        # prologue/epilogue pairs. External rule source: xpu-forge/ghidra-falcon,
-        # data/languages/falcon_stack.sinc, commit 8e4c9493 (AGPL-3.0); no
-        # source code or text from that file is reproduced here.
+        # Stack-multiple semantics (mpush, mpop, mpopret, mpopadd, mpopaddret)
+        # follow the behaviour rule published in xpu-forge/ghidra-falcon,
+        # data/languages/falcon_stack.sinc, commit 8e4c9493 (AGPL-3.0), which was
+        # consulted when this code was written. No code or text from that file is
+        # reproduced here; these handlers are original. Checked independently
+        # against stock GP102-family PMU LS prologue/epilogue pairs: register
+        # count (N+1), stack direction, SP arithmetic and immediate ordering.
+        # Not observable from firmware: the register order inside the save block,
+        # which follows the external rule.
         m = re.fullmatch(r"mpush \$r(\d+)", asm)
         if m:
             high = int(m[1])
