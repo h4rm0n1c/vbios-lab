@@ -314,6 +314,35 @@ def _matches(record, value):
         return True if value in vals else False
     return False
 
+REGISTER_SUMMARY_RULE = (
+    "One row per static record and trace; a register can have several records, so several rows. row_counts: rows "
+    "per status. registers_with_status: per status, the registers with at least one row of that status (a register "
+    "with rows of two statuses is counted under both, so these do not sum to registers_total). register_status_sets: "
+    "each register counted once under the exact set of statuses of its rows, joined with '+' in sorted order (for "
+    "example 'written_diff+written_match': one record's operand was written and another's was not); these sum to "
+    "registers_total. by_block_status_sets: the same per 4 KiB block. register_overlaps: registers with both a matching "
+    "and a differing write, with only matching rows, and with a differing write and no match. mixed_registers: every "
+    "register whose rows have more than one status, with each status. No status is ranked above another or omitted.")
+STATUS_LEGEND = {
+    "written_match": "at least one observed write to the register satisfies this record's operand (masked writes: "
+                     "the bits the mask controls); not necessarily the first or last write: compare "
+                     "first_observed_write with first_matching_write",
+    "written_diff": "the register was written, but no observed write satisfies this record's operand",
+    "written_unconstrained": "the record constrains no bit (R = (R & 0xffffffff) | 0); any observed write agrees, "
+                             "which says nothing",
+    "read_only": "the register was read and never written in the trace",
+    "not_seen": "the register was neither read nor written in the trace",
+    "partial": "the trace lost events, so absence or difference is not evidence; status_before_loss gives the "
+               "status without that caveat",
+    "not_statically_comparable_copy": "COPY record: the value comes from another register at run time",
+    "not_statically_comparable_nv_copy": "NV_COPY record: the value comes from another register at run time",
+    "not_statically_comparable_add": "ADD record: the value depends on the register's run-time contents",
+}
+ROWS_SHA256_SCHEME = ("SHA-256 of the compact JSON (separators ',' and ':', keys in reply order) of the list of every "
+                      "comparison row from offset 0 to rows_total, in order: join the JSON rows of all pages and "
+                      "hash; the same for every page and for format=tsv (it covers the JSON rows)")
+
+
 def compare_initregs(records, chip, trace=None, image_identity=None, offset=0, limit=100):
     """Compare static firmware write operands with observed trace writes; never executes firmware semantics."""
     traces = [t for t in TRACES if t.get("chip") and chip and t["chip"].upper() == chip.upper()]
@@ -379,26 +408,35 @@ def compare_initregs(records, chip, trace=None, image_identity=None, offset=0, l
                    "inference": "static write expectation compared with observed BAR0 trace"}
             if strap_match is not None: row["observed_trace"]["matched_strap_index"] = strap_match
             rows.append(row)
-    grouped = collections.defaultdict(list)
+    # Per-register summary. No status outranks another: a register with several records keeps every status its
+    # rows have (REGISTER_SUMMARY_RULE). The registers' status sets partition the distinct registers.
+    grouped = collections.defaultdict(set)
+    row_counts = collections.defaultdict(collections.Counter)
     for row in rows:
-        grouped[(row["observed_trace"]["trace"], row["static_firmware_evidence"]["register"])].append(
-            (row["observed_trace"]["status"], row["observed_trace"].get("comparison_basis")))
-    by_trace_block = collections.defaultdict(collections.Counter)
-    trace_counts = collections.defaultdict(collections.Counter)
-    for (trace_name, reg), statuses in grouped.items():
-        substantive = [s for s, basis in statuses if basis is None]
-        if not substantive: substantive = [s for s, _basis in statuses]
-        # A register whose records are all non-comparable (COPY/NV_COPY/ADD) must not be summarised as not_seen:
-        # not_seen is only reported when it is the actual observation for that register.
-        status = next((st for st in ("written_match", "written_diff", "written_unconstrained", "read_only", "partial",
-                                     "not_statically_comparable_copy", "not_statically_comparable_nv_copy",
-                                     "not_statically_comparable_add", "not_seen") if st in substantive), "not_seen")
-        block_name = "0x%06x" % (reg & ~0xfff)
-        by_trace_block[(trace_name, block_name)][status] += 1
-        trace_counts[trace_name][status] += 1
-    summary = {trace_name: {block_name: dict(sorted(counts.items())) for (tr, block_name), counts in by_trace_block.items()
-                            if tr == trace_name} for trace_name in trace_counts}
+        trace_name, status = row["observed_trace"]["trace"], row["observed_trace"]["status"]
+        grouped[(trace_name, row["static_firmware_evidence"]["register"])].add(status)
+        row_counts[trace_name][status] += 1
+    with_status = collections.defaultdict(collections.Counter)
+    status_sets = collections.defaultdict(collections.Counter)
+    block_sets = collections.defaultdict(lambda: collections.defaultdict(collections.Counter))
+    mixed = collections.defaultdict(dict)
+    overlaps = collections.defaultdict(lambda: dict.fromkeys(
+        ("matching_and_differing_write", "matching_write_only", "differing_write_without_match"), 0))
+    for (trace_name, reg), statuses in sorted(grouped.items()):
+        key = "+".join(sorted(statuses))
+        with_status[trace_name].update(statuses)
+        status_sets[trace_name][key] += 1
+        block_sets[trace_name]["0x%06x" % (reg & ~0xfff)][key] += 1
+        if len(statuses) > 1:
+            mixed[trace_name]["0x%x" % reg] = sorted(statuses)
+        o = overlaps[trace_name]
+        o["matching_and_differing_write"] += {"written_match", "written_diff"} <= statuses
+        o["matching_write_only"] += statuses == {"written_match"}
+        o["differing_write_without_match"] += "written_diff" in statuses and "written_match" not in statuses
     total = len(rows)
+    # One hash over every row of the comparison in order, so a client joining pages can check it has them all.
+    rows_sha256 = hashlib.sha256(json.dumps(rows, separators=(",", ":"), default=str, allow_nan=False)
+                                 .encode()).hexdigest()
     rows = rows[offset:offset + limit]
     return {"chip": chip, "image_identity": image_identity,
             "identity_status": "cross_chip" if (mismatches or requested_mismatch) else "matched_chip_board_unverified",
@@ -407,10 +445,19 @@ def compare_initregs(records, chip, trace=None, image_identity=None, offset=0, l
                                   **({"source_sha256": _trace_digest(t)} if t.get("path") else {})} for t in traces],
             "evidence_status": "partial" if meta_has_losses(traces) else "found",
             "rows_total": total, "offset": offset, "limit": limit, "next_offset": offset + limit if offset + limit < total else None,
+            "rows_sha256": rows_sha256, "rows_sha256_scheme": ROWS_SHA256_SCHEME,
             "evidence_layers": {"static_firmware_evidence": "script operands only; not execution",
             "observed_trace": "stock BAR0 trace events", "inference": "comparison rule per opcode role"},
-            "rows": rows, "register_counts": {t: dict(sorted(c.items())) for t, c in trace_counts.items()},
-            "by_block": summary}
+            "rows": rows,
+            "row_counts": {t: dict(sorted(c.items())) for t, c in row_counts.items()},
+            "registers_total": {t: sum(c.values()) for t, c in status_sets.items()},
+            "registers_with_status": {t: dict(sorted(c.items())) for t, c in with_status.items()},
+            "register_status_sets": {t: dict(sorted(c.items())) for t, c in status_sets.items()},
+            "register_overlaps": {t: overlaps[t] for t in status_sets},
+            "mixed_registers": {t: mixed.get(t, {}) for t in status_sets},
+            "by_block_status_sets": {t: {b: dict(sorted(c.items())) for b, c in sorted(blocks.items())}
+                                     for t, blocks in block_sets.items()},
+            "register_summary_rule": REGISTER_SUMMARY_RULE, "status_legend": STATUS_LEGEND}
 
 def _trace_commit(t):
     ref = t.get("git", "").split(":", 1)[0]

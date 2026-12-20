@@ -749,6 +749,15 @@ def t_stock_hal(object=None, binder=None, form=None, tags=None, slot=None, funct
 
     # A private copy: the in-process cache must not gain this request's fields, slots or labels.
     result = copy.deepcopy(run_one(target, selected))
+    # Canonical order, so the same answer serialises (and hashes) the same whether a chip's run came from the bind
+    # cache (written with sorted keys) or was just executed: tags in requested order, then each tag's record as
+    # slots, properties, then any other keys sorted.
+    if isinstance(result.get("tags"), dict):
+        order = {t: n for n, t in enumerate(selected)}
+        result["tags"] = {tag: ({k: rec[k] for k in ("slots", "properties") if k in rec} |
+                                {k: rec[k] for k in sorted(rec) if k not in ("slots", "properties")})
+                               if isinstance(rec, dict) else rec
+                          for tag, rec in sorted(result["tags"].items(), key=lambda kv: (order.get(kv[0], len(order)), kv[0]))}
     evidence = stockhal.executed_evidence(result.get("form_status"))
     result["evidence"] = evidence
     not_executed = {tag: result["tags"][tag]["not_executed"] for tag in selected
@@ -782,13 +791,24 @@ def t_stock_hal(object=None, binder=None, form=None, tags=None, slot=None, funct
             return "not_available"
         return "partial" if not_executed else ("found" if found else "not_found")
 
+    run_scope = ("the function-pointer slots the executed binders (%s) wrote on the executed requested tags (%s); "
+                 "not_found means those binders did not write it, not what the object holds there"
+                 % (", ".join(result.get("binders") or [target]),
+                    ", ".join(t for t in selected if t not in not_executed) or "none"))
     if slot is not None:
         offset = int(slot, 0) if isinstance(slot, str) else int(slot)
         values = {tag: result["tags"][tag].get("slots", {}).get(str(offset)) for tag in selected}
-        return {"object": result["object"], "slot": f"0x{offset:x}",
-                "evidence_status": status(any(values.values())),
-                "tags": values, "not_executed": not_executed,
-                "chip_sensitivity": sensitivity, **_form_provenance(result), "evidence": evidence}
+        out = {"object": result["object"], "slot": f"0x{offset:x}",
+               "evidence_status": status(any(values.values())),
+               "tags": values, "not_executed": not_executed,
+               "chip_sensitivity": sensitivity, **_form_provenance(result), "evidence": evidence}
+        if out["evidence_status"] == "not_found":
+            out["scope"] = run_scope
+        elif out["evidence_status"] == "partial":
+            out["coverage"] = "not executed on " + ", ".join(sorted(not_executed))
+        elif out["evidence_status"] == "not_available":
+            out["reason"] = "; ".join(f"{t}: {r}" for t, r in not_executed.items())
+        return out
     if fields:
         requested = []
         for item in fields:
@@ -821,8 +841,19 @@ def t_stock_hal(object=None, binder=None, form=None, tags=None, slot=None, funct
     result["slots"] = [{"slot": f"0x{off:x}",
                         "tags": {tag: normalized.get(tag, {}).get(off) for tag in selected}}
                        for off in offsets]
+    # Per-tag slot tables: hex keys in numeric order, the notation of the slots list and of every other slot field
+    # (the binder output keys them by decimal string).
+    for rec in result["tags"].values():
+        if isinstance(rec.get("slots"), dict):
+            rec["slots"] = {f"0x{int(off):x}": fn for off, fn in sorted(rec["slots"].items(), key=lambda kv: int(kv[0]))}
     result["chip_sensitivity"] = sensitivity
     result["evidence_status"] = status(bool(offsets) or any(rec.get("properties") for rec in result["tags"].values()))
+    if result["evidence_status"] == "not_found":
+        result["scope"] = run_scope
+    elif result["evidence_status"] == "partial":
+        result["coverage"] = "not executed on " + ", ".join(sorted(not_executed))
+    elif result["evidence_status"] == "not_available":
+        result["reason"] = "; ".join(f"{t}: {r}" for t, r in not_executed.items())
     if not_executed:
         result["not_executed"] = not_executed
     if compact and fields:
@@ -1132,7 +1163,7 @@ TOOLS = {
                      "include_tools_tests": {"type": "boolean"},
                      "nvdriver_offset": {"type": "integer"}, "nvdriver_limit": {"type": "integer"},
                      "format": {"type": "string", "enum": ["json", "tsv"]}}, []),
-    "vbios_initregs_vs_trace": (t_initregs_vs_trace, "Compare static VBIOS devinit write records with observed stock BAR0 trace events. Rows preserve static firmware evidence, observed trace, and inference as separate layers; no script is evaluated.",
+    "vbios_initregs_vs_trace": (t_initregs_vs_trace, "Compare static VBIOS devinit write records with observed stock BAR0 trace events. Rows preserve static firmware evidence, observed trace, and inference as separate layers; no script is evaluated. One row per record, so a register can have several rows: row_counts counts rows per status, registers_with_status counts registers having a row of each status, register_status_sets counts each register once under its exact set of statuses (e.g. written_diff+written_match); registers_total is the distinct registers; register_overlaps counts registers with both matching and differing writes; mixed_registers lists every register with more than one status; status_legend defines each status (written_match: some observed write satisfied the operand, not necessarily the first). rows_sha256 hashes every row of all pages, for checking a joined set.",
                                   {"image": S, "chip": S, "trace": S, "format": {"type": "string", "enum": ["json", "tsv"]},
                                    "offset": {"type": "integer"}, "limit": {"type": "integer"}}, ["image", "chip"]),
     "vbios_find": (t_find, "Find corpus images by text, device id (10de:1381, 0x1381 or 1381), chip, generation or BIOS version. Results carry identity_conflict and aggregate counts include matches beyond limit; filter with identity_conflict=false/true. limit=0 returns counts only. A filter that matches no image is reported with the values that exist. Replies carry evidence_status, scope and index provenance.",

@@ -167,7 +167,9 @@ class TraceTests(unittest.TestCase):
         with patch.object(registers, "segment_at", return_value=segment):
             (row,) = registers.compare_initregs(identity, "GP104")["rows"]
         self.assertEqual(row["observed_trace"]["status"], "written_unconstrained")
-        self.assertEqual(result["register_counts"]["synthetic"], {"partial": 3, "written_match": 4})
+        # Seven registers, one record each: every register's status set is a single status.
+        self.assertEqual(result["registers_with_status"]["synthetic"], {"partial": 3, "written_match": 4})
+        self.assertEqual(result["register_status_sets"]["synthetic"], {"partial": 3, "written_match": 4})
 
 
 class FalconNameTests(unittest.TestCase):

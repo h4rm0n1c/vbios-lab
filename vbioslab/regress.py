@@ -395,7 +395,8 @@ def stock_hal_clockmanager(case):
         got=actual.get("tags",{}).get(tag,{}).get("slots",{})
         for slot,fn in slots.items():
             total+=1
-            if got.get(str(int(slot,16))) != fn: differing.append({"tag":tag,"slot":slot,"expected":fn,"actual":got.get(str(int(slot,16)))})
+            key=f"0x{int(slot,16):x}"   # stock_hal per-tag slot keys are hex
+            if got.get(key) != fn: differing.append({"tag":tag,"slot":slot,"expected":fn,"actual":got.get(key)})
     return {"ok":total==e["entries"] and not differing,"entries":total,"differing":differing[:20],"difference_count":len(differing)}
 
 

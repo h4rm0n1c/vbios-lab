@@ -455,6 +455,7 @@ parts with the `reply_part` argument every tool takes (docs/mcp-tools.md, "Retri
 - `stock_callsites`: indirect `call [register+disp]` and `jmp [register+disp]` sites in the stock object's `.text`.
   Query `slot`, `function`, or `caller`; `object` adds stock HAL's per-chip binding where applicable. Receiver
   classes are resolved only through recognized GPU pointer chains; other sites include an unresolved reason.
+  Direct calls are not indexed, and `function` counts are sites through the bound slots, not calls of the function.
   It and the next two tools need the index from `python3 -m vbioslab callsites-prepare` ("Local sources").
 - `stock_field_writers`: candidate stores overlapping an object offset, including indexed element forms and
   immediate values when present. It does not establish the base register's object type.
@@ -484,8 +485,9 @@ parts with the `reply_part` argument every tool takes (docs/mcp-tools.md, "Retri
   script completeness, read/write summaries, call-path conditions and strap indices. Optional `public_lengths`
   marks the unconfirmed envytools 0xb2 frame as inference; it is off by default.
 - `vbios_initregs_vs_trace`: compares static write records with observed stock BAR0 events, reporting per-record
-  status and trace segments, lost-event context, and distinct-register summaries by block. Static operands, trace
-  observations and comparison inference are separate response fields.
+  status and trace segments, lost-event context, and per-register and per-block summaries that keep every status of
+  a register's rows (`register_status_sets`). Static operands, trace observations and comparison inference are
+  separate response fields.
 - `nvrs_vbios`: run selected nvdriver Rust transforms (`devinit`, `rom`, `pmu-groups`, `volt-devices`, `thermal-table`) on one
   image. Each result carries its nvdriver commit and evidence note, separately from vbios-lab's decoders.
 - `nvrs_diff`: compare shared decoded fields over the corpus; returns per-field and family agreement counts plus
@@ -538,7 +540,7 @@ It builds the index under `~/.cache/vbios-lab/callsites/` (`VBIOSLAB_CALLSITES_C
 `stock_hal` binders of every object and chip without a cached run (the bindings `stock_callsites function=` inverts;
 without them its answers are `partial`). Both steps reuse what is cached, so a warm run takes seconds. It prints a
 JSON readiness report: the index path, stock object and SHA-256, schema, build time, size and row counts, and the
-`stock_hal` coverage per object; exit status 1 means something is still not prepared. Without the index, the
+`stock_hal` coverage per object; exit status 1 (also with `--status`) means something is still not prepared. Without the index, the
 lookups reply `evidence_status: not_available` with the reason (no index, or one of another schema), `prepare` (this
 command) and `index` (what the cache holds); that is not an answer that no call sites exist. A running server reads
 the index on its next call; no restart is needed.
