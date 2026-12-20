@@ -105,3 +105,24 @@ class TraceRecoveryTests(unittest.TestCase):
         self.assertEqual(section["evidence_status"], "not_available")
         self.assertEqual(section["reason"], "no BIT 'I' token")
 
+
+
+class RegisterSummaryTests(unittest.TestCase):
+    def test_non_comparable_register_is_not_summarised_as_not_seen(self):
+        # Real-shaped QEMU syntax: the register IS written in the trace; its only record is an ADD (not comparable).
+        fd, path = tempfile.mkstemp(suffix=".log")
+        saved = registers.TRACES
+        try:
+            with os.fdopen(fd, "w") as f:
+                f.write("vfio_region_write  (0000:0a:00.0:region0+0x2070c, 0x1e6e, 4)\n")
+                f.write("vfio_region_read  (0000:0a:00.0:region0+0x2070c, 4) = 0x1e6e\n")
+            registers.TRACES = [{"name": "q", "chip": "GM107", "path": path, "format": "qemu-vfio"}]
+            registers._trace_cache.clear()
+            result = registers.compare_initregs([{"role": "add", "register": 0x2070c, "data": 0xf7, "mask": 0xffffff00}], "GM107", trace="q")
+            counts = result["register_counts"]["q"]
+            self.assertNotIn("not_seen", counts, counts)
+            self.assertEqual(counts.get("not_statically_comparable_add"), 1, counts)
+        finally:
+            registers.TRACES = saved
+            os.unlink(path)
+            registers._trace_cache.clear()

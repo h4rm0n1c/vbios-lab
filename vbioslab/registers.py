@@ -368,9 +368,11 @@ def compare_initregs(records, chip, trace=None, image_identity=None, offset=0, l
     for (trace_name, reg), statuses in grouped.items():
         substantive = [s for s, basis in statuses if basis is None]
         if not substantive: substantive = [s for s, _basis in statuses]
-        status = next(st for st in ("written_match", "written_diff", "written_unconstrained", "read_only", "partial", "not_seen",
-                                    "not_statically_comparable_copy", "not_statically_comparable_nv_copy", "not_statically_comparable_add")
-                      if st in substantive or st == "not_seen")
+        # A register whose records are all non-comparable (COPY/NV_COPY/ADD) must not be summarised as not_seen:
+        # not_seen is only reported when it is the actual observation for that register.
+        status = next((st for st in ("written_match", "written_diff", "written_unconstrained", "read_only", "partial",
+                                     "not_statically_comparable_copy", "not_statically_comparable_nv_copy",
+                                     "not_statically_comparable_add", "not_seen") if st in substantive), "not_seen")
         block_name = "0x%06x" % (reg & ~0xfff)
         by_trace_block[(trace_name, block_name)][status] += 1
         trace_counts[trace_name][status] += 1
