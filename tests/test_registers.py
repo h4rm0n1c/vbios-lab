@@ -151,9 +151,11 @@ class TraceTests(unittest.TestCase):
         self.assertEqual(masked["observed_trace"]["status"], "written_match")
         self.assertEqual(sequence["observed_trace"]["status"], "written_match")
         self.assertEqual((strap["observed_trace"]["status"], strap["observed_trace"]["matched_strap_index"]), ("written_match", 1))
-        self.assertEqual(diff["observed_trace"]["status"], "written_diff")
-        self.assertEqual(read_only["observed_trace"]["status"], "read_only")
-        self.assertEqual(absent["observed_trace"]["status"], "not_seen")
+        self.assertEqual(diff["observed_trace"]["status"], "partial")
+        self.assertEqual(diff["observed_trace"]["status_before_loss"], "written_diff")
+        self.assertEqual(read_only["observed_trace"]["status"], "partial")
+        self.assertEqual(read_only["observed_trace"]["status_before_loss"], "read_only")
+        self.assertEqual(absent["observed_trace"]["status"], "partial")
         self.assertEqual(absent["observed_trace"]["trace_lost_events"], registers.traces_meta("GP104")[0]["lost_events"])
         self.assertGreater(absent["observed_trace"]["trace_lost_events"], 0)
         # R = (R & 0xffffffff) | 0 constrains no bit, so agreement with the trace says nothing.
@@ -162,7 +164,7 @@ class TraceTests(unittest.TestCase):
         with patch.object(registers, "segment_at", return_value=segment):
             (row,) = registers.compare_initregs(identity, "GP104")["rows"]
         self.assertEqual(row["observed_trace"]["status"], "written_unconstrained")
-        self.assertEqual(result["register_counts"]["synthetic"], {"not_seen": 1, "read_only": 1, "written_diff": 1, "written_match": 4})
+        self.assertEqual(result["register_counts"]["synthetic"], {"partial": 3, "written_match": 4})
 
 
 class FalconNameTests(unittest.TestCase):
