@@ -83,6 +83,13 @@ class AttributionFollowUpTests(unittest.TestCase):
         self.assertIn("not established", rows["0x64a5d31"])          # KernelDisplay: no stock_hal run
         self.assertIn("a call on another object", rows["0x6c067e6"])  # OBJUVM: run, slot holds another function
 
+    def test_negative_on_an_inferred_receiver_form_is_hedged(self):
+        r = self._call(function="_nv033954rm", object="OBJGPIO")
+        rows = {x["instruction"]: x["ownership"] for x in r["callsites_ownership_conflict"]}
+        self.assertIn("if OBJUVM's inferred call form is right", rows["0x6c067e6"])
+        self.assertIn("object applies to caller= and slot= only", r["object_ignored"])
+        self.assertIn("resolver's GPU child-pointer chains", r["evidence"])
+
     def test_proven_on_an_inferred_form_says_so(self):
         r = self._call(function="_nv033954rm")
         self.assertEqual((r["attribution_status"], r["attribution_form_status"]), ("proven", "inferred"))

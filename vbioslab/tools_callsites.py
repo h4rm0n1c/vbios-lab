@@ -572,6 +572,19 @@ def _require_function(kind, name, index):
     return True
 
 
+
+def _receiver_form_hedge(receiver):
+    """The negative 'not a call of X' rests on the receiver class's own stock_hal run; say so when its call form is not
+    verified (second and third focused verifications)."""
+    try:
+        form = (__import__("mcp_server").t_stock_hal(object=receiver, tags=["GM107"]) or {}).get("form_status")
+    except Exception:  # no recorded run or form: the row already says what is established
+        form = None
+    if form == "verified":
+        return ""
+    return (f", if {receiver}'s {form or 'unrecorded'} call form is right (the receiver class itself comes from the "
+            f"resolver, see evidence)")
+
 def t_stock_callsites(slot=None, function=None, caller=None, object=None):
     """Find indirect callsites by slot displacement, bound function, or caller."""
     chosen = sum(v is not None for v in (slot, function, caller))
@@ -642,7 +655,8 @@ def t_stock_callsites(slot=None, function=None, caller=None, object=None):
                 f"established: not shown to be a call of {function} (neither confirmed nor excluded)"
                 if receiver not in run else
                 f"receiver resolved to {receiver}, whose executed binders do not put {function} at this slot "
-                f"(bound there on: {', '.join(objects)}): a call on another object, not of {function}")
+                f"(bound there on: {', '.join(objects)}): a call on another object, not of {function}"
+                + _receiver_form_hedge(receiver))
             groups["ownership_conflict"].append(row)
     displacements = ", ".join(f"0x{off:x}" for off in sorted(offsets)) or "none"
     at = f"at a slot displacement where a binding of {function} was found ({displacements})"
@@ -687,7 +701,14 @@ def t_stock_callsites(slot=None, function=None, caller=None, object=None):
            "callsites_proven": groups["proven"],
            "callsites_slot_candidates": groups["slot_candidates"],
            "callsites_ownership_conflict": groups["ownership_conflict"],
-           "direct_calls": DIRECT_CALLS, "evidence": index["evidence"]}
+           "direct_calls": DIRECT_CALLS,
+           "evidence": ("receiver classes come from the resolver's GPU child-pointer chains [I] (it assumes the HAL "
+                        "binder argument and subdevice shapes; each row's receiver.provenance shows the chain); "
+                        "proven = that resolved receiver is the bound object, so it is as sure as that chain and the "
+                        "binding's call form (attribution_form_status); every other row is a candidate or a conflict, "
+                        "not proof either way. " + index["evidence"])}
+    if object is not None:
+        out["object_ignored"] = "object applies to caller= and slot= only; function= reports every binding instead"
     # The bindings come from cached stock_hal runs; with chips or objects missing, an empty or short list of
     # call sites is not a negative answer (same coverage as stock_hal function=).
     out["evidence_status"] = ("not_available" if not bindings else
@@ -799,7 +820,7 @@ def register_refs_scope():
 
 TOOLS = {
     "stock_callsites": (t_stock_callsites,
-        "Search indirect call and tail-call sites in the configured stock object by HAL slot displacement, bound stock function, or caller (sites inside that function). Direct calls are not indexed. Receiver classes are annotated only when a recognized GPU pointer chain proves the class; other sites include an unresolved reason. function= leads with attribution_status (proven, unproven or none) and an attribution sentence, then returns every site at a displacement where the function is bound, in three groups with their own counts: callsites_proven (receiver resolved to the bound object), callsites_slot_candidates (receiver unresolved: calls through that slot on any object, not shown to be calls of the function; a receiver that is the GPU object itself is never resolved, so a GPU-slot function has no proven sites) and callsites_ownership_conflict (receiver resolved to another class, or not established as the bound object). A function with no stock_hal binding is not_available (no slot was searched). Every reply has evidence_status, scope and counts (each saying what it counts); an unknown function or caller name is an error. Optional object (with caller= or slot=) adds what that object holds at each site's displacement per chip, with slot_bindings_apply saying whether the site's receiver is that object; function= ignores it. Reads the prepared index (python3 -m vbioslab callsites-prepare); without it the reply is not_available naming that command.",
+        "Search indirect call and tail-call sites in the configured stock object by HAL slot displacement, bound stock function, or caller (sites inside that function). Direct calls are not indexed. Receiver classes are annotated only when a recognized GPU pointer chain proves the class; other sites include an unresolved reason. function= leads with attribution_status (proven, unproven or none; proven carries attribution_form_status) and an attribution sentence, then returns every site at a displacement where the function is bound, in three groups with their own counts: callsites_proven (receiver resolved to the bound object), callsites_slot_candidates (receiver unresolved: calls through that slot on any object, not shown to be calls of the function; a receiver that is the GPU object itself is never resolved, so a GPU-slot function has no proven sites) and callsites_ownership_conflict (receiver resolved to another class, or not established as the bound object). A function with no stock_hal binding is not_available (no slot was searched). Every reply has evidence_status, scope and counts (each saying what it counts); an unknown function or caller name is an error. Optional object (with caller= or slot=) adds what that object holds at each site's displacement per chip, with slot_bindings_apply saying whether the site's receiver is that object; function= ignores it. Reads the prepared index (python3 -m vbioslab callsites-prepare); without it the reply is not_available naming that command.",
         {"slot": {"type": "string"}, "function": {"type": "string"}, "caller": {"type": "string"}, "object": {"type": "string"}}, []),
     "stock_field_writers": (t_stock_field_writers,
         "Find candidate stock stores to [base+disp] overlapping an object offset. Indexed forms are labeled; base object type remains unproven. Reads the prepared callsite index, as stock_callsites.",

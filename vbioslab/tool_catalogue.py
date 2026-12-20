@@ -151,7 +151,7 @@ CATALOGUE = {
                         "effects_note": "reads the prepared stock callsite index and never builds it (python3 -m "
                                         "vbioslab callsites-prepare does); function reads the stock_hal bind cache; "
                                         "object runs stock_hal, which writes that cache",
-                        "narrow": "use caller, or omit object", "params": _p(
+                        "narrow": "caller= (the sites inside one function) or slot= (one displacement) asks a narrower question; with caller= or slot=, omit object", "params": _p(
         slot="HAL slot displacement (hex string). Give exactly one of slot, function, caller.",
         function="Stock function bound in a HAL slot: sites at its bound displacements in three groups (proven, slot candidates, ownership conflict); only proven is attribution; direct calls not indexed.",
         caller="Stock function containing the call sites (its own indirect calls, not its callers).",
