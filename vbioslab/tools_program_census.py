@@ -42,8 +42,8 @@ BUDGET_NOTE = ("item pages stop at budget_bytes (24,576, fixed for this tool); m
                "When budget_shortened is true, continue at page.next_offset.")
 # Short forms for the overview (kept under 4 KiB); the programs and program views carry the full definitions.
 OVERVIEW_DEFINITIONS = {
-    "programs": "distinct SHA-256 of IMEM code alone; fw_vbios_ucodes payloads also hash DMEM data: programs <= payloads",
-    "decode_failures": "programs not disassembled at all; '??' forms are undecoded instructions in decoded programs",
+    "programs": "distinct SHA-256 of IMEM code alone; fw_vbios_ucodes payloads add DMEM: programs <= payloads",
+    "decode_failures": "programs not disassembled; '??' forms: undecoded instructions",
 }
 
 
@@ -402,7 +402,7 @@ def _check_vbios_index(source_key, index_path):
     idx_path = str(Path(index_path or os.environ.get("VBIOSLAB_INDEX", os.path.expanduser("~/.cache/vbios-lab/corpus-inventory.json"))).expanduser())
     _header, _recs, prov = corpuslib.load_index(idx_path)
     warning = corpuslib.check_stamp(prov)
-    info = {k: prov.get(k) for k in ("path", "tool", "server_tool", "version_match", "built", "records", "roots")}
+    info = {k: prov.get(k) for k in ("path", "tool", "server_tool", "version_match", "built", "records")}
     if warning:
         info["warning"] = warning
     return info
