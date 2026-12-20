@@ -541,10 +541,17 @@ def part_transport(a, rep, spec, names, sess):
             if [canon(r) for r in full] != keys:
                 problems.append(f"pages ({len(keys)} rows) differ from the unpaged set ({len(full)} rows)")
         elif isinstance(total, int):
+            # No unpaged set fits the budget: page again on a different grid. Real data can hold identical rows
+            # (GM107 initregs has 5), so uniqueness is no test; two grids agreeing row for row, at the total, is.
             if total != len(keys):
                 problems.append(f"pages hold {len(keys)} rows, reported total {total}")
-            if len(keys) != len(set(keys)):
-                problems.append(f"{len(keys) - len(set(keys))} duplicated rows across pages (no unpaged reference)")
+            try:
+                other, _, err2 = page_rows(sess, p["tool"], args, max(1, p["limit"] // 3 + 1), p["rows_key"], 300)
+            except (TimeoutError, mcpclient.ServerDied) as e:
+                other, err2 = None, str(e)
+            if err2 or [canon(r) for r in other] != keys:
+                problems.append(f"paging with limit {max(1, p['limit'] // 3 + 1)} gives a different set"
+                                + (f" ({err2})" if err2 else f" ({len(other)} rows)"))
         else:
             problems.append("no total and no unpaged reference: completeness unverifiable")
         rep.add("transport", label, FAIL if problems else PASS, "; ".join(problems) or
