@@ -118,6 +118,12 @@ def run_command(image, command, cache_dir=None):
     return _run(command, image, cache_dir=cache_dir)
 
 
+_DEVINIT_PATH_ABSENT = {
+    "NoFalconDataToken": "no BIT token 0x70 version 2 with a data size of at least 4",
+    "NoPmuLookupTable": "no PMU lookup table (version 1) at the BIT 0x70 pointer",
+    "NoDevinitEntry": "the PMU lookup table has no application 4 / target 1 row",
+}
+
 def nvrs_vbios(image, commands=None):
     """Run selected nvdriver transforms; each result remains separately attributed."""
     allowed = {"devinit", "rom", "pmu-groups", "volt-devices", "thermal-table"}
@@ -135,5 +141,14 @@ def nvrs_vbios(image, commands=None):
             "volt-devices": "dev_type and index come from BIT P[20]; pwm_period_raw=0xa0 and min_uv/max_uv are nvdriver constants; volt_step_uv is the P[20] step when esz>=26, otherwise nvdriver default 5000 (zero is also defaulted to 5000)",
             "thermal-table": "nvdriver transform; records/version/declared from bytes at BIT P thermal_table_ptr; status/end are parser outcomes",
         }[command]
+        err = (item.get("result") or {}).get("error")
+        if command == "devinit" and err in _DEVINIT_PATH_ABSENT:
+            # The parser looked for one specific path and did not find it. That is a scoped negative for that path,
+            # not evidence that the image has no init scripts or devinit data.
+            item["evidence_status"] = "not_found"
+            item["scope"] = (_DEVINIT_PATH_ABSENT[err] + ". The GV100 PMU Devinit parser follows BIT token 0x70 version 2 "
+                             "to the PMU lookup table and takes the row with application 4 / target 1; images that boot "
+                             "from BIT 'I' init scripts (for example Maxwell) need not have it: use vbios_initregs for "
+                             "their init scripts")
         out.append(item)
     return {"image": os.path.abspath(image), "commands": out}
