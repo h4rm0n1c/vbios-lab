@@ -10,14 +10,13 @@ Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
 
 ## 0.9.1
 
-The `fw_program_census` MCP tool now uses compact discovery and explicit, independently paged views. A no-argument
-call returns aggregate totals, per-source counts, and view guidance. Request `programs`, `families`, `family`,
-`program`, a named `program` section, `sites`, `decode_failures`, or `source_errors` for details. Summary fields are
-allowlisted; every collection uses `limit`/`offset` and a `page` object. Detail responses are capped at 24 KiB of
-serialized JSON-RPC envelope and may shorten pages; oversized individual rows carry a clipping marker and full-detail
-instructions. Empty strings are treated as absent, invalid views/sections name valid values, and ambiguous program
-ID prefixes are rejected. Library and CLI output remain full fidelity; the MCP binding keeps one corpus plus active
-filtered page sets cached per server process. See [docs/mcp-tools.md](docs/mcp-tools.md#fw_program_census).
+A correctness release. 0.9.0 could return wrong or unusable answers that looked complete: missing, partial or
+mismatched evidence came back shaped like a complete negative answer, and its first `fw_program_census` call returned
+28.5 MB. 0.9.1 corrects those answers across the trace, stock-code, firmware, register, evidence and corpus tools; keeps
+every reply under a 64 KiB budget, with any refused reply retrievable whole and hash-checked through `reply_part`;
+and checks every corpus index's version stamp. Do not use 0.9.0 answers as evidence without re-checking them with
+0.9.1. Details, figures to restate (for example the GM107 init-script summary) and known limitations:
+[docs/release-0.9.1.md](docs/release-0.9.1.md).
 
 ### First-time setup (in order)
 
