@@ -85,3 +85,56 @@ class ProgramCensusConfiguredTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CensusOverviewTests(unittest.TestCase):
+    """The unfiltered MCP call must stay bounded; the full census is tens of megabytes."""
+
+    @staticmethod
+    def _census(n):
+        sites = [{"form": "op", "pc": f"0x{i:x}", "listing": "x" * 200} for i in range(500)]
+        programs = [{"program_id": f"{i:012x}", "family_id": "F0001", "engine": ["PMU"],
+                     "identity": {"code_size": 4096}, "provenance": [{"ctx": "y" * 5000}] * 20,
+                     "unnamed_sites": sites, "high_address_accesses": sites, "io_accesses": []}
+                    for i in range(n)]
+        return {"schema": 1, "program_count": n, "programs": programs,
+                "families": [{"family_id": "F0001", "members": [p["program_id"] for p in programs]}],
+                "source_stats": {"stock": {"unsegmented": [{"record": i} for i in range(300)]}}}
+
+    def test_overview_pages_programs_and_drops_site_lists(self):
+        import json
+        import tools_program_census as tpc
+        out = tpc.census_overview(self._census(250), limit=3)
+        self.assertEqual(len(out["programs"]), 3)
+        self.assertEqual(out["page"], {"offset": 0, "limit": 3, "returned": 3, "total": 250, "next_offset": 3})
+        self.assertNotIn("unnamed_sites", out["programs"][0])
+        self.assertNotIn("provenance", out["programs"][0])
+        self.assertEqual(out["programs"][0]["counts"]["unnamed_sites"], 500)
+        self.assertEqual(out["programs"][0]["code_size"], 4096)
+        self.assertEqual(out["families"][0]["member_count"], 250)
+        self.assertEqual(out["source_stats"]["stock"]["unsegmented"]["count"], 300)
+        self.assertLess(len(json.dumps(out)), 20_000)
+        last = tpc.census_overview(self._census(250), limit=100, offset=200)
+        self.assertEqual(last["page"]["returned"], 50)
+        self.assertIsNone(last["page"]["next_offset"])
+
+    def test_unfiltered_tool_call_returns_overview_not_full_census(self):
+        import tools_program_census as tpc
+        original = tpc.program_census.build_census
+        tpc.program_census.build_census = lambda **_: self._census(40)
+        try:
+            out = tpc.fw_program_census(limit=5)
+        finally:
+            tpc.program_census.build_census = original
+        self.assertEqual(out["page"]["returned"], 5)
+        self.assertNotIn("unnamed_sites", out["programs"][0])
+
+    def test_unfiltered_default_page_is_small(self):
+        import tools_program_census as tpc
+        original = tpc.program_census.build_census
+        tpc.program_census.build_census = lambda **_: self._census(80)
+        try:
+            out = tpc.fw_program_census()
+        finally:
+            tpc.program_census.build_census = original
+        self.assertEqual(out["page"]["returned"], tpc.OVERVIEW_DEFAULT_LIMIT)

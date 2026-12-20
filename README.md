@@ -5,8 +5,22 @@ and what the structures whose layout is established say about each board.
 It is a research instrument. It does not replace [envytools](https://github.com/envytools/envytools), which
 decodes far more; it uses envytools as one of its sources and as a reference.
 
-Version 0.9.0. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
+Version 0.9.1. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
 Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
+
+## 0.9.1
+
+One correction to the `fw_program_census` MCP tool. Present in 0.9.0.
+
+- **An unfiltered `fw_program_census` call returned the whole census.** Without `program_id`, `family`,
+  `opcode_form`, `io_register` or `high_part`, the tool ignored `limit` and returned every program with its
+  provenance contexts, site lists and accesses: about 26 MB for the configured sources (205 programs), even with
+  `limit=3`. MCP clients dropped the connection on that reply. An unfiltered call now returns a bounded overview:
+  totals, source statistics (long lists shortened to a count and the first five entries), families with member
+  counts, and one page of program summaries (identity, family, engine, chips, devices, reachability and site
+  counts). `limit` (default 25) and the new `offset` page through programs, and `page.next_offset` gives the next
+  page. Filtered queries are unchanged and still return sites, provenance and accesses. The
+  `python3 -m vbioslab program-census` command still writes the full census.
 
 ## 0.9.0
 
