@@ -23,14 +23,14 @@ filtered page sets cached per server process. See [docs/mcp-tools.md](docs/mcp-t
 
 1. Write `~/.config/vbios-lab/config.json` (README "Local sources" lists the keys; every input is optional).
 2. Build the corpus inventory over every directory that holds your images (about 1-2 minutes for 86,000 files):
-   `python3 -m vbioslab inventory ~/.cache/vbios-lab/corpus-inventory.json DIR...`. It records its roots and build time.
+   `python3 -m vbioslab inventory ~/.cache/vbios-lab/corpus-inventory.json DIR...`. It records its roots.
 3. If a stock object is configured: `python3 -m vbioslab callsites-prepare` (about 6 minutes: the call-site index, then
    the stock HAL binder runs that `stock_callsites function=` needs). `--status` reports readiness without building and
    exits 1 while anything is unprepared.
 4. Before the first symbol, hex or issue `evidence_lookup`: `python3 -m vbioslab evidence-rebuild` (about 1.5
    minutes). Without it those lookups answer for nvdriver and report research, vbios-lab and GitHub `not_available`
-   naming the command; text lookups and nvdriver need no index. GitHub evidence needs `evidence_refresh` (network and
-   `gh`); run `evidence-rebuild` after it.
+   naming the command; text lookups and nvdriver need no index. GitHub evidence needs `python3 -m vbioslab evidence-refresh`
+   (MCP tool `evidence_refresh`; network and `gh`); run `evidence-rebuild` after it.
 5. The `nvrs_*` tools need the nvrs bridge, built once with `cargo` from the nvdriver checkout and its pinned toolchain
    (`rust-toolchain.toml`); a tool that cannot build it says so and gives the command.
 
@@ -42,11 +42,15 @@ Stop every vbios-lab MCP server first. Rebuild what this version reads different
 valid. Measured on the 0.9.0 -> 0.9.1 upgrade (86,336 files): about 12 minutes; the kept old tree is about 1-2.6 GB.
 
 ```sh
-cd ~/.cache && cp -a vbios-lab vbios-lab.before-0.9.1        # keep the old tree for comparison (delete it later)
-python3 -c 'import json,sys; h=json.load(open(sys.argv[1])); r=h["records"]; print(len(r), "files;", len({x["sha256"] for x in r if x.get("nvidia")}), "distinct NVIDIA images")' vbios-lab.before-0.9.1/corpus-inventory.json
+cp -a ~/.cache/vbios-lab ~/.cache/vbios-lab.before-0.9.1        # keep the old tree for comparison (delete it later)
+python3 -c 'import json,sys; h=json.load(open(sys.argv[1])); r=h["records"]; print(len(r), "files;", len({x["sha256"] for x in r if x.get("nvidia")}), "distinct NVIDIA images")' ~/.cache/vbios-lab.before-0.9.1/corpus-inventory.json
 ```
 
-1. **Corpus inventory: rebuild.** `vbios_find`, `vbios_census`, `vbios_select`, `fw_program_census` (with `vbios`),
+Run every `python3 -m vbioslab ...` command below (and in the server's messages) from the vbios-lab checkout.
+`evidence-index/` keeps every superseded index (11-18 MB each); old ones can be deleted.
+
+1. **Corpus inventory: rebuild.** `vbios_find`, `vbios_census`, `vbios_select`, `fw_program_census` (whenever its
+   sources include `vbios`, which they do by default),
    `nvrs_diff` and `vbios_pairwise` refuse an inventory written by another version. The refusal gives the exact
    command with the old index's roots and counts, for example
    `python3 -m vbioslab inventory ~/.cache/vbios-lab/corpus-inventory.json /data/roms-a /data/roms-b`. Rebuild over
@@ -453,7 +457,7 @@ parts with the `reply_part` argument every tool takes (docs/mcp-tools.md, "Retri
 - `stock_callsites`: indirect `call [register+disp]` and `jmp [register+disp]` sites in the stock object's `.text`.
   Query `slot`, `function`, or `caller`; `object` adds stock HAL's per-chip binding where applicable. Receiver
   classes are resolved only through recognized GPU pointer chains; other sites include an unresolved reason.
-  Direct calls are not indexed, and `function` counts are sites through the bound slots, not calls of the function.
+  Direct calls are not indexed, and `function` counts are sites through the bound slots, not shown to be calls of the function; replies lead with `attribution_status`.
   It and the next two tools need the index from `python3 -m vbioslab callsites-prepare` ("Local sources").
 - `stock_field_writers`: candidate stores overlapping an object offset, including indexed element forms and
   immediate values when present. It does not establish the base register's object type.

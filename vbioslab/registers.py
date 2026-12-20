@@ -1025,7 +1025,8 @@ def _notes(r, sources):
                     notes.append("%s %s: %s" % (src, k, r["%s_evidence_%s" % (src, k)]))
     for src, selected in (("nvdriver", "nvdriver"), ("nvdriver_semantic", "nvdriver"), ("stock_static", "stock_static")):
         d = r.get(src) if selected in sources else None
-        for k in ("reason", "scope", "coverage", "limits", "label", "not_searched", "observed_in_traces"):
+        for k in ("reason", "scope", "coverage", "limits", "label", "not_searched", "observed_in_traces",
+                  "count_counts", "small_address_warning"):
             if isinstance(d, dict) and d.get(k):
                 notes.append("%s %s: %s" % (src, k, d[k]))
     if (r.get("nvdriver_revisions") or {}).get("warning"):

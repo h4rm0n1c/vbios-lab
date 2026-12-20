@@ -272,7 +272,7 @@ Every reply carries `evidence_status`, `scope` and `counts` (sites, distinct cal
 receivers, sites per displacement, and `what` they count); `instruction`, `source_instruction` and `displacement`
 are hex strings in every mode. `function` returns every site at a displacement where the function is bound, in three
 groups with their own counts: `callsites_proven` (receiver resolved to the object bound there),
-`callsites_slot_candidates` (receiver unresolved: calls through that slot on any object, not calls of the function)
+`callsites_slot_candidates` (receiver unresolved: calls through that slot on any object, not shown to be calls of the function)
 and `callsites_ownership_conflict` (receiver resolved to another class, or not established as the bound object; each
 row's `ownership` says which). Only the proven group is attribution; `counts.sites_at_bound_slots` is their sum.
 `caller` lists the sites inside that function, not its callers. An unknown `function` or `caller` name is an error

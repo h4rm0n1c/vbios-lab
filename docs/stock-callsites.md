@@ -40,7 +40,9 @@ own counts and `what`; there is no list that mixes them:
 - `callsites_proven`: the scanner resolved the receiver to the object bound there. Only this group attributes a
   site to the function, and only as surely as that binding's `form_status`.
 - `callsites_slot_candidates`: the receiver class is not resolved. These are calls through the slot on an object of
-  unproven type, possibly bound to another function: candidates, not calls of the function.
+  unproven type, possibly bound to another function: candidates, not shown to be calls of the function (neither
+  confirmed nor excluded). A receiver that is the GPU object itself is never resolved, so a GPU-slot function has no
+  proven sites. A function with no stock_hal binding is `not_available`. Replies lead with `attribution_status`.
 - `callsites_ownership_conflict`: the receiver was resolved to a class that is not an object bound there (a call on
   another object), or the bound object is an unnamed seed whose class is not known, so ownership is not established.
   Each row's `ownership` says which.

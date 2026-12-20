@@ -255,7 +255,7 @@ class FunctionAttributionTests(CallsiteEnv):
             r = tools_callsites.t_stock_callsites(function="_nv037826rm")
         self.assertIn("not a count of calls of _nv037826rm", r["counts"]["what"])
         self.assertIn("only proven is attribution", r["counts"]["what"])
-        self.assertIn("candidates, not calls of _nv037826rm", r["counts"]["slot_candidates"]["what"])
+        self.assertIn("candidates, not shown to be calls of _nv037826rm", r["counts"]["slot_candidates"]["what"])
         self.assertIs(r["direct_calls"]["included"], False)
         self.assertIn("scope", r)
 
