@@ -29,7 +29,8 @@ import pairwise as vpairwise  # noqa: E402
 import registers  # noqa: E402
 import selection  # noqa: E402
 import identity  # noqa: E402
-from corpuslib import _records, unique  # noqa: E402
+import corpuslib  # noqa: E402
+from corpuslib import unique  # noqa: E402
 from evidence import CITES  # noqa: E402
 from views import summary  # noqa: E402
 from nvrs import nvrs_vbios  # noqa: E402
@@ -38,7 +39,6 @@ from nvrs_diff import diff as nvrs_diff  # noqa: E402
 PROTOCOL = "2025-03-26"
 INDEX = os.environ.get("VBIOSLAB_INDEX", os.path.expanduser("~/.cache/vbios-lab/corpus-inventory.json"))
 MAX_READ = 256
-_records_cache = {}
 _stock_hal_results = {}
 _stock_object_digests = {}
 
@@ -52,13 +52,39 @@ def require_index():
 
 
 def records():
-    path = require_index()
-    st = os.stat(path)
-    key = (path, st.st_mtime_ns)
-    if key not in _records_cache:
-        _records_cache.clear()
-        _records_cache[key] = _records(path)
-    return _records_cache[key]
+    """All records of the corpus index (cached by corpuslib while the file is unchanged)."""
+    return corpuslib.load_index(require_index())[1]
+
+
+_unique_memo = []
+
+
+def _corpus():
+    """(distinct NVIDIA records, index provenance) for a corpus answer. An index written by another vbios-lab
+    version is refused (corpuslib.check_stamp) unless VBIOSLAB_ALLOW_INDEX_MISMATCH=1, which adds a warning to the
+    provenance. Records substituted for the index file (tests) carry a provenance that says the stamp was not checked."""
+    recs = records()
+    prov = next((dict(pv) for _h, rs, pv in corpuslib._index_cache.values() if rs is recs), None)
+    if prov is None:
+        prov = {"path": os.path.abspath(INDEX), "tool": None, "version_match": None,
+                "note": "records were not read from the index file by this server; tool stamp not checked"}
+    else:
+        warn = corpuslib.check_stamp(prov)
+        if warn:
+            prov["warning"] = warn
+    if not _unique_memo or _unique_memo[0] is not recs:
+        _unique_memo[:] = [recs, unique(recs)]
+    return _unique_memo[1], prov
+
+
+def _image_ref(ref, path):
+    """How an image argument was resolved: a file path as given, or a SHA-256 prefix through the corpus index."""
+    if ref == path:
+        return {"given": ref, "resolved_via": "file path"}
+    recs = records()
+    prov = next((pv for _h, rs, pv in corpuslib._index_cache.values() if rs is recs), {})
+    return {"given": ref, "path": path, "resolved_via": "corpus index",
+            "index": {k: prov.get(k) for k in ("path", "tool", "server_tool", "version_match")}}
 
 
 def image_path(ref):
@@ -81,17 +107,38 @@ def _hex(v):
 
 # ---- tools -----------------------------------------------------------------------------------
 
+def _limit(limit, name="limit"):
+    """A row limit: a whole number >= 0 (0 returns counts without rows); anything else is refused, never clamped."""
+    try:
+        n = int(limit)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name} must be a whole number >= 0 (0 returns counts only), not {limit!r}")
+    if n < 0:
+        raise ValueError(f"{name} must be >= 0 (0 returns counts only), not {n}")
+    return n
+
+
+def _status(count, recs, prov, policy):
+    """evidence_status and scope of a corpus answer (COMMON reply convention)."""
+    scope = (f"{len(recs)} distinct NVIDIA images of the corpus index {prov.get('path')} "
+             f"(written by {prov.get('tool')}); identity conflicts {policy}")
+    return {"evidence_status": "found" if count else "not_found", "scope": scope}
+
+
 def t_find(text="", device="", chip="", bios_version="", generation="", limit=25, identity_conflict=None):
     """Corpus images whose path, board name, device id, chip, generation or BIOS version match."""
+    limit = _limit(limit)
+    want_device = selection._device(device) if device else ""
+    recs, prov = _corpus()
     out = []
-    for r in unique(records()):
+    for r in recs:
         s = summary(r)
         is_conflict = bool(identity.conflict(r))
         hay = " ".join(str(x) for x in (r.get("path"), s.get("pci_ids_name"), s.get("bios_version"))).lower()
         dev = str(s.get("device") or "").lower()
         if text and text.lower() not in hay:
             continue
-        if device and device.lower().replace("0x", "") not in dev:
+        if want_device and dev != want_device:
             continue
         if chip and str(s.get("family_inferred") or "").upper() != chip.upper():
             continue
@@ -106,29 +153,54 @@ def t_find(text="", device="", chip="", bios_version="", generation="", limit=25
                     "bios_version": s.get("bios_version"), "file_kind": r.get("file_kind"),
                     "identity_conflict": is_conflict})
     flagged = sum(x["identity_conflict"] for x in out)
-    result = {"count": len(out), "identity_conflict_count": flagged, "images": out[:max(1, int(limit))]}
+    policy = ("included and flagged" if identity_conflict is None else
+              "only" if identity_conflict else "excluded (identity_conflict=false)")
+    result = {"count": len(out), "identity_conflict_count": flagged, "limit": limit, "returned": min(limit, len(out)),
+              "images": out[:limit], **_status(len(out), recs, prov, policy)}
+    if not out:
+        conds = [(False, "field", k, "=", v) for k, v in (("chip", chip), ("generation", generation), ("device", want_device)) if v]
+        conds += [(False, "field", "bios_version", "~", bios_version)] if bios_version else []
+        unmatched = selection.unmatched(conds, recs)
+        if unmatched:
+            result["unmatched_conditions"] = unmatched
     if flagged:
         result["warning"] = (f"{flagged} matching image(s) have identity conflicts, including results beyond limit; "
                              "use identity_conflict=false to exclude or true to select them.")
+    result["index"] = prov
     return result
+
+
+_PROFILE_OPTIONAL = {"memory_selected": "needs `strap`", "voltage_map_evaluation": "is produced by the command line "
+                     "(`vbios-lab profile --voltage-eval`) only"}
 
 
 def t_profile(image, sections=None, strap=None, path=None):
     """Decoded sections of one image (vbioslab profile). Without `sections`: identity, containers, BIT
-    tokens and the list of available section names with their status."""
-    p = vprofile.build(image_path(image), strap=strap)
+    tokens and the list of available section names with their status. An unknown section name is an error that
+    lists the valid names."""
+    file = image_path(image)
+    p = vprofile.build(file, strap=strap)
     if not p.get("identity"):
         return p
+    ref = {"image_ref": _image_ref(image, file)} if file != image else {}  # provenance when the index named the file
     if path:
-        return {"identity": p["identity"], "path": path, "value": _subtree(p, path)}
+        return {"identity": p["identity"], "path": path, "value": _subtree(p, path), **ref}
     if sections:
-        return {k: p.get(k) for k in ["identity", *sections]}
+        bad = [k for k in sections if k not in p]
+        if bad:
+            raise ValueError("unknown profile section(s): " + ", ".join(
+                f"{k} ({_PROFILE_OPTIONAL[k]})" if k in _PROFILE_OPTIONAL else k for k in bad)
+                + ". Valid names: " + ", ".join(sorted(p)))
+        return {**{k: p.get(k) for k in ["identity", *sections]}, **ref}
     avail = {k: (v.get("status") if isinstance(v, dict) and "status" in v else "present")
              for k, v in p.items() if k not in ("identity", "containers", "bit", "citations")}
     cont = _containers(p["containers"])
     cont["stock_objvbios"].update(_stock_resolve_check(p, cont))
     return {"identity": p["identity"], "containers": cont,
-            "bit_tokens": p["bit"].get("tokens"), "bit_pointers": _pointers(p), "sections": avail}
+            "bit_tokens": p["bit"].get("tokens"), "bit_pointers": _pointers(p), "sections": avail,
+            "census_names": {**selection.PROFILE_NAMES, "note": "names of these profile sections in vbios_census/"
+                             "vbios_select has: and version: conditions; every other section has the same name there"},
+            **ref}
 
 
 CODE_TYPES = {0: "legacy x86 (image 0)", 3: "UEFI", 0xe0: "NVIDIA 0xe0", 0x70: "NVIDIA 0x70 (InfoROM/data)"}
@@ -234,11 +306,21 @@ def t_read(image, offset, length=64, space="image"):
     """Up to 256 bytes at an address (coordinates as in vbios_locate), as hex."""
     loc = t_locate(image, offset, space)
     start = int(loc["file_offset"], 16)
-    n = max(1, min(int(length), MAX_READ))
-    with open(image_path(image), "rb") as stream:
+    requested = int(length)
+    n = max(1, min(requested, MAX_READ))
+    file = image_path(image)
+    with open(file, "rb") as stream:
         stream.seek(start)
         data = stream.read(n)
-    return {"file_offset": loc["file_offset"], "image_offset": loc["image_offset"], "length": len(data), "hex": data.hex()}
+    out = {"file_offset": loc["file_offset"], "image_offset": loc["image_offset"], "length": len(data), "hex": data.hex()}
+    if requested != n or len(data) != n:
+        out["requested_length"] = requested
+        out["note"] = "; ".join(x for x in (
+            f"length is limited to 1..{MAX_READ} bytes; {n} read" if requested != n else "",
+            f"the file ends {len(data)} bytes after the offset" if len(data) != n else "") if x)
+    if file != image:
+        out["image_ref"] = _image_ref(image, file)
+    return out
 
 
 def _conditions(where):
@@ -271,27 +353,59 @@ def _unknown_fields(names, recs):
                 seen[n] = v is not selection.MISSING
         if all(seen.values()):
             return []
-    return [{"field": n, "resolves_on_no_image": True, "close_names": difflib.get_close_matches(n, sorted(known), 3)}
+    return [{"field": n, "resolves_on_no_image": True, "known_summary_field": n in known,
+             "close_names": [] if n in known else difflib.get_close_matches(n, sorted(known), 3)}
             for n, ok in seen.items() if not ok]
+
+
+def _match(where, extra_names=()):
+    """The shared part of census and select: conditions checked (device ids normalised, has:/version: section names
+    and field names known to the index), every distinct image tested once. Returns a dict with the conditions,
+    records, provenance, matching records (identity conflicts included) and the conflicts among them."""
+    conds = selection.normalise(_conditions(where))
+    recs, prov = _corpus()
+    selection.check_sections(conds, recs)
+    names = [c[2] for c in conds if c[1] in ("field", "in")] + list(extra_names)
+    view = [_domain_view(x, names) for x in recs] if any(n.startswith("pstate40_") for n in names) else recs
+    warn = _unknown_fields(names, view)
+    if warn:
+        raise ValueError("unknown field name(s): " + "; ".join(
+            w["field"] + (f" (a summary field of {prov.get('server_tool') or 'this vbios-lab'} that no image of this index "
+                          f"has; the index was written by {prov.get('tool')})" if w["known_summary_field"] else
+                          f" (close: {', '.join(w['close_names'])})" if w["close_names"] else "") for w in warn)
+            + ". A field is a summary key (chip, generation, device, ...) or a dotted path into the record that resolves on "
+            "at least one image of this index")
+    hits = [r for r in view if (lambda s: all(selection.holds(r, s, c) for c in conds))(summary(r))]
+    explicit = any(c[2] == "identity_conflict" for c in conds if c[1] in ("field", "in"))
+    conflicts = [r for r in hits if identity.conflict(r)]
+    return {"conds": conds, "recs": recs, "view": view, "prov": prov, "hits": hits, "conflicts": conflicts,
+            "explicit": explicit, "unmatched": selection.unmatched(conds, view)}
+
+
+def _identity_block(m, counted_without):
+    """The same identity-conflict account in census and select replies: both counts for the same conditions, so a
+    census count and a select count can be compared (census excludes conflicts by default, select includes them)."""
+    n, k = len(m["hits"]), len(m["conflicts"])
+    if m["explicit"]:
+        policy = "as selected by the identity_conflict condition"
+    else:
+        policy = "excluded (vbios_census default)" if counted_without else "included and flagged (vbios_select default)"
+    return {"policy": policy, "conflicts_matching": k, "count_with_conflicts": n, "count_without_conflicts": n - k,
+            "note": "vbios_census excludes identity-conflict images by default; vbios_select includes and flags them. "
+                    "Both counts for these conditions are given here; add identity_conflict=false or true to choose."}
 
 
 def t_census(where=None, group_by=None, limit=40):
     """Count distinct corpus images matching `where` (vbioslab select conditions, e.g.
     ["generation=Pascal", "has:memory", "version:bit.P=2"]), grouped by fields (e.g. ["chip",
     "file_kind", "bit.P.version"])."""
-    conds = _conditions(where)
-    groups, total, excluded = {}, 0, 0
-    explicit_identity = any(c[2] == "identity_conflict" for c in conds if c[1] in ("field", "in"))
-    names = [c[2] for c in conds if c[1] in ("field", "in")] + list(group_by or [])
-    for rec in unique(records()):
-        r = _domain_view(rec, names)
+    limit = _limit(limit)
+    m = _match(where, group_by or [])
+    excluded = 0 if m["explicit"] else len(m["conflicts"])
+    counted = m["hits"] if m["explicit"] else [r for r in m["hits"] if not identity.conflict(r)]
+    groups = {}
+    for r in counted:
         s = summary(r)
-        if not all(selection.holds(r, s, c) for c in conds):
-            continue
-        if not explicit_identity and identity.conflict(r):
-            excluded += 1
-            continue
-        total += 1
         key = []
         for g in group_by or []:
             v = selection.lookup(r, g, s)
@@ -300,16 +414,17 @@ def t_census(where=None, group_by=None, limit=40):
             key.append("(missing)" if v is selection.MISSING or v is None else str(_hex(v)))
         groups[" | ".join(key) or "all"] = groups.get(" | ".join(key) or "all", 0) + 1
     rows = sorted(groups.items(), key=lambda kv: -kv[1])
-    out = {"matched": total, "excluded_identity_conflicts": excluded, "group_by": group_by or [],
-           "groups": [{"key": k, "count": n} for k, n in rows[:int(limit)]],
-           "more_groups": max(0, len(rows) - int(limit))}
+    block = _identity_block(m, True)
+    out = {"matched": len(counted), "excluded_identity_conflicts": excluded, "group_by": group_by or [],
+           "groups": [{"key": k, "count": n} for k, n in rows[:limit]],
+           "more_groups": max(0, len(rows) - limit), "identity_conflicts": block,
+           **_status(len(counted), m["recs"], m["prov"], block["policy"])}
+    if m["unmatched"]:
+        out["unmatched_conditions"] = m["unmatched"]
     if excluded:
         out["warning"] = (f"{excluded} identity-conflict image(s) were excluded by default. Add identity_conflict=true "
                           "to examine them explicitly.")
-    recs = [_domain_view(x, names) for x in unique(records())] if any(n.startswith("pstate40_") for n in names) else unique(records())
-    warn = _unknown_fields(names, recs)
-    if warn:
-        raise ValueError("unknown field name(s): " + ", ".join(w["field"] for w in warn))
+    out["index"] = m["prov"]
     return out
 
 
@@ -353,28 +468,37 @@ def _domain_view(rec, names):
 
 def t_select(where, limit=50):
     """Distinct corpus images matching vbioslab select conditions."""
-    conds = _conditions(where)
-    names = [c[2] for c in conds if c[1] in ("field", "in")]
-    recs = [_domain_view(x, names) for x in unique(records())]
-    hits = [r for r in recs if (lambda s: all(selection.holds(r, s, c) for c in conds))(summary(r))]
-    flagged = sum(bool(identity.conflict(r)) for r in hits)
-    out = {"count": len(hits), "identity_conflict_count": flagged, "images": [{"sha256": r["sha256"], "path": r["path"],
-             "identity_conflict": bool(identity.conflict(r))} for r in hits[:int(limit)]]}
+    limit = _limit(limit)
+    m = _match(where)
+    hits = m["hits"]
+    flagged = len(m["conflicts"])
+    block = _identity_block(m, False)
+    out = {"count": len(hits), "identity_conflict_count": flagged, "limit": limit, "returned": min(limit, len(hits)),
+           "images": [{"sha256": r["sha256"], "path": r["path"], "identity_conflict": bool(identity.conflict(r))}
+                      for r in hits[:limit]],
+           "identity_conflicts": block, **_status(len(hits), m["recs"], m["prov"], block["policy"])}
+    if m["unmatched"]:
+        out["unmatched_conditions"] = m["unmatched"]
     if flagged:
         out["warning"] = (f"{flagged} matching image(s) have identity conflicts, including results beyond limit; "
                            "add identity_conflict=false to exclude or identity_conflict=true to select them.")
-    warn = _unknown_fields([c[2] for c in conds if c[1] in ("field", "in")], recs)
-    if warn:
-        out["warnings"] = warn
+    out["index"] = m["prov"]
     return out
 
 
 def t_cite(keys=None):
     """Evidence behind decoded sections: layer, nvdriver status and the stock function or PR. Without
-    keys: the list of keys."""
+    keys: the list of keys. An unknown key is an error that lists the valid keys."""
     if not keys:
         return {"keys": sorted(CITES)}
-    return {k: {"layer": CITES[k][0], "status": CITES[k][1], "source": CITES[k][2]} if k in CITES else None for k in keys}
+    bad = [k for k in keys if k not in CITES]
+    if bad:
+        import difflib
+        raise ValueError("unknown evidence key(s): " + "; ".join(
+            k + (f" (close: {', '.join(difflib.get_close_matches(k, sorted(CITES), 3))})"
+                 if difflib.get_close_matches(k, sorted(CITES), 3) else "") for k in bad)
+            + ". Valid keys: " + ", ".join(sorted(CITES)))
+    return {k: {"layer": CITES[k][0], "status": CITES[k][1], "source": CITES[k][2]} for k in keys}
 
 
 def t_register(address=None, addresses=None, chip=None, image=None, value=None, sources=None, format="json", include_tools_tests=False, trace=None, query="all"):
@@ -920,7 +1044,13 @@ def t_pairwise(image_a, image_b):
 
 def t_coverage(include_identity_conflicts=False):
     """vbioslab coverage over the corpus index: counts, duplicates and wrapper variants."""
-    return _captured(vcoverage.main, [require_index()] + (["--include-identity-conflicts"] if include_identity_conflicts else []))
+    _recs, prov = _corpus()
+    out = _captured(vcoverage.main, [require_index()] + (["--include-identity-conflicts"] if include_identity_conflicts else []))
+    out["evidence_status"] = "found" if out["status"] == 0 else "not_available"
+    if out["status"] != 0:
+        out["reason"] = "the coverage command ended with status %r (its output says why)" % out["status"]
+    out["index"] = prov
+    return out
 
 
 S = {"type": "string"}
@@ -968,13 +1098,15 @@ TOOLS = {
                      "format": {"type": "string", "enum": ["json", "tsv"]}}, []),
     "vbios_initregs_vs_trace": (t_initregs_vs_trace, "Compare static VBIOS devinit write records with observed stock BAR0 trace events. Rows preserve static firmware evidence, observed trace, and inference as separate layers; no script is evaluated.",
                                   {"image": S, "chip": S, "trace": S, "format": {"type": "string", "enum": ["json", "tsv"]}}, ["image", "chip"]),
-    "vbios_find": (t_find, "Find corpus images by text, device id, chip, generation or BIOS version. Results carry identity_conflict and aggregate counts include matches beyond limit; filter with identity_conflict=false/true.",
+    "vbios_find": (t_find, "Find corpus images by text, device id (10de:1381, 0x1381 or 1381), chip, generation or BIOS version. Results carry identity_conflict and aggregate counts include matches beyond limit; filter with identity_conflict=false/true. limit=0 returns counts only. A filter that matches no image is reported with the values that exist. Replies carry evidence_status, scope and index provenance.",
                    {"text": S, "device": S, "chip": S, "generation": S, "bios_version": S, "limit": {"type": "integer"},
                     "identity_conflict": {"type": "boolean"}}, []),
     "vbios_profile": (t_profile, "Decode one image (path or SHA-256 prefix). Default: identity, containers (IFR base, expansion delta), "
                       "BIT tokens, every table pointer in stored/image/file coordinates, section list. `sections` returns those sections "
                       "in full (e.g. memory_tables, operating_points, power_sensors, display, voltage_map). `strap` selects memory configs. "
                       "`path` returns one subtree instead (e.g. memory_tables.clock, containers.images[2]); a bad step lists the keys. "
+                      "An unknown section name is an error listing the valid names; every decoded table is a section "
+                      "(power_topology, voltage_policy, power_leakage, init_scripts, gpio, thermal_*, ...). "
                       "P-state 4.0 labels distinguish the stock static rule (r580-pstate40), inference (pstate40-domains), and "
                       "driver-source names (pstate40-names); R470 and R580 interpretations stay separate. "
                       "containers.stock_objvbios gives stock's +0x1250/+0x124c expansion fields for this image.",
@@ -991,17 +1123,23 @@ TOOLS = {
                     "space": {"type": "string", "enum": ["pointer", "image", "file"]}}, ["image", "offset"]),
     "vbios_census": (t_census, "Count distinct corpus images matching vbioslab select conditions, grouped by fields "
                      "(e.g. chip, generation, file_kind, bit.M.version, decoded.memory.clock.version, pstate40_*). "
+                     "Unknown has:/version: sections and field names are errors listing valid names; device ids are normalised; a "
+                     "condition that matches no image is reported with the values that exist. Identity conflicts are excluded by "
+                     "default; identity_conflicts gives the count with and without them. Replies carry index provenance; an index "
+                     "written by another vbios-lab version is refused. "
                      "P-state 4.0 labels distinguish the stock static rule (r580-pstate40), inference "
                      "(pstate40-domains), and driver-source names (pstate40-names); R470 and R580 interpretations stay separate.",
                      {"where": {"type": "array", "items": S}, "group_by": {"type": "array", "items": S}, "limit": {"type": "integer"}}, []),
     "stock_address": (t_stock_address, "Translate a Ghidra stock .text address to ELF section offset and file offset, or reverse a section offset. Includes nearby relocation entries.",
                       {"address": S, "section": S, "offset": S}, []),
-    "vbios_select": (t_select, "Distinct corpus images matching vbioslab select conditions. Rows and aggregate counts mark identity conflicts, including those beyond limit. "
+    "vbios_select": (t_select, "Distinct corpus images matching vbioslab select conditions. Rows and aggregate counts mark identity conflicts, including those beyond limit; "
+                     "identity_conflicts gives the count with and without them (vbios_census excludes them by default). Validation, "
+                     "unmatched values and index provenance as in vbios_census. "
                      "P-state 4.0 labels distinguish the stock static rule (r580-pstate40), inference "
                      "(pstate40-domains), and driver-source names (pstate40-names); R470 and R580 interpretations stay separate.",
                      {"where": {"type": "array", "items": S}, "limit": {"type": "integer"}}, ["where"]),
     "vbios_cite": (t_cite, "Evidence keys behind decoded sections (the `evidence` lists in profile output): layer, nvdriver status, "
-                   "stock function or PR. No keys: list all.", {"keys": {"type": "array", "items": S}}, []),
+                   "stock function or PR. No keys: list all. An unknown key is an error listing the valid keys.", {"keys": {"type": "array", "items": S}}, []),
 }
 
 

@@ -32,13 +32,84 @@ def window(r, off):
 
 def _records(path):
     """Records of an inventory file of schema vbios-lab/inventory/2. Older inventories must be re-made."""
+    try:
+        return load_index(path)[1]
+    except ValueError as error:  # the command line reports a wrong schema and exits
+        raise SystemExit(str(error))
+
+
+_index_cache = {}  # (path, mtime_ns, size) -> (header, records, provenance); one inventory at a time
+
+
+def load_index(path):
+    """(header, records, provenance) of an inventory of schema vbios-lab/inventory/2, cached while the file is
+    unchanged. `header` is the inventory without its records. A wrong schema is a ValueError (not an exit), so a
+    server that reads the inventory keeps running."""
     if not os.path.isfile(path):
         raise FileNotFoundError(f"inventory not found: {path}; set VBIOSLAB_INDEX or run 'python3 -m vbioslab inventory OUT.json DIR...'")
-    with open(path) as stream:
-        data = json.load(stream)
-    if not isinstance(data, dict) or data.get("schema") != "vbios-lab/inventory/2":
-        raise SystemExit(f"{path}: not a vbios-lab/inventory/2 file; re-run 'vbios-lab inventory' (see README, schema 2)")
-    return data["records"]
+    st = os.stat(path)
+    key = (os.path.abspath(path), st.st_mtime_ns, st.st_size)
+    if key not in _index_cache:
+        with open(path) as stream:
+            data = json.load(stream)
+        if not isinstance(data, dict) or data.get("schema") != "vbios-lab/inventory/2":
+            raise ValueError(f"{path}: not a vbios-lab/inventory/2 file; re-run 'vbios-lab inventory' (see README, schema 2)")
+        recs = data.pop("records")
+        _index_cache.clear()
+        _index_cache[key] = (data, recs, _provenance(path, st, data, recs))
+    return _index_cache[key]
+
+
+def _roots(recs):
+    """Corpus roots derived from record paths: the directories one level below the common path of all records,
+    with the number of records under each (the inventory file does not record the directories it was made from)."""
+    import collections
+    paths = [os.path.abspath(r["path"]) for r in recs if r.get("path")]
+    if not paths:
+        return []
+    common = os.path.commonpath(paths)
+    if len(set(paths)) == 1:
+        common = os.path.dirname(common)
+    counts = collections.Counter()
+    for p in paths:
+        rel = os.path.relpath(p, common).split(os.sep)
+        counts[os.path.join(common, rel[0]) if len(rel) > 1 else common] += 1
+    return [{"root": k, "records": n} for k, n in sorted(counts.items())]
+
+
+def _provenance(path, st, header, recs):
+    """What a corpus answer was computed from: the inventory file, the tool that wrote it and when, and what it
+    holds. `version_match` compares the inventory's tool stamp with this vbios-lab's (release version only: two
+    commits of one release carry one stamp)."""
+    import datetime
+    from _version import __version__
+    tool, here = header.get("tool"), "vbios-lab " + __version__
+    built = header.get("built")
+    return {"path": os.path.abspath(path), "schema": header.get("schema"), "tool": tool, "server_tool": here,
+            "version_match": tool == here,
+            "built": built or datetime.datetime.fromtimestamp(st.st_mtime, datetime.timezone.utc).isoformat(timespec="seconds"),
+            "built_basis": "inventory header" if built else "file modification time (the inventory header has no build time)",
+            "records": len(recs), "distinct_nvidia_images": len({r["sha256"] for r in recs if r.get("nvidia")}),
+            "roots": header.get("roots") or _roots(recs),
+            "roots_basis": "inventory header" if header.get("roots") else "derived from record paths (the inventory header has no roots)"}
+
+
+ALLOW_MISMATCH_ENV = "VBIOSLAB_ALLOW_INDEX_MISMATCH"
+
+
+def check_stamp(prov):
+    """Refuse an inventory written by another vbios-lab version: its decoded fields are those of that version (a
+    field added or corrected later reads as absent or old), so a corpus answer from it can contradict a live
+    decode. VBIOSLAB_ALLOW_INDEX_MISMATCH=1 lets a caller use it knowingly; the answer then carries a warning.
+    Returns a warning text or None."""
+    if prov.get("version_match"):
+        return None
+    text = (f"corpus index {prov.get('path')} was written by {prov.get('tool')!r}, this server is {prov.get('server_tool')!r}: "
+            "fields decoded differently or added since that version read as absent or old values. Rebuild it with "
+            "`python3 -m vbioslab inventory OUT.json DIR...` (the roots are in index.roots)")
+    if os.environ.get(ALLOW_MISMATCH_ENV) == "1":
+        return text + f"; used because {ALLOW_MISMATCH_ENV}=1"
+    raise ValueError(text + f", or set {ALLOW_MISMATCH_ENV}=1 to use it knowingly")
 
 def unique(records):
     """NVIDIA records, one per SHA-256 (copies of one file count once), in SHA-256 order."""

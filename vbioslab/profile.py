@@ -28,6 +28,12 @@ def state(s):
     st = s.get("status")
     return st + (f" ({s['reason']})" if s.get("reason") else "") + (f" version 0x{s['version']:02x}" if isinstance(s.get("version"), int) else "")
 
+# Decoded (inventory) sections the profile shows under another name or inside another section.
+SHOWN_AS = {"bit": "bit.decoded", "clock_domains": "operating_points", "pstate": "operating_points",
+            "virtual_pstate": "operating_points", "factory_oc": "operating_points", "boost": "operating_points",
+            "cstep": "operating_points", "power_policy": "power", "voltage": "voltage.table",
+            "voltage_device": "voltage.device", "voltage_rail": "voltage.rail", "memory": "memory_tables"}
+
 def build(path, veval=None, strap=None):
     with open(path, "rb") as stream:
         b = stream.read(inventory.MAX_FILE + 1)
@@ -61,6 +67,12 @@ def build(path, veval=None, strap=None):
          "display": d["display"], "inforom": d["inforom"], "perf_test_spec": d["perf_test_spec"],
          "not_decoded": NOT_DECODED}
     p["memory_tables"] = d.get("memory")
+    # Every other decoded section under its inventory name (power_topology, voltage_policy, power_leakage,
+    # init_scripts, gpio, thermal_*, clock_programming, board_xref, ...), so that no decoded table is missing
+    # from the profile while the census can count it.
+    for k, v in d.items():
+        if k not in SHOWN_AS and k not in p:
+            p[k] = v
     if strap is not None and d.get("memory"):
         p["memory_selected"] = memory.select(d["memory"], strap)
     if veval:
