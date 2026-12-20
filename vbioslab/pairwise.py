@@ -18,6 +18,13 @@ import identity
 SHOW = 8
 
 def raw(a, b):
+    # An image without a BIT table (inventory record bit: null) has no 'P' tables at all: say so once, rather than
+    # reporting every table "absent" as if the token had been read.
+    for tag, r in (("A", a), ("B", b)):
+        if not r.get("bit"):
+            print(f"{tag} has no BIT table (inventory bit: null); no BIT 'P' tables to compare"); return
+        if "P" not in r.get("observed", {}):
+            print(f"{tag} has no BIT 'P' token; no BIT 'P' tables to compare"); return
     offs = sorted(set(a["observed"].get("P", {}).get("tables", {})) | set(b["observed"].get("P", {}).get("tables", {})))
     for off in offs:
         ta, tb = window(a, off), window(b, off)

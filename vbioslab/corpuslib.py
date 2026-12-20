@@ -23,7 +23,7 @@ def file_bytes(r):
 def window(r, off):
     """Bytes from the table to the next referenced structure (any BIT token data or 'P' table above it). An
     upper bound of the table: it can include padding, never a named neighbour. Image-relative offsets."""
-    t = r["observed"]["P"]["tables"].get(off)
+    t = r["observed"].get("P", {}).get("tables", {}).get(off)
     if not t: return None
     b = file_bytes(r)
     starts = [v["rel"] for v in r["observed"]["P"]["tables"].values()] + [k["rel"] for k in r["bit"]["tokens"]]
