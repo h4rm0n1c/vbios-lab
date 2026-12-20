@@ -263,7 +263,8 @@ CATALOGUE = {
         high_part="Filter: high address part (integer or hex).",
         engine="Filter: Falcon engine name.",
         chip="Filter: chip name.",
-        limit="Rows per page (default 25).",
+        limit="Rows per page (default 25). A page also stops at a fixed 24 KiB (budget_shortened, page.next_offset); "
+              "max_reply_bytes does not raise that.",
         offset="First row of the page (default 0); use page.next_offset.",
         sources="Census sources: subset of vbios, stock, firmware (default all three).",
         index_path="Corpus index to use instead of the configured one.",

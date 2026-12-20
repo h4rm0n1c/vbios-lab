@@ -493,7 +493,8 @@ parts with the `reply_part` argument every tool takes (docs/mcp-tools.md, "Retri
 - `nvrs_vbios`: run selected nvdriver Rust transforms (`devinit`, `rom`, `pmu-groups`, `volt-devices`, `thermal-table`) on one
   image. Each result carries its nvdriver commit and evidence note, separately from vbios-lab's decoders.
 - `nvrs_diff`: compare shared decoded fields over the corpus; returns per-field and family agreement counts plus
-  every disagreement, with image SHA-12 and both values.
+  every disagreement, with image SHA-12 and both values. Out-of-scope comparisons (`pmu.*` off GV100) are counted
+  apart as `out_of_scope`, never as agreements or disagreements.
 - `fw_list`, `fw_info`, `fw_disasm`, `fw_vbios_ucodes`: inspect stock 580.178.04 packed firmware and VBIOS BIT 'p' Falcon tables. Replies contain metadata and hashes; disassembly reads a source range of at most 512 bytes. See [docs/firmware.md](docs/firmware.md).
 - `fw_index`, `fw_xref`: a cached full-image Falcon index (call and branch graph, function starts, DMEM accesses, immediate loads, data words equal to function starts) and queries on it by address or DMEM range. Static; unresolved operands are kept, not guessed. See [docs/firmware.md](docs/firmware.md).
 - `fw_program_census`: deduplicates descriptor-delimited Falcon code across the configured VBIOS inventory, stock records and Linux firmware. It records provenance, reachable coverage, sites and similarity families; query filters find programs/sites by program ID, family, opcode form, I/O register or high-address part. See [docs/firmware.md](docs/firmware.md).

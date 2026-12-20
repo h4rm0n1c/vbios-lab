@@ -26,7 +26,9 @@ caller-selected source range of at most 512 bytes.
   included in the response (`fuc5`, `fuc6`, or `riscv64`).
 - `fw_vbios_ucodes(image=...)` reports one VBIOS table. Set `census=true` to
   count application IDs, targets, images, and distinct payload hashes by chip
-  family over the configured corpus index. The census excludes images flagged
+  family over the configured corpus index. A payload hash covers code and DMEM data (V1: the payload as stored,
+  compressed when stored so), so it is not a `fw_program_census` program (code bytes alone); `count_definitions`
+  in the reply states both units. For the same chip, application and images, programs <= distinct payloads. The census excludes images flagged
   `identity_conflict` (docs/identity-conflict.md) by default and reports how many;
   `include_identity_conflicts=true` (MCP) includes them.
 - `fw_index(chip="GP104", image=...)` builds and caches a full linear Falcon
@@ -102,7 +104,7 @@ not claim this is the full set of firmware uploaded by a running stock driver.
 
 `fw_program_census` builds an inventory across the configured VBIOS index, supported stock descriptors, and `/lib/firmware/nvidia` (or a configured firmware root: `--firmware-root` or `VBIOSLAB_FIRMWARE_ROOT`). Results are cached under `VBIOSLAB_PROGRAM_CACHE` (default `~/.cache/vbios-lab/program-census`); `--no-cache` bypasses the cache. The CLI is `python3 -m vbioslab program-census [--source vbios|stock|firmware]`; repeat `--source` to select multiple inputs, use `--index` for an inventory path, `--chip` to select stock chips, `--firmware-root` to select Linux firmware, and `--out` for JSON output. `--program-id`, `--family`, `--opcode-form`, `--io-register`, and `--high-part` query the census and return matching programs and sites.
 
-Program IDs are short prefixes of SHA-256 over the extracted code section. Whole-image hashes and payload bytes are not returned. BIT 'p' V1 code is delimited by `imem_load_size`, with `dmem_offset` / `dmem_load_size` delimiting following data; V2/V3 code is the parser's `imem_load_size` segment (V3 signatures are outside it). Stock code uses record-specific paired-loader, image, or code-size fields. The bootloader parser recognizes recurring GR `*_bl.bin` shapes and labels inferred boundaries as heuristic. Each context exposes segmentation confidence and its boundary fields.
+Program IDs are short prefixes of SHA-256 over the extracted code section; that digest is the program's identity, so payloads that differ only in DMEM data, compression, descriptor or image are one program (`fw_vbios_ucodes` census counts those as different payloads). Whole-image hashes and payload bytes are not returned. BIT 'p' V1 code is delimited by `imem_load_size`, with `dmem_offset` / `dmem_load_size` delimiting following data; V2/V3 code is the parser's `imem_load_size` segment (V3 signatures are outside it). Stock code uses record-specific paired-loader, image, or code-size fields. The bootloader parser recognizes recurring GR `*_bl.bin` shapes and labels inferred boundaries as heuristic. Each context exposes segmentation confidence and its boundary fields.
 
 Reachability is recursive descent from descriptor entry points, following direct calls/branches and fallthrough; unknown indirect control flow is unresolved. Constant propagation is a small Falcon register analysis that intersects constants at CFG joins and kills register constants across calls. Opcode forms are normalized mnemonics, not semantic instruction equivalence. Similarity families are connected components of reachable normalized five-form Jaccard similarity at 0.65, constrained to equal ISA and engine sets. Identical code is one program (a duplicate); a multi-program family means shared ancestry under that heuristic; different families are independent only under this test, not a claim of historical independence.
 

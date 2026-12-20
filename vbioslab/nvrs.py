@@ -96,6 +96,9 @@ def _pmu_context(image):
     return base, int(p["bit"]["offset_rel"]), int(first["length"]), int(container.uefi_skip_expansion(data, base)[1])
 
 
+NO_THERMAL_OFFSET = "vbios-lab found no thermal table offset"  # thermal-table not run: it needs vbios-lab's offset
+
+
 def run_command(image, command, cache_dir=None):
     image = os.path.abspath(image)
     if command == "thermal-table":
@@ -105,7 +108,7 @@ def run_command(image, command, cache_dir=None):
         rel = section.get("rel")
         if rel is None:
             return {"nvdriver_commit": None, "nvdriver_tree": str(nvdriver_source()), "nvdriver_dirty": None,
-                    "result": {"status": "unavailable", "reason": "vbios-lab found no thermal table offset"}}
+                    "result": {"status": "unavailable", "reason": NO_THERMAL_OFFSET}}
         offset = int(p["containers"].get("prefix_bytes") or 0) + int(rel)
         return _run(command, image, (f"0x{offset:x}",), cache_dir=cache_dir)
     if command == "pmu-groups":
