@@ -526,6 +526,7 @@ def t_register(address=None, addresses=None, chip=None, image=None, value=None, 
         raise ValueError("give 1..256 addresses")
     import stockhal
     selected_sources = tuple(sources or ("name", "nvdriver", "traces"))
+    registers.check_chip(chip)
     def stock_static(addr):
         if "stock_static" not in selected_sources:
             return None
@@ -533,25 +534,53 @@ def t_register(address=None, addresses=None, chip=None, image=None, value=None, 
             return {"evidence_status": "not_available", "reason": "stock object is not configured"}
         try:
             import tools_callsites
-            return tools_callsites.t_stock_register_refs(addr)
+            out = tools_callsites.t_stock_register_refs(addr)
         except (OSError, RuntimeError) as exc:
             return {"evidence_status": "not_available", "reason": str(exc)}
+        if out.get("evidence_status") in ("found", "not_found", "partial"):
+            # What was searched, exactly: not_found here must not read as "the stock driver never accesses it".
+            helpers = ", ".join("%s (%s, %s argument)" % (h, tools_callsites._REGISTER_HELPERS.get(h, "?"), arg)
+                                for h, (arg, _ev) in sorted(tools_callsites._REGISTER_ARGUMENTS.items()))
+            out["scope"] = ("calls in the configured stock object to the stock register-access helpers whose argument "
+                            "register is established (%s) where that argument is a constant equal to this address "
+                            "after same-basic-block MOV/LEA propagation" % helpers)
+            out["not_searched"] = ("accesses through other helpers or wrappers, inlined MMIO, computed or indexed "
+                                   "addresses (indexed forms are only listed in non_constant_candidates) and values set "
+                                   "in another basic block; not_found therefore does not mean the stock driver never "
+                                   "reads or writes this register (stock BAR0 traces show observed accesses)")
+        return out
+    def cross_check(row):
+        # A static not_found next to observed trace accesses of the same register: say which to believe.
+        ss = row.get("stock_static")
+        seen = [t for t in row.get("traces") or [] if t.get("reads") or t.get("writes")]
+        if isinstance(ss, dict) and ss.get("evidence_status") == "not_found" and seen:
+            ss["observed_in_traces"] = ("%s: the stock driver does access this register, through a form this static "
+                                        "search does not cover" % ", ".join("%s %d reads, %d writes" % (
+                                            t["trace"], t["reads"], t["writes"]) for t in seen))
     if len(addrs) == 1 and format == "json":
         r = registers.register(chip, addrs[0], value, selected_sources, include_tools_tests, trace=trace, query=query,
                                nvdriver_offset=nvdriver_offset, nvdriver_limit=nvdriver_limit)
         if "stock_static" in selected_sources:
             r["stock_static"] = stock_static(addrs[0])
+            cross_check(r)
         if "traces" in r:
             r["trace_meta"] = registers.traces_meta(chip)
         return r
     res = registers.registers(chip, addrs, selected_sources, include_tools_tests, trace, query, nvdriver_offset, nvdriver_limit)
-    if format == "json" and "stock_static" in selected_sources:
+    if "stock_static" in selected_sources:
         for row, addr in zip(res["registers"], addrs):
             row["stock_static"] = stock_static(addr)
+            cross_check(row)
     if format == "tsv":
-        lines = ["\t".join(registers.TSV_COLUMNS)]
-        lines += ["\t".join(str(row[c]) for c in registers.TSV_COLUMNS) for row in registers.rows(res)]
-        return {"chip": chip, "traces": res.get("traces"), "tsv": "\n".join(lines)}
+        tables = registers.tsv_tables(res)
+        out = {"chip": chip, "sources": list(selected_sources), "traces": res.get("traces"),
+               "tsv": tables.pop("registers")}
+        out.update({k + "_tsv": v for k, v in tables.items()})
+        out["tsv_layout"] = registers.TSV_LAYOUT
+        for k in ("chip_check", "name_layer", "falcon_name_layer"):
+            if k in res:
+                out[k] = res[k]
+        return out
     return res
 
 def t_initregs_vs_trace(image, chip, trace=None, format="json", offset=0, limit=25):
@@ -1120,12 +1149,20 @@ TOOLS = {
     "stock_control": (t_stock_control, "Query stock 580.178.04 RM controls by id, handler symbol, or owner class, using nvdriver's decode_rmapi_tables.py. Cached by stock object hash.",
                       {"query": {"type": ["integer", "string"]}, "dossier": {"type": "boolean"}}, ["query"]),
     "nv_register": (t_register, "Register address(es) -> envytools rnndb name and block (field decode when `value` is given; names "
-                    "on older chips when rnndb has none), NVIDIA swref names, nvdriver master references (src/kernel-open by default; "
-                    "tools/tests opt-in), stock_static readers/writers from constant stock register-helper arguments, and stock BAR0 trace accesses: reads, writes, first-read and first/last {line, value, MARK phase}, writes in order; query=all_access returns ordered accesses, "
-                    "lost events between first and last; stock_static is opt-in via sources; trace metadata (contiguous lost-event spans) once per reply. Up to 256 "
-                    "addresses; format=tsv returns one flat row per register and trace. The same from python3: "
-                    "sys.path.insert(0, '<vbios-lab>/vbioslab'); import registers; registers.registers(chip, addrs) / registers.rows(). "
-                    "chip e.g. GP104, or `image` to take it from a VBIOS. `sources` subset of name, nvdriver, traces.",
+                    "on older chips when rnndb has none; `not_available` for a chip rnndb does not know), NVIDIA swref names split into "
+                    "`requested_family` (the chip's family directory) and `other_chips_and_devices`, each with its header's address_space "
+                    "(only `inside_device_range` is a BAR0 name), nvdriver literal references (one row per source line with `occurrences`; "
+                    "every file under src/ and kernel-open/, including test, vector and doc files there, counted in `by_file_class`; top-level "
+                    "tools/ and tests/ only with include_tools_tests) and `nvdriver_semantic` candidates (text analysis, not confirmed references), "
+                    "`nvdriver_revisions` (the nvdriver commit of each source; `consistent` false and a warning when they differ), "
+                    "stock_static (calls to the three stock register helpers with an established argument register whose argument is this constant; "
+                    "not_found is not 'never accessed'), and stock BAR0 trace accesses: reads, writes, first-read and first/last {line, value, MARK phase}, writes in order; query=all_access returns ordered accesses, "
+                    "lost events between first and last; traces are `not_available` when no configured trace covers the chip. stock_static is opt-in via sources; trace metadata (contiguous lost-event spans) once per reply. Up to 256 "
+                    "addresses; format=tsv returns one row per register and trace with a status column per source (`not_requested` when not selected) "
+                    "plus side tables (nvdriver_lines_tsv, nvdriver_semantic_tsv, trace_writes_tsv, trace_accesses_tsv, trace_segments_tsv); see tsv_layout. "
+                    "The same from python3: sys.path.insert(0, '<vbios-lab>/vbioslab'); import registers; registers.registers(chip, addrs) / registers.rows(). "
+                    "chip: an envytools rnndb chipset variant, NVIDIA swref chip directory or configured trace chip (anything else is an error listing them), "
+                    "e.g. GP104, or `image` to take it from a VBIOS. `sources` subset of name, nvdriver, traces, stock_static.",
                      {"address": I, "addresses": {"type": "array", "items": I}, "chip": S, "image": S, "value": I, "trace": S,
                      "query": {"type": "string", "enum": ["all", "first_read", "all_access"]},
                      "sources": {"type": "array", "items": {"type": "string", "enum": ["name", "nvdriver", "traces", "stock_static"]}},
