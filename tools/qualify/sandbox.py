@@ -22,7 +22,13 @@ PATH_KEYS = ("envytools", "nvdriver", "swref", "stock_object", "unicorn_python",
 CACHE_DIRS = ("callsites", "evidence-index", "github", "nvrs-bridge", "program-census", "semantic", "stockhal",
               "stock-symbols")
 # Environment kept from the caller; everything else, in particular VBIOSLAB_*, XDG_* and HOME, is replaced.
-KEEP_ENV = ("PATH", "LANG", "LC_ALL", "TERM", "TMPDIR", "CARGO_HOME", "RUSTUP_HOME")
+KEEP_ENV = ("PATH", "LANG", "LC_ALL", "TERM", "TMPDIR")
+# Rust toolchain isolation. A cold nvrs bridge build runs cargo in the nvdriver checkout; with a sandbox HOME rustup then
+# downloads the checkout's pinned toolchain (rust-toolchain.toml, 1.100.0: 711 MB) into the sandbox, from the network.
+# Qualification must not build or download anything: cargo/rustc/rustup are replaced by shims that record the call
+# (argv, cwd, parent command) in <home>/toolchain-calls.log and fail, and rustup auto-install is off besides.
+TOOLCHAIN_SHIMS = ("cargo", "rustc", "rustup")
+TOOLCHAIN_LOG = "toolchain-calls.log"
 
 
 def absolute_config(src=USER_CONFIG):
@@ -83,8 +89,25 @@ def env_for(tree, home, extra=None, audit_log=None, watch=(), inherit=KEEP_ENV):
     if audit_log:
         env["QUALIFY_AUDIT_LOG"] = str(audit_log)
         env["QUALIFY_AUDIT_WATCH"] = os.pathsep.join(str(w) for w in watch)
+    shims = home / ".qualify-shims"
+    shims.mkdir(exist_ok=True)
+    for name in TOOLCHAIN_SHIMS:
+        s = shims / name
+        s.write_text("#!/bin/sh\n"
+                     f"{{ printf '%s\\t' \"{name} $*\" \"$(pwd)\"; ps -o args= -p $PPID; }} >> '{home / TOOLCHAIN_LOG}'\n"
+                     f"echo 'qualification sandbox: {name} is disabled (no toolchain builds or downloads)' >&2\n"
+                     "exit 97\n")
+        s.chmod(0o755)
+    env["PATH"] = os.pathsep.join([str(shims), env.get("PATH", "")])
+    env.update({"CARGO_HOME": str(home / ".cargo"), "RUSTUP_HOME": str(home / ".rustup"), "RUSTUP_AUTO_INSTALL": "0"})
     env.update(extra or {})
     return env
+
+
+def toolchain_calls(root):
+    """Every recorded cargo/rustc/rustup call under the sandboxes in `root`: (home, line)."""
+    return [(str(log.parent), line) for log in sorted(Path(root).rglob(TOOLCHAIN_LOG))
+            for line in log.read_text(errors="replace").splitlines() if line.strip()]
 
 
 def read_audit(path):

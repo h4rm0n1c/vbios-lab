@@ -667,6 +667,10 @@ def main(argv=None):
             oracles.run_all(ctx, a.only.split(",") if a.only else None)
         if "upgrade" in parts:
             oracles.upgrade(ctx)
+    calls = sandbox.toolchain_calls(a.work)
+    rep.add("environment", "toolchain-isolation", FAIL if calls else PASS,
+            (f"{len(calls)} cargo/rustc/rustup call(s) blocked in sandboxes: " + "; ".join(f"{Path(h).name}: {l}" for h, l in calls[:5]))
+            if calls else "no cargo/rustc/rustup call in any sandbox (shims block builds and toolchain downloads)")
     out = a.work / "results.json"
     out.write_text(json.dumps({"tree": str(a.tree), "server_version": version, "parts": parts,
                                "seconds": round(time.monotonic() - t0, 1), "qualified": rep.ok(),
