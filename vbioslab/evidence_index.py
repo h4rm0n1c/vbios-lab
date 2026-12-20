@@ -277,6 +277,13 @@ def _commit(repo, revision):
     return p.stdout.strip() if p.returncode == 0 else None
 
 
+# Schema 7 (0.9.1) indexes hold no nvdriver lines; older code would read that as "nvdriver: not found", so they carry a
+# schema it does not accept. This code still serves schema 6 indexes as stale candidates (their nvdriver lines are
+# ignored), so an upgrade does not force a rebuild.
+INDEX_SCHEMA = 7
+_CANDIDATE_SCHEMAS = (6, 7)
+
+
 def _cache_metadata():
     repo = _nvdriver()
     revision = _revision()
@@ -291,7 +298,7 @@ def _cache_metadata():
             gh_updated = m.group(1) if m else json.loads(gh_path.read_text(encoding="utf-8")).get("updated_at")
         except (OSError, ValueError):
             pass
-    return {"schema": 6, "nvdriver_path": repo, "nvdriver_rev": revision, "nvdriver_commit": _commit(repo, revision),
+    return {"schema": INDEX_SCHEMA, "nvdriver_path": repo, "nvdriver_rev": revision, "nvdriver_commit": _commit(repo, revision),
             "files": _source_manifest(), "github_repo": gh_repo, "github_updated_at": gh_updated}
 
 
@@ -335,25 +342,9 @@ def _insert_line(index, ref, line, include_words=True):
 
 
 def _build_index(metadata):
-    """Build a token->source-line map from the current nvdriver commit and local sources."""
+    """Build a token->source-line map from the research and vbios-lab files and the GitHub cache. nvdriver is not
+    indexed (0.9.1): lookup searches it directly at the resolved commit, completely and in about a second."""
     index = {}
-    repo, commit = metadata.get("nvdriver_path"), metadata.get("nvdriver_commit")
-    if repo and commit:
-        pattern = r"(?i:_nv\d{6}rm|0x[0-9a-f_]+)|#\d+|^\s*#{1,6}\s|^\s*\|"
-        paths = ["src", "kernel-open", "tools", "tests", "docs", "reports", "HANDOFF.md"]
-        p = subprocess.run(["git", "-C", repo, "grep", "-n", "-I", "-P", "-e", pattern, commit, "--", *paths],
-                           text=True, capture_output=True, timeout=900)
-        if p.returncode not in (0, 1):
-            raise RuntimeError(p.stderr.strip() or f"git grep exited {p.returncode}")
-        prefix = commit + ":"
-        for raw in p.stdout.splitlines():
-            if not raw.startswith(prefix):
-                continue
-            path, sep, tail = raw[len(prefix):].partition(":")
-            no, sep2, line = tail.partition(":")
-            if sep and sep2:
-                _insert_line(index, {"kind": "nvdriver", "path": path, "line": int(no)}, line,
-                             include_words=not path.endswith(".json"))
     for path_s, (_mtime, _size, kind) in metadata["files"].items():
         path = Path(path_s)
         try:
@@ -442,12 +433,36 @@ def _expand_ref(row, paths):
     return ref
 
 
+INLINE_BUILD_BYTES = 16_000_000  # inputs up to this size are indexed inside a lookup (well under 10 s)
+
+
+def _index_input_bytes(metadata):
+    """Bytes the index build reads: research/vbios-lab files and the GitHub cache."""
+    size = sum(v[1] for v in metadata.get("files", {}).values() if isinstance(v, (list, tuple)) and len(v) > 1)
+    repo = metadata.get("github_repo")
+    if repo:
+        try: size += _github_cache_path(repo).stat().st_size
+        except OSError: pass
+    return size
+
+
+_STALE_CACHE = None  # (current metadata, served metadata, compact index, built_at, warning) of the last stale fallback
+_SERVED = None  # {"metadata", "built_at"} of the index _load_index served last (lookup reads it for coverage)
+
+
 def _load_index(rebuild=False):
     """Load an index; stale indexes remain useful until explicitly rebuilt."""
-    global _INDEX_CACHE
+    global _INDEX_CACHE, _STALE_CACHE, _SERVED
     metadata = _cache_metadata()
     if not rebuild and _INDEX_CACHE and _INDEX_CACHE[0] == metadata:
+        _SERVED = {"metadata": metadata, "built_at": None}
         return _INDEX_CACHE[1], True, 0.0, metadata
+    if not rebuild and _STALE_CACHE and _STALE_CACHE[0] == metadata:
+        # 0.9.1 review: every lookup on a stale index decompressed every cached index (17 x ~1 s) again, because the
+        # in-process cache held the OLD metadata and never equalled the current one. Keep the choice per current state.
+        _INDEX_CACHE = (_STALE_CACHE[1], _STALE_CACHE[2])
+        _SERVED = {"metadata": _STALE_CACHE[1], "built_at": _STALE_CACHE[3]}
+        return _STALE_CACHE[2], True, 0.0, metadata, [_STALE_CACHE[4]] if _STALE_CACHE[4] else []
     key = hashlib.sha256(json.dumps(metadata, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     path = _index_cache_root() / (key + ".marshal.gz")
     if not rebuild and path.is_file():
@@ -456,6 +471,7 @@ def _load_index(rebuild=False):
             if payload.get("metadata") == metadata:
                 compact = {"refs": payload["refs"], "paths": payload["paths"], "tokens": payload["tokens"]}
                 _INDEX_CACHE = (metadata, compact)
+                _SERVED = {"metadata": metadata, "built_at": payload.get("built_at")}
                 return compact, True, 0.0, metadata
         except (OSError, ValueError, EOFError):
             pass
@@ -469,8 +485,9 @@ def _load_index(rebuild=False):
                 except (OSError, ValueError, EOFError):
                     continue
                 old_meta = old.get("metadata", {})
-                if (old_meta.get("schema") == metadata.get("schema") and
-                    old_meta.get("nvdriver_commit") == metadata.get("nvdriver_commit") and
+                # Any nvdriver commit will do: lookup no longer reads nvdriver from the index.
+                if ((old_meta.get("schema") == metadata.get("schema") or
+                     old_meta.get("schema") in _CANDIDATE_SCHEMAS) and
                     old_meta.get("github_repo") == metadata.get("github_repo")):
                     candidates.append(old)
             if candidates:
@@ -479,14 +496,34 @@ def _load_index(rebuild=False):
                 _INDEX_CACHE = (old["metadata"], compact)
                 changed = sum(1 for k in set(old["metadata"].get("files", {})) | set(metadata.get("files", {}))
                               if old["metadata"].get("files", {}).get(k) != metadata.get("files", {}).get(k))
-                stale_warning = f"index built at {old.get('built_at', 'an unknown time')} is older than {changed} changed source files; run `python3 -m vbioslab evidence-rebuild` (or wait for the daily rebuild)"
-                return compact, True, 0.0, metadata, [stale_warning]
+                # 0.9.1 upgrade C4: a GitHub cache copied in after the build left "older than 0 changed source files"
+                # and GitHub not_found. Name every changed source; lookup reports each one partial.
+                parts = [f"{changed} changed source files"] if changed else []
+                old_gh, new_gh = old["metadata"].get("github_updated_at"), metadata.get("github_updated_at")
+                if old_gh != new_gh:
+                    parts.append(f"the GitHub cache (indexed: updated_at {old_gh}; now: updated_at {new_gh})")
+                stale_warning = (f"index built at {old.get('built_at', 'an unknown time')} is older than "
+                                 f"{' and '.join(parts)}; those sources are reported partial until you run "
+                                 "`python3 -m vbioslab evidence-rebuild`") if parts else None
+                _STALE_CACHE = (metadata, old["metadata"], compact, old.get("built_at"), stale_warning)
+                _SERVED = {"metadata": old["metadata"], "built_at": old.get("built_at")}
+                return compact, True, 0.0, metadata, [stale_warning] if stale_warning else []
         except OSError:
             pass
+        # 0.9.1 upgrade C7: the first lookup rebuilt the index inside the call (117-146 s for ~350 MB of research
+        # notes and GitHub cache). Build inline only when the inputs are small; otherwise say what to run.
+        size = _index_input_bytes(metadata)
+        if size > INLINE_BUILD_BYTES:
+            _SERVED = None
+            return None, False, 0.0, metadata, [
+                f"no evidence index for the current sources: symbol, hex and issue lookups in research, vbios-lab "
+                f"and GitHub need it; run `python3 -m vbioslab evidence-rebuild` once (it reads {size / 1e6:.0f} MB, "
+                "too slow to run inside a lookup). Text lookups and nvdriver do not need the index."]
     start = time.monotonic()
     compact = _compact_index(_build_index(metadata))
     build_seconds = time.monotonic() - start
     _INDEX_CACHE = (metadata, compact)
+    _SERVED = {"metadata": metadata, "built_at": None}
     saved = True
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -623,20 +660,281 @@ def _read_index_context(refs, metadata):
 
 
 MAX_LIMIT = 200
+LITERAL_MIN = 3
+_BIT_QUERY = re.compile(r"(?i)\bBIT\s+[\"'`]?([A-Z])\b")
+
+
+def _escape(word):
+    """Escape for both Python re and PCRE (git grep -P): a backslash before every non-alphanumeric character."""
+    return "".join(c if c.isalnum() or c == "_" else "\\" + c for c in word)
+
+
+def _literal_pattern(terms):
+    """(compiled regex, PCRE text, ASCII prefilter needles or None) for a text query. A line matches when it contains
+    the query, case-insensitive, with any run of whitespace between its words; a `BIT x` query also matches every
+    `BIT x` / `BIT 'x'` spelling, as the index's bit: token did."""
+    words = terms["literal"].split()
+    alts = [r"\s+".join(_escape(w) for w in words)]
+    needles = [max(words, key=len).lower()]
+    bit = _BIT_QUERY.search(terms["query"])
+    if bit:
+        alts.append(r"\bBIT\s+[\"'`]?" + bit.group(1) + r"\b")
+        needles.append("bit")
+    text = "(?i)(?:" + "|".join(alts) + ")"
+    ascii_needles = [n.encode() for n in needles] if all(n.isascii() for n in needles) else None
+    return re.compile(text), text, ascii_needles
+
+
+def _token_regexes(terms):
+    """[(token, rank, pattern)] for a symbol/hex/issue/BIT query, best rank first. Each pattern matches a line exactly
+    when _tokens(line) holds that token (the index's rule); "+0x" tokens are covered by their hex value."""
+    out = [(s.lower(), 0, _escape(s)) for s in sorted(terms["symbols"])]
+    out += [(f"0x{v:x}", 1, r"(?<![\w])0x[0_]*" + "_*".join(format(v, "x")) + r"_*(?![\w])")
+            for v in sorted(terms["hexes"])]
+    if terms["issue"] is not None:
+        out.append(("#" + str(terms["issue"]), 2, r"(?<![\w])(?:#\s*|(?:issues?|prs?|pull requests?)\s*#?\s*)" +
+                    str(terms["issue"]) + r"(?!\d)"))
+    bit = _BIT_QUERY.search(terms["query"])
+    if bit:
+        out.append(("bit:" + bit.group(1).casefold(), 2, r"\bBIT\s+[\"'`]?" + bit.group(1) + r"\b"))
+    return out
+
+
+def _match_description(terms):
+    if terms["literal"]:
+        text = f"lines containing the text {terms['literal']!r} (case-insensitive; any whitespace between words)"
+        if _BIT_QUERY.search(terms["query"]):
+            text += " or a `BIT x` spelling of the same BIT letter"
+        return text
+    parts = []
+    if terms["symbols"]:
+        parts.append("RM symbol " + ", ".join(sorted(terms["symbols"])))
+    if terms["hexes"]:
+        parts.append("hex value " + ", ".join(f"0x{v:x}" for v in sorted(terms["hexes"])) +
+                     " written as a 0x literal (any case, leading zeros or underscores)")
+    if terms["issue"] is not None:
+        parts.append(f"issue/PR {terms['issue']} written #{terms['issue']} or 'issue/PR {terms['issue']}'")
+    bit = _BIT_QUERY.search(terms["query"])
+    if bit:
+        parts.append(f"a `BIT {bit.group(1)}` spelling")
+    joiner = " and " if terms.get("composite") else " or "
+    return "lines with " + joiner.join(parts)
+
+
+def _token_rank(line, regexes, required):
+    """The index's rule for one line: the rank (0 symbol, 1 hex, 2 other) of its best query token, or None; a
+    composite query (symbol and hex) needs every required token on the line."""
+    if required:
+        return 0 if all(rx.search(line) for token, _rank, rx in regexes if token in required) else None
+    for _token, rank, rx in regexes:
+        if rx.search(line):
+            return rank
+    return None
+
+
+_LINE_KEEP = 4000  # longer matching lines (one-line JSON reports run to 600 KB) keep a window around the first match
+
+
+def _scan_nvdriver(terms):
+    """Search nvdriver directly at the configured revision's commit, every tracked text file (git grep -I).
+    0.9.1 review: the index held only lines with an RM symbol, hex literal, #N, heading or table row from seven
+    top-level paths, and words only on heading/table/list lines, so a module or register name in code was absent
+    and `not_found` was a false negative. Returns {"refs", "lines", "commit", "revision", "repo"} or {"error"}."""
+    repo, revision = _nvdriver(), _revision()
+    out = {"repo": repo, "revision": revision, "refs": [], "lines": {}}
+    if not repo:
+        return out
+    if not os.path.isdir(repo):
+        return {**out, "error": f"nvdriver checkout {repo} does not exist"}
+    try:
+        commit = _commit(repo, revision)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {**out, "error": f"git rev-parse {revision} in {repo} failed: {exc}"}
+    if not commit:
+        return {**out, "error": f"revision {revision} does not resolve to a commit in {repo}"}
+    out["commit"] = commit
+    if terms["literal"]:
+        first, pattern, _needles = _literal_pattern(terms)
+        confirm = lambda line: 2 if first.search(line) else None
+    else:
+        regexes = _token_regexes(terms)
+        if not regexes:
+            return out
+        pattern = "(?i)(?:" + "|".join(p for _t, _r, p in regexes) + ")"
+        first = re.compile(pattern)
+        compiled = [(token, rank, re.compile(p, re.I)) for token, rank, p in regexes]
+        required = _query_token_sets(terms)[1]
+        confirm = lambda line: _token_rank(line, compiled, required)
+    try:
+        proc = subprocess.Popen(["git", "-C", repo, "grep", "-z", "-n", "-I", "-P", "-e", pattern, commit],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except OSError as exc:
+        return {**out, "error": f"git grep in {repo} failed: {exc}"}
+    prefix = commit + ":"
+    with proc:
+        for raw in proc.stdout:  # streamed: a hex query such as 0x0 matches ~160k lines (200 MB) at once
+            raw = raw.decode("utf-8", errors="replace").rstrip("\n")
+            if not raw.startswith(prefix):
+                continue
+            path, sep, rest = raw[len(prefix):].partition("\0")
+            no, sep2, line = rest.partition("\0")
+            if not (sep and sep2 and no.isdigit()):
+                continue
+            rank = confirm(line)
+            if rank is None:
+                continue
+            if len(line) > _LINE_KEEP:
+                m = first.search(line)
+                a = max(0, (m.start() if m else 0) - _LINE_KEEP // 2)
+                line = ("…" if a else "") + line[a:a + _LINE_KEEP] + ("…" if a + _LINE_KEEP < len(line) else "")
+            out["refs"].append(({"kind": "nvdriver", "path": path, "line": int(no)}, rank))
+            out["lines"][("nvdriver", path, int(no))] = line
+        err = proc.stderr.read().decode(errors="replace")
+    if proc.returncode not in (0, 1):
+        return {**out, "refs": [], "lines": {},
+                "error": f"git grep in {repo} exited {proc.returncode}: {err.strip()[:300]}"}
+    try:
+        out["commit_is_configured_revision"] = _commit(repo, revision) == commit
+    except (OSError, subprocess.SubprocessError):
+        out["commit_is_configured_revision"] = None
+    return out
+
+
+def _scan_local(terms, files, kind):
+    """Text query over the current content of every file of `kind` in the manifest (research or vbios-lab)."""
+    rx, _pattern, needles = _literal_pattern(terms)
+    refs, lines, unreadable = [], {}, []
+    for path_s in sorted(p for p, v in files.items() if v[2] == kind):
+        try:
+            with open(path_s, "rb") as f:
+                data = f.read()
+        except OSError:
+            unreadable.append(path_s)
+            continue
+        if needles is not None:
+            low = data.lower()
+            if not any(n in low for n in needles):
+                continue
+        # Universal newlines, as the index read files (enumerate(stream)), so line numbers agree with it.
+        text = data.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+        if not rx.search(text):
+            continue
+        for no, line in enumerate(text.split("\n"), 1):
+            if rx.search(line):
+                refs.append(({"kind": kind, "path": path_s, "line": no}, 2))
+                lines[(kind, path_s, no)] = line
+    return refs, lines, unreadable
+
+
+def _github_data(metadata):
+    """The GitHub cache contents (memoised by path and updated_at), or None."""
+    global _GH_DATA
+    repo = metadata.get("github_repo")
+    if not repo:
+        return None
+    path, stamp = _github_cache_path(repo), metadata.get("github_updated_at")
+    if not _GH_DATA or _GH_DATA[0] != str(path) or _GH_DATA[1] != stamp:
+        try:
+            _GH_DATA = (str(path), stamp, json.loads(path.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            _GH_DATA = None
+    return _GH_DATA[2] if _GH_DATA else None
+
+
+def _scan_github(terms, data):
+    """Text query over every line of every cached title, body and comment."""
+    rx, _pattern, _needles = _literal_pattern(terms)
+    refs, lines = [], {}
+    for item in data.get("items", []):
+        number = int(item["number"])
+        for field in ("title", "body"):
+            for no, line in enumerate((item.get(field) or "").splitlines(), 1):
+                if rx.search(line):
+                    refs.append(({"kind": "github", "number": number, "field": field, "line": no,
+                                  "url": item.get("html_url"), "author": item.get("author"),
+                                  "date": item.get("updated_at")}, 2))
+                    lines[("github", number, None, field, no)] = line
+        for comment in item.get("comments", []):
+            for no, line in enumerate((comment.get("body") or "").splitlines(), 1):
+                if rx.search(line):
+                    refs.append(({"kind": "github", "number": number, "comment_id": comment.get("id"),
+                                  "field": "comment", "line": no, "url": comment.get("html_url"),
+                                  "author": comment.get("author"), "date": comment.get("created_at")}, 2))
+                    lines[("github", number, comment.get("id"), "comment", no)] = line
+    return refs, lines
+
+
+def _stale_coverage(served, metadata, kind, root):
+    """`coverage` for a source whose indexed content differs from the current content, or None."""
+    if not served:
+        return None
+    built = served.get("built_at") or "an unknown time"
+    old_meta = served.get("metadata") or {}
+    if kind == "github":
+        old, new = old_meta.get("github_updated_at"), metadata.get("github_updated_at")
+        if old == new:
+            return None
+        return {"searched": f"the evidence index built at {built} from the GitHub cache of updated_at {old}",
+                "not_searched": f"issues, pull requests and comments the cache gained or changed by updated_at {new}",
+                "remedy": "python3 -m vbioslab evidence-rebuild"}
+    old_files, new_files = old_meta.get("files", {}), metadata.get("files", {})
+    changed = sorted(k for k in set(old_files) | set(new_files)
+                     if old_files.get(k) != new_files.get(k) and (new_files.get(k) or old_files.get(k))[2] == kind)
+    if not changed:
+        return None
+    def rel(p):
+        try: return Path(p).relative_to(root).as_posix() if root else p
+        except ValueError: return p
+    return {"searched": f"the evidence index built at {built}",
+            "not_searched": f"the current content of {len(changed)} {kind} file(s) added, changed or removed since "
+                            "then (their hits may be missing or point at moved lines)",
+            "changed_files_total": len(changed), "changed_files": [rel(p) for p in changed[:20]],
+            "remedy": "python3 -m vbioslab evidence-rebuild"}
 
 
 def lookup(query, limit=20, rebuild=False, offset=0):
     """Indexed mentions of query, grouped by source and ranked by exact symbol: `limit` hits per source starting at
     `offset` (limit is held to 1..MAX_LIMIT; the applied value, the request and each source's next_offset are in
     the reply, so every hit can be paged)."""
+    global _SERVED
     started = time.monotonic()
     terms = _terms(query)
+    if not terms["literal"] and not _query_token_sets(terms)[0] or \
+            terms["literal"] and len(terms["literal"]) < LITERAL_MIN:
+        raise ValueError(f"query must name a symbol, hex value or issue number, or be text of at least {LITERAL_MIN} "
+                         f"characters; {str(query)!r} is not searchable")
     cap = max(1, min(int(limit), MAX_LIMIT))
     offset = max(0, int(offset))
-    loaded = _load_index(rebuild=rebuild)
-    index, cache_hit, build_seconds, metadata = loaded[:4]
-    warnings = loaded[4] if len(loaded) > 4 else []
-    all_refs = _select_refs(index, terms)
+    literal = bool(terms["literal"])
+    # nvdriver is always searched directly at the resolved commit (complete, never stale). Text queries search every
+    # source directly: the index keeps words only on heading/table/list lines, so it cannot answer them completely.
+    nv = _scan_nvdriver(terms)
+    direct_refs, direct_lines = list(nv["refs"]), dict(nv["lines"])
+    _SERVED = None
+    if literal:
+        metadata, cache_hit, build_seconds, warnings, index_refs = _cache_metadata(), None, 0.0, [], []
+        served = None
+    else:
+        loaded = _load_index(rebuild=rebuild)
+        index, cache_hit, build_seconds, metadata = loaded[:4]
+        warnings = list(loaded[4]) if len(loaded) > 4 else []
+        index_refs = [] if index is None else [row for row in _select_refs(index, terms) if row[0]["kind"] != "nvdriver"]
+        served = _SERVED
+    files = metadata.get("files", {}) if isinstance(metadata, dict) else {}
+    # The files the answer comes from: the current ones for a direct scan, the indexed ones otherwise.
+    searched_files = files if literal or not served else (served.get("metadata") or {}).get("files", {})
+    gh_data, unreadable = None, {}
+    if literal:
+        for kind in ("research", "vbios-lab"):
+            refs, lines, unreadable[kind] = _scan_local(terms, files, kind)
+            direct_refs += refs
+            direct_lines.update(lines)
+        gh_data = _github_data(metadata)
+        if gh_data:
+            refs, lines = _scan_github(terms, gh_data)
+            direct_refs += refs
+            direct_lines.update(lines)
+    all_refs = index_refs + direct_refs
     counts = {kind: sum(1 for ref, _rank in all_refs if ref["kind"] == kind)
               for kind in ("nvdriver", "research", "vbios-lab", "github")}
     selected = []
@@ -644,26 +942,70 @@ def lookup(query, limit=20, rebuild=False, offset=0):
         rows = [(ref, rank) for ref, rank in all_refs if ref["kind"] == kind]
         rows.sort(key=lambda row: (row[1], row[0].get("path", ""), row[0].get("number", 0), row[0].get("line", 0)))
         selected.extend(rows[offset:offset + cap])
-    context = _read_index_context([ref for ref, _rank in selected], metadata)
+    direct_ids = {id(ref) for ref, _rank in direct_refs}
+    context = _read_index_context([ref for ref, _rank in selected if id(ref) not in direct_ids], metadata)
+    context.update(direct_lines)
+    if gh_data is None and not literal:
+        gh_data = _GH_DATA[2] if _GH_DATA else None
     groups = {kind: {"count": counts[kind], "hits": [], "truncated": counts[kind] > offset + cap, "offset": offset,
                      "next_offset": offset + cap if counts[kind] > offset + cap else None}
               for kind in counts}
+    match = _match_description(terms)
     repo = _nvdriver()
     if not repo:
         groups["nvdriver"].update({"configured": False, "error": "nvdriver not configured"})
     else:
-        groups["nvdriver"].update({"configured": True, "revision": _revision()})
+        groups["nvdriver"].update({"configured": True, "revision": _revision(), "commit": nv.get("commit"),
+                                   "commit_is_configured_revision": nv.get("commit_is_configured_revision")})
+        if nv.get("error"):
+            groups["nvdriver"]["error"] = nv["error"]
+        else:
+            groups["nvdriver"]["scope"] = (f"every line of every tracked text file (binary files skipped) of {repo} at "
+                                           f"commit {nv['commit']} ({_revision()}), searched with git grep at lookup "
+                                           f"time (line content only; file names are not matched); {match}")
     dirs = _research_dirs()
     groups["research"]["configured"] = bool(dirs)
     if not dirs:
         groups["research"]["error"] = "research_dirs not configured"
+    else:
+        missing = [d for d in dirs if not os.path.isdir(d)]
+        n_files = sum(1 for v in searched_files.values() if v[2] == "research")
+        when = ("now" if literal else
+                f"as indexed at {served['built_at']}" if served and served.get("built_at") else "as indexed")
+        if len(missing) == len(dirs):
+            groups["research"]["error"] = "research_dirs do not exist: " + ", ".join(missing)
+        else:
+            groups["research"]["scope"] = (f"every line of the {n_files} .md/.tsv/.json files {when} under "
+                                           f"{', '.join(d for d in dirs if d not in missing)}; {match}")
+            if missing:
+                groups["research"]["coverage"] = {"searched": groups["research"]["scope"],
+                                                  "not_searched": "research_dirs that do not exist: " + ", ".join(missing)}
+    n_own = sum(1 for v in searched_files.values() if v[2] == "vbios-lab")
+    own_roots = sorted({str(Path(k).parent.parent) for k, v in searched_files.items()
+                        if v[2] == "vbios-lab" and k.endswith("evidence.py")}) or [str(LOCAL_ROOT)]
+    groups["vbios-lab"]["scope"] = (f"every line of the {n_own} vbios-lab files {'now' if literal else 'as indexed'} "
+                                    f"(vbioslab/evidence.py, vbioslab/objvbios_map.json and docs/**/*.md|tsv|json) "
+                                    f"of the tree {', '.join(own_roots)}; {match}")
+    for kind, root in (("research", Path(dirs[0]) if dirs else None), ("vbios-lab", LOCAL_ROOT), ("github", None)):
+        if not literal and index is None and not groups[kind].get("error"):
+            groups[kind]["error"] = ("no evidence index for the current sources (symbol, hex and issue lookups of "
+                                     "this source use it); run `python3 -m vbioslab evidence-rebuild` once")
+        stale = None if literal else _stale_coverage(served, metadata, kind, root)
+        if stale and not groups[kind].get("error"):
+            groups[kind]["coverage"] = stale
+        if unreadable.get(kind):
+            groups[kind].setdefault("coverage", {"searched": groups[kind].get("scope")})
+            groups[kind]["coverage"]["unreadable_files"] = unreadable[kind][:20]
+            groups[kind]["coverage"]["unreadable_files_total"] = len(unreadable[kind])
     gh_repo = os.environ.get("VBIOSLAB_GITHUB_REPO") or CFG.get("github_repo")
     gh_cache = _github_cache_path(gh_repo) if gh_repo else None
     groups["github"]["configured"] = bool(gh_repo)
     if not gh_repo:
         groups["github"]["error"] = "github_repo not configured"
     elif not gh_cache.is_file():
-        groups["github"]["error"] = f"GitHub cache missing: {gh_cache}"
+        groups["github"]["error"] = (f"GitHub cache missing: {gh_cache}; create it with `python3 -m vbioslab "
+                                     "evidence-refresh` (MCP tool evidence_refresh; needs network and an authenticated "
+                                     "gh), then `python3 -m vbioslab evidence-rebuild` for symbol, hex and issue lookups")
     else:
         stamp = metadata.get("github_updated_at")
         age_hours = None
@@ -680,6 +1022,13 @@ def lookup(query, limit=20, rebuild=False, offset=0):
         groups["github"].update({"repo": gh_repo, "updated_at": stamp, "age_hours": age_hours, "stale": stale})
         if stale:
             warnings.append(f"GitHub evidence cache is {age_hours} hours old; refresh with evidence_refresh")
+        if literal and gh_data is None:
+            groups["github"]["error"] = f"GitHub cache unreadable: {gh_cache}"
+        else:
+            n_items = f"{len(gh_data.get('items', []))} " if gh_data else ""
+            groups["github"]["scope"] = (f"every line of the titles, bodies and comments of the {n_items}cached issues "
+                                         f"and pull requests of {gh_repo} (cache updated_at {stamp}"
+                                         f"{'' if literal else ', as indexed'}); {match}")
     for ref, rank in selected:
         kind = ref["kind"]
         if kind == "github":
@@ -712,26 +1061,32 @@ def lookup(query, limit=20, rebuild=False, offset=0):
         # per-page re-sort by the location text ("x:544" before "x:7") made concatenated pages depend on the limit.
         for hit in group["hits"]: hit.pop("rank", None)
         group["returned"] = len(group["hits"])
+        # not_found only for a complete search of the stated scope; a stale index or an unsearched part is partial.
         group["evidence_status"] = ("not_available" if group.get("configured") is False or group.get("error") else
+                                    "partial" if group.get("coverage") else
                                     "found" if group["count"] else "not_found")
         if group["evidence_status"] == "not_available":
             group["reason"] = group.get("error")
-        elif group["evidence_status"] == "not_found":
-            group["scope"] = "every indexed line of this source"
+            group.pop("scope", None)
+        elif group["evidence_status"] == "not_found" and not group.get("scope"):
+            group["scope"] = f"every line of this source; {match}"
     cache_path = _index_cache_root()
     try: cache_size = sum(p.stat().st_size for p in cache_path.glob("*.marshal.gz"))
     except OSError: cache_size = None
     return {"query": str(query), "normalized": {"hex": sorted(f"0x{x:x}" for x in terms["hexes"]),
                                                    "symbols": sorted(terms["symbols"]), "issue": terms["issue"],
                                                    "symbol_map": terms["symbol_map"]},
-            "sources": groups, "counts": counts,
+            "match": match, "sources": groups, "counts": counts,
+            "count_unit": "matching lines per source (GitHub: lines of titles, bodies and comments); each source's "
+                          "scope names what was searched",
             "paging": {"limit": cap, "limit_requested": limit, "max_limit": MAX_LIMIT, "offset": offset,
                        "next_offset": min((g["next_offset"] for g in groups.values() if g["next_offset"] is not None), default=None),
                        "note": "limit and offset apply to each source; ask again with offset=next_offset for the following hits "
                                "(a source whose next_offset is null has no more)"},
             # A zero count from an unconfigured source is not "no evidence"; say so at the top level.
-            "warnings": warnings + [f"{k}: {g['error']}" for k, g in groups.items() if g.get("configured") is False],
-            "index": {"cache_hit": cache_hit, "build_seconds": round(build_seconds, 3),
+            "warnings": warnings + [f"{k}: {g['error']}" for k, g in groups.items() if g.get("error")],
+            "index": {"used_for": [] if literal else ["research", "vbios-lab", "github"],
+                      "cache_hit": cache_hit, "build_seconds": round(build_seconds, 3),
                       "cache_size_bytes": cache_size, "lookup_seconds": round(time.monotonic() - started, 3)}}
 
 def _gh_json(repo, endpoint, params=None):

@@ -42,11 +42,22 @@ overridden with `VBIOSLAB_CONFIG`. Example:
 ```
 
 `VBIOSLAB_NVDRIVER`, `VBIOSLAB_NVDRIVER_REV`, and `VBIOSLAB_GITHUB_REPO`
-override their matching keys. Nvdriver lookup uses `git grep` at the pinned
-revision across `src`, `kernel-open`, `tools`, `tests`, `docs`, `reports`, and
-`HANDOFF.md`. Research sources include `.md`, `.tsv`, and `.json` files.
-Unavailable or unconfigured sources are described in the result and do not
-make other sources fail.
+override their matching keys. Nvdriver lookup runs `git grep` at lookup time
+over every tracked text file at the commit the configured revision resolves to;
+the reply names that commit (`commit`) and whether it is still the configured
+revision's commit (`commit_is_configured_revision`). Research sources include
+`.md`, `.tsv`, and `.json` files. Unavailable or unconfigured sources are
+described in the result and do not make other sources fail.
+
+Symbol, hex and issue queries read research, vbios-lab and GitHub from the
+index below. Any other query is text: a line matches when it contains the text
+(case-insensitive, any whitespace between words; at least 3 characters), and
+every source is searched line by line at lookup time, because the index keeps
+words only from heading, table and list lines. Each source reports
+`evidence_status` and the exact `scope` searched; `not_found` means that scope
+was searched completely. A source whose indexed content is older than its
+files (or GitHub cache) is `partial`, with `coverage` naming the index build
+time and the changed files.
 
 GitHub refresh is explicit and requires an authenticated `gh` CLI:
 
@@ -64,19 +75,28 @@ IDs, URLs, authors, and dates. Lookup only reads
 this cache; a missing cache is reported. `evidence_lookup` and
 `evidence_refresh` MCP tools expose the same operations.
 
-The compressed token index is cached under
+The compressed token index covers research notes, vbios-lab's own files and
+the GitHub cache (not nvdriver, which is searched directly). It is cached under
 `~/.cache/vbios-lab/evidence-index/` (override the directory with
 `VBIOSLAB_EVIDENCE_INDEX_CACHE`). Its content key includes nvdriver's resolved
 commit, the paths/sizes/mtime values for research and vbios-lab docs, and the
-GitHub cache's `updated_at`. When source metadata changes, lookup serves the
-most recent cached index and adds a top-level warning with the rebuild command;
-this keeps research-note updates from triggering a slow inline rebuild.
-Rebuild and save explicitly with `python3 -m vbioslab evidence-rebuild`, which
-reports elapsed time and cache size. For a one-off lookup, append `--rebuild`
-to force an inline rebuild. If no cached index exists, lookup builds in memory;
-when the cache directory is unwritable it warns that the index could not be
-saved. Lookups query the in-memory inverted index and reopen only their matched
-lines for context.
+GitHub cache's `updated_at`. When the key changes, lookup serves the most
+recent cached index; every source whose indexed content differs from its
+current files (or GitHub cache) is reported `partial`, and a top-level warning
+names the changed sources and the rebuild command. Build and save the index
+with `python3 -m vbioslab evidence-rebuild`, which reports elapsed time and
+cache size; run it once before the first symbol, hex or issue lookup, and
+again after an `evidence-refresh` or note changes. For a one-off CLI lookup,
+append `--rebuild` to force an inline rebuild.
+
+If no cached index exists, a symbol, hex or issue lookup builds it inside the
+call only when its inputs are small (at most 16 MB); the build is then saved
+to the cache, or kept in memory with a warning when the cache directory is
+unwritable. With larger inputs (the reference configuration reads about
+350 MB and takes minutes) the lookup does not build: research, vbios-lab and
+GitHub report `not_available` with the rebuild command, while nvdriver is
+still searched. Text lookups never use the index. Lookups query the in-memory
+inverted index and reopen only their matched lines for context.
 
 Per-source display limits default to 20 and can be raised to 200 with
 `--limit N`; counts still show how many matching source lines were found.
