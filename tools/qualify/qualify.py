@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """vbios-lab qualification harness.
 
-    python3 tools/qualify/qualify.py --tree TREE [--parts hermetic,live,transport,oracle,upgrade] [--work DIR]
+    python3 tools/qualify/qualify.py --tree TREE [--parts hermetic,regress,live,transport,oracle,upgrade] [--work DIR]
 
 Parts (each check ends PASS, FAIL or NOT_AVAILABLE; a build qualifies only when every check is PASS):
   hermetic   unit tests in a sandbox HOME (XDG and VBIOSLAB_* isolated), with an audit hook proving that no file
              under the user's ~/.cache or ~/.config was opened; --legacy-gate also replays today's gate envs
+  regress    `python3 -m vbioslab regress` (known answers) in a configured sandbox HOME, with the same isolation audit
   live       configured inputs present, index stamp == server version, provenance of the tree under test
              (commit + dirty flag; a dirty or unverifiable tree is never reported as a clean commit)
   transport  real stdio JSON-RPC on the configured corpus: transport.json (budgets, default and realistic call per
@@ -17,7 +18,8 @@ The user's ~/.cache/vbios-lab and ~/.config/vbios-lab are only copied, never use
 outside --work. Exit status 0 only when every selected check passed.
 
 Gate entries (vbios-lab set): "hermetic" = --parts hermetic with env VBIOSLAB_ENVYTOOLS (replaces unittest and
-unittest-no-config); "qualify" = --parts live,transport,oracle,upgrade before a build is served or tagged.
+unittest-no-config); "regress" = --parts regress (replaces the bare `python3 -m vbioslab regress`, which used the user's
+HOME); "qualify" = --parts live,transport,oracle,upgrade before a build is served or tagged.
 """
 import argparse
 import csv
@@ -279,6 +281,31 @@ def part_hermetic(a, rep):
             rep.add("hermetic", f"legacy-gate-{name}", PASS if n == 0 else FAIL,
                     f"today's gate env (rc={rc}): {n} accesses ({distinct} paths, {writes} writes) to the user's "
                     f"vbios-lab cache/config (stand-in HOME)" + (f": {sample}" if n else ""), seconds=secs)
+
+
+def part_regress(a, rep):
+    """`python3 -m vbioslab regress` (the known-answer gate) in a configured sandbox HOME. It used to run with the user's
+    HOME and could write the live ~/.cache/vbios-lab (a schema-8 callsite index appeared there at 19:42 on 2026-12-20)."""
+    tree, work = a.tree, a.work / "regress"
+    work.mkdir(parents=True, exist_ok=True)
+    home = work / "home"
+    sandbox.make_home(home, config=sandbox.absolute_config(a.config), caches=sandbox.CACHE_DIRS,
+                      cache_src=a.cache_src, index_src=a.index)
+    log = work / "audit.jsonl"
+    log.unlink(missing_ok=True)
+    env = sandbox.env_for(tree, home, {"VBIOSLAB_ENVYTOOLS": a.envytools_gate} if a.envytools_gate else {},
+                          audit_log=log, watch=sandbox.watched_roots(sandbox.REAL_HOME))
+    t0 = time.monotonic()
+    with open(work / "regress.log", "wb") as f:
+        p = subprocess.run([sys.executable, "-m", "vbioslab", "regress"], cwd=tree, env=env, stdout=f,
+                           stderr=subprocess.STDOUT, timeout=3600)
+    tail = " | ".join((work / "regress.log").read_text(errors="replace").strip().splitlines()[-3:])
+    rep.add("regress", "regress", PASS if p.returncode == 0 else FAIL, f"rc={p.returncode}: {tail[:400]}",
+            seconds=time.monotonic() - t0)
+    n, distinct, sample, writes = summarise_audit(sandbox.read_audit(log))
+    rep.add("regress", "isolation-regress", PASS if n == 0 else FAIL,
+            f"{n} accesses ({distinct} paths, {writes} writes) under the user's ~/.cache/vbios-lab or ~/.config/vbios-lab"
+            + (f": {sample}" if n else "") + f"; audit log {log}")
 
 
 # ---------------------------------------------------------------- part 2: live configuration
@@ -616,12 +643,13 @@ def server_version(a, home, index):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--tree", required=True, type=lambda p: Path(p).resolve())
-    ap.add_argument("--parts", default="hermetic,live,transport,oracle,upgrade")
+    ap.add_argument("--parts", default="hermetic,regress,live,transport,oracle,upgrade")
     ap.add_argument("--work", type=lambda p: Path(p).resolve(), default=None,
                     help="sandboxes, logs and results.json (default: $TMPDIR/vbios-lab-qualify/<tree hash>)")
     ap.add_argument("--config", type=Path, default=sandbox.USER_CONFIG, help="configuration to copy (read only)")
     ap.add_argument("--cache-src", type=Path, default=sandbox.USER_CACHE, help="caches to copy (read only)")
-    ap.add_argument("--index", type=Path, default=sandbox.USER_CACHE / "corpus-inventory.json")
+    ap.add_argument("--index", type=Path, default=Path(os.environ.get("VBIOSLAB_INDEX") or sandbox.USER_CACHE / "corpus-inventory.json"),
+                    help="corpus index copied into sandboxes (default: $VBIOSLAB_INDEX, else the user's)")
     ap.add_argument("--stale-index", type=Path, default=None,
                     help="an index built by an older release, for the upgrade part (default: newest other stamp)")
     ap.add_argument("--fresh-index", type=Path, default=None,
@@ -643,6 +671,8 @@ def main(argv=None):
     t0 = time.monotonic()
     if "hermetic" in parts:
         part_hermetic(a, rep)
+    if "regress" in parts:
+        part_regress(a, rep)
     version = None
     if set(parts) & {"live", "transport", "oracle", "upgrade"}:
         home, index = live_home(a, "home-version", caches=())
