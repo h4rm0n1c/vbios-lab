@@ -57,8 +57,8 @@
    ],
    "evidence": "objvbios-verify-2026-12-17.md",
    "expected": {
-    "images": 1210,
-    "comparable_fields": 51117,
+    "images": 1211,
+    "comparable_fields": 51171,
     "disagreements": 0
    }
   },
@@ -98,21 +98,21 @@
    ],
    "evidence": "vbios-ucode-census-2026-12-17.md",
    "expected": {
-    "p_v2": 827,
+    "p_v2": 828,
     "p_v1": 328,
     "bit_without_p": 23,
     "without_bit": 32,
-    "populated_descriptors": 2356,
-    "empty_descriptors": 1458,
+    "populated_descriptors": 2359,
+    "empty_descriptors": 1460,
     "app_target_forms": {
-     "1/1 V1": 827,
+     "1/1 V1": 828,
      "2/1 V1": 200,
      "3/1 V1": 200,
-     "4/1 V1": 646,
-     "5/0 V2": 455,
+     "4/1 V1": 647,
+     "5/0 V2": 456,
      "5/1 V1": 28
     },
-    "expansion_adjusted": 627
+    "expansion_adjusted": 628
    }
   },
   {
@@ -122,7 +122,7 @@
    ],
    "evidence": "objvbios-verify-2026-12-17.md; vbios-ucode-census-2026-12-17.md",
    "expected": {
-    "images": 1210,
+    "images": 1211,
     "differing_pointers": 0
    }
   },

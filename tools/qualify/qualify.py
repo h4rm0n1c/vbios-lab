@@ -522,7 +522,8 @@ def part_transport(a, rep, spec, names, sess):
         r = sess.call(probe["tool"], args, b["seconds"] + 90)
         err = (r.payload.get("error") or {}) if isinstance(r.payload, dict) else {}
         if err.get("type") != "reply_too_large":
-            rep.add("transport", "reply_part/identity", FAIL, f"probe {probe['tool']} was not refused: {r.error_text()[:160]}")
+            rep.add("transport", "reply_part/identity", FAIL, f"probe {probe['tool']} was not refused: "
+                    f"{(r.error_text() or f'{r.size} B reply')[:160]}")
         else:
             bad = sess.call(probe["tool"], {**args, "reply_part": {"id": "qualify-no-such-id", "path": ""}}, 60)
             other = sess.call(probe["other_tool"], {**subst(probe["other_args"], names),
@@ -677,6 +678,38 @@ def server_version(a, home, index):
         s.close()
 
 
+def _run_parts(a, rep, spec, parts):
+    if "hermetic" in parts:
+        part_hermetic(a, rep)
+    if "regress" in parts:
+        part_regress(a, rep)
+    version = None
+    if set(parts) & {"live", "transport", "oracle", "upgrade"}:
+        home, index = live_home(a, "home-version", caches=())
+        version = server_version(a, home, index)
+    if "live" in parts:
+        part_live(a, rep, version)
+    cfg = sandbox.absolute_config(a.config)
+    names = dict(spec["fixtures"], nvdriver_src=cfg.get("nvdriver_src", ""))
+    if "transport" in parts:
+        home, index = live_home(a, "home-transport")
+        names["sandbox_config_file"] = str(home / ".config/vbios-lab/config.json")
+        sess = Session(a, home, tag="transport")
+        sess.index = index
+        try:
+            part_transport(a, rep, spec, names, sess)
+        finally:
+            sess.close()
+    if "oracle" in parts or "upgrade" in parts:
+        import oracles
+        ctx = oracles.Context(a, rep, spec, names, cfg, version, Session, live_home)
+        if "oracle" in parts:
+            oracles.run_all(ctx, a.only.split(",") if a.only else None)
+        if "upgrade" in parts:
+            oracles.upgrade(ctx)
+    return version
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--tree", required=True, type=lambda p: Path(p).resolve())
@@ -712,34 +745,13 @@ def main(argv=None):
     rep = Report()
     print(f"qualify {a.tree} parts={parts} work={a.work}", flush=True)
     t0 = time.monotonic()
-    if "hermetic" in parts:
-        part_hermetic(a, rep)
-    if "regress" in parts:
-        part_regress(a, rep)
     version = None
-    if set(parts) & {"live", "transport", "oracle", "upgrade"}:
-        home, index = live_home(a, "home-version", caches=())
-        version = server_version(a, home, index)
-    if "live" in parts:
-        part_live(a, rep, version)
-    cfg = sandbox.absolute_config(a.config)
-    names = dict(spec["fixtures"], nvdriver_src=cfg.get("nvdriver_src", ""))
-    if "transport" in parts:
-        home, index = live_home(a, "home-transport")
-        names["sandbox_config_file"] = str(home / ".config/vbios-lab/config.json")
-        sess = Session(a, home, tag="transport")
-        sess.index = index
-        try:
-            part_transport(a, rep, spec, names, sess)
-        finally:
-            sess.close()
-    if "oracle" in parts or "upgrade" in parts:
-        import oracles
-        ctx = oracles.Context(a, rep, spec, names, cfg, version, Session, live_home)
-        if "oracle" in parts:
-            oracles.run_all(ctx, a.only.split(",") if a.only else None)
-        if "upgrade" in parts:
-            oracles.upgrade(ctx)
+    try:
+        version = _run_parts(a, rep, spec, parts)
+    except Exception as exc:  # fail closed: a harness error is a FAIL row, and the sandboxes are still disposed
+        import traceback
+        rep.add("harness", "harness-error", FAIL, f"{type(exc).__name__}: {exc} | " +
+                traceback.format_exc().strip().splitlines()[-3][:200])
     calls = sandbox.toolchain_calls(a.work)
     rep.add("environment", "toolchain-isolation", FAIL if calls else PASS,
             (f"{len(calls)} cargo/rustc/rustup call(s) blocked in sandboxes: " + "; ".join(f"{Path(h).name}: {l}" for h, l in calls[:5]))
