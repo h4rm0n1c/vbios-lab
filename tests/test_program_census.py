@@ -131,18 +131,23 @@ class CensusOverviewTests(unittest.TestCase):
         self.assertIn("views", out)
 
     def test_pagination_and_budget_clip(self):
+        import json
         import tools_program_census as tpc
         page, meta = tpc._page(list(range(8)), 3, 3)
         self.assertEqual(page, [3, 4, 5]); self.assertEqual(meta["next_offset"], 6)
         out = tpc._bounded({"items": ["z" * 50000], "page": {"offset": 0, "limit": 4, "returned": 1, "total": 1, "next_offset": None}})
         self.assertTrue(out["budget_shortened"])
         self.assertTrue(out["items"][0]["_clipped"])
+        inner = json.dumps(out, indent=1)
+        envelope = json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": inner}]}})
+        self.assertLessEqual(len(envelope.encode()), tpc.DETAIL_BUDGET)
 
     def test_view_validation_and_prefix_ambiguity(self):
         import tools_program_census as tpc
         fixture = {"programs": [{"program_id": "abc1"}, {"program_id": "abc2"}]}
         with self.assertRaisesRegex(ValueError, "ambiguous"):
             tpc._program(fixture, "abc")
+        self.assertFalse(tpc._match_filters({"family_id": None}, {"family": "F0001"}))
         original = tpc.program_census.build_census
         tpc.program_census.build_census = lambda **_: self._census(1)
         try:
