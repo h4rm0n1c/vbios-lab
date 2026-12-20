@@ -324,6 +324,10 @@ def _classification(row):
 def diff(index, chip=None, include_identity_conflicts=False):
     records = unique(_records(index))
     if chip:
+        families = {(r.get("inferred") or {}).get("family") or "" for r in records}
+        if chip.upper() not in {f.upper() for f in families}:
+            raise ValueError("unknown chip %r: the index has no image of that family; indexed families: %s"
+                             % (chip, ", ".join(sorted(f for f in families if f))))
         records = [r for r in records if (r.get("inferred") or {}).get("family", "").upper() == chip.upper()]
     selected_count = len(records)
     clean_records, conflict_records = identity.partition(records)
@@ -415,7 +419,10 @@ def main(argv=None):
     ap.add_argument("--out", default="-")
     ap.add_argument("--index", default=os.environ.get("VBIOSLAB_INDEX", os.path.expanduser("~/.cache/vbios-lab/corpus-inventory.json")))
     ns = ap.parse_args(argv)
-    result = diff(ns.index, ns.chip, ns.include_identity_conflicts)
+    try:
+        result = diff(ns.index, ns.chip, ns.include_identity_conflicts)
+    except ValueError as e:
+        ap.error(str(e))
     encoded = json.dumps(result, indent=2, sort_keys=True) + "\n"
     if ns.out == "-": print(encoded, end="")
     else:

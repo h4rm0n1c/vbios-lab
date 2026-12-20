@@ -116,8 +116,8 @@ CATALOGUE = {
         commands="Transforms to run: devinit, rom, pmu-groups, volt-devices, thermal-table.")},
     "nvrs_diff": {"effects": ("subprocess", "cache_write", "build"),
                   "effects_note": "as nvrs_vbios, over every selected corpus image (slow)",
-                  "narrow": "give chip", "params": _p(
-        chip="Compare only images of this chip, e.g. GP104.",
+                  "narrow": "chip is the finest selection (a per-chip reply can still exceed the budget)", "params": _p(
+        chip="Chip family to compare, e.g. GP104 (required over MCP; the whole corpus is a command-line run named in the refusal).",
         include_identity_conflicts=CONFLICTS)},
     "vbios_locate": {"effects": READ, "narrow": None, "params": _p(
         image=IMAGE,

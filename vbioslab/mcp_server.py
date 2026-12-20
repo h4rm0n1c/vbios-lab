@@ -993,8 +993,21 @@ def t_nvrs_vbios(image, commands=None):
 
 
 def t_nvrs_diff(chip=None, include_identity_conflicts=False):
-    """Differential counts and every mismatch across the configured corpus index."""
-    return nvrs_diff(require_index(), chip, include_identity_conflicts)
+    """Differential counts and every mismatch for one chip of the configured corpus index. The whole corpus runs the
+    nvdriver bridge over every image (minutes), which no MCP request budget fits: that stays a command-line run."""
+    index = require_index()
+    if not chip:
+        cli = "python3 -m vbioslab nvrs-diff --index %s --out OUT_DIR%s" % (
+            os.path.abspath(index), " --include-identity-conflicts" if include_identity_conflicts else "")
+        raise ValueError("nvrs_diff over MCP needs chip (one chip family, e.g. GM107; with a built nvrs bridge the largest family "
+                         "in the 0.9.1 qualification corpus took under a minute). For the whole corpus run, from the "
+                         "vbios-lab checkout %s: %s "
+                         "(writes OUT_DIR/nvrs-diff.json and prints a summary)" % (os.path.dirname(os.path.dirname(
+                             os.path.abspath(__file__))), cli))
+    _recs, prov = _corpus()
+    out = nvrs_diff(index, chip, include_identity_conflicts)
+    out["index"] = prov
+    return out
 
 
 def t_initregs(image, role=None, register=None, block=None, kind=None, offset=0, limit=25, format="json", public_lengths=False):
@@ -1053,7 +1066,10 @@ def _sha(ref):
 
 def t_pairwise(image_a, image_b):
     """vbioslab pairwise: raw BIT 'P' table bytes then decoded fields that differ between two images."""
-    return _captured(vpairwise.main, [INDEX, _sha(image_a), _sha(image_b)])
+    _recs, prov = _corpus()  # the decoded fields come from the index: refuse one written by another version
+    out = _captured(vpairwise.main, [INDEX, _sha(image_a), _sha(image_b)])
+    out["index"] = prov
+    return out
 
 
 def t_coverage(include_identity_conflicts=False):
@@ -1128,7 +1144,7 @@ TOOLS = {
                       {"image": S, "sections": {"type": "array", "items": S}, "strap": {"type": "integer"}, "path": S}, ["image"]),
     "nvrs_vbios": (t_nvrs_vbios, "Run nvdriver's own Rust transforms (devinit, rom, pmu-groups, volt-devices, thermal-table). Without commands only devinit runs; list commands to run others. Each result has the nvdriver commit and a separate evidence note; it never substitutes for vbios-lab's decode.",
                    {"image": S, "commands": {"type": "array", "items": {"type": "string", "enum": ["devinit", "rom", "pmu-groups", "volt-devices", "thermal-table"]}},}, ["image"]),
-    "nvrs_diff": (t_nvrs_diff, "Compare nvdriver Rust VBIOS transforms with vbios-lab decoders over the corpus. Identity conflicts are excluded by default with a count; set include_identity_conflicts=true to include them.",
+    "nvrs_diff": (t_nvrs_diff, "Compare nvdriver Rust VBIOS transforms with vbios-lab decoders for one chip family of the corpus (chip is required over MCP; the refusal gives the full-corpus command line). Identity conflicts are excluded by default with a count; set include_identity_conflicts=true to include them.",
                   {"chip": S, "include_identity_conflicts": {"type": "boolean"}}, []),
     "vbios_locate": (t_locate, "Translate an address between space=pointer (value stored in the ROM), image and file coordinates, "
                      "applying the IFR prefix and the expansion-ROM delta as stock does, and name the decoded table at or below it.",
