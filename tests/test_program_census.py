@@ -2,6 +2,7 @@
 import os
 import sys
 import unittest
+from unittest.mock import patch
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "vbioslab"))
@@ -88,6 +89,14 @@ if __name__ == "__main__":
 
 
 class CensusOverviewTests(unittest.TestCase):
+    def setUp(self):
+        # Unit tests with a mocked census must not read the real configured inventory; the index-stamp contract has
+        # its own tests (test_rec_census_index.py).
+        import tools_program_census as tpc
+        patcher = patch.object(tpc, "_check_vbios_index", return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     """The unfiltered MCP call must stay bounded; the full census is tens of megabytes."""
 
     @staticmethod

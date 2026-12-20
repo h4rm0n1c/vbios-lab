@@ -30,6 +30,7 @@ PROGRAM_FIELDS = ("program_id", "family_id", "engine", "application", "target", 
                   "io_register_unresolved_count", "segmentation_confidence", "reachable_code")
 SITE_FILTERS = ("family", "engine", "chip", "opcode_form", "io_register", "high_part")
 _CENSUS_CACHE = {}
+_INDEX_INFO = None
 _CENSUS_CACHE_KEY = None
 _SITE_CACHE_KEY = None
 _SITE_CACHE = None
@@ -342,6 +343,8 @@ def _reply(result, args, sources, chips, firmware_root):
         root_available = root_path.is_dir()
     result["scope"] = {"sources": list(sources), "chips": list(chips), "chips_apply_to": "stock source only",
                        "firmware_root_available": root_available}
+    if "vbios" in sources and _INDEX_INFO is not None:
+        result["index"] = dict(_INDEX_INFO)
     if "firmware" in sources:
         result["root_available"] = root_available
         if isinstance(result.get("source_counts"), dict):
@@ -373,6 +376,22 @@ def _matched_programs(ps, args, ignore_io_register=False):
         effective["io_register"] = None
     return [p for p in ps if _match_filters(p, effective)]
 
+
+
+def _check_vbios_index(source_key, index_path):
+    """Same index-stamp contract as vbios_find/census/select: a census built from an inventory written by another
+    vbios-lab version would mix that version's decode with this one's, so refuse it (or warn under the override).
+    Returns the index provenance for the reply, or None when the vbios source is not used."""
+    if "vbios" not in source_key:
+        return None
+    import corpuslib
+    idx_path = str(Path(index_path or os.environ.get("VBIOSLAB_INDEX", os.path.expanduser("~/.cache/vbios-lab/corpus-inventory.json"))).expanduser())
+    _header, _recs, prov = corpuslib.load_index(idx_path)
+    warning = corpuslib.check_stamp(prov)
+    info = {k: prov.get(k) for k in ("path", "tool", "server_tool", "version_match", "built", "records", "roots")}
+    if warning:
+        info["warning"] = warning
+    return info
 
 def fw_program_census(view=None, program_id=None, family=None, section=None, opcode_form=None, io_register=None,
                       high_part=None, engine=None, chip=None, limit=DEFAULT_LIMIT, offset=0,
@@ -419,6 +438,8 @@ def fw_program_census(view=None, program_id=None, family=None, section=None, opc
     if invalid_chips:
         raise ValueError("unknown stock chip(s): " + ", ".join(invalid_chips) + "; valid values: " +
                          ", ".join(program_census.DEFAULT_STOCK_CHIPS))
+    global _INDEX_INFO
+    _INDEX_INFO = _check_vbios_index(source_key, index_path)
     env_key = tuple(os.environ.get(name) for name in ("VBIOSLAB_CONFIG", "VBIOSLAB_INDEX", "VBIOSLAB_ENVYTOOLS",
                                                        "VBIOSLAB_FIRMWARE_ROOT", "VBIOSLAB_PROGRAM_CACHE"))
     fingerprint, fingerprint_ms = _input_fingerprint(source_key, index_path, chip_key, firmware_root)

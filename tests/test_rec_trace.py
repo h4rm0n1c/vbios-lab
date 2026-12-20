@@ -9,7 +9,9 @@ import registers
 import mcp_server
 import initscript
 
-CONFIG = json.loads(Path.home().joinpath(".config/vbios-lab/config.json").read_text())
+_CONFIG_PATH = Path(os.environ.get("VBIOSLAB_CONFIG") or Path.home() / ".config/vbios-lab/config.json")
+# Named skip, not an import error, when no configuration exists (unittest-no-config gate, isolated HOME).
+CONFIG = json.loads(_CONFIG_PATH.read_text()) if _CONFIG_PATH.is_file() else {}
 GM107 = next((t for t in CONFIG.get("traces", []) if t.get("chip") == "GM107" and t.get("format") == "qemu-vfio"), None)
 
 
