@@ -873,9 +873,17 @@ def register(chip, address, value=None, sources=("name", "nvdriver", "traces"), 
             else:
                 hits = any(t.get("reads", 0) or t.get("writes", 0) for t in r["traces"])
                 lossy = [m for m in traces_meta(chip) if m.get("lost_events") and (not trace or m["trace"] == trace)]
-                r["traces_evidence_status"] = "found" if hits else "partial" if lossy else "not_found"
+                # A trace that lost events gives lower bounds only: a count (writes: 0, reads: N), a first/last access
+                # or an absence can all be wrong, so any lossy trace makes the answer partial, found or not.
+                r["traces_evidence_status"] = "partial" if lossy else "found" if hits else "not_found"
                 names = ", ".join(t["name"] for t in cover)
-                if not hits and lossy:
+                if hits and lossy:
+                    r["traces_evidence_coverage"] = (
+                        "accesses seen, but %s lost events: reads/writes counts and first/last accesses are lower bounds "
+                        "or may be missing (a count of 0 is not evidence of no access); lost events between this "
+                        "register's first and last access are in each trace's lost_events_between_first_and_last" % (
+                            ", ".join("%s %d" % (m["trace"], m["lost_events"]) for m in lossy)))
+                elif not hits and lossy:
                     r["traces_evidence_coverage"] = "no access seen in %s, but %s lost events, so absence is not evidence" % (
                         names, ", ".join("%s %d" % (m["trace"], m["lost_events"]) for m in lossy))
                 elif not hits:
