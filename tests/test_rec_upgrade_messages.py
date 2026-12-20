@@ -26,7 +26,7 @@ class StampRefusalTests(unittest.TestCase):
         self.assertNotIn("index.roots", msg)
         self.assertIn("4 files", msg)
 
-    def test_inventory_records_roots_and_build_time(self):
+    def test_inventory_records_roots(self):
         with tempfile.TemporaryDirectory() as d:
             src = Path(d, "roms"); src.mkdir(); Path(src, "not-a-rom.bin").write_bytes(b"\0" * 64)
             out = Path(d, "inv.json")
@@ -35,7 +35,7 @@ class StampRefusalTests(unittest.TestCase):
             self.assertEqual(p.returncode, 0, p.stderr[-400:])
             head = json.loads(out.read_text())
         self.assertEqual(head["roots"], [{"root": str(src), "records": 1}])
-        self.assertIn("T", head["built"])
+        self.assertNotIn("built", head)   # byte-identical output for identical inputs
 
 
 class BridgeBuildFailureTests(unittest.TestCase):

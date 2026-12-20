@@ -237,9 +237,9 @@ def main(argv=None):
     with open(out, "w") as stream:
         roots = [{"root": os.path.abspath(a), "records": sum(1 for r in recs if os.path.abspath(r["path"]).startswith(
                     os.path.abspath(a).rstrip(os.sep) + os.sep))} for a in pos[1:] if os.path.isdir(a)]
-        import datetime
+        # No build time in the file: the same inputs must give a byte-identical inventory (provenance reports the file's
+        # modification time instead).
         json.dump({"schema": SCHEMA, "tool": TOOL,
-                   "built": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
                    # The directories this inventory was made from, so an upgrade can rebuild it over the same roots.
                    "roots": roots, **({"files_from": opts["--files-from"]} if opts.get("--files-from") else {}),
                    "layers": {
