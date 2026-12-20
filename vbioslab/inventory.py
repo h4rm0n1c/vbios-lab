@@ -16,10 +16,11 @@ PCI device id. Nothing here is a claim about what a driver does with a value.
 import copy, hashlib, json, os, re, stat, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # -I drops the script directory
 import container, bit, decode, catalogue, identity
+from _version import __version__
 from container import u8, u16, u32, resolve
 
 SCHEMA = "vbios-lab/inventory/2"
-TOOL = "vbios-lab 0.8.1"
+TOOL = "vbios-lab " + __version__
 MAX_FILE = 64 << 20
 
 def sha(b): return hashlib.sha256(b).hexdigest()

@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import container  # noqa: E402
 import profile as vprofile  # noqa: E402  (vbioslab/profile.py, not the stdlib profiler)
 import initscript  # noqa: E402
+from _version import __version__  # noqa: E402
 import objvbios  # noqa: E402
 import stock_fields  # noqa: E402
 import coverage as vcoverage  # noqa: E402
@@ -831,11 +832,15 @@ TOOLS = {
                    {"image": S, "offset": I, "length": {"type": "integer"},
                     "space": {"type": "string", "enum": ["pointer", "image", "file"]}}, ["image", "offset"]),
     "vbios_census": (t_census, "Count distinct corpus images matching vbioslab select conditions, grouped by fields "
-                     "(e.g. chip, generation, file_kind, bit.M.version, decoded.memory.clock.version).",
+                     "(e.g. chip, generation, file_kind, bit.M.version, decoded.memory.clock.version, pstate40_*). "
+                     "P-state 4.0 labels distinguish the stock static rule (r580-pstate40), inference "
+                     "(pstate40-domains), and observation (pstate40-names); R470 and R580 interpretations stay separate.",
                      {"where": {"type": "array", "items": S}, "group_by": {"type": "array", "items": S}, "limit": {"type": "integer"}}, []),
     "stock_address": (t_stock_address, "Translate a Ghidra stock .text address to ELF section offset and file offset, or reverse a section offset. Includes nearby relocation entries.",
                       {"address": S, "section": S, "offset": S}, []),
-    "vbios_select": (t_select, "Distinct corpus images matching vbioslab select conditions. Rows and aggregate counts mark identity conflicts, including those beyond limit.",
+    "vbios_select": (t_select, "Distinct corpus images matching vbioslab select conditions. Rows and aggregate counts mark identity conflicts, including those beyond limit. "
+                     "P-state 4.0 labels distinguish the stock static rule (r580-pstate40), inference "
+                     "(pstate40-domains), and observation (pstate40-names); R470 and R580 interpretations stay separate.",
                      {"where": {"type": "array", "items": S}, "limit": {"type": "integer"}}, ["where"]),
     "vbios_cite": (t_cite, "Evidence keys behind decoded sections (the `evidence` lists in profile output): layer, nvdriver status, "
                    "stock function or PR. No keys: list all.", {"keys": {"type": "array", "items": S}}, []),
@@ -861,7 +866,7 @@ def handle(msg):
     method, mid = msg.get("method"), msg.get("id")
     if method == "initialize":
         return {"protocolVersion": PROTOCOL, "capabilities": {"tools": {}},
-                "serverInfo": {"name": "vbios-lab", "version": "0.8.1"},
+                "serverInfo": {"name": "vbios-lab", "version": __version__},
                 "instructions": "Ask vbios-lab before parsing VBIOS bytes by hand: it applies container (IFR/NVGI) bases, "
                                 "the expansion-ROM pointer delta and the stock table gates. For stock_hal, "
                                 "runs use recorded call forms; forms that contradict verified rows and classes that "
