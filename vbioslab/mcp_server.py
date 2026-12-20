@@ -387,22 +387,26 @@ def t_register(address=None, addresses=None, chip=None, image=None, value=None, 
     if not addrs or len(addrs) > 256:
         raise ValueError("give 1..256 addresses")
     import stockhal
+    selected_sources = tuple(sources or ("name", "nvdriver", "traces"))
     def stock_static(addr):
+        if "stock_static" not in selected_sources:
+            return None
         if not stockhal.configured().get("stock_object"):
-            return {"status": "unavailable", "reason": "stock object is not configured"}
+            return {"evidence_status": "not_available", "reason": "stock object is not configured"}
         try:
             import tools_callsites
             return tools_callsites.t_stock_register_refs(addr)
         except (OSError, RuntimeError) as exc:
-            return {"status": "unavailable", "reason": str(exc)}
+            return {"evidence_status": "not_available", "reason": str(exc)}
     if len(addrs) == 1 and format == "json":
-        r = registers.register(chip, addrs[0], value, tuple(sources or ("name", "nvdriver", "traces")), include_tools_tests, trace=trace, query=query)
-        r["stock_static"] = stock_static(addrs[0])
+        r = registers.register(chip, addrs[0], value, selected_sources, include_tools_tests, trace=trace, query=query)
+        if "stock_static" in selected_sources:
+            r["stock_static"] = stock_static(addrs[0])
         if "traces" in r:
             r["trace_meta"] = registers.traces_meta(chip)
         return r
-    res = registers.registers(chip, addrs, tuple(sources or ("name", "traces")), include_tools_tests, trace, query)
-    if format == "json":
+    res = registers.registers(chip, addrs, selected_sources, include_tools_tests, trace, query)
+    if format == "json" and "stock_static" in selected_sources:
         for row, addr in zip(res["registers"], addrs):
             row["stock_static"] = stock_static(addr)
     if format == "tsv":
@@ -801,13 +805,13 @@ TOOLS = {
     "nv_register": (t_register, "Register address(es) -> envytools rnndb name and block (field decode when `value` is given; names "
                     "on older chips when rnndb has none), NVIDIA swref names, nvdriver master references (src/kernel-open by default; "
                     "tools/tests opt-in), stock_static readers/writers from constant stock register-helper arguments, and stock BAR0 trace accesses: reads, writes, first-read and first/last {line, value, MARK phase}, writes in order; query=all_access returns ordered accesses, "
-                    "lost events between first and last; trace metadata (contiguous lost-event spans) once per reply. Up to 256 "
+                    "lost events between first and last; stock_static is opt-in via sources; trace metadata (contiguous lost-event spans) once per reply. Up to 256 "
                     "addresses; format=tsv returns one flat row per register and trace. The same from python3: "
                     "sys.path.insert(0, '<vbios-lab>/vbioslab'); import registers; registers.registers(chip, addrs) / registers.rows(). "
                     "chip e.g. GP104, or `image` to take it from a VBIOS. `sources` subset of name, nvdriver, traces.",
                      {"address": I, "addresses": {"type": "array", "items": I}, "chip": S, "image": S, "value": I, "trace": S,
                      "query": {"type": "string", "enum": ["all", "first_read", "all_access"]},
-                     "sources": {"type": "array", "items": {"type": "string", "enum": ["name", "nvdriver", "traces"]}},
+                     "sources": {"type": "array", "items": {"type": "string", "enum": ["name", "nvdriver", "traces", "stock_static"]}},
                      "include_tools_tests": {"type": "boolean"},
                      "format": {"type": "string", "enum": ["json", "tsv"]}}, []),
     "vbios_initregs_vs_trace": (t_initregs_vs_trace, "Compare static VBIOS devinit write records with observed stock BAR0 trace events. Rows preserve static firmware evidence, observed trace, and inference as separate layers; no script is evaluated.",
