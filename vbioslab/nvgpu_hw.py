@@ -92,8 +92,10 @@ def records():
 def lookup(name=None, address=None, value=None, chip=None, unit=None, limit=100):
     rows = records()
     if not rows:
-        return {"error":"nvgpu headers not configured (set VBIOSLAB_NVGPU_HW or nvgpu_hw in %s)" % registers.CONFIG_FILE,
-                "count":0,"matches":[]}
+        reason = "nvgpu headers not configured (set VBIOSLAB_NVGPU_HW or nvgpu_hw in %s)" % registers.CONFIG_FILE
+        return {"error":reason, "count":0, "matches":[], "evidence_status":"not_available", "reason":reason}
+    _check_filter(rows, "chip", chip)
+    _check_filter(rows, "unit", unit)
     if name is not None:
         q = name.lower()
         hits = [r for r in rows if q in r["name"].lower()]
@@ -107,7 +109,18 @@ def lookup(name=None, address=None, value=None, chip=None, unit=None, limit=100)
     if chip: hits = [r for r in hits if r["chip"].lower() == chip.lower()]
     if unit: hits = [r for r in hits if r["unit"].lower() == unit.lower()]
     hits.sort(key=lambda r: (r["chip"], r["unit"], r["header"], r["line"]))
-    return {"count":len(hits),"matches":hits[:max(1,int(limit))]}
+    out = {"count":len(hits),"matches":hits[:max(1,int(limit))],"evidence_status":"found" if hits else "not_found"}
+    if not hits:
+        chips = {r["chip"] for r in rows if not chip or r["chip"].lower() == chip.lower()}
+        out["scope"] = "%d chip(s) of the configured nvgpu headers (%s)%s" % (
+            len(chips), configured_root(), "; unit " + unit if unit else "")
+    return out
+
+def _check_filter(rows, key, wanted):
+    """An unknown chip or unit is a caller error listing valid values, not a search that found nothing."""
+    if wanted and not any(r[key].lower() == wanted.lower() for r in rows):
+        raise ValueError("unknown %s %r; configured nvgpu headers have: %s" % (
+            key, wanted, ", ".join(sorted({r[key] for r in rows}))))
 
 def _norm(name):
     n = name.upper().replace("NV_PGRAPH_PRI_", "").replace("NV_PGRAPH_", "")
@@ -135,6 +148,8 @@ def check(paths, chips=None):
     rows=records()
     if not rows: return {"error":"nvgpu headers not configured (set VBIOSLAB_NVGPU_HW or nvgpu_hw in %s)" % registers.CONFIG_FILE,
                          "findings":[],"ambiguous":[],"unknown":[]}
+    for c in chips or ():
+        _check_filter(rows, "chip", c)
     allowed={x.lower() for x in chips} if chips else None
     selected=[r for r in rows if allowed is None or r["chip"].lower() in allowed]
     by_chip={}
