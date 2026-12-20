@@ -853,9 +853,21 @@ def t_stock_hal(object=None, binder=None, form=None, tags=None, slot=None, funct
             for run in result["tags"][tag].get("properties", []):
                 raw = bytes.fromhex(run["hex"])
                 props.update({run["offset"] + i: b for i, b in enumerate(raw)})
+            # Function-pointer slots are recorded apart from data bytes ("slots", 8 bytes each); a field that covers
+            # one was written too (by a pointer store), so it must never read "not written".
+            slot_fns = {int(k): v for k, v in (result["tags"][tag].get("slots") or {}).items()}
             fields_out = []
             for o,w in requested:
-                if all(i in props for i in range(o, o+w)):
+                hit = [(s, fn) for s, fn in sorted(slot_fns.items()) if s < o + w and o < s + 8]
+                if hit:
+                    names = result["binders"]
+                    writer = f"binder {names[0]}" if len(names) == 1 else f"binders {', '.join(names)}"
+                    fields_out.append({"offset": f"0x{o:x}", "width": w, "value": None,
+                                       "function_pointers": [{"slot": f"0x{s:x}", "function": fn} for s, fn in hit],
+                                       "evidence": "function-pointer slot(s) written by " + writer + ": " +
+                                                   ", ".join(f"0x{s:x} -> {fn}" for s, fn in hit) + " " +
+                                                   stockhal.evidence_tag(result.get("form_status"))})
+                elif all(i in props for i in range(o, o+w)):
                     encoded = bytes(props[i] for i in range(o, o+w)).hex()
                     names = result["binders"]
                     writer = f"binder {names[0]}" if len(names) == 1 else f"binders {', '.join(names)}"
@@ -863,8 +875,12 @@ def t_stock_hal(object=None, binder=None, form=None, tags=None, slot=None, funct
                                        "evidence": f"written 0x{encoded} by {writer} "
                                                    f"{stockhal.evidence_tag(result.get('form_status'))}"})
                 else:
+                    some = [i for i in range(o, o + w) if i in props]
                     fields_out.append({"offset": f"0x{o:x}", "width": w, "value": None,
-                                       "evidence": "not written by the executed binders"})
+                                       "evidence": ("only %d of %d bytes written by the executed binders (data bytes; "
+                                                    "no function-pointer slot here)" % (len(some), w)) if some else
+                                                   "no data byte and no function-pointer slot in this range was written "
+                                                   "by the executed binders on this tag (not what the object holds)"})
             result["tags"][tag]["fields"] = fields_out
     offsets = sorted({int(off) for rec in result["tags"].values() for off in rec.get("slots", {})})
     result["slots"] = [{"slot": f"0x{off:x}",
