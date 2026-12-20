@@ -4,9 +4,11 @@ whole through further MCP requests (reply_part), and the parts join to exactly t
 Each test sends the refused request through mcp_server.handle (the code path of a real tools/call), follows the
 reply_too_large error's next_request and every next_requests/next_request it is given, checks that no reply is over
 the budget, that pages are contiguous (offset, returned, total, next_offset) with no item missing or repeated, that
-every part names the same result_sha256, and that the joined value is byte-identical (reply.dumps) to the tool
-function's own result. On 0.9.0 and on the 0.9.1 candidate 0d68c2d there is no such route: reply_part is an unknown
-argument and the error names no next request, so these tests fail there.
+every part names the refusal's reply_id and result_sha256, and that the joined value is byte-identical (reply.dumps)
+to the tool function's own result. SnapshotTests cover what the parts are read from: the refused reply itself (no
+second run of the tool), refused for an unknown, expired, foreign or stale id, kept in bounded memory for a bounded
+time. On 0.9.0 and on the 0.9.1 candidate 0d68c2d there is no such route: reply_part is an unknown argument and the
+error names no next request, so these tests fail there.
 
 The real-data classes use the configured inputs (corpus index and images, stock object with Unicorn Python, nvdriver
 source) and are skipped by name when they are missing. Stock HAL runs go to a private cache.
@@ -52,15 +54,19 @@ class Client:
         self.test.assertEqual(body["error"]["type"], "reply_too_large", body["error"].get("message"))
         nxt = body["error"]["next_request"]
         self.test.assertEqual(nxt["name"], name)
-        self.test.assertEqual(nxt["arguments"]["reply_part"], {"path": ""})
+        self.reply_id = body["error"]["reply_id"]
+        self.test.assertEqual(nxt["arguments"]["reply_part"], {"id": self.reply_id, "path": ""})
+        self.results.add(body["error"]["result_sha256"])
         self.test.assertIn(json.dumps(nxt["arguments"]["reply_part"], separators=(",", ":")),
                            body["error"]["message"], "the message names the exact next request")
         return self.outline(nxt), True
 
     def _part(self, req):
+        self.test.assertEqual(req["arguments"]["reply_part"]["id"], self.reply_id)
         body, err = self.send(req["name"], req["arguments"])
         if not err:
             meta = body["reply_part"]
+            self.test.assertEqual(meta["id"], self.reply_id)
             self.results.add(meta["result_sha256"])
             self.test.assertEqual(len(self.results), 1, "the parts come from one result")
         return body, err
@@ -200,11 +206,18 @@ class MechanismTests(RetrievalCase):
         self.assertEqual(want["count"], len(want["fields"]))
 
     def test_part_arguments_are_checked(self):
-        for part, text in (({"offset": 0}, "needs path"), ({"path": "x"}, "not a JSON Pointer"),
-                           ({"path": "", "limit": 3}, "needs offset"), ({"path": "", "offset": -1}, ">= 0"),
-                           ({"path": "", "bogus": 1}, "takes path, offset and limit"),
-                           ({"path": "/nope"}, "keys there: 'identity'")):
-            body, err = Client(self).send("vbios_profile", {"image": self.image, "reply_part": part})
+        client = Client(self, reply.MIN_BUDGET)
+        refused, _ = client.send("vbios_profile", {"image": self.image, "sections": ["operating_points"],
+                                                   "max_reply_bytes": reply.MIN_BUDGET})
+        rid = refused["error"]["reply_id"]
+        for part, text in (({"path": ""}, "needs id"), ({"id": rid, "offset": 0}, "needs path"),
+                           ({"id": rid, "path": "x"}, "not a JSON Pointer"),
+                           ({"id": rid, "path": "", "limit": 3}, "needs offset"),
+                           ({"id": rid, "path": "", "offset": -1}, ">= 0"),
+                           ({"id": rid, "path": "", "bogus": 1}, "takes id, path, offset and limit"),
+                           ({"id": rid, "path": "/nope"}, "keys there: 'identity'")):
+            body, err = client.send("vbios_profile", {"image": self.image, "sections": ["operating_points"],
+                                                      "max_reply_bytes": reply.MIN_BUDGET, "reply_part": part})
             self.assertTrue(err)
             self.assertEqual(body["error"]["type"], "invalid_argument")
             self.assertIn(text, body["error"]["message"])
@@ -214,6 +227,130 @@ class MechanismTests(RetrievalCase):
         for tool in mcp_server.tools_list():
             self.assertIn("reply_part", tool["inputSchema"]["properties"], tool["name"])
         self.assertEqual(tool_catalogue.audit(mcp_server.TOOLS), [])
+
+
+class SnapshotTests(RetrievalCase):
+    """What parts are read from (owner conditions for reply_part): the refused reply itself, byte for byte; one id per
+    refused reply, refused when unknown, expired, foreign or stale, never mixed with another answer; memory only,
+    bounded in count, bytes and time; no second run of the tool for parts 2..N. Uses the bundled stock field registry
+    and a synthetic image's real decode, so it runs with nothing configured."""
+
+    @classmethod
+    def setUpClass(cls):
+        import synth
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.image = os.path.join(cls.tmp.name, "synth.rom")
+        with open(cls.image, "wb") as f:
+            f.write(synth.build(full=True, pascal=True))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def setUp(self):
+        import retrieval
+        retrieval._store.clear()
+
+    def refuse(self, client, name, args):
+        body, err = client.send(name, args)
+        self.assertTrue(err)
+        self.assertEqual(body["error"]["type"], "reply_too_large")
+        return body["error"]
+
+    def test_parts_join_to_exactly_the_refused_reply(self):
+        client, want = self.whole("stock_fields", {})
+        unrefused, err = client.send("stock_fields", {"max_reply_bytes": reply.MAX_BUDGET})
+        self.assertFalse(err)
+        unrefused.pop("vbios_lab")
+        self.assertEqual(reply.dumps(unrefused), reply.dumps(want))
+        self.assertEqual(client.results, {sha(unrefused)})
+
+    def test_parts_never_run_the_tool_again(self):
+        from unittest import mock
+        fn, desc, props, req = mcp_server.TOOLS["stock_fields"]
+        runs = []
+
+        def counted(**kw):
+            runs.append(kw)
+            return fn(**kw)
+        client = Client(self)
+        with mock.patch.dict(mcp_server.TOOLS, {"stock_fields": (counted, desc, props, req)}):
+            got, refused = client.first("stock_fields", {})
+        self.assertTrue(refused)
+        self.assertGreater(client.calls, 2)
+        self.assertEqual(len(runs), 1, "parts 2..N are read from the stored reply")
+        self.assertEqual(sha(got), sha(library("stock_fields", {})))
+
+    def test_unknown_and_foreign_ids_are_refused(self):
+        client = Client(self)
+        a = self.refuse(client, "stock_fields", {})
+        b = self.refuse(client, "stock_fields", {"chip": "GM107"})
+        self.assertNotEqual(a["reply_id"], b["reply_id"])
+        body, err = client.send("stock_fields", {"reply_part": {"id": b["reply_id"], "path": ""}})
+        self.assertEqual(body["error"]["type"], "reply_part_mismatch")
+        self.assertEqual(body["error"]["reply_arguments"], {"chip": "GM107"})
+        body, err = client.send("stock_fields", {"reply_part": {"id": "0" * 20, "path": ""}})
+        self.assertEqual(body["error"]["type"], "reply_part_expired")
+        self.assertEqual(body["error"]["rerun_request"], {"name": "stock_fields", "arguments": {}})
+
+    def test_a_changed_input_refuses_the_remaining_parts(self):
+        client = Client(self, reply.MIN_BUDGET)
+        args = {"image": self.image, "sections": ["operating_points"], "max_reply_bytes": reply.MIN_BUDGET}
+        e = self.refuse(client, "vbios_profile", args)
+        first, err = client.send("vbios_profile", e["next_request"]["arguments"])
+        self.assertFalse(err)
+        st = os.stat(self.image)
+        os.utime(self.image, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))   # the image is rewritten
+        body, err = client.send("vbios_profile", e["next_request"]["arguments"])
+        self.assertTrue(err)
+        self.assertEqual(body["error"]["type"], "reply_part_stale")
+        self.assertEqual(body["error"]["changed"], ["named_files"])
+        rerun = body["error"]["rerun_request"]
+        self.assertEqual(rerun["arguments"], {"image": self.image, "sections": ["operating_points"]})
+        again = self.refuse(client, "vbios_profile", dict(rerun["arguments"], max_reply_bytes=reply.MIN_BUDGET))
+        body, err = client.send("vbios_profile", again["next_request"]["arguments"])
+        self.assertFalse(err, body)
+
+    def test_storage_is_bounded_in_count_and_bytes(self):
+        import retrieval
+        from unittest import mock
+        client = Client(self, reply.MIN_BUDGET)
+        chips = ["GM107", "GM108", "GM200", "GM204", "GM206", "GP100", "GP102", "GP104", "GP106"]
+        ids = [self.refuse(client, "stock_fields", {"chip": c, "max_reply_bytes": reply.MIN_BUDGET})["reply_id"]
+               for c in chips]
+        entries, held = retrieval.stored()
+        self.assertEqual(entries, retrieval.STORE_ENTRIES)
+        self.assertLessEqual(held, retrieval.STORE_BYTES)
+        body, _ = client.send("stock_fields", {"chip": chips[0], "max_reply_bytes": reply.MIN_BUDGET,
+                                               "reply_part": {"id": ids[0], "path": ""}})
+        self.assertEqual(body["error"]["type"], "reply_part_expired", "the oldest is dropped first")
+        body, err = client.send("stock_fields", {"chip": chips[-1], "max_reply_bytes": reply.MIN_BUDGET,
+                                                 "reply_part": {"id": ids[-1], "path": ""}})
+        self.assertFalse(err)
+        with mock.patch.object(retrieval, "STORE_BYTES", 1000):
+            e = self.refuse(client, "stock_fields", {})
+        self.assertNotIn("reply_id", e)
+        self.assertIn("too large (over 1000 bytes) to keep", e["message"])
+
+    def test_an_expired_id_names_the_call_that_makes_a_new_one(self):
+        import retrieval
+        from unittest import mock
+        client = Client(self)
+        e = self.refuse(client, "stock_fields", {})
+        later = retrieval.time.time() + retrieval.STORE_SECONDS + 1
+        with mock.patch.object(retrieval.time, "time", return_value=later):
+            body, err = client.send("stock_fields", e["next_request"]["arguments"])
+        self.assertEqual(body["error"]["type"], "reply_part_expired")
+        self.assertIn("repeat the call", body["error"]["message"])
+        self.assertEqual(body["error"]["rerun_request"], {"name": "stock_fields", "arguments": {}})
+        again = self.refuse(client, "stock_fields", body["error"]["rerun_request"]["arguments"])
+        body, err = client.send("stock_fields", again["next_request"]["arguments"])
+        self.assertFalse(err)
+
+    def test_the_refusal_names_the_narrower_routes_first(self):
+        e = self.refuse(Client(self), "stock_fields", {})
+        message = e["message"]
+        self.assertLess(message.index("ask for less: give object, offset or chip"), message.index("fallback"))
 
 
 @unittest.skipUnless(_real_stock(), "stock object and Unicorn Python are not configured")
@@ -245,14 +382,16 @@ class StockRetrievalTests(RetrievalCase):
         """At the smallest budget one chip's bindings (an object member) are over the budget on their own: the
         page refuses that item, names its key, its outline request and the page after it."""
         args = {"object": "ClockManager", "max_reply_bytes": reply.MIN_BUDGET}
-        body, err = Client(self, reply.MIN_BUDGET).send("stock_hal", dict(args, reply_part={"path": "/tags",
-                                                                                            "offset": 0}))
+        client = Client(self, reply.MIN_BUDGET)
+        refused, _ = client.send("stock_hal", args)
+        rid = refused["error"]["reply_id"]
+        body, err = client.send("stock_hal", dict(args, reply_part={"id": rid, "path": "/tags", "offset": 0}))
         self.assertTrue(err)
         e = body["error"]
         self.assertEqual((e["type"], e["value_type"], e["key"], e["offset"], e["total"]),
                          ("reply_part_too_large", "object", "GM107", 0, 12))
-        self.assertEqual(e["next_request"]["arguments"]["reply_part"], {"path": "/tags/GM107"})
-        self.assertEqual(e["then"]["arguments"]["reply_part"], {"path": "/tags", "offset": 1})
+        self.assertEqual(e["next_request"]["arguments"]["reply_part"], {"id": rid, "path": "/tags/GM107"})
+        self.assertEqual(e["then"]["arguments"]["reply_part"], {"id": rid, "path": "/tags", "offset": 1})
         self.whole("stock_hal", {"object": "ClockManager"}, budget=reply.MIN_BUDGET)
 
     def test_stock_callsites_slot_over_the_maximum_budget(self):

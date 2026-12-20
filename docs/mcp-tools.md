@@ -22,9 +22,10 @@ schemas; `tests/test_docs.py` checks registered tool and input names against thi
   with a `reason` (missing, unconfigured, uncached or failed input); `partial` with its `coverage`. Unknown names
   are errors that list the valid values. Tools build these with `vbioslab/reply.py`.
 - **Reply size.** Every `tools/call` reply line is limited to 65,536 bytes by default. A larger answer is not cut:
-  the reply is an error of type `reply_too_large` with `reply_bytes`, `budget_bytes`, `next_request` (the exact
-  request that starts retrieving the whole answer in parts, see [Retrieving large results](#retrieving-large-results)),
-  how to narrow the request instead (`narrow`) and which paging arguments the tool has (`paging`). Every tool also
+  the reply is an error of type `reply_too_large` with `reply_bytes`, `budget_bytes`, how to narrow the request
+  (`narrow`), which paging arguments the tool has (`paging`) and, as the fallback, `reply_id` and `next_request`
+  (the exact request that starts reading the refused reply whole in parts, see
+  [Retrieving large results](#retrieving-large-results)). Every tool also
   takes `max_reply_bytes` (4,096 to 1,048,576) to raise the limit for one call. Why 64 KiB: it is below Claude
   Code's default limit of 25,000 tokens per tool result (about 75 KB of JSON), so a client never cuts an answer
   itself, and above every focused answer measured in a 34-call first-call battery on the configured corpus
@@ -67,39 +68,53 @@ schemas; `tests/test_docs.py` checks registered tool and input names against thi
 
 ## Retrieving large results
 
-Any reply the budget refuses can be retrieved whole, with nothing left out, by repeating the same call (same tool,
-same arguments, same `max_reply_bytes` if you gave one) with the server argument `reply_part`. Every tool takes it.
+A reply over the budget is refused, never cut. First ask for less: the error's `narrow` hint (filters such as
+`object`, `chip`, `slot`, `path`, `sections`) and the tool's own paging (`limit`/`offset` on `vbios_initregs`,
+`vbios_initregs_vs_trace`, `stock_gpu_children`, `evidence_lookup`, `fw_program_census`; `page` on
+`stock_field_writers`) are the primary routes, and the error message names them first. As the fallback for every
+tool and shape, the refused reply itself can be read whole, with nothing left out, in parts:
 
-1. The refused call's error has `next_request`: the same call plus `"reply_part": {"path": ""}`. Send it.
+1. The refusal (`reply_too_large`) carries `reply_id`, `result_sha256`, `expires_in_seconds` and `next_request`:
+   the same call (same tool, same arguments, same `max_reply_bytes` if you gave one) plus
+   `"reply_part": {"id": REPLY_ID, "path": ""}`. Send it.
 2. That reply is an **outline** of the whole answer: `value` is the answer with its largest parts replaced by stubs
    `{"$part": POINTER, "type": "list"|"object"|"string", "items": N, "bytes": B}`; everything else in `value` is
    the tool's own data. `next_requests` lists one exact request per stub.
-3. Each of those requests (`"reply_part": {"path": POINTER, "offset": 0}`) returns a **page**: `items` (list
-   elements, or `[key, value]` pairs of an object in the reply's key order) or `text` (characters of a string),
-   as many whole items as fit, with `reply_part.total`, `offset`, `returned`, `next_offset` and `order`. While
-   `next_offset` is not null the reply has `next_request` for the next page. `limit` caps a page's items.
+3. Each of those requests (`"reply_part": {"id": REPLY_ID, "path": POINTER, "offset": 0}`) returns a **page**:
+   `items` (list elements, or `[key, value]` pairs of an object in the reply's key order) or `text` (characters of
+   a string), as many whole items as fit, with `reply_part.total`, `offset`, `returned`, `next_offset` and `order`.
+   While `next_offset` is not null the reply has `next_request` for the next page. `limit` caps a page's items.
 4. Put each stub's items back in its place. An item that is over the budget on its own is refused with
    `reply_part_too_large`, which names the item (`offset`, `key` for an object member, `value_type`, `total`);
    its `next_request` is that item's outline and its `then` continues the page after it.
 
-POINTER is a JSON Pointer (RFC 6901) into the reply as the tool would have sent it, without `vbios_lab`: `""` is
-the whole reply, `/callsites/7` the eighth call site, `/tags/GM107/slots` a key's value; in a key `~1` stands
-for `/` and `~0` for `~`. An outline of any pointer (`{"path": POINTER}`) works too, for example to look inside
-one item.
+POINTER is a JSON Pointer (RFC 6901) into the refused reply without `vbios_lab`: `""` is the whole reply,
+`/callsites/7` the eighth call site, `/tags/GM107/slots` a key's value; in a key `~1` stands for `/` and `~0` for
+`~`. An outline of any pointer (`{"id", "path": POINTER}`) works too, for example to look inside one item.
 
-Every part carries `result_sha256` (SHA-256 of the whole reply's compact JSON) and `value_sha256` (of the value at
-the pointer): parts with one `result_sha256` come from one answer, and the joined value has `value_sha256`. The
-server keeps the last 8 whole replies (at most 256 MB, 30 minutes) by tool and arguments, so the requests of one
-retrieval do not rerun a slow tool; `reply_part.computed` says whether a part came from a run of this call or from
-that memo. A tool whose answer changes between runs (new cache entries, a changed checkout) gives a different
-`result_sha256`; start again from step 1 then.
+**What the parts are read from.** At the refusal the server keeps the whole reply as a snapshot in its own memory
+(nothing is written to disk) under `reply_id`. Part requests read only that snapshot: they never run the tool again,
+so parts 2..N cost no tool time and every part of one id comes from one answer. Every part carries `id`,
+`result_sha256` (SHA-256 of the whole reply's compact JSON) and `value_sha256` (of the value at the pointer), so a
+client can check that what it joined is the refused reply. A part request is refused, never answered from another
+reply, when:
+
+- the id is unknown, expired or dropped (`reply_part_expired`): snapshots are kept 900 s from the refusal, at most
+  8 of them and 32 MiB of compact JSON together (about 7 times that in memory), oldest dropped first, and none
+  survives a server restart. The error's `rerun_request` is the original call, which gives a new `reply_id`. A
+  reply over 32 MiB is not kept; its refusal says so and offers only the narrower routes.
+- the id belongs to another call (`reply_part_mismatch`, naming that call's tool and arguments).
+- an input the snapshot was made from changed since (`reply_part_stale`, naming what changed, with
+  `rerun_request`): the files of `vbioslab/`, the config file, the corpus index, the stock object, the configured
+  traces, the git HEAD of the configured nvdriver, nvdriver_src, swref and envytools checkouts, files named in the
+  arguments (images, paths, trace, index_path, firmware_root), the stock HAL bind cache for `stock_hal`,
+  `stock_callsites`, `stock_gpu_children` and `stock_gpu_hal_slot`, and the evidence caches for `evidence_*`.
+  Other caches and uncommitted files inside the checkouts are not checked.
 
 Example, `stock_callsites` with `slot` `0x28` on the configured 580.178.04 object (1,295,122 bytes, over even the
-maximum budget): the refusal names `{"slot":"0x28","reply_part":{"path":""}}`; the outline stubs `/callsites`
-(4,359 sites); 21 pages of about 64 KB follow, 23 calls in all, and the joined reply is byte-identical to the
-unpaged result. A tool's own paging (`limit`/`offset` on `vbios_initregs`, `vbios_initregs_vs_trace`,
-`stock_gpu_children`, `evidence_lookup`, `fw_program_census`; `page` on `stock_field_writers`) stays the cheaper
-way to read a long list page by page; `reply_part` is the route that works for every tool and every shape.
+maximum budget, and no narrower argument exists): the refusal names `{"slot":"0x28","reply_part":{"id":"…",
+"path":""}}`; the outline stubs `/callsites` (4,359 sites); 21 pages of about 64 KB follow, 23 calls in all, and the
+joined reply is byte-identical to the unpaged result.
 
 ## VBIOS decoding (corpus index or image path)
 

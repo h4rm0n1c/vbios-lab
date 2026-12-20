@@ -20,7 +20,6 @@ import os
 import shutil
 import subprocess
 import sys
-import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 if __name__ == "__main__":
@@ -1250,32 +1249,40 @@ def _argument_problem(name, args):
     return None
 
 
-def _too_large(name, size, budget, args=None, budget_arg=None):
-    """The reply_too_large error: the size, the budget, the exact request that starts retrieving the whole reply in
-    parts (retrieval.py), and how to get a smaller answer instead."""
+def _too_large(name, size, budget, args, budget_arg, snap):
+    """The reply_too_large error: the size and the budget, then the routes in order of preference: ask for less
+    (the catalogue's narrowing hint), the tool's own paging, and as the fallback the whole refused reply in parts
+    (retrieval.py: reply_id and the exact first request)."""
     entry = tool_catalogue.entry(name) or {}
     paging = [p for p in ("limit", "offset", "page") if p in TOOLS[name][2]]
-    nxt = retrieval.request(name, args or {}, budget_arg, "")
-    how = ["retrieve all of it in parts: call %s with arguments %s (an outline whose next_requests fetch every "
-           "part; see docs/mcp-tools.md, Retrieving large results)" % (name, reply.dumps(nxt["arguments"]))]
+    how = []
     if entry.get("narrow"):
-        how.append("or ask for less: " + entry["narrow"])
+        how.append("ask for less: " + entry["narrow"])
     if paging:
-        how.append("or page with the tool's own " + " and ".join(paging))
+        how.append("page with the tool's own " + " and ".join(paging))
+    detail = {}
+    if snap is not None:
+        nxt = retrieval.request(name, args, budget_arg, snap.id, "")
+        how.append("or, as a fallback, read this reply whole in parts: call %s with arguments %s (an outline whose "
+                   "next_requests fetch every part; reply %s is kept %d s; docs/mcp-tools.md, Retrieving large results)"
+                   % (name, reply.dumps(nxt["arguments"]), snap.id, snap.expires_in()))
+        detail = {"reply_id": snap.id, "result_sha256": snap.sha256, "expires_in_seconds": snap.expires_in(),
+                  "next_request": nxt}
+    else:
+        how.append("it is too large (over %d bytes) to keep for retrieval in parts" % retrieval.STORE_BYTES)
     if size <= reply.MAX_BUDGET:
         how.append("or repeat the call with %s=%d (at most %d)" % (tool_catalogue.BUDGET_PARAM,
                                                                      -(-size // 1024) * 1024, reply.MAX_BUDGET))
     message = ("%s reply is %d bytes, over the %d-byte budget, so nothing was returned (no partial answer). To get it: %s."
                % (name, size, budget, "; ".join(how)))
     return _tool_error("reply_too_large", message, reply_bytes=size, budget_bytes=budget,
-                       max_reply_bytes=reply.MAX_BUDGET, narrow=entry.get("narrow"), paging=paging or None,
-                       next_request=nxt)
+                       max_reply_bytes=reply.MAX_BUDGET, narrow=entry.get("narrow"), paging=paging or None, **detail)
 
 
 def _call_tool(name, args, request_id=0):
     """Run one tool. Every outcome is a tools/call result: a tool failure, including SystemExit from code written
-    for the command line, becomes isError instead of ending the server. A reply over the budget is refused whole;
-    reply_part requests retrieve it in parts (retrieval.py)."""
+    for the command line, becomes isError instead of ending the server. A reply over the budget is refused whole and
+    kept as a snapshot; reply_part requests read parts of that snapshot and never run the tool (retrieval.py)."""
     budget_arg = args.get(tool_catalogue.BUDGET_PARAM)
     try:
         budget = _budget(args)
@@ -1286,35 +1293,31 @@ def _call_tool(name, args, request_id=0):
     problem = _argument_problem(name, args)
     if problem:
         return _tool_error("invalid_argument", problem)
-    whole = retrieval.recall(name, args) if part is not None else None
-    if whole is not None:
-        body = whole
-        computed = "memo of an identical call %d s ago (result_sha256 identifies it)" % (time.time() - whole.at)
-    else:
-        try:
-            result = TOOLS[name][0](**args)
-        except KeyboardInterrupt:
-            raise
-        except BaseException as exc:  # noqa: B036 - SystemExit and friends from a tool must not end the server
-            text = str(exc) or repr(exc)
-            if isinstance(exc, SystemExit):  # code written for the command line; the message is the exit argument
-                text = exc.code if isinstance(exc.code, str) else "the tool called sys.exit(%r)" % (exc.code,)
-            return _tool_error(type(exc).__name__, text)
-        body = dict(result) if isinstance(result, dict) and "vbios_lab" not in result else {"result": result}
-        computed = "this call"
     stamp = reply.provenance().envelope()
     if part is not None:
-        whole = retrieval.remember(name, args, body)
+        snap, refusal = retrieval.find(name, args, part[0])
+        if refusal:
+            kind, message, detail = refusal
+            return _tool_error(kind, message, **detail)
         try:
-            out, is_error = retrieval.serve(name, args, budget_arg, budget, part, whole, computed, stamp, request_id)
+            out, is_error = retrieval.serve(name, args, budget_arg, budget, part, snap, stamp, request_id)
         except ValueError as exc:
             return _tool_error("invalid_argument", str(exc))
         return reply.text_result(out, is_error=is_error)
+    try:
+        result = TOOLS[name][0](**args)
+    except KeyboardInterrupt:
+        raise
+    except BaseException as exc:  # noqa: B036 - SystemExit and friends from a tool must not end the server
+        text = str(exc) or repr(exc)
+        if isinstance(exc, SystemExit):  # code written for the command line; the message is the exit argument
+            text = exc.code if isinstance(exc.code, str) else "the tool called sys.exit(%r)" % (exc.code,)
+        return _tool_error(type(exc).__name__, text)
+    body = dict(result) if isinstance(result, dict) and "vbios_lab" not in result else {"result": result}
     out = reply.text_result(dict(body, vbios_lab=stamp))
     size = reply.wire_size(out, request_id)
     if size > budget:
-        retrieval.remember(name, args, body)
-        return _too_large(name, size, budget, args, budget_arg)
+        return _too_large(name, size, budget, args, budget_arg, retrieval.keep(name, args, body))
     return out
 
 
