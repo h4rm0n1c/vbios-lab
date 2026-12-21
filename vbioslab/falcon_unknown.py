@@ -281,10 +281,22 @@ class UnknownFalcon(Falcon):
         if re.match(r"(?:adc|sbb|shlc|shrc)\b", asm):
             token = self._flag_sources(("c",))
             if token is not None: source_unknown.append(token)
-        # AND with an immediate zero has a trivial, fully-known result.
-        if source_unknown and re.fullmatch(r"and \$(r\d+) 0x0", asm):
-            source_unknown = []
-            self.unknown_regs.pop(dst, None)
+        # Immediate AND masks preserve dependencies byte by byte only where
+        # the corresponding immediate byte is nonzero. Register-register AND
+        # remains conservative.
+        and_mask = re.fullmatch(
+            r"and(?: b(8|16|32))? \$(r\d+)(?: \$(r\d+))? (0x[0-9a-f]+|\d+)", asm)
+        and_result_bytes = None
+        if and_mask:
+            width_bytes = int(and_mask[1]) // 8 if and_mask[1] else 4
+            target = int(and_mask[2][1:])
+            source_regs = [target] if and_mask[3] is None else [int(and_mask[3][1:])]
+            immediate = int(and_mask[4], 0)
+            and_result_bytes = list(self._reg_bytes(target))
+            for i in range(width_bytes):
+                byte_dep = self._union([self._reg_bytes(r)[i] for r in source_regs])
+                and_result_bytes[i] = byte_dep if (immediate >> (8 * i)) & 0xff else None
+            source_unknown = [x for x in and_result_bytes[:width_bytes] if x is not None]
         if asm.startswith("st ") and regs and regs[-1] in self.unknown_regs:
             store_width = re.match(r"st b(8|16|32)\b", asm)
             self._store_source = self._reg_token(regs[-1], int(store_width[1]) // 8 if store_width else 4)
@@ -329,6 +341,8 @@ class UnknownFalcon(Falcon):
             new_bytes = list(old_dst_bytes)
             for i in range(written): new_bytes[i] = out_dep
             self._put_reg_bytes(dst, new_bytes)
+            if and_result_bytes is not None:
+                self._put_reg_bytes(dst, and_result_bytes)
         written_flags = ()
         if re.match(r"(?:cmpu|cmps)\b", asm): written_flags = ("c", "z")
         elif re.match(r"cmp\b", asm): written_flags = ("c", "o", "s", "z")

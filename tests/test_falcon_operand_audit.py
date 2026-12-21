@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 import unittest
 
@@ -56,6 +57,40 @@ class FalconOperandAuditTests(unittest.TestCase):
         out = f.run(start=0, budget=1)
         self.assertNotIn("MMIO write value", out["reason"])
         self.assertFalse(f.unknown_dmem)
+
+    def test_immediate_and_masks_dependencies_by_byte(self):
+        cases = (
+            ("clear_upper_half", "and $r0 $r13 0xffff", 13,
+             ["b0", "b1", "b2", "b3"], ["b0", "b1", None, None]),
+            ("keep_only_byte_one", "and $r0 $r13 0xff00", 13,
+             ["b0", "b1", "b2", "b3"], [None, "b1", None, None]),
+            ("two_operand_mask", "and $r1 0xff00", 1,
+             ["b0", "b1", "b2", "b3"], [None, "b1", None, None]),
+            ("partial_byte_mask_keeps_dependency", "and $r0 $r13 0x0f", 13,
+             ["b0", "b1", "b2", "b3"], ["b0", None, None, None]),
+        )
+        for name, asm, source, labels, expected in cases:
+            with self.subTest(form=name):
+                f = UnknownFalcon([{"pc": 0, "size": 3, "asm": asm}])
+                source_tokens = [f._unknown(label, 0) for label in labels]
+                f._put_reg_bytes(source, source_tokens)
+                dst = int(re.search(r"\$(r\d+)", asm)[1][1:])
+                if dst != source:
+                    dest_tokens = [f._unknown("dst2", 0), f._unknown("dst3", 0)]
+                    f._put_reg_bytes(dst, [None, None, *dest_tokens])
+                f.run(start=0, budget=1)
+                got = [x.source if x is not None else None for x in f._reg_bytes(dst)]
+                self.assertEqual(got, expected)
+
+    def test_register_register_and_remains_conservative(self):
+        f = UnknownFalcon([{"pc": 0, "size": 3, "asm": "and $r3 $r1 $r2"}])
+        a = [f._unknown(f"a{i}", 0) for i in range(4)]
+        b = [f._unknown(f"b{i}", 0) for i in range(4)]
+        f._put_reg_bytes(1, a)
+        f._put_reg_bytes(2, b)
+        f.run(start=0, budget=1)
+        expected = {x.source for x in a + b}
+        self.assertEqual({x.source for x in f.unknown_regs[3].sources}, expected)
 
     # One isolated instruction per case. Every listed input gets a unique token.
     # Expected outputs are the register/flag shadow read sets from arith.rst.
