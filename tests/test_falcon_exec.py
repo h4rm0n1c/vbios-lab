@@ -30,6 +30,47 @@ class FalconExecTests(unittest.TestCase):
             out = UnknownFalcon(rows, branch_io240=bit).run(start=0, budget=1)
             self.assertEqual(out["trace"]["branch_choices"][0]["bit0"], bit)
 
+    def test_opt_in_concrete_aperture_write_is_recorded_and_read_back(self):
+        rows = [
+            {"pc": 0, "size": 4, "asm": "mov $r1 0x18132a70"},
+            {"pc": 4, "size": 3, "asm": "mov $r2 0x12345678"},
+            {"pc": 7, "size": 3, "asm": "st b32 D[$r1] $r2"},
+            {"pc": 10, "size": 3, "asm": "ld b32 $r3 D[$r1]"},
+            {"pc": 13, "size": 1, "asm": "exit"},
+        ]
+        out = UnknownFalcon(
+            rows, inferred_fuc6_dmem_vm="tag-only",
+            aperture_inputs={0x18132a70: 0xdeadbeef},
+        ).run(start=0, budget=10)
+        self.assertIn("unsupported exit", out["reason"])
+        self.assertEqual(out["trace"]["aperture_writes"], [{
+            "step": 3, "pc": 7, "address": 0x18132a70, "width": 32,
+            "value": 0x12345678, "space": 2, "offset": 0x132a70,
+        }])
+        self.assertEqual(out["trace"]["own_write_reads"], [{
+            "step": 4, "pc": 10, "address": 0x18132a70, "width": 32,
+            "value": 0x12345678, "source": "own write",
+        }])
+        self.assertEqual(out["trace"]["pcs"][-3:], [7, 10, 13])
+
+    def test_opt_in_unknown_aperture_write_value_or_address_still_stops(self):
+        value_rows = [
+            {"pc": 0, "size": 4, "asm": "mov $r1 0x18132a70"},
+            {"pc": 4, "size": 3, "asm": "iord $r2 0x777"},
+            {"pc": 7, "size": 3, "asm": "st b32 D[$r1] $r2"},
+        ]
+        address_rows = [
+            {"pc": 0, "size": 3, "asm": "iord $r1 0x777"},
+            {"pc": 3, "size": 4, "asm": "mov $r2 0x12345678"},
+            {"pc": 7, "size": 3, "asm": "st b32 D[$r1] $r2"},
+        ]
+        for rows, sink in ((value_rows, "MMIO write value"), (address_rows, "address")):
+            with self.subTest(sink=sink):
+                out = UnknownFalcon(rows, inferred_fuc6_dmem_vm="tag-only").run(start=0, budget=10)
+                self.assertIn("UNKNOWN", out["reason"])
+                self.assertIn(sink, out["reason"])
+                self.assertEqual(out["trace"]["aperture_writes"], [])
+
     def test_dmem_write_read_trace(self):
         rows = [
             {"pc": 0, "size": 4, "asm": "mov $r1 0x1318"},

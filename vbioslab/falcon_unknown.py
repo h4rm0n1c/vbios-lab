@@ -20,10 +20,13 @@ class UnknownFalcon(Falcon):
         super().__init__(*args, **kwargs)
         self.branch_io240 = branch_io240
         self.aperture_inputs = dict(aperture_inputs or {})
+        self.aperture_write_bytes = {}
         self.unknown_regs = {}
         self.pending_unknown = None
         self._store_source = None
         self.trace["unknowns"] = []
+        self.trace["aperture_writes"] = []
+        self.trace["own_write_reads"] = []
 
     def _unknown(self, source, pc):
         u = UnknownValue(source, pc, len(self.trace["pcs"]))
@@ -37,6 +40,14 @@ class UnknownFalcon(Falcon):
 
     def read(self, addr, width, pc):
         if self._is_unknown_address(addr, width):
+            n = width // 8
+            if n and all((addr + i) in self.aperture_write_bytes for i in range(n)):
+                value = sum(self.aperture_write_bytes[addr + i] << (8 * i) for i in range(n))
+                self.trace["own_write_reads"].append({
+                    "step": len(self.trace["pcs"]), "pc": pc, "address": addr,
+                    "width": width, "value": value, "source": "own write",
+                })
+                return value
             if addr in self.aperture_inputs:
                 return self.aperture_inputs[addr]
             self.pending_unknown = self._unknown(f"MMIO D[0x{addr:x}]", pc)
@@ -51,8 +62,17 @@ class UnknownFalcon(Falcon):
         if self._is_unknown_address(addr, width):
             if self._store_source is not None:
                 raise Stop(f"{self._store_source!r} reaches MMIO write value at PC 0x{pc:x}")
-            # A concrete write is still not modeled by this bounded executor.
-            raise Stop(f"MMIO write{width} to D[0x{addr:x}] at PC 0x{pc:x} is outside exploratory model")
+            mask = (1 << width) - 1
+            value &= mask
+            n = width // 8
+            for i in range(n):
+                self.aperture_write_bytes[addr + i] = (value >> (8 * i)) & 0xff
+            self.trace["aperture_writes"].append({
+                "step": len(self.trace["pcs"]), "pc": pc, "address": addr,
+                "width": width, "value": value,
+                "space": (addr >> 26) & 3, "offset": addr & 0xffffff,
+            })
+            return
         if isinstance(value, UnknownValue) or self._store_source is not None:
             value = self._store_source or value
             n = width // 8
