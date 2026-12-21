@@ -52,7 +52,7 @@ class UnknownFalcon(Falcon):
             if self._store_source is not None:
                 raise Stop(f"{self._store_source!r} reaches MMIO write value at PC 0x{pc:x}")
             # A concrete write is still not modeled by this bounded executor.
-            raise Stop(f"MMIO write value at PC 0x{pc:x} is outside exploratory model")
+            raise Stop(f"MMIO write{width} to D[0x{addr:x}] at PC 0x{pc:x} is outside exploratory model")
         if isinstance(value, UnknownValue) or self._store_source is not None:
             value = self._store_source or value
             n = width // 8
@@ -124,7 +124,7 @@ class UnknownFalcon(Falcon):
         # a later operation needs their numeric result to affect a decision.
         dst = regs[0] if regs else None
         source_unknown = [self.unknown_regs[r] for r in regs[1:] if r in self.unknown_regs]
-        if dst in self.unknown_regs and re.match(r"(?:and|or|xor|add|adc|sub|sbb|cmp|test|shl|shr|sar)\b", asm):
+        if dst in self.unknown_regs and re.match(r"(?:and|or|xor|add|adc|sub|sbb|cmp|test|shl|shr|sar|mulu|muls)\b", asm):
             source_unknown.append(self.unknown_regs[dst])
         # AND with an immediate zero has a trivial, fully-known result.
         if source_unknown and re.fullmatch(r"and \$(r\d+) 0x0", asm):

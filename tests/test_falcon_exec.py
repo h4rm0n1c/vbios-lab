@@ -705,6 +705,26 @@ class FalconExecTests(unittest.TestCase):
         emu.run()
         self.assertEqual(emu.flags, {"c": False, "o": True, "s": True, "z": False})
 
+    def test_two_register_muls_signed_16x16_to_32_vectors(self):
+        # envytools docs/hw/falcon/arith.rst: DST aliases SRC1 for the
+        # R2,R2,R1 form; operands are signed low 16 bits and all 32 product
+        # bits are retained. Hand-computed signed vectors exercise negatives.
+        for lhs, rhs, expected in (
+            (0x8000, 0x0002, 0xffff0000),  # -32768 * 2
+            (0xffff, 0x8000, 0x00008000),  # -1 * -32768
+            (0x8000, 0x8000, 0x40000000),  # -32768 * -32768
+        ):
+            with self.subTest(lhs=hex(lhs), rhs=hex(rhs)):
+                emu = Falcon([
+                    {"pc": 0, "size": 3, "asm": f"mov $r1 {hex(lhs)}"},
+                    {"pc": 3, "size": 3, "asm": f"mov $r2 {hex(rhs)}"},
+                    {"pc": 6, "size": 3, "asm": "muls $r1 $r2"},
+                ])
+                emu.flags.update(c=True, o=True, s=True, z=True)
+                emu.run()
+                self.assertEqual(emu.regs[1], expected)
+                self.assertEqual(emu.flags, {"c": True, "o": True, "s": True, "z": True})
+
     def test_envydis_predicate_operand_spellings(self):
         # envydis prints predicate operands as $pN and inverted branches as
         # "bra not $pX" (envytools branch.rst/isa.rst); bare pN stays accepted.

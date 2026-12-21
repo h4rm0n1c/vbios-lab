@@ -444,6 +444,20 @@ class Falcon:
                 b = b - 0x10000 if b & 0x8000 else b
             self.regs[int(m[2][1:])] = (a * b) & 0xffffffff
             return
+        # envytools docs/hw/falcon/arith.rst: the R2,R2,R1 form aliases
+        # DST with SRC1. Both inputs are signed low-16-bit values, and the
+        # complete signed 32-bit product is written back to the destination.
+        # envydis/falcon.c tab2 OP3B row for opcode 0x100fd prints this as
+        # `muls REG1, REG2` (no separate third destination operand).
+        m = re.fullmatch(r"muls \$(r\d+) \$(r\d+)", asm)
+        if m:
+            dst, src = int(m[1][1:]), int(m[2][1:])
+            a = self.regs[dst] & 0xffff
+            b = self.regs[src] & 0xffff
+            if a & 0x8000: a -= 0x10000
+            if b & 0x8000: b -= 0x10000
+            self.regs[dst] = (a * b) & 0xffffffff
+            return
         m = re.fullmatch(r"(add|adc|sub|sbb) b(8|16|32) \$(r\d+)(?: \$(r\d+))? (\$(r\d+)|0x[0-9a-f]+)", asm)
         if m:
             op, width, dst = m[1], int(m[2]), int(m[3][1:])
