@@ -14,6 +14,7 @@ The real-data classes use the configured inputs (corpus index and images, stock 
 source) and are skipped by name when they are missing. Stock HAL runs go to a private cache.
 """
 import hashlib, json, os, sys, tempfile, unittest
+from unittest.mock import patch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "vbioslab"))
@@ -360,10 +361,62 @@ class SnapshotTests(RetrievalCase):
                                  "vbios_initregs", "vbios_initregs_vs_trace"])
 
 
+class SyntheticCallsiteRetrievalTests(RetrievalCase):
+    """The refusal/paging route over a small prepared callsite index: deterministic, no stock object needed."""
+
+    def setUp(self):
+        import tools_callsites
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.obj = os.path.join(self.tmp.name, "stock.o")
+        body = b"synthetic stock object"
+        with open(self.obj, "wb") as f:
+            f.write(body)
+        digest = hashlib.sha256(body).hexdigest()
+        self.cache = os.path.join(self.tmp.name, "callsites")
+        os.makedirs(self.cache)
+        sites = [{"caller": "_nv%06drm" % i, "displacement": 0x28, "instruction": 0x6000000 + i,
+                  "kind": "call", "register": "RAX",
+                  "receiver": {"class": None, "provenance": "unresolved: synthetic receiver"}}
+                 for i in range(80)]
+        index = {"schema": tools_callsites._INDEX_SCHEMA, "object_sha256": digest, "image_base": 0x6000000,
+                 "sites": sites, "field_writers": [], "register_refs": [], "evidence": "synthetic"}
+        path = os.path.join(self.cache, "%s.schema%d.json" % (digest, tools_callsites._INDEX_SCHEMA))
+        with open(path, "w") as f:
+            json.dump(index, f)
+        for p in (patch.dict(os.environ, {"VBIOSLAB_CALLSITES_CACHE": self.cache}),
+                  patch.object(tools_callsites.stockhal, "configured", return_value={"stock_object": self.obj})):
+            p.start()
+            self.addCleanup(p.stop)
+        tools_callsites._PROCESS_INDEX.clear()
+        tools_callsites._PROCESS_SIGNATURES.clear()
+        self.addCleanup(tools_callsites._PROCESS_INDEX.clear)
+        self.addCleanup(tools_callsites._PROCESS_SIGNATURES.clear)
+
+    def test_prepared_index_refuses_then_pages_whole(self):
+        client, want = self.whole("stock_callsites", {"slot": "0x28"}, budget=reply.MIN_BUDGET)
+        self.assertEqual(len(want["callsites"]), 80)
+        self.assertGreater(client.calls, 1)
+
+
 @unittest.skipUnless(_real_stock(), "stock object and Unicorn Python are not configured")
 class StockRetrievalTests(RetrievalCase):
     """stock_hal object-only and stock_callsites replies are 61 KB to 12.9 MB on the configured 580.178.04 object;
     in 0d68c2d no argument combination returns them whole (slot=0x28 alone is 1.3 MB, over the maximum budget)."""
+
+    def require_callsite_index(self):
+        """The stock_callsites cases need a prepared index of this schema; skip by name instead of failing on the
+        budget assertion when the mutable research cache has none (or another schema's)."""
+        import tools_callsites
+        try:
+            state = tools_callsites._index_readiness()
+        except Exception as exc:
+            self.skipTest("the stock callsite index is not available: %s; run `%s`" % (
+                exc, tools_callsites.PREPARE_COMMAND))
+        if state.get("status") != "prepared":
+            self.skipTest("the stock callsite index is %s (%s): run `%s`" % (
+                state.get("status"), state.get("found") or state.get("reason") or state.get("path"),
+                tools_callsites.PREPARE_COMMAND))
 
     @classmethod
     def setUpClass(cls):
@@ -402,11 +455,13 @@ class StockRetrievalTests(RetrievalCase):
         self.whole("stock_hal", {"object": "ClockManager"}, budget=reply.MIN_BUDGET)
 
     def test_stock_callsites_slot_over_the_maximum_budget(self):
+        self.require_callsite_index()
         client, want = self.whole("stock_callsites", {"slot": "0x28"})
         self.assertGreater(len(want["callsites"]), 4000)
         self.assertGreater(len(reply.dumps(want)), reply.MAX_BUDGET)
 
     def test_stock_callsites_caller_and_function(self):
+        self.require_callsite_index()
         self.whole("stock_callsites", {"slot": "0x40", "object": "ClockManager"})
         self.whole("stock_callsites", {"function": "_nv037810rm"}, must_refuse=False)
 
