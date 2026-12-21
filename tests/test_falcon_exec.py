@@ -9,6 +9,24 @@ from falcon_unknown import UnknownFalcon
 
 
 class FalconExecTests(unittest.TestCase):
+    def test_multi_source_unknown_provenance_survives_alu_dmem_and_flags(self):
+        rows = [
+            {"pc": 0, "size": 3, "asm": "iord $r1 0x240"},
+            {"pc": 3, "size": 3, "asm": "iord $r2 0x244"},
+            {"pc": 6, "size": 3, "asm": "add b32 $r3 $r1 $r2"},
+            {"pc": 9, "size": 3, "asm": "mov $r4 0x100"},
+            {"pc": 12, "size": 3, "asm": "st b32 D[$r4] $r3"},
+            {"pc": 15, "size": 3, "asm": "ld b32 $r5 D[$r4]"},
+            {"pc": 18, "size": 2, "asm": "bra z 0x20"},
+        ]
+        out = UnknownFalcon(rows).run(start=0, budget=20)
+        self.assertIn("UNKNOWN(I/O 0x240", out["reason"])
+        self.assertIn("UNKNOWN(I/O 0x244", out["reason"])
+        self.assertIn("branch condition", out["reason"])
+        stored = next(x for x in out["trace"]["dmem"] if x["op"] == "W")
+        self.assertIn("UNKNOWN(I/O 0x240", stored["unknown"])
+        self.assertIn("UNKNOWN(I/O 0x244", stored["unknown"])
+
     def test_opt_in_unknown_token_can_be_stored_then_stops_at_branch(self):
         rows = [
             {"pc": 0, "size": 3, "asm": "mov $r2 0x100"},

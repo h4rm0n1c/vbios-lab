@@ -1,0 +1,174 @@
+import os
+import sys
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "vbioslab"))
+from falcon_unknown import UnknownFalcon
+
+
+class FalconOperandAuditTests(unittest.TestCase):
+    # One isolated instruction per case. Every listed input gets a unique token.
+    # Expected outputs are the register/flag shadow read sets from arith.rst.
+    CASES = (
+        ("clear", "clear b8 $r1", {1}, {}, set()),
+        ("mov_reg", "mov $r3 $r1", {1}, {"r3": {1}}, set()),
+        ("mov_b32", "mov b32 $r3 $r1", {1, 3}, {"r3": {1}}, set()),
+        ("add3", "add b32 $r3 $r1 $r2", {1, 2}, {"r3": {1, 2}}, {1, 2}),
+        ("add2", "add b32 $r1 $r2", {1, 2}, {"r1": {1, 2}}, {1, 2}),
+        ("adc3", "adc b16 $r3 $r1 $r2", {1, 2}, {"r3": {1, 2}}, {1, 2}),
+        ("sub3", "sub b8 $r3 $r1 0x1", {1}, {"r3": {1}}, {1}),
+        ("sbb3", "sbb b32 $r3 $r1 $r2", {1, 2}, {"r3": {1, 2}}, {1, 2}),
+        ("and3", "and $r3 $r1 0x40", {1}, {"r3": {1}}, {1}),
+        ("and_zero", "and $r1 0x0", {1}, {}, set()),
+        ("or3", "or $r3 $r1 $r2", {1, 2}, {"r3": {1, 2}}, {1, 2}),
+        ("xor2", "xor $r1 $r2", {1, 2}, {"r1": {1, 2}}, {1, 2}),
+        ("mulu3", "mulu $r3 $r1 $r2", {1, 2}, {"r3": {1, 2}}, set()),
+        ("muls_2reg", "muls $r1 $r2", {1, 2}, {"r1": {1, 2}}, set()),
+        ("shift3", "shl b16 $r3 $r1 $r2", {1, 2}, {"r3": {1, 2}}, {1, 2}),
+        ("shlc_reads_carry", "shlc b32 $r3 $r1 0x1", {1}, {"r3": {1}}, {1}),
+        ("mov_b8_partial", "mov b8 $r1 $r2", {1, 2}, {"r1": {1, 2}}, set()),
+        ("mov_b8_preserves_dest", "mov b8 $r1 $r2", {1}, {"r1": {1}}, set()),
+        ("sethi_partial", "sethi $r1 0x1234", {1}, {"r1": {1}}, set()),
+        ("neg_in_place", "neg b32 $r1", {1}, {"r1": {1}}, {1}),
+        ("not_3op", "not b32 $r3 $r1", {1}, {"r3": {1}}, {1}),
+        ("hswap_in_place", "hswap b16 $r1", {1}, {"r1": {1}}, {1}),
+        ("ins_partial", "ins $r1 $r2 0x4:0x7", {1, 2}, {"r1": {1, 2}}, set()),
+        ("extr", "extr $r3 $r1 0x4:0x7", {1}, {"r3": {1}}, {1}),
+        ("sext", "sext $r3 $r1 0x7", {1}, {"r3": {1}}, {1}),
+        ("div", "div $r3 $r1 $r2", {1, 2}, {"r3": {1, 2}}, set()),
+        ("xbit", "xbit $r3 $r1 0x7", {1}, {"r3": {1}}, {1}),
+        ("bset", "bset $r1 $r2", {1, 2}, {"r1": {1, 2}}, set()),
+        ("cmp_flags_only", "cmp b32 $r1 $r2", {1, 2}, {}, {1, 2}),
+        ("cmpu_flags_only", "cmpu b16 $r1 $r2", {1, 2}, {}, {1, 2}),
+        ("setf_flags_only", "setf b32 $r1", {1}, {}, {1}),
+    )
+
+    def test_documented_register_and_flags_dependencies(self):
+        for name, asm, inputs, outputs, flag_inputs in self.CASES:
+            with self.subTest(form=name):
+                f = UnknownFalcon([{"pc": 0, "size": 3, "asm": asm}])
+                f.regs[3] = 0x100
+                tokens = {}
+                for reg in inputs:
+                    token = f._unknown(f"input-r{reg}", 0)
+                    f.unknown_regs[reg] = token
+                    tokens[reg] = token
+                f.run(start=0, budget=1)
+                for out, deps in outputs.items():
+                    self.assertEqual({x.source for x in f.unknown_regs[int(out[1:])].sources}
+                                     if hasattr(f.unknown_regs.get(int(out[1:])), "sources")
+                                     else {f.unknown_regs[int(out[1:])].source},
+                                     {tokens[i].source for i in deps}, name)
+                if name.startswith("cmp"):
+                    self.assertIs(f.unknown_regs[1], tokens[1])
+                if flag_inputs:
+                    self.assertEqual({x.source for x in f.trace["flags_unknown"].sources}
+                                     if hasattr(f.trace["flags_unknown"], "sources")
+                                     else {f.trace["flags_unknown"].source},
+                                     {tokens[i].source for i in flag_inputs})
+
+    def test_memory_io_and_carry_forms_keep_distinct_input_tokens(self):
+        f = UnknownFalcon([{"pc": 0, "size": 3, "asm": "adc b32 $r3 $r1 $r2"}])
+        a, b, c = (f._unknown(label, 0) for label in ("a", "b", "carry"))
+        f.unknown_regs.update({1: a, 2: b})
+        f.trace["flags_unknown"] = c
+        f.run(start=0, budget=1)
+        self.assertEqual({x.source for x in f.unknown_regs[3].sources}, {"a", "b", "carry"})
+
+        store = UnknownFalcon([{"pc": 0, "size": 3, "asm": "st b32 D[$r3] $r1"}])
+        store.regs[3] = 0x100
+        t = store._unknown("stored", 0)
+        store.unknown_regs[1] = t
+        store.run(start=0, budget=1)
+        self.assertEqual(store.unknown_dmem[0x100].source, "stored")
+
+        load = UnknownFalcon([{"pc": 0, "size": 3, "asm": "ld b32 $r2 D[$r3]"}])
+        load.regs[3] = 0x100
+        load.unknown_dmem[0x100] = t
+        load.run(start=0, budget=1)
+        self.assertIs(load.unknown_regs[2], t)
+
+        io = UnknownFalcon([{"pc": 0, "size": 3, "asm": "iord $r2 0x244"}])
+        io.run(start=0, budget=1)
+        self.assertEqual(io.unknown_regs[2].source, "I/O 0x244")
+
+        flags_to_reg = UnknownFalcon([{"pc": 0, "size": 3, "asm": "mov $r2 $flags"}])
+        flag = flags_to_reg._unknown("flags-input", 0)
+        flags_to_reg.trace["flags_unknown"] = flag
+        flags_to_reg.run(start=0, budget=1)
+        self.assertIs(flags_to_reg.unknown_regs[2], flag)
+
+        reg_to_flags = UnknownFalcon([{"pc": 0, "size": 3, "asm": "mov $flags $r2"}])
+        reg = reg_to_flags._unknown("reg-input", 0)
+        reg_to_flags.unknown_regs[2] = reg
+        reg_to_flags.run(start=0, budget=1)
+        self.assertEqual(reg_to_flags.trace["flags_unknown"].sources[0], reg)
+
+    def test_control_address_io_and_xfer_forms_report_their_read_sinks(self):
+        cases = (
+            ("iowr 0x10 $r1", 1, "I/O write value"),
+            ("ld b32 $r2 D[$r1]", 1, "reaches address"),
+            ("st b32 D[$r1] $r2", 1, "reaches address"),
+            ("call $r1", 1, "call/branch target"),
+            ("xcld $r1 $r2", 1, "reaches address"),
+        )
+        for asm, tainted_reg, expected in cases:
+            with self.subTest(asm=asm):
+                f = UnknownFalcon([{"pc": 0, "size": 3, "asm": asm}])
+                f.unknown_regs[tainted_reg] = f._unknown("sink-input", 0)
+                out = f.run(start=0, budget=1)
+                self.assertIn(expected, out["reason"])
+
+        sleep = UnknownFalcon([{"pc": 0, "size": 2, "asm": "sleep z"}])
+        sleep.trace["flags_unknown"] = sleep._unknown("flag-input", 0)
+        out = sleep.run(start=0, budget=1)
+        self.assertIn("sleep condition", out["reason"])
+
+    def test_stack_and_xfer_special_register_dependencies(self):
+        stack = UnknownFalcon([
+            {"pc": 0, "size": 3, "asm": "mov $sp $r1"},
+            {"pc": 3, "size": 3, "asm": "ld b32 $r2 D[$sp]"},
+        ])
+        stack.unknown_regs[1] = stack._unknown("sp-input", 0)
+        out = stack.run(start=0, budget=2)
+        self.assertIn("stack/address", out["reason"])
+        self.assertIn("UNKNOWN(sp-input", out["reason"])
+
+        xfer = UnknownFalcon([
+            {"pc": 0, "size": 3, "asm": "mov $xcbase $r1"},
+            {"pc": 3, "size": 3, "asm": "xcld $r2 $r3"},
+        ])
+        xfer.unknown_regs[1] = xfer._unknown("xcbase-input", 0)
+        out = xfer.run(start=0, budget=2)
+        self.assertIn("xfer parameter", out["reason"])
+        self.assertIn("UNKNOWN(xcbase-input", out["reason"])
+
+        stack_copy = UnknownFalcon([
+            {"pc": 0, "size": 2, "asm": "push $r1"},
+            {"pc": 2, "size": 2, "asm": "pop $r2"},
+        ])
+        stack_token = stack_copy._unknown("stack-value", 0)
+        stack_copy.unknown_regs[1] = stack_token
+        stack_copy.run(start=0, budget=2)
+        self.assertIs(stack_copy.unknown_regs[2], stack_token)
+
+    def test_flag_provenance_is_limited_to_flags_each_form_writes(self):
+        setf_c = UnknownFalcon([
+            {"pc": 0, "size": 3, "asm": "iord $r1 0x240"},
+            {"pc": 3, "size": 3, "asm": "setf b32 $r1"},
+            {"pc": 6, "size": 2, "asm": "bra c 0x20"},
+        ])
+        out = setf_c.run(start=0, budget=3)
+        self.assertNotIn("UNKNOWN", out["reason"])
+        setf_z = UnknownFalcon([
+            {"pc": 0, "size": 3, "asm": "iord $r1 0x240"},
+            {"pc": 3, "size": 3, "asm": "setf b32 $r1"},
+            {"pc": 6, "size": 2, "asm": "bra z 0x20"},
+        ])
+        out = setf_z.run(start=0, budget=3)
+        self.assertIn("branch condition", out["reason"])
+
+
+if __name__ == "__main__":
+    unittest.main()
