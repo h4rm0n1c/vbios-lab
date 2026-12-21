@@ -24,6 +24,29 @@ class FalconExecTests(unittest.TestCase):
         self.assertEqual(out["trace"]["unknowns"][0]["source"], "I/O 0x240")
         self.assertTrue(any(x.get("unknown") for x in out["trace"]["dmem"]))
 
+    def test_three_operand_form_does_not_carry_a_stale_token_in_its_destination(self):
+        # r14 holds an UNKNOWN token; `mulu $r14 $r10 $r11` overwrites it from known
+        # sources, so the following branch on r14 must not stop. The two-operand
+        # `add $r14 $r10` (r14 += r10) still reads r14 and must keep the token.
+        base = [
+            {"pc": 0, "size": 3, "asm": "iord $r14 0x24"},
+            {"pc": 3, "size": 3, "asm": "mov $r10 0x2"},
+            {"pc": 6, "size": 3, "asm": "mov $r11 0x3"},
+        ]
+        three = base + [
+            {"pc": 9, "size": 3, "asm": "mulu $r14 $r10 $r11"},
+            {"pc": 12, "size": 4, "asm": "bra b32 $r14 0x6 e 0x20"},
+        ]
+        out = UnknownFalcon(three).run(start=0, budget=5)
+        self.assertNotIn("UNKNOWN", out["reason"] or "")
+        two = base + [
+            {"pc": 9, "size": 3, "asm": "add b32 $r14 $r10"},
+            {"pc": 12, "size": 4, "asm": "bra b32 $r14 0x6 e 0x20"},
+        ]
+        out = UnknownFalcon(two).run(start=0, budget=5)
+        self.assertIn("UNKNOWN", out["reason"])
+        self.assertIn("branch condition", out["reason"])
+
     def test_opt_in_bit0_branch_choices_are_labeled(self):
         rows = [{"pc": 0, "size": 3, "asm": "iord $r1 0x240"}]
         for bit in (0, 1):

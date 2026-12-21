@@ -144,8 +144,14 @@ class UnknownFalcon(Falcon):
         # a later operation needs their numeric result to affect a decision.
         dst = regs[0] if regs else None
         source_unknown = [self.unknown_regs[r] for r in regs[1:] if r in self.unknown_regs]
+        # The destination is also a source only in the two-operand forms
+        # (`add $rA $rB` is rA += rB; `cmp`/`test` read both). A three-operand
+        # form (`mulu $rD $rA $rB`, `and $rD $rA 0x40`) overwrites rD without reading it,
+        # so a stale token in rD must not survive the instruction.
         if dst in self.unknown_regs and re.match(r"(?:and|or|xor|add|adc|sub|sbb|cmp|test|shl|shr|sar|mulu|muls)\b", asm):
-            source_unknown.append(self.unknown_regs[dst])
+            operands = [t for t in asm.split()[1:] if not re.fullmatch(r"b(?:8|16|32)", t)]
+            if len(operands) < 3 or asm.startswith(("cmp", "test")):
+                source_unknown.append(self.unknown_regs[dst])
         # AND with an immediate zero has a trivial, fully-known result.
         if source_unknown and re.fullmatch(r"and \$(r\d+) 0x0", asm):
             source_unknown = []
