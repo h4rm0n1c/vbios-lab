@@ -11,6 +11,15 @@ class Stop(Exception):
     pass
 
 
+class UnknownValue:
+    """Opaque input in opt-in exploratory runs; never a firmware value."""
+    def __init__(self, source, pc, step):
+        self.source, self.pc, self.step = source, pc, step
+
+    def __repr__(self):
+        return f"UNKNOWN({self.source}, pc=0x{self.pc:x}, step={self.step})"
+
+
 class Falcon:
     IO_PORT_NAMES = {0x108: "UC_CAPS"}
     # Candidate meanings for fuc6 `fa/7 REG1, REG2` and `f9/3 REG1`. None is

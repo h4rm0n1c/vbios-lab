@@ -5,9 +5,31 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "vbioslab"))
 from falcon_exec import Falcon
+from falcon_unknown import UnknownFalcon
 
 
 class FalconExecTests(unittest.TestCase):
+    def test_opt_in_unknown_token_can_be_stored_then_stops_at_branch(self):
+        rows = [
+            {"pc": 0, "size": 3, "asm": "mov $r2 0x100"},
+            {"pc": 3, "size": 3, "asm": "iord $r1 0x240"},
+            {"pc": 6, "size": 3, "asm": "st b32 D[$r2] $r1"},
+            {"pc": 9, "size": 3, "asm": "ld b32 $r3 D[$r2]"},
+            {"pc": 12, "size": 3, "asm": "and $r3 0x1"},
+            {"pc": 15, "size": 2, "asm": "bra z 0x20"},
+        ]
+        out = UnknownFalcon(rows).run(start=0, budget=20)
+        self.assertIn("UNKNOWN", out["reason"])
+        self.assertIn("branch condition", out["reason"])
+        self.assertEqual(out["trace"]["unknowns"][0]["source"], "I/O 0x240")
+        self.assertTrue(any(x.get("unknown") for x in out["trace"]["dmem"]))
+
+    def test_opt_in_bit0_branch_choices_are_labeled(self):
+        rows = [{"pc": 0, "size": 3, "asm": "iord $r1 0x240"}]
+        for bit in (0, 1):
+            out = UnknownFalcon(rows, branch_io240=bit).run(start=0, budget=1)
+            self.assertEqual(out["trace"]["branch_choices"][0]["bit0"], bit)
+
     def test_dmem_write_read_trace(self):
         rows = [
             {"pc": 0, "size": 4, "asm": "mov $r1 0x1318"},
