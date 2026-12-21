@@ -5,8 +5,15 @@ and what the structures whose layout is established say about each board.
 It is a research instrument. It does not replace [envytools](https://github.com/envytools/envytools), which
 decodes far more; it uses envytools as one of its sources and as a reference.
 
-Version 0.9.1. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
+Version 0.9.2. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
 Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
+
+## 0.9.2
+
+Adds `fw_layout`, which decodes NVIDIA LS layout descriptors and states how each layout was identified (it never
+assumes one), and gives caches that several versions share schema-aware names, so one version can no longer replace
+another's call-site index. Upgrading from 0.9.1 needs a corpus inventory rebuild; the call-site index is adopted by
+copy. Details: [docs/release-0.9.2.md](docs/release-0.9.2.md).
 
 ## 0.9.1
 
