@@ -23,8 +23,14 @@ caller-selected source range of at most 512 bytes.
   table row by index, app name/id, or descriptor pointer.
 - `fw_disasm(source="stock"|"vbios", chip=..., image=..., offset=0,
   length=64)` disassembles a bounded image-relative range of at most 512 source bytes. Falcon ISA variant is
-  included in the response (`fuc5`, `fuc6`, or `riscv64`).
-- `fw_vbios_ucodes(image=...)` reports one VBIOS table. Set `census=true` to
+  included in the response (`fuc5`, `fuc6`, or `riscv64`). LS layout records are metadata; use `fw_layout`.
+- `fw_layout(source="stock", chip=..., descriptor=...)` decodes stock `nvfw_ls_desc_v2` PMU and
+  `nvfw_ls_desc_v1` SEC2 records through the existing stock extraction API. With `source="split"`, pass
+  `descriptor_file` and `layout="legacy"`, `"v1"`, or `"v2"` for Linux-firmware descriptors. The reply includes
+  header fields, IMEM rows, IMEM/DMEM counts, `evidence_status` and descriptor provenance. DMEM tuple rows are
+  not present in these formats.
+- `fw_vbios_ucodes(image=..., offset=0, limit=20)` reports one bounded table page (`limit` max 64), with
+  `page.next_offset` when more rows remain. Set `census=true` to
   count application IDs, targets, images, and distinct payload hashes by chip
   family over the configured corpus index. A payload hash covers code and DMEM data (V1: the payload as stored,
   compressed when stored so), so it is not a `fw_program_census` program (code bytes alone); `count_definitions`

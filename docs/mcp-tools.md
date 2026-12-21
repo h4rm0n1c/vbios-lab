@@ -324,12 +324,19 @@ tree (built with `cmake`) or `llvm_objdump`; the offset is relative to the image
 
 ### `fw_vbios_ucodes`
 Inputs: `image` or `census`, `include_identity_conflicts` (census only; conflicts are excluded by default and
-counted). The BIT 'p' ucode table of one image (app and target ids, sizes, hashes,
-IMEM/DMEM descriptor fields), or with `census` the counts of app ids and distinct payloads by family over the
+counted), `offset`, `limit` (default 20, maximum 64). The BIT 'p' ucode table of one image (app and target ids, sizes, hashes,
+IMEM/DMEM descriptor fields), paginated with `offset` and `limit`, or with `census` the counts of app ids and distinct payloads by family over the
 corpus, with `index` provenance. `count_definitions` defines the units: a payload is a distinct `payload_sha256`
 (V1: the payload as stored, code and DMEM data, compressed when stored so; V2/V3: IMEM code then DMEM data); a
 `fw_program_census` program is a distinct SHA-256 of the IMEM code alone. For the same chip, application and
 images there are at most as many programs as payloads. `image` together with `census` is an error (the census does not select by image).
+
+### `fw_layout`
+Inputs: `source` (`stock` or `split`), `chip`, `descriptor` or `image`, `descriptor_file`, `layout` (`auto`,
+`legacy`, `v1`, `v2`). Decodes NVIDIA LS descriptor header fields, IMEM overlay rows and DMEM counts. Stock
+records use the existing nvdriver firmware extractor; split descriptors use the supplied Linux-firmware file.
+Replies include `evidence_status` and descriptor provenance. Use this for LS layout records; `fw_disasm` refuses
+them because they are metadata, not executable images.
 
 ### `fw_index`, `fw_xref`
 `fw_index` inputs: `chip`, `image` (both required), `isa` (`fuc5` or `fuc6`; GP104 defaults to `fuc5`).

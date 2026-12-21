@@ -17,6 +17,7 @@ import re
 
 ROOT = Path(__file__).resolve().parent
 MAX_DISASM = 512
+LS_LAYOUT_DESCRIPTORS = {"0x114f680", "0x114f6e0", "0x1153b08", "0x1153b50"}
 APP_IDS = {1: "PRE_OS", 4: "DEVINIT", 5: "FWSEC"}
 TARGET_IDS = {1: "PMU"}
 DESCRIPTOR_FIELDS = ("stored_size", "uncompressed_size", "virtual_entry", "interface_offset",
@@ -179,8 +180,12 @@ def stock_info(chip, image):
     if hits[0]["name"] == "PMU LS image":
         related += [r for r in rows if r["name"] == "PMU LS signature"]
     out["related_records"] = [{k: r[k] for k in ("name", "descriptor", "bundle", "tag", "decoded_size", "stored_size", "sha256", "evidence")} for r in related]
-    out["falcon_layout"] = ("see descriptor_fields for the GSP boot/booter layout" if "descriptor_fields" in out else
-                             "IMEM/DMEM segments, app version and boot vectors are not fields of this stock packed descriptor; VBIOS Falcon descriptors are decoded by fw_vbios_ucodes")
+    if hits[0].get("descriptor", "").lower() in LS_LAYOUT_DESCRIPTORS or "LS layout" in hits[0].get("name", ""):
+        out["falcon_layout"] = "this is an LS layout record; use fw_layout to decode its IMEM rows and DMEM counts"
+    elif chip.upper() in ("TU102", "TU116", "GA100", "GA102"):
+        out["falcon_layout"] = "see descriptor_fields for the GSP boot/booter layout; VBIOS Falcon descriptors are decoded by fw_vbios_ucodes"
+    else:
+        out["falcon_layout"] = "IMEM/DMEM segments, app version and boot vectors are not fields of this packed record; use fw_layout for stock LS layout records and fw_vbios_ucodes for VBIOS Falcon descriptors"
     return out
 
 

@@ -56,13 +56,18 @@ def fw_disasm(source="vbios", image=None, chip=None, offset=0, length=64):
     if source == "stock":
         if not chip:
             raise ValueError("stock disassembly requires chip")
+        rows = firmware._stock_records(chip)
+        hits = [r for r in rows if image.lower() in (r.get("descriptor", "").lower(), r.get("name", "").lower())]
+        if len(hits) == 1 and (hits[0].get("descriptor", "").lower() in firmware.LS_LAYOUT_DESCRIPTORS or
+                               "LS layout" in hits[0].get("name", "")):
+            raise ValueError("selected record is an LS layout descriptor; use fw_layout for header fields and overlay rows")
         return firmware.stock_disasm(chip, image, offset, n)
     if source == "vbios":
         return firmware.disasm_vbios(image, offset, n)
     raise ValueError("source must be stock or vbios")
 
 
-def fw_vbios_ucodes(image=None, census=False, include_identity_conflicts=False):
+def fw_vbios_ucodes(image=None, census=False, include_identity_conflicts=False, offset=0, limit=20):
     if census and image:
         raise ValueError("give image (one VBIOS's table) or census=true (the whole corpus index), not both: "
                          "the census does not select by image")
@@ -80,7 +85,15 @@ def fw_vbios_ucodes(image=None, census=False, include_identity_conflicts=False):
         raise ValueError("include_identity_conflicts applies to census=true only")
     if not image:
         raise ValueError("give image or set census=true")
-    return firmware.vbios_ucodes(image)
+    result = firmware.vbios_ucodes(image)
+    start, count = int(offset), int(limit)
+    if start < 0 or count < 1 or count > 64:
+        raise ValueError("offset must be >= 0 and limit must be 1..64")
+    rows = result.get("images", [])
+    result["images"] = rows[start:start + count]
+    result["page"] = {"offset": start, "limit": count, "total": len(rows),
+                      "next_offset": start + count if start + count < len(rows) else None}
+    return result
 
 
 def fw_index(chip, image, isa=None):
@@ -97,10 +110,10 @@ TOOLS = {
                 {"source": {"type": "string", "enum": ["stock", "vbios"]}, "chip": S, "image": S}, []),
     "fw_info": (fw_info, "Descriptor metadata for one stock firmware image (select by descriptor hex/name with chip), or Falcon ucode table metadata for a VBIOS. Evidence distinguishes stock-derived nvdriver fields from public BIT 'p' layout.",
                 {"source": {"type": "string", "enum": ["stock", "vbios"]}, "image": S, "chip": S, "ucode": S}, ["image"]),
-    "fw_disasm": (fw_disasm, "Disassemble a bounded range (maximum 512 bytes) from one extracted stock image or the VBIOS Devinit Falcon image using envytools envydis. Offset is relative to the image payload; ISA is returned explicitly.",
+    "fw_disasm": (fw_disasm, "Disassemble a bounded range (maximum 512 bytes) from one extracted stock image or the VBIOS Devinit Falcon image using envytools envydis. Offset is relative to the image payload; ISA is returned explicitly. LS layout records are descriptor metadata; use fw_layout.",
                   {"source": {"type": "string", "enum": ["stock", "vbios"]}, "image": S, "chip": S, "offset": I, "length": I}, ["image"]),
-    "fw_vbios_ucodes": (fw_vbios_ucodes, "List one VBIOS BIT 'p' Falcon ucode table, or set census=true to count by family. Census excludes identity conflicts by default and reports the count; set include_identity_conflicts=true to include them.",
-                         {"image": S, "census": {"type": "boolean"}, "include_identity_conflicts": {"type": "boolean"}}, []),
+    "fw_vbios_ucodes": (fw_vbios_ucodes, "List one bounded page of a VBIOS BIT 'p' Falcon ucode table (limit defaults to 20; offset/limit paginate rows), or set census=true to count by family. Census excludes identity conflicts by default and reports the count; set include_identity_conflicts=true to include them.",
+                         {"image": S, "census": {"type": "boolean"}, "include_identity_conflicts": {"type": "boolean"}, "offset": {"type": "integer"}, "limit": {"type": "integer"}}, []),
     "fw_index": (fw_index, "Build/read a sha256-cached static full-image Falcon code index: direct call/branch graph, function starts, DMEM accesses (literal bases resolved within a basic block; unresolved expressions and known base values retained), immediate loads and data words equal to code starts. This describes decoded reachability, not observed execution. PCs are hex byte offsets into decoded image. GP104 defaults explicitly to fuc5; isa may be fuc5 or fuc6.",
                  {"chip": S, "image": S, "isa": S}, ["chip", "image"]),
     "fw_xref": (fw_xref, "Query a static Falcon index for references/constants/data words at an address, or DMEM accesses in [start,end), including unresolved indexed operands with a known base in range. These are decoded static references, not observed execution. Addresses are hex byte offsets (instruction PCs) or DMEM byte addresses.",
