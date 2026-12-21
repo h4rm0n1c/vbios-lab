@@ -8,6 +8,55 @@ from falcon_unknown import UnknownFalcon
 
 
 class FalconOperandAuditTests(unittest.TestCase):
+    def test_sized_byte_dependency_cases(self):
+        cases = (
+            # A b8 reader must ignore a token confined to source upper bytes.
+            ("partial_read_upper", ["mov b8 $r2 $r1"], {1: [None, "upper", None, None]}, "r2", set()),
+            # b8 replaces byte zero but keeps the old destination upper bytes.
+            ("partial_write_keeps_upper", ["mov b8 $r1 $r2"],
+             {1: ["oldlo", "oldhi", None, None], 2: ["new", None, None, None]}, "r1",
+             {"new", "oldhi"}),
+            # Later full-width use must join dependency sets from all bytes.
+            ("full_width_reunions", ["add b32 $r4 $r3 0x1"],
+             {3: ["low", "high", None, None]}, "r4", {"low", "high"}),
+        )
+        for name, instructions, layout, output, expected in cases:
+            with self.subTest(form=name):
+                rows = [{"pc": i * 3, "size": 3, "asm": asm} for i, asm in enumerate(instructions)]
+                f = UnknownFalcon(rows)
+                for reg, labels in layout.items():
+                    deps = [f._unknown(label, 0) if isinstance(label, str) else None for label in labels]
+                    f._put_reg_bytes(reg, deps)
+                f.run(start=0, budget=len(rows))
+                token = f.unknown_regs.get(int(output[1:]))
+                actual = set() if token is None else {x.source for x in getattr(token, "sources", (token,))}
+                self.assertEqual(actual, expected)
+
+    def test_gp104_new_id_partial_byte_chain_has_no_index_dependency(self):
+        rows = [
+            {"pc": 0x5b05, "size": 3, "asm": "mov b8 $r13 $r11"},
+            {"pc": 0x5aef, "size": 3, "asm": "mov b8 $r12 $r13"},
+            {"pc": 0x5b37, "size": 3, "asm": "mov b8 $r10 $r12"},
+            {"pc": 0x351c, "size": 3, "asm": "mov b8 $r2 $r10"},
+            {"pc": 0x354b, "size": 3, "asm": "and $r11 $r2 0xff"},
+            {"pc": 0x3552, "size": 3, "asm": "ld b16 $r12 D[$r3+$r11*0x2]"},
+        ]
+        f = UnknownFalcon(rows)
+        newid = f._unknown("NEW_ID", 0x4aa0)
+        f._put_reg_bytes(13, [newid] * 4)
+        f.regs[3] = 0x27a0
+        f.run(start=0, budget=6)
+        self.assertNotIn(11, f.unknown_regs)
+        self.assertNotIn("UNKNOWN", f.trace.get("reason", ""))
+
+    def test_sized_store_reads_only_stored_bytes(self):
+        f = UnknownFalcon([{"pc": 0, "size": 3, "asm": "st b8 D[$r3] $r1"}])
+        f.regs[3] = 0x100
+        f._put_reg_bytes(1, [None, f._unknown("upper-only", 0), None, None])
+        out = f.run(start=0, budget=1)
+        self.assertNotIn("MMIO write value", out["reason"])
+        self.assertFalse(f.unknown_dmem)
+
     # One isolated instruction per case. Every listed input gets a unique token.
     # Expected outputs are the register/flag shadow read sets from arith.rst.
     CASES = (

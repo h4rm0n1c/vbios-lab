@@ -45,6 +45,9 @@ class UnknownFalcon(Falcon):
         self.aperture_inputs = dict(aperture_inputs or {})
         self.aperture_write_bytes = {}
         self.unknown_regs = {}
+        # Sized register operations need byte-accurate shadow state. Entries
+        # are four dependency tokens (or None), least significant byte first.
+        self.unknown_reg_bytes = {}
         self.unknown_sp = None
         self.unknown_special = {}
         self.pending_unknown = None
@@ -53,6 +56,29 @@ class UnknownFalcon(Falcon):
         self.trace["aperture_writes"] = []
         self.trace["own_write_reads"] = []
         self.flag_unknowns = {}
+
+    def _reg_bytes(self, reg):
+        if reg not in self.unknown_reg_bytes and reg in self.unknown_regs:
+            self.unknown_reg_bytes[reg] = [self.unknown_regs[reg]] * 4
+        return self.unknown_reg_bytes.get(reg, [None] * 4)
+
+    def _reg_token(self, reg, count=4):
+        values = self._reg_bytes(reg)[:count]
+        unique = []
+        seen = set()
+        for value in values:
+            if value is not None and repr(value) not in seen:
+                seen.add(repr(value)); unique.append(value)
+        return self._union(unique)
+
+    def _put_reg_bytes(self, reg, deps):
+        deps = list(deps)
+        if any(x is not None for x in deps):
+            self.unknown_reg_bytes[reg] = deps
+            self.unknown_regs[reg] = self._reg_token(reg)
+        else:
+            self.unknown_reg_bytes.pop(reg, None)
+            self.unknown_regs.pop(reg, None)
 
     def _flag_sources(self, names):
         values = [self.flag_unknowns.get(name) for name in names if self.flag_unknowns.get(name) is not None]
@@ -208,7 +234,12 @@ class UnknownFalcon(Falcon):
         # Opaque values stored to DMEM are preserved by write(); stop only if
         # a later operation needs their numeric result to affect a decision.
         dst = regs[0] if regs else None
-        source_unknown = [self.unknown_regs[r] for r in regs[1:] if r in self.unknown_regs]
+        sized = re.match(r"\w+ b(8|16)\b", asm)
+        sized_count = (int(sized[1]) // 8) if sized else 4
+        # Sized register reads consume only the low bytes. Address operands
+        # are checked above as full-width values and remain conservative.
+        source_unknown = [self._reg_token(r, sized_count) for r in regs[1:]
+                          if self._reg_token(r, sized_count) is not None]
         if re.fullmatch(r"mov \$r\d+ \$sp", asm) and self.unknown_sp is not None:
             source_unknown.append(self.unknown_sp)
         sp_add = re.fullmatch(r"add \$sp \$(r\d+)", asm)
@@ -230,16 +261,21 @@ class UnknownFalcon(Falcon):
         if dst in self.unknown_regs and re.match(r"(?:and|or|xor|add|adc|sub|sbb|cmp|cmpu|cmps|test|shl|shr|sar|mulu|muls)\b", asm):
             operands = [t for t in asm.split()[1:] if not re.fullmatch(r"b(?:8|16|32)", t)]
             if len(operands) < 3 or asm.startswith(("cmp", "test")):
-                source_unknown.append(self.unknown_regs[dst])
+                source_unknown.append(self._reg_token(dst, sized_count))
         # These instructions preserve some bits of DST even when their visible
         # syntax has a separate source operand. Their old high/unselected bits
         # are real inputs to the resulting 32-bit register value.
         if dst in self.unknown_regs and re.match(
                 r"(?:mov b(?:8|16)|sethi|(?:shl|shr|sar|shlc|shrc) b(?:8|16)|"
                 r"(?:not|neg|hswap) b(?:8|16)|ins|bset|bclr|btgl)\b", asm):
-            source_unknown.append(self.unknown_regs[dst])
+            if re.match(r"mov b(?:8|16)\b", asm):
+                # Old upper bytes remain represented in their own slots below;
+                # they must not contaminate the newly copied low bytes.
+                pass
+            else:
+                source_unknown.append(self._reg_token(dst, 4))
         if dst in self.unknown_regs and re.fullmatch(r"(?:not|neg|hswap)(?: b(?:8|16|32))? \$r\d+", asm):
-            source_unknown.append(self.unknown_regs[dst])
+            source_unknown.append(self._reg_token(dst, sized_count))
         if re.match(r"setf\b", asm) and dst in self.unknown_regs:
             source_unknown.append(self.unknown_regs[dst])
         if re.match(r"(?:adc|sbb|shlc|shrc)\b", asm):
@@ -250,7 +286,8 @@ class UnknownFalcon(Falcon):
             source_unknown = []
             self.unknown_regs.pop(dst, None)
         if asm.startswith("st ") and regs and regs[-1] in self.unknown_regs:
-            self._store_source = self.unknown_regs[regs[-1]]
+            store_width = re.match(r"st b(8|16|32)\b", asm)
+            self._store_source = self._reg_token(regs[-1], int(store_width[1]) // 8 if store_width else 4)
         elif asm.startswith("push ") and regs and regs[0] in self.unknown_regs:
             self._store_source = self.unknown_regs[regs[0]]
         else:
@@ -271,6 +308,7 @@ class UnknownFalcon(Falcon):
             self.pending_unknown = None
             self.regs[dst] = 0
         compare_only = re.match(r"(?:cmp|cmpu|cmps)\b", asm)
+        old_dst_bytes = self._reg_bytes(dst) if dst is not None else [None] * 4
         if source_unknown and dst is not None and not asm.startswith("st ") and not compare_only:
             self.unknown_regs[dst] = self._union(source_unknown)
             self.regs[dst] = 0
@@ -278,6 +316,19 @@ class UnknownFalcon(Falcon):
                 r"(?:clear|mov|sethi|ld|iords?|and|or|xor|add|adc|sub|sbb|shl|shr|sar|mulu|muls|neg|not)\b",
                 asm):
             self.unknown_regs.pop(dst, None)
+        # Replace only bytes written by b8/b16 operations; full-width writes
+        # conservatively give every output byte the union of all dependencies.
+        if dst is not None and re.match(r"(?:clear|mov|sethi|ld|iords?|and|or|xor|add|adc|sub|sbb|shl|shr|sar|mulu|muls|neg|not)\b", asm):
+            if pending is not None:
+                out_dep = pending
+            elif source_unknown:
+                out_dep = self._union(source_unknown)
+            else:
+                out_dep = None
+            written = sized_count if sized else 4
+            new_bytes = list(old_dst_bytes)
+            for i in range(written): new_bytes[i] = out_dep
+            self._put_reg_bytes(dst, new_bytes)
         written_flags = ()
         if re.match(r"(?:cmpu|cmps)\b", asm): written_flags = ("c", "z")
         elif re.match(r"cmp\b", asm): written_flags = ("c", "o", "s", "z")
@@ -290,7 +341,7 @@ class UnknownFalcon(Falcon):
         if re.fullmatch(r"mov \$flags \$r\d+", asm):
             flag_bits = ("c", "o", "s", "z", *(f"p{i}" for i in range(8)),
                          "ie0", "ie1", "ie2", "is0", "is1", "is2", "ta")
-            self._set_flag_sources(flag_bits, flag_move_source)
+            self._set_flag_sources(flag_bits, self._union([flag_move_source]))
         flag_bit_op = re.fullmatch(r"(?:bset|bclr|btgl) \$flags \$?(p\d|c|o|s|z|ie[012]|is[012]|ta)", asm)
         if flag_bit_op:
             name = flag_bit_op[1]
