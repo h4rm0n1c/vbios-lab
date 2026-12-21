@@ -338,9 +338,11 @@ records use the existing nvdriver firmware extractor; split descriptors use the 
 `layout` defaults to `auto`, which selects a layout only when exactly one of `legacy`, `v1` and `v2` matches
 the record's structure (length, overlay counts, IMEM table bounds, unused row slots, non-empty rows) and
 otherwise raises `ValueError` naming the candidates; an explicit layout is refused when the record contradicts
-it. Replies include `layout_basis` (stock record table, `auto: ...`, or `caller: ...` with what was and was
-not verified), `evidence_status` and descriptor provenance. Use this for LS layout records; `fw_disasm` refuses
-them because they are metadata, not executable images.
+it. Replies include `layout_basis` (stock record table, `auto: ...`, `caller: ...` with what was and was not
+verified, or `independently verified: ...` with the nouveau loader citation for a known Linux-firmware split
+descriptor), `evidence_status` and descriptor provenance. A known descriptor is refused when a forced layout or
+the structure contradicts its established loader. Use this for LS layout records; `fw_disasm` refuses them because
+they are metadata, not executable images.
 
 ### `fw_index`, `fw_xref`
 `fw_index` inputs: `chip`, `image` (both required), `isa` (`fuc5` or `fuc6`; GP104 defaults to `fuc5`).

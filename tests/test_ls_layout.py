@@ -1,3 +1,4 @@
+import hashlib
 import os
 import struct
 import sys
@@ -136,6 +137,53 @@ class LSLayoutTests(unittest.TestCase):
             if len(data) == 656:
                 with self.assertRaises(ValueError):
                     ls_layout.decode(data, "v2", name=path.name)
+
+    def _real_split_files(self):
+        root = Path("/home/harri/macbook-air-debian/wk/falcon9.out/fw-linux-firmware")
+        files = sorted(root.glob("**/desc*.bin")) if root.is_dir() else []
+        if not files:
+            self.skipTest("linux-firmware split descriptors are not present")
+        return files
+
+    def test_known_split_descriptors_report_the_verified_loader(self):
+        for path in self._real_split_files():
+            data = path.read_bytes()
+            known = ls_layout.known_provenance(hashlib.sha256(data).hexdigest())
+            self.assertIsNotNone(known, path)
+            got = ls_layout.decode(data, "auto", name=path.name)
+            self.assertEqual({0: "legacy", 1: "v1", 2: "v2"}[got["version"]], known["layout"], path)
+            self.assertTrue(got["layout_basis"].startswith("independently verified: "), path)
+            self.assertIn(known["nouveau"], got["layout_basis"])
+            agreed = ls_layout.decode(data, known["layout"], name=path.name)
+            self.assertTrue(agreed["layout_basis"].startswith("independently verified: "), path)
+
+    def test_forced_layout_contradicting_a_known_descriptor_is_refused(self):
+        path = self._real_split_files()[0]
+        data = path.read_bytes()
+        known = ls_layout.known_provenance(hashlib.sha256(data).hexdigest())
+        other = next(c for c in ("legacy", "v1", "v2") if c != known["layout"])
+        with self.assertRaises(ValueError) as caught:
+            ls_layout.decode(data, other)
+        message = str(caught.exception)
+        self.assertIn("independently verified", message)
+        self.assertIn(known["nouveau"], message)
+
+    def test_descriptor_not_in_the_table_keeps_its_structural_basis(self):
+        v1 = descriptor("v1", 46, 14, [(0x100 + i * 8, 8) for i in range(46)])
+        self.assertIsNone(ls_layout.known_provenance(hashlib.sha256(v1).hexdigest()))
+        self.assertTrue(ls_layout.decode(v1, "auto")["layout_basis"].startswith("auto: only v1"))
+        self.assertIn("no other layout fits", ls_layout.decode(v1, "v1")["layout_basis"])
+
+    def test_known_descriptor_table_entries_are_complete(self):
+        paths = []
+        for digest, entry in ls_layout.KNOWN_SPLIT_DESCRIPTORS.items():
+            self.assertRegex(digest, r"^[0-9a-f]{64}$")
+            self.assertIn(entry["layout"], ("legacy", "v1", "v2"))
+            self.assertTrue(entry["paths"])
+            self.assertTrue(all(p.startswith("nvidia/") and p.endswith(".bin") for p in entry["paths"]))
+            self.assertIn("nvkm/", entry["nouveau"])
+            paths.extend(entry["paths"])
+        self.assertEqual(len(paths), len(set(paths)), "a linux-firmware path belongs to exactly one descriptor")
 
     @unittest.skipUnless(_real_stock(), "stock object and Unicorn Python are not configured")
     def test_stock_layout_basis_is_the_record_table(self):

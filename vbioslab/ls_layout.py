@@ -14,6 +14,74 @@ LEGACY = {"version": 0, "counts": 0x84, "rows": 0x88, "imem": 0x84, "dmem": None
 LAYOUTS = {"legacy": LEGACY, "v1": V1, "v2": V2}
 
 
+# Linux-firmware split LS descriptors whose loader in nouveau is established, keyed by the
+# descriptor's SHA-256.  Identical files are shipped for several chips, hence the path lists.
+# Every entry is read from the nouveau tree [D]: the chip's sec2/pmu fwif selects the load
+# function, and that function selects the nvfw descriptor parser.
+KNOWN_SPLIT_DESCRIPTORS = {
+    # nvidia/gm20b/pmu/desc.bin
+    "70b0ea947d5b8d7457de99543bf140e6f077a7499ba1215f8bd2db1cb62ef92d": {
+        "paths": ["nvidia/gm20b/pmu/desc.bin"],
+        "layout": "legacy",
+        "nouveau": "gm20b_pmu_load (nvkm/subdev/pmu/gm20b.c:251-253) -> nvkm_acr_lsfw_load_sig_image_desc "
+                   "-> nvfw_ls_desc (nvkm/subdev/acr/lsfw.c:141-158; include/nvfw/ls.h:28-36)",
+    },
+    # nvidia/gp10b/pmu/desc.bin
+    "5639024b4099d6e409cd0a497bbc0df405e0b797786a2262c737c1b3734f78f2": {
+        "paths": ["nvidia/gp10b/pmu/desc.bin"],
+        "layout": "legacy",
+        "nouveau": "gm20b_pmu_load via gp10b_pmu_fwif (nvkm/subdev/pmu/gp10b.c:86; gm20b.c:251-253) "
+                   "-> nvkm_acr_lsfw_load_sig_image_desc -> nvfw_ls_desc (nvkm/subdev/acr/lsfw.c:141-158)",
+    },
+    # gp102/gp104/gp106/gp107 desc-1.bin, nvidia/gp108/sec2/desc.bin
+    "0d0ce7988281fc9115d3c6320e7b904d530719ddeacdd85ea29f744ba7b039ee": {
+        "paths": ["nvidia/gp102/sec2/desc-1.bin", "nvidia/gp104/sec2/desc-1.bin",
+                  "nvidia/gp106/sec2/desc-1.bin", "nvidia/gp107/sec2/desc-1.bin",
+                  "nvidia/gp108/sec2/desc.bin"],
+        "layout": "v1",
+        "nouveau": "gp102_sec2_load (nvkm/engine/sec2/gp102.c:283-290) -> nvkm_acr_lsfw_load_sig_image_desc_v1 "
+                   "-> nvfw_ls_desc_v1 (nvkm/subdev/acr/lsfw.c:160-178; include/nvfw/ls.h:40-49); gp108 sec2 "
+                   "uses the same fwif (gp108.c:34; nvkm/engine/device/base.c:2273)",
+    },
+    # gp102/gp104/gp106/gp107 sec2/desc.bin
+    "33116677910e9cc9ea047e420a40bd308dd6597503126feecd9827e056668a11": {
+        "paths": ["nvidia/gp102/sec2/desc.bin", "nvidia/gp104/sec2/desc.bin",
+                  "nvidia/gp106/sec2/desc.bin", "nvidia/gp107/sec2/desc.bin"],
+        "layout": "v1",
+        "nouveau": "gp102_sec2_load (nvkm/engine/sec2/gp102.c:283-290) -> nvkm_acr_lsfw_load_sig_image_desc_v1 "
+                   "-> nvfw_ls_desc_v1 (nvkm/subdev/acr/lsfw.c:160-178)",
+    },
+    # nvidia/tu102/sec2/desc.bin, tu104, tu106
+    "771ea959abb878cf7fc7fbf829822c9ebcd2575b49d8354fb043235a72f60566": {
+        "paths": ["nvidia/tu102/sec2/desc.bin", "nvidia/tu104/sec2/desc.bin", "nvidia/tu106/sec2/desc.bin"],
+        "layout": "v1",
+        "nouveau": "gp102_sec2_load via tu102_sec2_fwif (nvkm/engine/sec2/tu102.c:75) "
+                   "-> nvkm_acr_lsfw_load_sig_image_desc_v1 -> nvfw_ls_desc_v1 (nvkm/subdev/acr/lsfw.c:160-178)",
+    },
+    # nvidia/tu116/sec2/desc.bin, nvidia/tu117/sec2/desc.bin
+    "3d9974e54031450f98a7361832b7282d7b7b9e6b76794fb3cdb34b87063f6b89": {
+        "paths": ["nvidia/tu116/sec2/desc.bin", "nvidia/tu117/sec2/desc.bin"],
+        "layout": "v1",
+        "nouveau": "gp102_sec2_load via tu102_sec2_fwif (nvkm/engine/sec2/tu102.c:75) "
+                   "-> nvkm_acr_lsfw_load_sig_image_desc_v1 -> nvfw_ls_desc_v1 (nvkm/subdev/acr/lsfw.c:160-178); "
+                   "tu116/tu117 chipsets use tu102_sec2_new (nvkm/engine/device/base.c:2509,2474)",
+    },
+    # nvidia/gv100/sec2/desc.bin
+    "e342eaf5673e41f5979d6062c89c8d36c7bec3b5be1af0c43f87ce575a8fec70": {
+        "paths": ["nvidia/gv100/sec2/desc.bin"],
+        "layout": "v1",
+        "nouveau": "gp102_sec2_load via gp108_sec2_fwif (nvkm/engine/sec2/gp108.c:34) "
+                   "-> nvkm_acr_lsfw_load_sig_image_desc_v1 -> nvfw_ls_desc_v1 (nvkm/subdev/acr/lsfw.c:160-178); "
+                   "gv100 chipset uses gp108_sec2_new (nvkm/engine/device/base.c:2334)",
+    },
+}
+
+
+def known_provenance(digest):
+    """The independently verified entry for a descriptor SHA-256, or None."""
+    return KNOWN_SPLIT_DESCRIPTORS.get(digest)
+
+
 def _inspect(b, layout):
     """Return (spec, imem count, dmem count, rows) or raise the first structural contradiction."""
     spec = LAYOUTS[layout]
@@ -63,10 +131,13 @@ def decode(data, layout="auto", *, source="bytes", name=None, sha256=None):
     unused row slots and non-empty rows); otherwise it raises ValueError naming the
     candidates.  An explicit layout is checked against that same structure and
     refused when the record contradicts it.  The returned ``layout_basis`` says
-    whether the layout came from the stock record table, from auto, or from the
-    caller, and what the structure did and did not verify.
+    whether the layout came from the stock record table, from auto, from the
+    caller, or from a known linux-firmware descriptor's established nouveau loader,
+    and what the structure did and did not verify.
     """
     b = bytes(data)
+    digest = sha256 or hashlib.sha256(b).hexdigest()
+    known = known_provenance(digest)
     if layout != "auto" and layout not in LAYOUTS:
         raise ValueError("layout must be auto, v1, v2, or legacy")
     if layout == "auto":
@@ -82,14 +153,25 @@ def decode(data, layout="auto", *, source="bytes", name=None, sha256=None):
                       else f"{', '.join(fits)} all match")
             raise ValueError(f"cannot choose a layout automatically ({detail}); "
                              "pass layout= (legacy, v1, v2)")
+        if known is not None and known["layout"] != fits[0]:
+            raise ValueError(f"structure selects {fits[0]} but this descriptor is independently verified as "
+                             f"{known['layout']} ({known['nouveau']}); the record does not match the loader "
+                             "established for these bytes")
         layout = fits[0]
-        basis = f"auto: only {layout} matches the descriptor structure"
+        basis = (f"independently verified: {known['nouveau']}" if known is not None
+                 else f"auto: only {layout} matches the descriptor structure")
     else:
+        if known is not None and known["layout"] != layout:
+            raise ValueError(f"layout {layout} contradicts the independently verified {known['layout']} of this "
+                             f"descriptor ({known['nouveau']})")
         _inspect(b, layout)
-        others = [c for c in LAYOUTS if c != layout and _fits(b, c)]
-        checked = "length, counts, IMEM bounds, unused slots, non-empty rows"
-        basis = (f"caller: {layout}; {checked} checked; structure also fits {', '.join(others)}"
-                 if others else f"caller: {layout}; {checked} checked; no other layout fits")
+        if known is not None:
+            basis = f"independently verified: {known['nouveau']}"
+        else:
+            others = [c for c in LAYOUTS if c != layout and _fits(b, c)]
+            checked = "length, counts, IMEM bounds, unused slots, non-empty rows"
+            basis = (f"caller: {layout}; {checked} checked; structure also fits {', '.join(others)}"
+                     if others else f"caller: {layout}; {checked} checked; no other layout fits")
     spec, n, nd, rows = _inspect(b, layout)
     dsize, image_size, tools, app_version = struct.unpack_from("<4I", b)
     fields = {"descriptor_size": dsize, "image_size": image_size, "tools_version": tools,
@@ -109,7 +191,7 @@ def decode(data, layout="auto", *, source="bytes", name=None, sha256=None):
             "version": spec["version"], "fields": fields,
             "nb_imem_overlays": n, "nb_dmem_overlays": nd, "imem_rows": rows,
             "table_offset": spec["rows"], "trailing_bytes": b[end:].hex(), "layout_basis": basis,
-            "length": len(b), "sha256": sha256 or hashlib.sha256(b).hexdigest(),
+            "length": len(b), "sha256": digest,
             "source": source, "name": name}
 
 
