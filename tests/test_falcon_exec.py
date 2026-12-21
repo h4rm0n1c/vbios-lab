@@ -844,6 +844,81 @@ class FalconExecTests(unittest.TestCase):
         emu.run()
         self.assertEqual(emu.regs[0], 2)
 
+    def test_sized_clear_preserves_unmodified_high_bits(self):
+        # envytools arith.rst intro: for b8/b16 sized instructions the high
+        # 24/16 bits of the destination are unmodified. The dependency shadow
+        # must agree: the upper bytes keep their UNKNOWN dependency, the low
+        # byte is known zero.
+        emu = Falcon([{"pc": 0, "size": 2, "asm": "clear b8 $r1"}])
+        emu.regs[1] = 0x12345678
+        emu.run(budget=1)
+        self.assertEqual(emu.regs[1], 0x12345600)
+        emu = Falcon([{"pc": 0, "size": 2, "asm": "clear b16 $r1"}])
+        emu.regs[1] = 0x12345678
+        emu.run(budget=1)
+        self.assertEqual(emu.regs[1], 0x12340000)
+
+        rows = [
+            {"pc": 0, "size": 5, "asm": "mov $r1 0x12340000"},
+            {"pc": 5, "size": 3, "asm": "iord $r2 0x240"},
+            {"pc": 8, "size": 3, "asm": "mov b16 $r1 $r2"},
+            {"pc": 0xb, "size": 2, "asm": "clear b8 $r1"},
+            {"pc": 0xd, "size": 3, "asm": "and $r4 $r1 0x100"},
+            {"pc": 0x10, "size": 2, "asm": "bra z 0x18"},
+            {"pc": 0x12, "size": 2, "asm": "bra 0x18"},
+            {"pc": 0x18, "size": 2, "asm": "exit"},
+        ]
+        out = UnknownFalcon(rows).run(start=0, budget=7)
+        self.assertIn("UNKNOWN", out["reason"])
+        self.assertIn("branch condition", out["reason"])
+        # a b32 clear drops the whole token
+        rows[3] = {"pc": 0xb, "size": 2, "asm": "clear b32 $r1"}
+        out = UnknownFalcon(rows).run(start=0, budget=7)
+        self.assertNotIn("UNKNOWN", out["reason"] or "")
+
+    def test_ret_with_unknown_return_address_stops(self):
+        # A return address read from DMEM as UNKNOWN must not become the
+        # concrete stand-in 0 and continue.
+        rows = [
+            {"pc": 0x0, "size": 3, "asm": "mov $r1 0x100"},
+            {"pc": 0x3, "size": 3, "asm": "iord $r2 0x240"},
+            {"pc": 0x6, "size": 3, "asm": "st b32 D[$r1] $r2"},
+            {"pc": 0x9, "size": 3, "asm": "mov $sp $r1"},
+            {"pc": 0xc, "size": 2, "asm": "ret"},
+            {"pc": 0xe, "size": 2, "asm": "exit"},
+        ]
+        out = UnknownFalcon(rows).run(start=0, budget=5)
+        self.assertIn("UNKNOWN", out["reason"])
+        self.assertIn("return address", out["reason"])
+
+    def test_unconsumed_unknown_read_is_never_left_pending(self):
+        # The token read for an unknown return address used to stay in
+        # pending_unknown and be attached to the next instruction's
+        # destination. It must not survive the instruction that produced it.
+        rows = [
+            {"pc": 0x0, "size": 3, "asm": "mov $r1 0x100"},
+            {"pc": 0x3, "size": 3, "asm": "iord $r2 0x240"},
+            {"pc": 0x6, "size": 3, "asm": "st b32 D[$r1] $r2"},
+            {"pc": 0x9, "size": 3, "asm": "mov $sp $r1"},
+            {"pc": 0xc, "size": 2, "asm": "ret"},
+        ]
+        emu = UnknownFalcon(rows)
+        emu.run(start=0, budget=5)
+        self.assertIsNone(emu.pending_unknown)
+
+    def test_sext_two_operand_flags_keep_destination_dependency(self):
+        # arith.rst: sext R2, I8 reads the old destination as SRC1 and sets
+        # s/z from the result, so an UNKNOWN destination must taint them.
+        rows = [
+            {"pc": 0x0, "size": 3, "asm": "iord $r1 0x240"},
+            {"pc": 0x3, "size": 3, "asm": "sext $r1 0x1f"},
+            {"pc": 0x6, "size": 2, "asm": "bra s 0x10"},
+            {"pc": 0x8, "size": 2, "asm": "bra 0x10"},
+            {"pc": 0x10, "size": 2, "asm": "exit"},
+        ]
+        out = UnknownFalcon(rows).run(start=0, budget=5)
+        self.assertIn("UNKNOWN", out["reason"])
+        self.assertIn("branch condition", out["reason"])
 
 if __name__ == "__main__":
     unittest.main()

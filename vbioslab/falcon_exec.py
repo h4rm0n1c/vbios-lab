@@ -373,9 +373,14 @@ class Falcon:
                 self.control_flags[name] = bit_set
 
     def _step(self, pc, asm):
-        m = re.fullmatch(r"clear(?: b(?:8|16|32))? \$(r\d+)", asm)
+        m = re.fullmatch(r"clear(?: b(8|16|32))? \$(r\d+)", asm)
         if m:
-            self.regs[int(m[1][1:])] = 0; return
+            # arith.rst intro: sized instructions leave the high 24/16 bits of
+            # the destination unmodified.
+            width = int(m[1]) if m[1] else 32
+            reg = int(m[2][1:])
+            self.regs[reg] &= ~((1 << width) - 1) & 0xffffffff
+            return
         m = re.fullmatch(r"mov \$(r\d+) \$(r\d+)", asm)
         if m:
             self.regs[int(m[1][1:])] = self.regs[int(m[2][1:])]; return

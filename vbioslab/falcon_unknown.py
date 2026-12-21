@@ -151,6 +151,16 @@ class UnknownFalcon(Falcon):
             self.unknown_dmem.pop(off, None)
         super().write(addr, width, value, pc)
 
+    def _return(self, pc):
+        # A return address read from DMEM must never silently become the
+        # concrete stand-in 0: stop with the token that reaches it.
+        slots = [(self.sp + i) & self.sp_mask for i in range(4)]
+        tokens = [self.unknown_dmem.get(slot) for slot in slots]
+        token = self._union([t for t in tokens if t is not None])
+        if token is not None:
+            raise Stop(f"{token!r} reaches return address at PC 0x{pc:x}")
+        super()._return(pc)
+
     def _step(self, pc, asm):
         # Identify address and branch sinks before the integer shadow can be
         # consulted by Falcon._step. Values otherwise move with conservative
@@ -258,7 +268,7 @@ class UnknownFalcon(Falcon):
         # (`add $rA $rB` is rA += rB; `cmp`/`test` read both). A three-operand
         # form (`mulu $rD $rA $rB`, `and $rD $rA 0x40`) overwrites rD without reading it,
         # so a stale token in rD must not survive the instruction.
-        if dst in self.unknown_regs and re.match(r"(?:and|or|xor|add|adc|sub|sbb|cmp|cmpu|cmps|test|shl|shr|sar|mulu|muls)\b", asm):
+        if dst in self.unknown_regs and re.match(r"(?:and|or|xor|add|adc|sub|sbb|cmp|cmpu|cmps|test|shl|shr|sar|mulu|muls|sext)\b", asm):
             operands = [t for t in asm.split()[1:] if not re.fullmatch(r"b(?:8|16|32)", t)]
             if len(operands) < 3 or asm.startswith(("cmp", "test")):
                 source_unknown.append(self._reg_token(dst, sized_count))
@@ -319,6 +329,9 @@ class UnknownFalcon(Falcon):
             self.unknown_regs[dst] = self.pending_unknown
             self.pending_unknown = None
             self.regs[dst] = 0
+        if self.pending_unknown is not None:
+            token, self.pending_unknown = self.pending_unknown, None
+            raise Stop(f"{token!r} was read but not consumed at PC 0x{pc:x}")
         compare_only = re.match(r"(?:cmp|cmpu|cmps)\b", asm)
         old_dst_bytes = self._reg_bytes(dst) if dst is not None else [None] * 4
         if source_unknown and dst is not None and not asm.startswith("st ") and not compare_only:
