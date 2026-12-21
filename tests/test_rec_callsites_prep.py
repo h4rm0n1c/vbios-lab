@@ -42,6 +42,11 @@ REF = {"access": "write", "address": 0x10a004, "address_evidence": "linear_prede
        "helper": "_nv053912rm", "instruction": 0x6c7f1e5, "kind": "tail", "status": "candidate"}
 
 
+def index_for(digest):
+    return {"schema": SCHEMA, "object_sha256": digest, "image_base": 0x616f810, "sites": [dict(SITE)],
+            "field_writers": [dict(WRITER)], "register_refs": [dict(REF)], "evidence": "candidates"}
+
+
 class Isolated(unittest.TestCase):
     """A stock object and an empty callsite cache in a temporary directory."""
 
@@ -60,6 +65,12 @@ class Isolated(unittest.TestCase):
         tools_callsites._PROCESS_SIGNATURES.clear()
         self.addCleanup(tools_callsites._PROCESS_INDEX.clear)
         self.addCleanup(tools_callsites._PROCESS_SIGNATURES.clear)
+
+    def cache_file(self):
+        return Path(self.cache_dir, f"{self.digest}.schema{SCHEMA}.json")
+
+    def legacy_file(self):
+        return Path(self.cache_dir, self.digest + ".json")
 
     def lookups(self):
         return {"slot": lambda: tools_callsites.t_stock_callsites(slot="0xef8"),
@@ -85,16 +96,33 @@ class ColdLookupTests(Isolated):
                     self.assertNotIn("callsites", answer)
                     self.assertNotIn("writers", answer)
 
-    def test_stale_schema_cache_is_reported_not_rebuilt(self):
-        # The 0.9.0 cache (schema 7) is what the qualification HOME held when the lookup took 149.4 s.
+    def test_other_schema_file_at_the_legacy_name_is_ignored_and_kept(self):
+        # The 0.9.0 cache (schema 7) at the old name must not make this schema's reader stale, and must never be
+        # overwritten: a schema-8 lookup reads only its own file.
         os.makedirs(self.cache_dir)
-        Path(self.cache_dir, self.digest + ".json").write_text(json.dumps(
-            {"schema": SCHEMA - 1, "object_sha256": self.digest, "sites": [SITE], "field_writers": [], "register_refs": []}))
+        legacy = self.legacy_file()
+        content = json.dumps({"schema": SCHEMA - 1, "object_sha256": self.digest, "sites": [SITE],
+                              "field_writers": [], "register_refs": []})
+        legacy.write_text(content)
         with patch.object(tools_callsites, "_build_index", side_effect=no_build):
             answer = tools_callsites.t_stock_callsites(function="_nv030444rm")
         self.assertEqual(answer["evidence_status"], "not_available")
-        self.assertEqual(answer["index"]["status"], "stale")
-        self.assertEqual(answer["index"]["found"], f"schema {SCHEMA - 1} (this version reads schema {SCHEMA})")
+        self.assertEqual(answer["index"]["status"], "absent")
+        self.assertNotIn("found", answer["index"])
+        self.assertEqual(legacy.read_text(), content, "another schema's file is never rewritten")
+        self.assertFalse(self.cache_file().exists(), "a lookup adopts or writes nothing here")
+
+    def test_same_schema_legacy_index_is_adopted_by_copy(self):
+        # The expensive artefact survives the naming change: a copy under the schema name, the old file kept.
+        os.makedirs(self.cache_dir)
+        legacy = self.legacy_file()
+        content = json.dumps(index_for(self.digest))
+        legacy.write_text(content)
+        with patch.object(tools_callsites, "_build_index", side_effect=no_build):
+            answer = tools_callsites.t_stock_callsites(slot="0xef8")
+        self.assertEqual(answer["callsites"][0]["caller"], "_nv045880rm")
+        self.assertEqual(legacy.read_text(), content, "the legacy file is kept")
+        self.assertEqual(self.cache_file().read_text(), content, "adopted by copy under the schema name")
 
     def test_nv_register_stock_static_names_the_preparation_command(self):
         with patch.object(tools_callsites, "_build_index", side_effect=no_build), \
@@ -106,9 +134,7 @@ class ColdLookupTests(Isolated):
 
     def test_function_partial_bindings_name_the_preparation_command(self):
         os.makedirs(self.cache_dir)
-        Path(self.cache_dir, self.digest + ".json").write_text(json.dumps(
-            {"schema": SCHEMA, "object_sha256": self.digest, "sites": [SITE], "field_writers": [], "register_refs": [],
-             "evidence": "candidates"}))
+        self.cache_file().write_text(json.dumps(index_for(self.digest)))
         searched = {"function": "_nv030444rm", "evidence_status": "partial", "bindings": [
                         {"object": "MemorySystem", "slot": "0xef8", "tags": ["GM107"], "form": "gpu",
                          "form_status": "verified"}],
@@ -126,8 +152,7 @@ class ColdLookupTests(Isolated):
 
 class PrepareTests(Isolated):
     def index(self):
-        return {"schema": SCHEMA, "object_sha256": self.digest, "image_base": 0x616f810, "sites": [dict(SITE)],
-                "field_writers": [dict(WRITER)], "register_refs": [dict(REF)], "evidence": "candidates"}
+        return index_for(self.digest)
 
     def test_prepare_builds_once_then_lookups_read_it(self):
         complete = {"status": "complete", "objects_searched": 50, "objects_complete": 50}
@@ -143,8 +168,9 @@ class PrepareTests(Isolated):
                          (1, 1, 1))
         self.assertEqual(report["index"]["built_at_source"], "recorded at build")
         self.assertTrue(again["ready"])
-        saved = json.loads(Path(self.cache_dir, self.digest + ".json").read_text())
+        saved = json.loads(self.cache_file().read_text())
         self.assertEqual(saved["built"]["object"], os.path.realpath(self.obj))
+        self.assertFalse(self.legacy_file().exists(), "prepare writes only the schema-specific name")
         # A new server process reads the prepared file and builds nothing.
         tools_callsites._PROCESS_INDEX.clear()
         with patch.object(tools_callsites, "_build_index", side_effect=no_build):
@@ -155,7 +181,7 @@ class PrepareTests(Isolated):
 
     def test_warm_slot_answer_keeps_its_keys(self):
         os.makedirs(self.cache_dir)
-        Path(self.cache_dir, self.digest + ".json").write_text(json.dumps(self.index()))
+        self.cache_file().write_text(json.dumps(self.index()))
         with patch.object(tools_callsites, "_build_index", side_effect=no_build):
             answer = tools_callsites.t_stock_callsites(slot="0xef8")
         # 0.9.1 consumer review #10: a slot answer also states its evidence_status, scope, counts and that

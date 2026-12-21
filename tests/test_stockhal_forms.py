@@ -6,6 +6,8 @@ import sys
 import tempfile
 import types
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "vbioslab"))
@@ -327,6 +329,21 @@ class McpTests(unittest.TestCase):
         self.assertEqual(r["form_status"], "verified")
         slot = self.m.t_stock_hal(binder="_nv005859rm", tags=["GM107"], slot=0)
         self.assertEqual(slot["form_status"], "verified")
+
+
+class ManifestCacheTests(unittest.TestCase):
+    def test_manifest_name_carries_the_format_and_adopts_current_table_entries(self):
+        with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"VBIOSLAB_STOCKHAL_CACHE": td}):
+            path = stockhal._form_manifest_file("a" * 64)
+            self.assertTrue(path.endswith("." + stockhal.CACHE_FORMAT + ".json"))
+            legacy = stockhal._form_manifest_legacy_file(path)
+            Path(legacy).write_text(json.dumps({
+                "ClockManager": {"form": "gpu", "evidence": "e", "table_sha256": stockhal.TABLE_SHA256},
+                "Other": {"form": "other", "evidence": "o", "table_sha256": "0" * 64}}))
+            got = stockhal._read_form_manifest("a" * 64)
+            self.assertEqual(list(got), ["ClockManager"])
+            self.assertTrue(Path(path).is_file(), "adopted by copy")
+            self.assertTrue(Path(legacy).is_file(), "the legacy manifest is kept")
 
 
 if __name__ == "__main__":

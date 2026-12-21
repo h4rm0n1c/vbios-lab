@@ -593,7 +593,38 @@ def _read_cache(path, meta):
 
 
 def _form_manifest_file(object_hash):
-    return os.path.join(_cache_dir(), "forms-" + object_hash + ".json")
+    return os.path.join(_cache_dir(), "forms-" + object_hash + "." + CACHE_FORMAT + ".json")
+
+
+def _form_manifest_legacy_file(path):
+    suffix = "." + CACHE_FORMAT + ".json"
+    return path[:-len(suffix)] + ".json" if path.endswith(suffix) else None
+
+
+def _read_form_manifest(object_hash):
+    """Discovered call forms, from this version's manifest. A legacy forms-<sha>.json is adopted by copy for the
+    entries discovered on this version's binder-forms table; it is kept and never rewritten."""
+    path = _form_manifest_file(object_hash)
+    legacy = _form_manifest_legacy_file(path)
+    if not os.path.isfile(path) and legacy and os.path.isfile(legacy):
+        try:
+            old = json.loads(pathlib.Path(legacy).read_text())
+        except (OSError, ValueError):
+            old = {}
+        same = {b: r for b, r in (old or {}).items()
+                if isinstance(r, dict) and r.get("table_sha256") == TABLE_SHA256}
+        if same:
+            try:
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                tmp = path + f".{os.getpid()}.tmp"
+                pathlib.Path(tmp).write_text(json.dumps(same, sort_keys=True))
+                os.replace(tmp, path)
+            except OSError:
+                pass
+    try:
+        return json.loads(pathlib.Path(path).read_text())
+    except (OSError, ValueError):
+        return {}
 
 
 _FUNCTION_INDEX_CACHE = {}
@@ -613,8 +644,7 @@ def cached_bindings(function, objects, tags, object_hash):
     key = (object_hash, tuple(tags), tuple(sorted(objects)), TABLE_SHA256, cache_dir, stamp)
     if key not in _FUNCTION_INDEX_CACHE:
         index, cached_objects, coverage = {}, set(), {}
-        try: accepted_forms = json.loads(pathlib.Path(_form_manifest_file(object_hash)).read_text())
-        except (OSError, ValueError): accepted_forms = {}
+        accepted_forms = _read_form_manifest(object_hash)
         for name in objects:
             record = accepted_forms.get(name) or {}
             discovered = record.get("form") if record.get("table_sha256") == TABLE_SHA256 else None
@@ -888,8 +918,7 @@ def bind(binder, form=None, tags=None, on_class=None):
         raise RuntimeError(f"not executed: {binder} form {p['form']} did not produce function pointers ({reasons})")
     if p["is_class"] and discovery:
         manifest_path = _form_manifest_file(object_hash)
-        try: manifest = json.loads(pathlib.Path(manifest_path).read_text())
-        except (OSError, ValueError): manifest = {}
+        manifest = _read_form_manifest(object_hash)
         manifest[binder] = {"form": discovery["form"], "evidence": form_evidence,
                             "table_sha256": TABLE_SHA256}
         try:

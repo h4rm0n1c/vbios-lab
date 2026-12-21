@@ -230,5 +230,50 @@ class RefreshTests(unittest.TestCase):
             self.assertEqual(obj["items"][0]["comments"][1]["author"], "c")
 
 
+class CacheIdentityTests(unittest.TestCase):
+    """A cache name carries its schema, so another version neither overwrites nor misreads it."""
+
+    def test_github_cache_is_schema_named_and_adopts_a_same_schema_legacy_file(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            payload = {"schema": ei.GITHUB_SCHEMA, "repo": "acme/test", "updated_at": "2026-01-01", "items": []}
+            legacy = root / "acme__test.json"
+            legacy.write_text(json.dumps(payload))
+            with patch.object(ei, "CACHE_DIR", root):
+                path, data = ei._github_cache("acme/test")
+            self.assertEqual(path.name, f"acme__test.schema{ei.GITHUB_SCHEMA}.json")
+            self.assertEqual(data["updated_at"], "2026-01-01")
+            self.assertTrue(path.is_file(), "adopted by copy")
+            self.assertEqual(json.loads(legacy.read_text()), payload, "the legacy cache is kept")
+
+    def test_github_cache_of_another_schema_is_not_read_or_rewritten(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            legacy = root / "acme__test.json"
+            content = json.dumps({"schema": ei.GITHUB_SCHEMA + 1, "items": [{"number": 1}]})
+            legacy.write_text(content)
+            with patch.object(ei, "CACHE_DIR", root):
+                path, data = ei._github_cache("acme/test")
+            self.assertIsNone(data)
+            self.assertFalse(path.exists())
+            self.assertEqual(legacy.read_text(), content)
+
+    def test_symbol_map_cache_is_schema_named_and_adopts_the_legacy_shape(self):
+        digest = "a" * 64
+        payload = {"object_sha256": digest, "status": "available", "image_base": 0x1000,
+                   "address_to_name": {"4096": "_nv000001rm"}, "name_to_address": {"_nv000001rm": 4096}}
+        with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"VBIOSLAB_SYMBOL_CACHE": td}):
+            path = ei._stock_symbol_map_path(digest)
+            self.assertEqual(path.name, f"{digest}.schema{ei.SYMBOL_SCHEMA}.json")
+            legacy = ei._stock_symbol_legacy_path(path)
+            self.assertEqual(legacy.name, digest + ".json")
+            legacy.write_text(json.dumps(payload))
+            cached = ei._read_symbol_cache(legacy, digest)
+            self.assertIsNotNone(cached)
+            ei._adopt_symbol_cache(path, cached)
+            self.assertEqual(ei._read_symbol_cache(path, digest)["image_base"], 0x1000)
+            self.assertTrue(legacy.is_file(), "the legacy map is kept")
+
+
 if __name__ == "__main__":
     unittest.main()

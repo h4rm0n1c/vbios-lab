@@ -933,7 +933,7 @@ def t_stock_control(query, dossier=False):
         locations_status = "found" if locations else "not_found"
     pr_hits = []
     repo = os.environ.get("VBIOSLAB_GITHUB_REPO") or ei.CFG.get("github_repo")
-    cache = ei._github_cache_path(repo) if repo else None
+    cache, payload = ei._github_cache(repo) if repo else (None, None)
     updated = None
     cache_age_hours = None
     github_error = None
@@ -941,11 +941,12 @@ def t_stock_control(query, dossier=False):
     prs_reason = None
     if not repo:
         github_error = "no GitHub repository configured (VBIOSLAB_GITHUB_REPO or github_repo)"
-    elif not (cache and cache.is_file()):
-        github_error = f"no GitHub cache for {repo} at {cache}; evidence_refresh writes it"
+    elif payload is None:
+        github_error = (f"GitHub cache {cache} could not be read as schema {ei.GITHUB_SCHEMA} JSON"
+                        if cache and cache.is_file() else
+                        f"no GitHub cache for {repo} at {cache}; evidence_refresh writes it")
     else:
         try:
-            payload = json.loads(cache.read_text())
             updated = payload.get("updated_at")
             if updated:
                 stamp = ei._dt.datetime.fromisoformat(updated.replace("Z", "+00:00"))

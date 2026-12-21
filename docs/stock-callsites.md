@@ -5,8 +5,10 @@ object's `.text`. It also recognizes the stock object's relocation-backed retpol
 from memory followed by a call to the matching `__x86_indirect_thunk_*` symbol. For that form, the reported
 Ghidra address is the thunk call and `source_instruction` identifies the load. The index stores each caller
 symbol, Ghidra address, base register, signed displacement and instruction kind. Its JSON cache is keyed by the
-complete object SHA-256 and can be redirected with
-`VBIOSLAB_CALLSITES_CACHE`.
+complete object SHA-256 and the index schema, as `<sha256>.schema<N>.json`, and can be redirected with
+`VBIOSLAB_CALLSITES_CACHE`. The schema is part of the file name, so a version never reads or overwrites another
+version's index; a same-schema index at the old `<sha256>.json` name is adopted by copy (the old file is kept),
+and a file of another schema is left untouched.
 
 Lookups never build the index. Building scans every `.text` function: on 580.178.04 it took 152 s (146.8 s in the
 scanner, 61,392,622 bytes written), against about 1.1 to 1.7 s for a warm lookup, which loads that file. Prepare it

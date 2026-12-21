@@ -68,7 +68,10 @@ python3 -m vbioslab evidence-refresh --repo nvdriver/nvdriver
 ```
 
 The cache lives under `~/.cache/vbios-lab/github/` (override with
-`VBIOSLAB_GITHUB_CACHE`). Refresh paginates repository-wide issues, issue
+`VBIOSLAB_GITHUB_CACHE`) as `<owner>__<repo>.schema<N>.json`: the schema is part
+of the file name, so a version never reads or overwrites another version's
+cache. A same-schema cache at the old `<owner>__<repo>.json` name is adopted by
+copy (the old file is kept). Refresh paginates repository-wide issues, issue
 comments, and pull request review comments endpoints. It uses the cache
 timestamp as GitHub's `since` cursor, replaces the cache atomically, and records
 IDs, URLs, authors, and dates. Lookup only reads
@@ -105,5 +108,7 @@ When `stock_object` and the nvdriver ELF parser are configured, lookup builds
 an optional `_nvNNNNNNrm` ↔ Ghidra-address map from the ELF `.text` symbols.
 The image base is accepted only when both calibrated pairs
 `_nv037435rm = 0x063d08f0` and `_nv060038rm = 0x063cc480` agree. The map cache
-is keyed by the stock object's SHA-256 under `~/.cache/vbios-lab/stock-symbols/`;
-without the stock object, lookups continue with literal addresses and names.
+is keyed by the stock object's SHA-256 and the map schema under
+`~/.cache/vbios-lab/stock-symbols/` (a same-schema map at the old unversioned name
+is adopted by copy); without the stock object, lookups continue with literal
+addresses and names.

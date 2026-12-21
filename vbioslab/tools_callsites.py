@@ -57,9 +57,21 @@ def _nvoc_receiver_metadata():
     return names, binders
 
 
+def _cache_root():
+    return Path(os.environ.get("VBIOSLAB_CALLSITES_CACHE", "~/.cache/vbios-lab/callsites")).expanduser()
+
+
 def _cache_path(digest):
-    root = Path(os.environ.get("VBIOSLAB_CALLSITES_CACHE", "~/.cache/vbios-lab/callsites")).expanduser()
-    return root / (digest + ".json")
+    """This schema's index for one stock object. The schema is part of the name, so another version's index is
+    neither read nor overwritten (the 0.9.0/0.9.1 incident: both used <sha>.json)."""
+    return _cache_root() / f"{digest}.schema{_INDEX_SCHEMA}.json"
+
+
+def _legacy_cache_path(cache):
+    """The pre-schema <sha>.json name beside a schema-aware cache path, or None for another path (tests redirect
+    _cache_path to arbitrary files)."""
+    suffix = f".schema{_INDEX_SCHEMA}.json"
+    return cache.with_name(cache.name[:-len(suffix)] + ".json") if cache.name.endswith(suffix) else None
 
 
 def _scan_bytes(code, symbols, image_base, start_offset=0, thunk_calls=None, field_writers=None,
@@ -373,6 +385,27 @@ def _load_cache(cache, digest):
     return saved, None
 
 
+def _adopt_legacy(legacy, cache, digest):
+    """Copy a same-schema legacy index to the schema-aware name, keeping the legacy file.
+
+    Keeps the expensive artefact (a cold build is minutes) across the naming change.  A legacy file of another
+    schema (or another object) is not this schema's index: it is left untouched and not reported as stale.
+    """
+    if cache.exists():
+        return None
+    saved, _found = _load_cache(legacy, digest)
+    if saved is None:
+        return None
+    try:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        tmp = cache.with_name(cache.name + f".{os.getpid()}.tmp")
+        tmp.write_bytes(legacy.read_bytes())
+        tmp.replace(cache)
+    except OSError:
+        pass
+    return saved
+
+
 def _index(build=False):
     """The callsite index of the configured stock object. Lookups pass build=False and get IndexNotPrepared on a
     cache miss; only prepare() builds (several minutes)."""
@@ -383,6 +416,12 @@ def _index(build=False):
         return cached
     cache = _cache_path(digest)
     saved, found = _load_cache(cache, digest)
+    if saved is None:
+        legacy = _legacy_cache_path(cache)
+        if legacy is not None and legacy.is_file():
+            adopted = _adopt_legacy(legacy, cache, digest)
+            if adopted is not None:
+                saved, found = adopted, None
     if saved is not None:
         _PROCESS_INDEX[index_key] = saved
         return saved

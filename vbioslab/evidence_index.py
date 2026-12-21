@@ -103,9 +103,43 @@ def _terms(query):
             "query_symbols": query_symbols, "query_hexes": query_hexes}
 
 
+SYMBOL_SCHEMA = 1
+
+
 def _stock_symbol_map_path(object_hash):
     root = Path(os.environ.get("VBIOSLAB_SYMBOL_CACHE", os.path.join(HOME, ".cache/vbios-lab/stock-symbols"))).expanduser()
-    return root / (object_hash + ".json")
+    return root / f"{object_hash}.schema{SYMBOL_SCHEMA}.json"
+
+
+def _stock_symbol_legacy_path(path):
+    suffix = f".schema{SYMBOL_SCHEMA}.json"
+    return path.with_name(path.name[:-len(suffix)] + ".json") if path.name.endswith(suffix) else None
+
+
+def _read_symbol_cache(path, digest):
+    """A usable symbol map at path, or None: same object, available, this schema (legacy files have no schema)."""
+    try:
+        cached = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(cached, dict) or cached.get("object_sha256") != digest or cached.get("status") != "available":
+        return None
+    if cached.get("schema", SYMBOL_SCHEMA) != SYMBOL_SCHEMA:
+        return None
+    if not all(k in cached for k in ("image_base", "address_to_name", "name_to_address")):
+        return None
+    return cached
+
+
+def _adopt_symbol_cache(path, cached):
+    """Copy a same-schema legacy map under the schema-aware name; the legacy file is kept."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(dict(cached, schema=SYMBOL_SCHEMA), sort_keys=True) + "\n", encoding="utf-8")
+        tmp.replace(path)
+    except OSError:
+        pass
 
 
 def _build_symbol_map(symbols):
@@ -137,13 +171,19 @@ def _symbol_map():
         import hashlib
         digest = hashlib.sha256(Path(obj).read_bytes()).hexdigest()
         cache_path = _stock_symbol_map_path(digest)
-        if cache_path.is_file():
-            cached = json.loads(cache_path.read_text(encoding="utf-8"))
-            if cached.get("object_sha256") == digest and cached.get("status") == "available":
-                _SYMBOL_MAP = {"status": "available", "image_base": cached["image_base"],
-                               "address_to_name": {int(k): v for k, v in cached["address_to_name"].items()},
-                               "name_to_address": cached["name_to_address"]}
-                return _SYMBOL_MAP
+        cached = _read_symbol_cache(cache_path, digest)
+        if cached is None:
+            legacy = _stock_symbol_legacy_path(cache_path)
+            if legacy is not None and legacy.is_file() and not cache_path.exists():
+                old = _read_symbol_cache(legacy, digest)
+                if old is not None:
+                    _adopt_symbol_cache(cache_path, old)
+                    cached = old
+        if cached is not None:
+            _SYMBOL_MAP = {"status": "available", "image_base": cached["image_base"],
+                           "address_to_name": {int(k): v for k, v in cached["address_to_name"].items()},
+                           "name_to_address": cached["name_to_address"]}
+            return _SYMBOL_MAP
         parser_path = os.path.join(nvdriver or "", "tools", "_pf_hal_channel_elf.py")
         if not os.path.isfile(parser_path):
             _SYMBOL_MAP = {"status": "ELF parser not configured"}
@@ -156,7 +196,8 @@ def _symbol_map():
                  "section": ".text" if s["st_shndx"] == text_idx else None} for s in parsed["symbols"]]
         result = _build_symbol_map(rows)
         if result.get("status") == "available":
-            payload = {"object_sha256": digest, "status": "available", "image_base": result["image_base"],
+            payload = {"schema": SYMBOL_SCHEMA, "object_sha256": digest, "status": "available",
+                       "image_base": result["image_base"],
                        "address_to_name": {str(k): v for k, v in result["address_to_name"].items()},
                        "name_to_address": result["name_to_address"]}
             try:
@@ -238,9 +279,49 @@ def _walk_files(root, patterns=None):
                 yield path, rel
 
 
+GITHUB_SCHEMA = 1
+
+
 def _github_cache_path(repo):
+    """This schema's GitHub cache for one repository: the schema is part of the name, so another version's
+    cache is neither read nor overwritten."""
     safe = repo.replace("/", "__")
-    return CACHE_DIR / (safe + ".json")
+    return CACHE_DIR / f"{safe}.schema{GITHUB_SCHEMA}.json"
+
+
+def _github_legacy_path(path):
+    """The pre-schema <repo>.json name beside a schema-aware path, or None for another path (tests redirect it)."""
+    suffix = f".schema{GITHUB_SCHEMA}.json"
+    return path.with_name(path.name[:-len(suffix)] + ".json") if path.name.endswith(suffix) else None
+
+
+def _github_cache(repo):
+    """(path, payload) of this schema's GitHub cache, adopting a same-schema legacy file by copy (it is kept).
+
+    A payload without a schema field predates the field and is schema 1; a file of another schema is not read.
+    """
+    path = _github_cache_path(repo)
+    legacy = _github_legacy_path(path)
+    if legacy is not None and not path.is_file() and legacy.is_file():
+        try:
+            old = json.loads(legacy.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            old = None
+        if isinstance(old, dict) and old.get("schema", GITHUB_SCHEMA) == GITHUB_SCHEMA:
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
+                tmp.write_text(json.dumps(old, indent=1) + "\n", encoding="utf-8")
+                tmp.replace(path)
+            except OSError:
+                pass
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return path, None
+    if not isinstance(data, dict) or data.get("schema", GITHUB_SCHEMA) != GITHUB_SCHEMA:
+        return path, None
+    return path, data
 
 
 def _index_cache_root():
@@ -288,16 +369,10 @@ def _cache_metadata():
     repo = _nvdriver()
     revision = _revision()
     gh_repo = os.environ.get("VBIOSLAB_GITHUB_REPO") or CFG.get("github_repo")
-    gh_path = _github_cache_path(gh_repo) if gh_repo else None
     gh_updated = None
-    if gh_path and gh_path.is_file():
-        try:
-            with gh_path.open("r", encoding="utf-8") as f:
-                header = f.read(4096)
-            m = re.search(r'"updated_at"\s*:\s*"([^"]+)"', header)
-            gh_updated = m.group(1) if m else json.loads(gh_path.read_text(encoding="utf-8")).get("updated_at")
-        except (OSError, ValueError):
-            pass
+    if gh_repo:
+        _gh_path, gh_data = _github_cache(gh_repo)
+        gh_updated = (gh_data or {}).get("updated_at")
     return {"schema": INDEX_SCHEMA, "nvdriver_path": repo, "nvdriver_rev": revision, "nvdriver_commit": _commit(repo, revision),
             "files": _source_manifest(), "github_repo": gh_repo, "github_updated_at": gh_updated}
 
@@ -356,14 +431,10 @@ def _build_index(metadata):
             continue
     repo = metadata.get("github_repo")
     if repo:
-        path = _github_cache_path(repo)
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            data = None
+        gh_path, data = _github_cache(repo)
         if data:
             global _GH_DATA
-            _GH_DATA = (str(path), data.get("updated_at"), data)
+            _GH_DATA = (str(gh_path), data.get("updated_at"), data)
             for item in data.get("items", []):
                 number = int(item["number"])
                 synthetic = {"kind": "github", "number": number, "field": "issue_number", "line": 0,
@@ -621,17 +692,7 @@ def _read_index_context(refs, metadata):
             key = ("nvdriver", ref["path"], ref["line"])
             if key in cached_lines:
                 lines[key] = cached_lines[key]
-    global _GH_DATA
-    gh_repo = metadata.get("github_repo")
-    if gh_repo:
-        path = _github_cache_path(gh_repo)
-        stamp = metadata.get("github_updated_at")
-        if not _GH_DATA or _GH_DATA[0] != str(path) or _GH_DATA[1] != stamp:
-            try:
-                _GH_DATA = (str(path), stamp, json.loads(path.read_text(encoding="utf-8")))
-            except (OSError, ValueError):
-                _GH_DATA = None
-    gh_items = {int(i["number"]): i for i in (_GH_DATA[2].get("items", []) if _GH_DATA else [])}
+    gh_items = {int(i["number"]): i for i in ((_github_data(metadata) or {}).get("items", []))}
     for ref in refs:
         if ref["kind"] != "github":
             continue
@@ -832,12 +893,10 @@ def _github_data(metadata):
     repo = metadata.get("github_repo")
     if not repo:
         return None
-    path, stamp = _github_cache_path(repo), metadata.get("github_updated_at")
+    path, data = _github_cache(repo)
+    stamp = metadata.get("github_updated_at")
     if not _GH_DATA or _GH_DATA[0] != str(path) or _GH_DATA[1] != stamp:
-        try:
-            _GH_DATA = (str(path), stamp, json.loads(path.read_text(encoding="utf-8")))
-        except (OSError, ValueError):
-            _GH_DATA = None
+        _GH_DATA = (str(path), stamp, data)
     return _GH_DATA[2] if _GH_DATA else None
 
 
@@ -1125,12 +1184,9 @@ def refresh(repo=None):
     if not repo:
         return {"ok": False, "error": "github_repo not configured (use --repo or config github_repo)"}
     started = time.monotonic()
-    path = _github_cache_path(repo)
+    path, old = _github_cache(repo)
     path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        old = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        old = {"repo": repo, "items": [], "updated_at": None}
+    old = old or {"repo": repo, "items": [], "updated_at": None}
     since = old.get("updated_at")
     params = {"state": "all", "per_page": "100"}
     if since:
@@ -1173,9 +1229,9 @@ def refresh(repo=None):
                       "updated_at": comment.get("updated_at"), "review_comment": is_review}
         item["comments"] = [c for c in item.get("comments", []) if c.get("id") != cid] + [normalized]
     now = _dt.datetime.now(_dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-    payload = {"schema": 1, "repo": repo, "updated_at": now,
+    payload = {"schema": GITHUB_SCHEMA, "repo": repo, "updated_at": now,
                "items": sorted(by_number.values(), key=lambda i: i["number"])}
-    tmp = path.with_suffix(".json.tmp")
+    tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
     tmp.write_text(json.dumps(payload, indent=1) + "\n", encoding="utf-8")
     tmp.replace(path)
     return {"ok": True, "repo": repo, "cache": str(path), "issues_updated": len(refreshed),
