@@ -27,6 +27,6 @@ def fw_layout(chip=None, image=None, descriptor=None, source="stock", layout="au
 
 S = {"type": "string"}
 TOOLS = {"fw_layout": (fw_layout,
-    "Decode NVIDIA nvfw_ls_desc, nvfw_ls_desc_v1 or nvfw_ls_desc_v2 header fields, IMEM overlay rows and DMEM counts from a stock packed record or linux-firmware split descriptor. Read-only; reports descriptor provenance and decoded evidence_status. Layout records should be inspected here, not passed to fw_disasm.",
+    "Decode NVIDIA nvfw_ls_desc, nvfw_ls_desc_v1 or nvfw_ls_desc_v2 header fields, IMEM overlay rows and DMEM counts from a stock packed record or linux-firmware split descriptor. layout defaults to auto, which selects a layout only when exactly one matches the record's structure and otherwise raises ValueError naming the candidates (pass layout= to choose); an explicit layout is refused when the record contradicts it. Replies include layout_basis (stock record table, auto, or caller and what was checked) plus descriptor provenance and evidence_status. Read-only. Layout records should be inspected here, not passed to fw_disasm.",
     {"source": {"type": "string", "enum": ["stock", "split"]}, "chip": S, "image": S, "descriptor": S,
      "layout": {"type": "string", "enum": ["auto", "legacy", "v1", "v2"]}, "descriptor_file": S}, [])}

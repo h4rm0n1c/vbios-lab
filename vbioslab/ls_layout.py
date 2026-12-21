@@ -11,17 +11,86 @@ LEGACY = {"version": 0, "counts": 0x84, "rows": 0x88, "imem": 0x84, "dmem": None
           "app_start": 0x60, "data_start": 0x7c}
 
 
-def decode(data, layout="auto", *, source="bytes", name=None, sha256=None):
-    """Decode v1/v2 packed or split LS descriptors; auto selects by layout family."""
-    b = bytes(data)
-    if layout == "auto":
-        layout = "v1"
-    spec = {"v1": V1, "v2": V2, "legacy": LEGACY}.get(layout)
-    if spec is None:
-        raise ValueError("layout must be auto, v1, v2, or legacy")
-    minimum = spec["rows"] if spec["version"] != 0 else 0x88
-    if len(b) < minimum:
+LAYOUTS = {"legacy": LEGACY, "v1": V1, "v2": V2}
+
+
+def _inspect(b, layout):
+    """Return (spec, imem count, dmem count, rows) or raise the first structural contradiction."""
+    spec = LAYOUTS[layout]
+    if len(b) < spec["rows"]:
         raise ValueError(f"descriptor is too short for {layout}: {len(b)} bytes")
+    n = struct.unpack_from("<I", b, spec["imem"])[0]
+    nd = struct.unpack_from("<I", b, spec["dmem"])[0] if spec["dmem"] is not None else None
+    if n > 4096 or (nd is not None and nd > 4096):
+        raise ValueError("implausible overlay count")
+    end = spec["rows"] + n * 8
+    if end > len(b):
+        raise ValueError(f"IMEM table exceeds descriptor: need {end}, have {len(b)}")
+    if spec["version"] != 2 and n > 64:
+        raise ValueError(f"{layout} has 64 fixed IMEM row slots, count is {n}")
+    # Unused row slots are expected to be zero.  v1's last word is the compressed
+    # field and legacy's final word is not part of its 64-row array, so neither is checked.
+    if spec["version"] == 2:
+        limit = len(b)
+    elif spec["version"] == 1:
+        limit = min(len(b) - 4, 0x28c)
+    else:
+        limit = min(len(b), 0x288)
+    if end < limit and any(b[end:limit]):
+        raise ValueError(f"unused IMEM row slots after {n} rows are not zero for {layout}")
+    rows = [{"id": i, "start": start, "size": size, "end": start + size}
+            for i, (start, size) in enumerate(struct.iter_unpack("<II", b[spec["rows"]:end]))]
+    for row in rows:
+        if row["start"] == 0 and row["size"] == 0:
+            raise ValueError(f"IMEM row {row['id']} is empty (start and size are zero) "
+                             f"but {layout} count is {n}")
+    return spec, n, nd, rows
+
+
+def _fits(b, layout):
+    try:
+        _inspect(b, layout)
+        return True
+    except ValueError:
+        return False
+
+
+def decode(data, layout="auto", *, source="bytes", name=None, sha256=None):
+    """Decode v1/v2/legacy packed or split LS descriptors.
+
+    ``layout="auto"`` selects a layout only when exactly one of legacy, v1 and v2
+    matches the record's structure (length, overlay counts, IMEM table bounds,
+    unused row slots and non-empty rows); otherwise it raises ValueError naming the
+    candidates.  An explicit layout is checked against that same structure and
+    refused when the record contradicts it.  The returned ``layout_basis`` says
+    whether the layout came from the stock record table, from auto, or from the
+    caller, and what the structure did and did not verify.
+    """
+    b = bytes(data)
+    if layout != "auto" and layout not in LAYOUTS:
+        raise ValueError("layout must be auto, v1, v2, or legacy")
+    if layout == "auto":
+        fits, reasons = [], {}
+        for candidate in LAYOUTS:
+            try:
+                _inspect(b, candidate)
+                fits.append(candidate)
+            except ValueError as exc:
+                reasons[candidate] = str(exc)
+        if len(fits) != 1:
+            detail = ("; ".join(f"{c}: {reasons[c]}" for c in reasons) if not fits
+                      else f"{', '.join(fits)} all match")
+            raise ValueError(f"cannot choose a layout automatically ({detail}); "
+                             "pass layout= (legacy, v1, v2)")
+        layout = fits[0]
+        basis = f"auto: only {layout} matches the descriptor structure"
+    else:
+        _inspect(b, layout)
+        others = [c for c in LAYOUTS if c != layout and _fits(b, c)]
+        checked = "length, counts, IMEM bounds, unused slots, non-empty rows"
+        basis = (f"caller: {layout}; {checked} checked; structure also fits {', '.join(others)}"
+                 if others else f"caller: {layout}; {checked} checked; no other layout fits")
+    spec, n, nd, rows = _inspect(b, layout)
     dsize, image_size, tools, app_version = struct.unpack_from("<4I", b)
     fields = {"descriptor_size": dsize, "image_size": image_size, "tools_version": tools,
               "app_version": app_version, "date": b[0x10:0x50].split(b"\0", 1)[0].decode("ascii", "replace")}
@@ -35,19 +104,11 @@ def decode(data, layout="auto", *, source="bytes", name=None, sha256=None):
     base = 0x50
     for i, field in enumerate(names):
         fields[field] = struct.unpack_from("<I", b, base + 4 * i)[0]
-    n = struct.unpack_from("<I", b, spec["imem"])[0]
-    nd = struct.unpack_from("<I", b, spec["dmem"])[0] if spec["dmem"] is not None else None
-    if n > 4096 or (nd is not None and nd > 4096):
-        raise ValueError("implausible overlay count")
     end = spec["rows"] + n * 8
-    if end > len(b):
-        raise ValueError(f"IMEM table exceeds descriptor: need {end}, have {len(b)}")
-    rows = [{"id": i, "start": start, "size": size, "end": start + size}
-            for i, (start, size) in enumerate(struct.iter_unpack("<II", b[spec["rows"]:end]))]
     return {"format": {0: "nvfw_ls_desc", 1: "nvfw_ls_desc_v1", 2: "nvfw_ls_desc_v2"}[spec["version"]],
             "version": spec["version"], "fields": fields,
             "nb_imem_overlays": n, "nb_dmem_overlays": nd, "imem_rows": rows,
-            "table_offset": spec["rows"], "trailing_bytes": b[end:].hex(),
+            "table_offset": spec["rows"], "trailing_bytes": b[end:].hex(), "layout_basis": basis,
             "length": len(b), "sha256": sha256 or hashlib.sha256(b).hexdigest(),
             "source": source, "name": name}
 
@@ -66,6 +127,7 @@ def stock(chip, selector):
     layout = "v2" if descriptor in ("0x114f680", "0x114f6e0") else "v1"
     desc = decode(row["_data"], layout, source="stock-derived: nvdriver extractor", name=row["name"], sha256=row["sha256"])
     desc["chip"] = chip.upper(); desc["descriptor"] = row["descriptor"]
+    desc["layout_basis"] = "stock record table"
     return desc
 
 

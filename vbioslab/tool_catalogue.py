@@ -219,7 +219,7 @@ CATALOGUE = {
         chip="With source=stock: the stock chip, e.g. GP104 or GV100.",
         image="With source=stock: descriptor hex or name from fw_list.",
         descriptor="With source=stock: descriptor hex or name from fw_list (alternative to image).",
-        layout="Descriptor layout: auto (default), legacy, v1 or v2.",
+        layout="Descriptor layout: auto (default; picks one only when exactly one matches the record structure, else errors), legacy, v1 or v2.",
         descriptor_file="With source=split: path of the split descriptor to decode.")},
     "fw_index": {"effects": ("subprocess", "cache_write", "build"),
                  "effects_note": "extracts stock firmware and runs envydis; caches the index in the temp directory",

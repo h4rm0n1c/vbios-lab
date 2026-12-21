@@ -88,6 +88,59 @@ class LSLayoutTests(unittest.TestCase):
         self.assertEqual(result["controls"]["trials"], 20)
         self.assertEqual(result, ls_layout.compare(rows, rows, trials=20))
 
+    def test_auto_selects_the_only_matching_layout(self):
+        self.assertEqual(ls_layout.decode(descriptor("v1", 46, 14, [(0x100 + i * 8, 8) for i in range(46)]), "auto")["version"], 1)
+        self.assertEqual(ls_layout.decode(descriptor("v2", 99, 23, [(0x3900 + i * 8, 8) for i in range(99)]), "auto")["version"], 2)
+        # A high first row start makes the v1/v2 count readings implausible, leaving only legacy.
+        self.assertEqual(ls_layout.decode(descriptor("legacy", 11, 0, [(0x2000 + i * 8, 8) for i in range(11)]), "auto")["version"], 0)
+
+    def test_auto_refuses_ambiguous_record(self):
+        # An all-zero 656-byte record satisfies legacy, v1 and v2 equally: never guess.
+        with self.assertRaises(ValueError) as caught:
+            ls_layout.decode(b"\0" * 656, "auto")
+        message = str(caught.exception)
+        self.assertIn("pass layout=", message)
+        for candidate in ("legacy", "v1", "v2"):
+            self.assertIn(candidate, message)
+
+    def test_auto_refuses_when_no_layout_matches(self):
+        with self.assertRaisesRegex(ValueError, "cannot choose a layout automatically"):
+            ls_layout.decode(b"\xff" * 0x90, "auto")
+
+    def test_explicit_layout_is_checked_against_structure(self):
+        # The qualification oracle F6-wrong-layout-v1-as-v2: a v1-shaped record asked for as v2.
+        v1 = descriptor("v1", 46, 14, [(0x100 + i * 8, 8) for i in range(46)])
+        with self.assertRaisesRegex(ValueError, "not zero for v2"):
+            ls_layout.decode(v1, "v2")
+        with self.assertRaisesRegex(ValueError, "not zero for legacy"):
+            ls_layout.decode(v1, "legacy")
+
+    def test_layout_basis_says_what_was_verified(self):
+        v1 = descriptor("v1", 46, 14, [(0x100 + i * 8, 8) for i in range(46)])
+        self.assertTrue(ls_layout.decode(v1, "auto")["layout_basis"].startswith("auto: only v1"))
+        self.assertIn("no other layout fits", ls_layout.decode(v1, "v1")["layout_basis"])
+        ambiguous = ls_layout.decode(b"\0" * 656, "v1")
+        self.assertIn("structure also fits", ambiguous["layout_basis"])
+        self.assertIn("v2", ambiguous["layout_basis"])
+
+    def test_real_split_descriptors_select_one_layout(self):
+        root = Path("/home/harri/macbook-air-debian/wk/falcon9.out/fw-linux-firmware")
+        files = sorted(root.glob("**/desc*.bin")) if root.is_dir() else []
+        if not files:
+            self.skipTest("linux-firmware split descriptors are not present")
+        for path in files:
+            data = path.read_bytes()
+            got = ls_layout.decode(data, "auto", name=path.name)
+            expected = "legacy" if len(data) == 652 else "v1"
+            self.assertEqual({0: "legacy", 1: "v1", 2: "v2"}[got["version"]], expected, path)
+            if len(data) == 656:
+                with self.assertRaises(ValueError):
+                    ls_layout.decode(data, "v2", name=path.name)
+
+    @unittest.skipUnless(_real_stock(), "stock object and Unicorn Python are not configured")
+    def test_stock_layout_basis_is_the_record_table(self):
+        self.assertEqual(ls_layout.stock("GP104", "0x114f680")["layout_basis"], "stock record table")
+
     def test_fw_layout_tool_provenance(self):
         from vbioslab.tools_ls_layout import fw_layout
         with patch("vbioslab.tools_ls_layout.ls_layout.stock", return_value={"source": "stock-derived", "sha256": "a"*64,

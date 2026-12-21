@@ -335,7 +335,11 @@ images there are at most as many programs as payloads. `image` together with `ce
 Inputs: `source` (`stock` or `split`), `chip`, `descriptor` or `image`, `descriptor_file`, `layout` (`auto`,
 `legacy`, `v1`, `v2`). Decodes NVIDIA LS descriptor header fields, IMEM overlay rows and DMEM counts. Stock
 records use the existing nvdriver firmware extractor; split descriptors use the supplied Linux-firmware file.
-Replies include `evidence_status` and descriptor provenance. Use this for LS layout records; `fw_disasm` refuses
+`layout` defaults to `auto`, which selects a layout only when exactly one of `legacy`, `v1` and `v2` matches
+the record's structure (length, overlay counts, IMEM table bounds, unused row slots, non-empty rows) and
+otherwise raises `ValueError` naming the candidates; an explicit layout is refused when the record contradicts
+it. Replies include `layout_basis` (stock record table, `auto: ...`, or `caller: ...` with what was and was
+not verified), `evidence_status` and descriptor provenance. Use this for LS layout records; `fw_disasm` refuses
 them because they are metadata, not executable images.
 
 ### `fw_index`, `fw_xref`
