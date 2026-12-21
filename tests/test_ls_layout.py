@@ -1,3 +1,4 @@
+import os
 import struct
 import sys
 import unittest
@@ -6,6 +7,16 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "vbioslab"))
 from vbioslab import ls_layout
+
+
+def _real_stock():
+    """The stock object and Unicorn Python are configured (the same check as tests/test_rec_retrieval.py)."""
+    try:
+        import stockhal
+        paths = stockhal.configured()
+        return all(paths.get(k) and os.path.exists(paths[k]) for k in ("stock_object", "unicorn_python"))
+    except Exception:
+        return False
 
 
 def descriptor(version, imem, dmem, rows=()):
@@ -44,6 +55,7 @@ class LSLayoutTests(unittest.TestCase):
         self.assertIsNone(legacy["nb_dmem_overlays"])
         self.assertEqual(legacy["table_offset"], 0x88)
 
+    @unittest.skipUnless(_real_stock(), "stock object and Unicorn Python are not configured")
     def test_held_out_stock_layout_records(self):
         # Uses the configured stock extractor and validates the recorded vectors, including GP104 -> GV100.
         gp = ls_layout.stock("GP104", "0x114f680")
@@ -59,6 +71,7 @@ class LSLayoutTests(unittest.TestCase):
         self.assertEqual(gv["imem_rows"][0]["start"], 0x3600)
         self.assertEqual(gv["imem_rows"][-1]["end"], 0x2bb93)
 
+    @unittest.skipUnless(_real_stock(), "stock object and Unicorn Python are not configured")
     def test_stock_overlay_matcher_and_both_negative_controls(self):
         gp = ls_layout.stock_fingerprints("GP104", "SEC2")
         gv = ls_layout.stock_fingerprints("GV100", "SEC2")

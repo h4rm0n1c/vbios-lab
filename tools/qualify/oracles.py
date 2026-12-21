@@ -7,9 +7,11 @@ private binder runs in an empty cache. A task whose oracle input is missing repo
 """
 import collections
 import gzip
+import hashlib
 import json
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import time
@@ -17,7 +19,7 @@ from pathlib import Path
 
 import mcpclient
 import sandbox
-from qualify import FAIL, NA, PASS, names_rejected, page_rows, walk
+from qualify import FAIL, NA, PASS, canon, names_rejected, page_rows, walk
 
 CHIP_RE = re.compile(r"^G[MPVKAF]\d{3}[A-Z]?$")
 # Register helpers whose address argument is ECX (opus1 sampling of the stock object, F3): write side.
@@ -925,8 +927,313 @@ def r12(ctx):
             f"{'absent' if 'small_address_warning' not in out['0x10a004'] else 'PRESENT'}", r)
 
 
+# ------------------------------------------------------------------ F1-F6 LS layout and Falcon ucode pagination
+
+# Expectations independently established by the S2-runtime decode (falcon9.out/S2-runtime/LAYOUT.md and
+# OVERLAY-MATCH.md): the pinned extractor only supplied the bytes; every length, count, offset, span and hash below is
+# that decode's own arithmetic. They are literals here so the oracle never calls the code it judges.
+LS_V2 = {
+    ("GP104", "0x114f680"): dict(length=940, imem=99, dmem=23, app_size=0x49400, code_size=0x3880,
+                                data_offset=0x31200, data_size=0x2a10, first=0x3900, last_end=0x3118b,
+                                sha256="02f2af6553e42fa4cdb07613799cff5a3abd62056bf59685806f910e68b6733a"),
+    ("GV100", "0x114f6e0"): dict(length=900, imem=94, dmem=25, app_size=0x46600, code_size=0x354c,
+                                data_offset=0x2bc00, data_size=0x2b38, first=0x3600, last_end=0x2bb93,
+                                sha256="6d9a738eb407404dd3035ebe43714f1aa425b320576731700a660a10f019814c"),
+}
+LS_V1 = {("GP104", "0x1153b08"): 14, ("GV100", "0x1153b50"): 11}
+
+
+def _payload(ctx, cid, defect, tool, args, timeout=600):
+    """(reply, payload dict or None); a session exception becomes a FAIL row."""
+    r = ctx.call("main", tool, args, timeout=timeout)
+    if isinstance(r, Exception):
+        ctx.add(cid, defect, FAIL, f"{type(r).__name__}: {r}")
+        return None, None
+    return r, (r.payload if isinstance(r.payload, dict) else {})
+
+
+def _mismatches(checks):
+    return {k: {"want": w, "got": g} for k, (g, w) in checks.items() if g != w}
+
+
+def _synth(layout, imem, dmem, rows):
+    """Descriptor bytes in the documented public shape (nvfw/ls.h: head, counts, then {start,size} rows and a zero
+    tail). Built here from the field offsets, not read from vbios-lab."""
+    base = {"v1": 0x8c, "v2": 0x90, "legacy": 0x88}[layout]
+    b = bytearray(base + 8 * len(rows) + 4)
+    struct.pack_into("<4I", b, 0, 0x290, 0x48900, 4, 0x02498436)
+    if layout == "v2":
+        struct.pack_into("<II", b, 0x88, imem, dmem)
+    elif layout == "v1":
+        struct.pack_into("<II", b, 0x84, imem, dmem)
+    else:
+        struct.pack_into("<I", b, 0x84, imem)
+    for i, row in enumerate(rows):
+        struct.pack_into("<II", b, base + 8 * i, *row)
+    return bytes(b)
+
+
+def _write(ctx, name, data):
+    d = ctx.a.work / "ls-oracles"
+    d.mkdir(parents=True, exist_ok=True)
+    p = d / name
+    p.write_bytes(data)
+    return str(p)
+
+
+def f1(ctx):
+    """fw_layout on the stock PMU v2 records: the recorded v2 header fields, 99/94 IMEM rows starting at 0x90,
+    23/25 DMEM counts, contiguous row spans and the variable extended length (LAYOUT.md)."""
+    for (chip, desc), want in sorted(LS_V2.items()):
+        cid = f"F1-pmu-v2-{chip}"
+        r, p = _payload(ctx, cid, "F1", "fw_layout", {"source": "stock", "chip": chip, "descriptor": desc})
+        if p is None:
+            continue
+        if r.is_error:
+            ctx.add(cid, "F1", FAIL, f"{chip} {desc}: {r.error_text()}", r)
+            continue
+        f = p.get("fields") or {}
+        rows = p.get("imem_rows") if isinstance(p.get("imem_rows"), list) else []
+        wrong = _mismatches({
+            "format": (p.get("format"), "nvfw_ls_desc_v2"), "version": (p.get("version"), 2),
+            "length": (p.get("length"), want["length"]), "table_offset": (p.get("table_offset"), 0x90),
+            "nb_imem_overlays": (p.get("nb_imem_overlays"), want["imem"]),
+            "nb_dmem_overlays": (p.get("nb_dmem_overlays"), want["dmem"]),
+            "fields.descriptor_size": (f.get("descriptor_size"), 0x290),
+            "fields.app_size": (f.get("app_size"), want["app_size"]),
+            "fields.app_resident_code_offset": (f.get("app_resident_code_offset"), 0),
+            "fields.app_resident_code_size": (f.get("app_resident_code_size"), want["code_size"]),
+            "fields.app_resident_data_offset": (f.get("app_resident_data_offset"), want["data_offset"]),
+            "fields.app_resident_data_size": (f.get("app_resident_data_size"), want["data_size"]),
+            "rows": (len(rows), want["imem"]),
+            "first row start": (rows[0].get("start") if rows else None, want["first"]),
+            "last row end": (rows[-1].get("end") if rows else None, want["last_end"]),
+        })
+        gaps = [(i, rows[i].get("end"), rows[i + 1].get("start")) for i in range(len(rows) - 1)
+                if rows[i].get("end") != rows[i + 1].get("start")]
+        ctx.add(cid, "F1", PASS if not wrong and not gaps else FAIL,
+                f"{chip} {desc}: " + ("v2 header, counts and contiguous rows match LAYOUT.md" if not wrong and not gaps
+                else f"mismatch {wrong}; {len(gaps)} gap/overlap e.g. {gaps[:2]}"), r)
+        length = 0x90 + 8 * want["imem"] + 4
+        ok = p.get("length") == length and p.get("trailing_bytes") == "00000000"
+        ctx.add(cid + "-variable-length", "F1", PASS if ok else FAIL,
+                f"{desc}: length {p.get('length')} = 0x90 + 8*{want['imem']} + 4 ({length}), "
+                f"tail {p.get('trailing_bytes')!r}", r)
+
+
+def f2(ctx):
+    """fw_layout on the stock SEC2 v1 records: fixed 656-byte records, overlay table at 0x8c, 46 IMEM rows and DMEM
+    counts 14/11; and PMU v2 is variable-length where SEC2 v1 is fixed (LAYOUT.md)."""
+    lengths = {}
+    for (chip, desc), dmem in sorted(LS_V1.items()):
+        cid = f"F2-sec2-v1-{chip}"
+        r, p = _payload(ctx, cid, "F2", "fw_layout", {"source": "stock", "chip": chip, "descriptor": desc})
+        if p is None:
+            continue
+        if r.is_error:
+            ctx.add(cid, "F2", FAIL, f"{chip} {desc}: {r.error_text()}", r)
+            continue
+        rows = p.get("imem_rows") if isinstance(p.get("imem_rows"), list) else []
+        lengths[chip] = p.get("length")
+        wrong = _mismatches({
+            "format": (p.get("format"), "nvfw_ls_desc_v1"), "version": (p.get("version"), 1),
+            "length": (p.get("length"), 656), "table_offset": (p.get("table_offset"), 0x8c),
+            "nb_imem_overlays": (p.get("nb_imem_overlays"), 46), "nb_dmem_overlays": (p.get("nb_dmem_overlays"), dmem),
+            "rows": (len(rows), 46),
+        })
+        ctx.add(cid, "F2", PASS if not wrong else FAIL,
+                f"{chip} {desc}: " + ("v1: 656 bytes, table at 0x8c, 46 IMEM rows, DMEM %d" % dmem if not wrong
+                else f"mismatch {wrong}"), r)
+    pmu = {}
+    for (chip, desc), want in sorted(LS_V2.items()):
+        r, p = _payload(ctx, "F2-pmu-length-" + chip, "F2", "fw_layout",
+                        {"source": "stock", "chip": chip, "descriptor": desc})
+        if p is not None and not r.is_error:
+            pmu[chip] = p.get("length")
+    fixed_ok = len(lengths) == len(LS_V1) and set(lengths.values()) == {656}
+    variable_ok = all(pmu.get(c) == w["length"] and pmu.get(c) != 656 for (c, _d), w in LS_V2.items())
+    ctx.add("F2-variable-vs-fixed", "F2", PASS if fixed_ok and variable_ok else FAIL,
+            f"SEC2 v1 lengths {lengths} (fixed 0x8c + 64*8 + 4 = 656); PMU v2 lengths {pmu} "
+            f"(0x90 + 8*rows + 4, past the 656-byte public struct)")
+
+
+def f3(ctx):
+    """Provenance and evidence_status: a stock reply names its source and carries the independently recorded
+    descriptor hash; a split reply hashes exactly the file it read, and a successful decode never claims a
+    non-answer (LAYOUT.md records the stock lengths and hashes)."""
+    for (chip, desc), want in sorted(LS_V2.items()):
+        cid = f"F3-provenance-{chip}"
+        r, p = _payload(ctx, cid, "F3", "fw_layout", {"source": "stock", "chip": chip, "descriptor": desc})
+        if p is None:
+            continue
+        prov = p.get("provenance") or {}
+        status = p.get("evidence_status")
+        wrong = _mismatches({
+            "sha256": (p.get("sha256"), want["sha256"]),
+            "provenance.descriptor_sha256": (prov.get("descriptor_sha256"), want["sha256"]),
+            "provenance.kind == source": (prov.get("kind"), p.get("source")),
+            "provenance.descriptor": (prov.get("descriptor"), desc),
+            "provenance.method": (bool(prov.get("method")), True),
+            "evidence_status is a success label": (status not in (None, "", "not_found", "not_available", "partial"), True),
+        })
+        ctx.add(cid, "F3", PASS if not wrong else FAIL,
+                f"{chip} {desc}: evidence_status {status!r}, provenance {sorted(prov)}; "
+                + ("hashes match LAYOUT.md" if not wrong else f"mismatch {wrong}"), r)
+    data = _synth("v2", 2, 1, [(0x100, 0x20), (0x120, 0x40)])
+    path = _write(ctx, "synthetic-v2.bin", data)
+    r, p = _payload(ctx, "F3-provenance-split", "F3", "fw_layout",
+                    {"source": "split", "descriptor_file": path, "layout": "v2"})
+    if p is not None:
+        prov = p.get("provenance") or {}
+        status = p.get("evidence_status")
+        wrong = _mismatches({
+            "provenance.descriptor_sha256": (prov.get("descriptor_sha256"), hashlib.sha256(data).hexdigest()),
+            "provenance.kind": (prov.get("kind"), "linux-firmware split descriptor"),
+            "provenance.descriptor": (prov.get("descriptor"), Path(path).name),
+            "evidence_status is a success label": (status not in (None, "", "not_found", "not_available", "partial"), True),
+        })
+        ctx.add("F3-provenance-split", "F3", PASS if not wrong else FAIL,
+                f"split {Path(path).name}: evidence_status {status!r}; "
+                + ("provenance hashes the bytes read" if not wrong else f"mismatch {wrong}"), r)
+
+
+def f4(ctx):
+    """fw_info on LS layout records gives no GSP layout hint (they have no descriptor fields); fw_disasm refuses an LS
+    layout record and points at fw_layout (LAYOUT.md calls them descriptor metadata, not images)."""
+    for chip, desc in (("GV100", "0x114f6e0"), ("GP104", "0x114f680")):
+        cid = f"F4-fw-info-{chip}"
+        r, p = _payload(ctx, cid, "F4", "fw_info", {"source": "stock", "chip": chip, "image": desc})
+        if p is None:
+            continue
+        text = str(p.get("falcon_layout") or "")
+        ok = "fw_layout" in text and "gsp" not in text.lower()
+        ctx.add(cid, "F4", PASS if ok else FAIL, f"{desc}: falcon_layout {text!r}", r)
+    r, p = _payload(ctx, "F4-fw-disasm-layout", "F4", "fw_disasm",
+                    {"source": "stock", "chip": "GV100", "image": "0x114f6e0"})
+    if p is not None:
+        text = r.text or json.dumps(p, default=str)
+        ok = r.is_error and "fw_layout" in text
+        ctx.add("F4-fw-disasm-layout", "F4", PASS if ok else FAIL,
+                f"isError={r.is_error}, points at fw_layout={'fw_layout' in text}: {text[:140]}", r)
+
+
+def f5(ctx):
+    """fw_vbios_ucodes pagination: default limit 20, maximum 64; pages concatenate to the complete table with no gaps
+    or duplicates, each within the reply budget; a row larger than the budget is refused whole, never cut."""
+    budget = int((ctx.spec.get("budgets") or {}).get("reply_bytes") or 65536)
+    img = ctx.names["gm107_image"]
+    r0, p0 = _payload(ctx, "F5-default", "F5", "fw_vbios_ucodes", {"image": img})
+    if p0 is None:
+        return
+    if _index_refused(ctx, "F5-default", "F5", r0):
+        return
+    page0, rows0 = p0.get("page") or {}, p0.get("images") or []
+    total = page0.get("total")
+    ok = (page0.get("offset") == 0 and page0.get("limit") == 20 and isinstance(total, int)
+          and len(rows0) == min(20, total))
+    ctx.add("F5-default-limit", "F5", PASS if ok else FAIL,
+            f"default page: offset {page0.get('offset')}, limit {page0.get('limit')}, rows {len(rows0)} of total "
+            f"{total}", r0)
+    got, offsets, sizes, err, off = [], [], [], None, 0
+    while off is not None and len(offsets) < 50 and err is None:
+        r = ctx.call("main", "fw_vbios_ucodes", {"image": img, "offset": off, "limit": 1})
+        if isinstance(r, Exception):
+            err = f"{type(r).__name__}: {r}"
+            break
+        if r.is_error:
+            err = f"offset {off}: {r.error_text()}"
+            break
+        page = (r.payload if isinstance(r.payload, dict) else {}).get("page") or {}
+        rows = (r.payload if isinstance(r.payload, dict) else {}).get("images") or []
+        if len(rows) > 1:
+            err = f"limit 1 ignored at offset {off}: {len(rows)} rows"
+            break
+        got += rows
+        offsets.append(off)
+        sizes.append(r.size)
+        nxt = page.get("next_offset")
+        if nxt is not None and nxt <= off:
+            err = f"next_offset {nxt} does not advance from {off}"
+            break
+        off = nxt
+    ids = [x.get("index") for x in got]
+    problems = [err] if err else []
+    if isinstance(total, int) and len(got) != total:
+        problems.append(f"{len(got)} rows paged, total {total}")
+    if len(set(ids)) != len(ids):
+        problems.append("duplicate rows/indexes across pages")
+    if isinstance(total, int) and total <= 20 and [canon(x) for x in got] != [canon(x) for x in rows0]:
+        problems.append("paged rows differ from the default page")
+    over = [s for s in sizes if s > budget]
+    if over:
+        problems.append(f"{len(over)} page(s) over the {budget} B budget")
+    ctx.add("F5-paged-complete", "F5", PASS if not problems else FAIL,
+            f"{len(offsets)} pages of 1 ({sizes} B): " + ("; ".join(problems) if problems else
+            f"all {len(got)} rows exactly once, offsets {offsets}"))
+    r64 = ctx.call("main", "fw_vbios_ucodes", {"image": img, "limit": 64})
+    ok64 = (not isinstance(r64, Exception) and not r64.is_error
+            and len((r64.payload if isinstance(r64.payload, dict) else {}).get("images") or []) == len(got))
+    ctx.add("F5-maximum-limit", "F5", PASS if ok64 else FAIL,
+            "limit 64 returns the whole table" if ok64 else "limit 64 was refused or returned another row count")
+    for cid, args in (("F5-limit-over-maximum", {"image": img, "limit": 65}),
+                      ("F5-limit-zero", {"image": img, "limit": 0}),
+                      ("F5-negative-offset", {"image": img, "offset": -1})):
+        r = ctx.call("main", "fw_vbios_ucodes", args)
+        ok = not isinstance(r, Exception) and r.is_error and "1..64" in (r.text or "")
+        ctx.add(cid, "F5", PASS if ok else FAIL, "rejected with the 1..64 bound" if ok else
+                f"answered: {payload_text(r)[:120] if not isinstance(r, Exception) else r}", r if not isinstance(r, Exception) else None)
+    gv = ctx.names["gv100_image"]
+    refused, partial = [], []
+    for off in range(5):
+        r = ctx.call("main", "fw_vbios_ucodes", {"image": gv, "offset": off, "limit": 1})
+        if isinstance(r, Exception):
+            ctx.add("F5-one-row-pages", "F5", FAIL, f"offset {off}: {type(r).__name__}: {r}")
+            return
+        if r.is_error:
+            refused.append(off)
+            p = r.payload if isinstance(r.payload, dict) else {}
+            if p.get("images"):
+                partial.append(off)
+        elif r.size > budget:
+            partial.append(off)
+    ctx.add("F5-one-row-pages", "F5", PASS if not partial else FAIL,
+            f"{gv}: one-row pages at 0..4; refused whole at {refused or 'none'}, partial/over-budget at {partial or 'none'}")
+
+
+def f6(ctx):
+    """Malformed, truncated and unsupported input is an error (or not_available), never a partial decode presented
+    as found: a truncated descriptor, a wrong layout version, an unknown chip or record, an empty file."""
+    empty = _write(ctx, "empty.bin", b"")
+    zero = _write(ctx, "zeros.bin", b"\0" * 0x10)
+    truncated = _write(ctx, "truncated-v2.bin", _synth("v2", 3, 0, [(0x100, 0x8), (0x108, 0x8)])[:0x90 + 8 * 2])
+    implausible = _write(ctx, "implausible-v2.bin", _synth("v2", 4097, 0, []))
+    v1_as_v2 = _write(ctx, "v1-shaped.bin", _synth("v1", 46, 14, [(0x100 + i * 8, 8) for i in range(46)]))
+    valid = _write(ctx, "valid-v2.bin", _synth("v2", 1, 0, [(0x100, 0x8)]))
+    cases = [
+        ("F6-empty-file", {"source": "split", "descriptor_file": empty, "layout": "v2"}, "too short"),
+        ("F6-short-file", {"source": "split", "descriptor_file": zero, "layout": "v2"}, "too short"),
+        ("F6-truncated-descriptor", {"source": "split", "descriptor_file": truncated, "layout": "v2"}, "exceeds"),
+        ("F6-implausible-count", {"source": "split", "descriptor_file": implausible, "layout": "v2"}, "implausible"),
+        ("F6-wrong-layout-v1-as-v2", {"source": "split", "descriptor_file": v1_as_v2, "layout": "v2"}, None),
+        ("F6-unknown-chip", {"source": "stock", "chip": "GX999", "descriptor": "0x114f680"}, "GV100/GP104"),
+        ("F6-unknown-record", {"source": "stock", "chip": "GV100", "descriptor": "0xdeadbeef"}, "matched 0"),
+        ("F6-missing-file", {"source": "split", "descriptor_file": "/nonexistent/qualify-ls.bin"}, "No such file"),
+        ("F6-unsupported-layout", {"source": "split", "descriptor_file": valid, "layout": "v9"}, "auto, legacy, v1, v2"),
+    ]
+    for cid, args, hint in cases:
+        r = ctx.call("main", "fw_layout", args)
+        if isinstance(r, Exception):
+            ctx.add(cid, "F6", FAIL, f"{type(r).__name__}: {r}")
+            continue
+        text = r.text or json.dumps(r.payload, default=str)
+        ok = r.is_error and (hint is None or hint in text)
+        detail = ("rejected: " + text.split('"message": ', 1)[-1][:120]) if ok else f"answered as found: {text[:160]}"
+        ctx.add(cid, "F6", PASS if ok else FAIL, detail, r)
+
+
 TASKS = {"C1": c1, "C2": c2, "C3": c3, "C4": c4, "C5": c5, "C6": c6, "C7": c7, "C8": c8, "C9": c9, "C10": c10,
-         "C11": c11, "R1": r1, "R2": r2, "R3": r3, "R4": r4, "R5": r5, "R6": r6, "R7": r7, "R8": r8, "R9": r9, "R10": r10, "R11": r11, "R12": r12}
+         "C11": c11, "R1": r1, "R2": r2, "R3": r3, "R4": r4, "R5": r5, "R6": r6, "R7": r7, "R8": r8, "R9": r9,
+         "R10": r10, "R11": r11, "R12": r12, "F1": f1, "F2": f2, "F3": f3, "F4": f4, "F5": f5, "F6": f6}
 
 
 def run_all(ctx, only=None):

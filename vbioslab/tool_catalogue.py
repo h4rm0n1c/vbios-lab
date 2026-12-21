@@ -206,10 +206,21 @@ CATALOGUE = {
         length="Bytes to disassemble, at most 512 (default 64).")},
     "fw_vbios_ucodes": {"effects": ("subprocess", "cache_write", "build"),
                         "effects_note": "image: runs the nvdriver Rust bridge (cargo build on first use)",
-                        "narrow": None, "params": _p(
+                        "narrow": "page with offset/next_offset or lower limit", "params": _p(
         image=IMAGE + " Give image or census.",
         census="Count app ids and distinct payloads by family over the corpus instead (default false).",
-        include_identity_conflicts="With census: " + CONFLICTS)},
+        include_identity_conflicts="With census: " + CONFLICTS,
+        offset="First table row of the page (default 0); use page.next_offset.",
+        limit="Table rows per page, 1 to 64 (default 20).")},
+    "fw_layout": {"effects": ("subprocess", "cache_write"),
+                  "effects_note": "stock: runs nvdriver's firmware extractor into a temp cache; split: reads descriptor_file",
+                  "narrow": None, "params": _p(
+        source="stock (default: a packed stock record) or split (a linux-firmware split descriptor file).",
+        chip="With source=stock: the stock chip, e.g. GP104 or GV100.",
+        image="With source=stock: descriptor hex or name from fw_list.",
+        descriptor="With source=stock: descriptor hex or name from fw_list (alternative to image).",
+        layout="Descriptor layout: auto (default), legacy, v1 or v2.",
+        descriptor_file="With source=split: path of the split descriptor to decode.")},
     "fw_index": {"effects": ("subprocess", "cache_write", "build"),
                  "effects_note": "extracts stock firmware and runs envydis; caches the index in the temp directory",
                  "narrow": "fw_xref answers one address or DMEM range from the same index", "params": _p(
@@ -277,7 +288,7 @@ CATALOGUE = {
 PAGING = {"vbios_initregs": ("offset", "limit"), "vbios_initregs_vs_trace": ("offset", "limit"),
           "stock_gpu_children": ("offset", "limit"), "evidence_lookup": ("offset", "limit"),
           "fw_program_census": ("offset", "limit"), "stock_field_writers": ("page", "limit"),
-          "nv_register": ("nvdriver_offset", "nvdriver_limit")}
+          "fw_vbios_ucodes": ("offset", "limit"), "nv_register": ("nvdriver_offset", "nvdriver_limit")}
 
 BUDGET_PARAM = "max_reply_bytes"
 BUDGET_DESCRIPTION = "Reply byte limit (default %d, max %d); see reply_too_large errors."
