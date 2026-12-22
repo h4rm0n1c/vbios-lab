@@ -91,7 +91,8 @@ things. Only the first counts as a reader or writer.
 The accessors are `_nv053907rm`, `_nv053912rm` and `_nv053913rm` (address in ECX) and the forwarding wrappers found
 from the code (`register_wrappers` in the index). Not seen: other and indirect accessors, inlined MMIO, addresses
 read from objects or tables, and unit-relative offsets added to a base elsewhere. An accessor call whose first
-argument is an aperture other than BAR0 would be listed with its aperture-relative value; that is not checked.
+argument is an aperture other than BAR0 would be listed with its aperture-relative value; that is not checked. Schema 9 also sees `xor ecx,ecx`, so it lists
+23 accesses at address 0: 22 reads and one write (`_nv018546rm`) whose aperture was not identified.
 
 Up to 0.9.3 `non_constant_candidates` was always empty: the filter skipped every non-constant row before the
 branch that listed them. Schema 9 and this correction change which callers that list returns.
