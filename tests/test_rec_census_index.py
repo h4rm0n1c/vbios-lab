@@ -27,7 +27,7 @@ class CensusIndexStamp(unittest.TestCase):
     def test_override_is_visible_in_the_reply(self):
         path = self._stale_index()
         tpc._CENSUS_CACHE.clear(); tpc._CENSUS_CACHE_KEY = None
-        fake = {"schema": 14, "programs": [], "families": [], "source_stats": {}, "program_count": 0, "family_count": 0}
+        fake = {"schema": 15, "programs": [], "families": [], "source_stats": {}, "program_count": 0, "family_count": 0}
         with patch.dict(os.environ, {"VBIOSLAB_ALLOW_INDEX_MISMATCH": "1"}):
             with patch.object(tpc.program_census, "build_census", return_value=fake):
                 reply = tpc.fw_program_census(sources=["vbios"], index_path=path)

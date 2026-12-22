@@ -18,8 +18,8 @@ import zlib
 
 import firmware
 
-SCHEMA = 14
-ALGORITHM = "falcon-program-census-14"
+SCHEMA = 15
+ALGORITHM = "falcon-program-census-15"
 DEFAULT_STOCK_CHIPS = ("GP104", "GV100", "TU102", "TU116", "GA100", "GA102")
 DEFAULT_FAMILY_THRESHOLD = 0.65
 _BRANCH = re.compile(r"^(l?call|call|l?bra|bra)\b")

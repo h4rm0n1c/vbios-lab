@@ -23,8 +23,6 @@ try:
 except ImportError:
     import firmware  # type: ignore
 
-ANSI = re.compile(r'\x1b\[[0-9;]*m')
-
 DISASM_BASE = 0x100
 CALLS = ('lcall', 'call')
 RETURNS = ('ret', 'iret', 'exit', 'mpopret', 'mpopaddret')
@@ -32,10 +30,6 @@ RETURNS = ('ret', 'iret', 'exit', 'mpopret', 'mpopaddret')
 CALL_CLOBBERED = tuple(f'r{n}' for n in range(9, 16))
 # mnemonics whose first operand is not a written register
 NO_REG_WRITE = ('st', 'cmp', 'cmpu', 'cmps', 'btst', 'bra', 'lbra', 'mpush', 'push', 'iowr', 'iowrs')
-
-
-def _strip_ansi(s: str) -> str:
-    return ANSI.sub('', s)
 
 
 def reg_name(tok: str) -> str | None:
@@ -57,29 +51,6 @@ def parse_imm(tok: str) -> int | None:
     if re.match(r'^-?\d+$', tok):
         return int(tok, 10)
     return None
-
-
-def parse_insn(line: str) -> dict[str, Any] | None:
-    line = _strip_ansi(line).rstrip()
-    m = re.match(r'^([0-9a-f]{8}):\s+((?:[0-9a-f]{2}\s)+)\s*(?:([A-Z])\s+)?(.*)$', line)
-    if not m:
-        return None
-    addr = int(m.group(1), 16)
-    rawbytes = m.group(2).strip()
-    label = m.group(3)
-    rest = m.group(4).strip()
-    if not rest:
-        return None
-    parts = rest.split(None, 1)
-    mnemonic = parts[0]
-    opstr = parts[1] if len(parts) > 1 else ''
-    size = None
-    m2 = re.match(r'^(b8|b16|b32|s8|s16|u8|u16)\s+(.*)$', opstr)
-    if m2:
-        size = m2.group(1)
-        opstr = m2.group(2)
-    return {'addr': addr, 'bytes': rawbytes, 'label': label, 'mn': mnemonic, 'size': size,
-            'opstr': opstr, 'raw': line}
 
 
 def parse_mem(opstr: str) -> dict[str, Any] | None:
@@ -233,14 +204,18 @@ def parse_disassembly(text: str, addr_adjust: int = 0, base: int = DISASM_BASE) 
     SEC2 images have app_start_offset 0x200, so there it is -0x300.
     """
     insns: list[dict[str, Any]] = []
-    for line in text.splitlines():
-        ins = parse_insn(line)
-        if not ins:
+    for row in firmware._parse_falcon_listing(text):
+        parts = row['asm'].split(None, 1)
+        if not parts:
             continue
-        ins['disasm_addr'] = ins['addr']
-        ins['imem'] = ins['addr'] + addr_adjust
-        ins['payload_off'] = ins['addr'] - base
-        insns.append(ins)
+        opstr = parts[1] if len(parts) > 1 else ''
+        size = None
+        m = re.match(r'^(b8|b16|b32|s8|s16|u8|u16)\s+(.*)$', opstr)
+        if m:
+            size, opstr = m.group(1), m.group(2)
+        addr = row['pc']
+        insns.append({'addr': addr, 'mn': parts[0], 'size': size, 'opstr': opstr, 'disasm_addr': addr,
+                      'imem': addr + addr_adjust, 'payload_off': addr - base})
     return insns
 
 

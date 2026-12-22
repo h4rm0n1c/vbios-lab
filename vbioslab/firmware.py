@@ -491,10 +491,13 @@ def _envydis(isa, code, offset, length):
 
 
 def _parse_falcon_listing(text):
-    """Parse envydis -n listing. PCs and operands are hexadecimal byte offsets."""
+    """Parse envydis -n listing. PCs and operands are hexadecimal byte offsets.
+
+    Before the mnemonic envydis marks targets with `B` (branch), `C` (call) or `CB` (both). Code bytes are printed
+    in lowercase, and the byte pattern accepts lowercase only so that `CB` is not counted as a byte."""
     rows = []
     for line in text.splitlines():
-        m = re.match(r"\s*([0-9a-fA-F]+):\s*((?:[0-9a-fA-F]{2}\s+)+)(?:[A-Z]\s+)?(.*?)\s*$", line)
+        m = re.match(r"\s*([0-9a-fA-F]+):\s*((?:[0-9a-f]{2}\s+)+)(?:[A-Z]+\s+)?(.*?)\s*$", line)
         if m:
             rows.append({"pc": int(m.group(1), 16), "size": len(m.group(2).split()), "asm": m.group(3)})
     return rows
