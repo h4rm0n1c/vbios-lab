@@ -6,6 +6,7 @@ equation, read a sensor or compute a clock or a voltage.
 | Structure | Where | Versions | Inventory key |
 |---|---|---|---|
 | Clock Programming table | BIT 'C' v2 dword 3 | 0x10, 0x35 | `clock_programming` |
+| FLL (NAFLL) table, public-source layout | BIT 'C' v2 dword 4 (+0x10) | 0x10, header 6, entry 15 | `fll_table` |
 | Clocks table, stock entry rules and domain identities | BIT 'C' v2 dword 2 | 0x10 | `clock_domains.stock` |
 | Master / slave relationships | Clocks table and Clock Programming | 0x10 | `clock_programming.relationships` |
 | VFE table: header, variables, equations, value table | BIT 'P' v2 +0x20 | 0x30..0x3f | `voltage_map` (replaces `power.vfe30` in `decode.py`) |
@@ -27,6 +28,7 @@ Ghidra in read-only mode for this release. There is no nvdriver record of them; 
 | Key | Layer | Source |
 |---|---|---|
 | `clkprog10` | stock-derived | `_nv000187rm` dispatcher; `_nv013018rm` / `_nv013019rm` readers |
+| `fll10` | public layout, contested | nvgpu `fll_descriptor_*_10` and `clk_fll.c`; nvdriver PR #332 `gp107_clock_fll.rs` differs on byte +8 |
 | `clkprog-530`, `clkprog-1483` | stock-derived, pending | nvdriver #530 / #332 and #1483 `gp107_clock_programs.rs` |
 | `clkdom-stock` | stock-derived | `_nv000192rm`, `_nv013024rm`, HAL table `_nv059905rm`, id-to-mask map `_nv021164rm` |
 | `clkdom-names` | observed | names of the RM API clock masks in nvdriver master (`rmapi/gpu.rs`, `ctrl_ext2.rs`) |
@@ -41,6 +43,57 @@ Ghidra in read-only mode for this release. There is no nvdriver record of them; 
 
 NVIDIA's open-gpu-kernel-modules (621.73.04) has nothing usable here. The clk and vfe control headers are
 empty stubs, and VBIOS perf tables are parsed in firmware that is not in that tree.
+
+## FLL table (0x10): `fll_table`
+
+This is a public-source layout. No stock reader was read, so it does not show what the stock driver (580 or other)
+does with these bytes. The section repeats this in `layout_note`.
+
+Source: nvgpu, github.com/OE4T/linux-tegra-4.9 commit `30a11c940a50`, under
+`nvidia/nvgpu/drivers/gpu/nvgpu/`: `include/nvgpu/bios.h` (`fll_descriptor_header_10`,
+`fll_descriptor_entry_10`, `NV_FLL_DESC_*`, `FLL_TABLE`), `clk/clk_fll.c` (`devinit_get_fll_device_table`) and
+`clk/clk.h` (`NV_PERF_DOMAIN_4X_CLOCK_DOMAIN_MASK` = 0x1f).
+
+**Header** (6 bytes): version (+0), header size (+1), entry size (+2), entry count (+3), u16
+`max_min_freq_mhz` (+4).
+
+**Entry** (15 bytes):
+
+| Offset | Key | Note |
+|---|---|---|
+| +0 | `device_type` | 0: unused slot (`used: false`); only `index` and `raw` beside it |
+| +1 | `clock_domain_raw`, `clock_domain` | `clock_domain` is the raw byte & 0x1f; no domain name is assigned |
+| +2 | `fll_id` | |
+| +3 | `lut_params` (u16) | `lut_vselect` bits 0..1, `lut_hysteresis_threshold` bits 2..5 |
+| +5, +6 | `vin_index_logic`, `vin_index_sram` | raw indices; 0xff is not resolved to anything |
+| +7 | `fll_params` (u16) | `mdiv` bits 0..4, `skip_pldiv_below_dvco_min` bit 5, `fll_params_remaining` = the other bits in place |
+| +9 | `min_freq_vfe_idx` | |
+| +10 | `freq_ctrl_idx` | nvgpu does not use the stored value |
+| +11 | `ref_freq_mhz` (u16) | |
+| +13 | `ffr_cutoff_freq_mhz` (u16) | |
+
+`raw` holds the bytes of every slot, and `header.raw` the header. `pointer` is the dword as stored and `rel` the
+table's image offset after the expansion adjustment. The table holds no frequency formula and no P divider.
+
+**Status.** `absent`: no BIT 'C' version 2 token, or its dword at +0x10 is missing or 0 (every image before Pascal in
+the corpus, and Pascal images with a version 1 'C' token). `unsupported`: another table version. `refused`: a header
+size other than 6, an entry size other than 15, or more than 32 entries. `truncated`: the file ends inside the table;
+whole entries before the end are kept.
+
+**Differences between readers.**
+
+- nvgpu also accepts a header of fewer than 6 bytes (no `max_min_freq_mhz`). vbios-lab refuses it: no image of the
+  census has one.
+- nvgpu reads +7..+8 as `fll_params`. The reader in nvdriver PR #332 (`gp107_clock_fll.rs`, Michael S. Tsirkin)
+  refuses an entry whose byte +8 is not 0. In the census, 23 of 89 GP107 images hold `fll_params` 0xfff0. What bits
+  6..15 encode is not established.
+- In `devinit_get_fll_device_table` the `continue` for a disabled entry also skips the advance to the next entry, so
+  as written that reader takes nothing after the first unused slot. vbios-lab lists every slot by index. In the
+  census no used slot follows an unused one.
+- Unused slots hold non-zero filler (for example `0000ff0000ffff0000ffff00000000`); it is not decoded.
+
+**Census** (1,211 distinct NVIDIA images, 2026-12-22): 357 tables decode (GP100 1, GP102 51, GP104 138, GP106 52,
+GP107 89, GP108 17, GV100 9); the other 854 images are `absent`. The corpus holds no Turing or later image.
 
 ## Clock Programming (0x10, 0x35)
 

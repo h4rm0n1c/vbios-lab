@@ -95,6 +95,53 @@ def clock_domain_detail(b, a, cd):
     cd["evidence"] = cd["evidence"] + [k for k in ("clkdom-stock", "clkdom-names") if k not in cd["evidence"]]
     return cd
 
+# ---------------------------------------------------------------- FLL (NAFLL) table ('C' v2 dword 4, +0x10)
+# Public layout: nvgpu (github.com/OE4T/linux-tegra-4.9 commit 30a11c940a50, nvidia/nvgpu/drivers/gpu/nvgpu/),
+# include/nvgpu/bios.h fll_descriptor_header_10 / fll_descriptor_entry_10 / NV_FLL_DESC_*; reader clk/clk_fll.c
+# devinit_get_fll_device_table; clock-domain mask clk/clk.h NV_PERF_DOMAIN_4X_CLOCK_DOMAIN_MASK. No stock reader read.
+
+FLL_LAYOUT = (0x10, 6, 15)          # version, header size, entry size
+FLL_MAX_ENTRIES = 32
+FLL_NOTE = ("public-source layout (nvgpu), not a reading of the stock driver: field names and bit splits are nvgpu's, "
+            "and stock behaviour for these bytes is not established")
+
+def fll_table(b, a):
+    """The FLL (NAFLL) descriptor table at file offset `a`, version 0x10 with a 6-byte header and 15-byte entries.
+    Every slot is listed; a slot with device type 0 is marked unused and keeps only its bytes."""
+    ev = ["fll10"]
+    if not 0 <= a < len(b):
+        return section("truncated", ev, reason="FLL table starts outside the file")
+    if b[a] != FLL_LAYOUT[0]:
+        return unsupported(ev, "FLL table version 0x%02x (only 0x10)" % b[a], version=b[a])
+    if a + 4 > len(b):
+        return section("truncated", ev, reason="FLL table header ends past the file", version=b[a])
+    version, hs, es, count = b[a:a + 4]
+    header = {"header_size": hs, "entry_size": es, "entry_count": count}
+    if (hs, es) != FLL_LAYOUT[1:] or count > FLL_MAX_ENTRIES:
+        return section("refused", ev, reason="header size %d, entry size %d, %d entries (only 6, 15 and at most %d entries)"
+                       % (hs, es, count, FLL_MAX_ENTRIES), version=version, header=header)
+    if a + hs > len(b):
+        return section("truncated", ev, reason="FLL table header ends past the file", version=version, header=header)
+    header.update(max_min_freq_mhz=u16(b, a + 4), raw=b[a:a + hs].hex())
+    entries = []
+    for i in range(count):
+        e = b[a + hs + i * es:a + hs + (i + 1) * es]
+        if len(e) < es:
+            return section("truncated", ev, reason="FLL table entry %d of %d ends past the file" % (i, count),
+                           version=version, header=header, entries=entries)
+        row = {"index": i, "used": e[0] != 0, "device_type": e[0], "raw": e.hex()}
+        if row["used"]:
+            lut, params = u16(e, 3), u16(e, 7)
+            row.update(clock_domain_raw=e[1], clock_domain=e[1] & 0x1f, fll_id=e[2],
+                       lut_params=lut, lut_vselect=lut & 0x3, lut_hysteresis_threshold=(lut & 0x3c) >> 2,
+                       vin_index_logic=e[5], vin_index_sram=e[6],
+                       fll_params=params, mdiv=params & 0x1f, skip_pldiv_below_dvco_min=bool(params & 0x20),
+                       fll_params_remaining=params & ~0x3f,
+                       min_freq_vfe_idx=e[9], freq_ctrl_idx=e[10],
+                       ref_freq_mhz=u16(e, 11), ffr_cutoff_freq_mhz=u16(e, 13))
+        entries.append(row)
+    return section("decoded", ev, version=version, layout_note=FLL_NOTE, header=header, entries=entries)
+
 # ---------------------------------------------------------------- Clock Programming ('C' v2 dword 3)
 
 PROG_TYPE = {0: "MASTER_RATIO", 1: "MASTER_TABLE", 2: "SLAVE", 0xf: "DISABLED"}
