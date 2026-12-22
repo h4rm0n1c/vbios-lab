@@ -15,7 +15,7 @@ Families: GM107, GM108, GM200, GM204, GM206, GP102, GP104, GP106, GP107, GP108. 
 | MR0 bits 11:0 | `WL & 7`, `(CL - 5) << 3 & 0x78`, `(WR - 4) << 8 & 0xf00` |
 | MR8 bits 1:0 | `CL > 20`, `WR > 19` |
 | MR6 bits 11:4 | strap entry byte 6 |
-| MR1 bits 3:0 | timing bytes 46 and 47, bits 1:0 of each. GP102 also: bits 5:4 = timing byte 46 bits 7:6 |
+| MR1 bits 5:0 | bits 3:2 and 1:0: timing bytes 46 and 47, bits 1:0. Bits 5:4: timing byte 46 bits 7:6 if bits 2:0 of byte 3 of the Memory Information Table entry are 2 (`_nv000180rm`, `_nv000298rm`), else bits 5:4 |
 | `0x..d40` bit 5 | strap entry byte 8 bit 6 |
 | `0x132024`, `0x132030`, `0x132034` | reference PLL: limits from PLL info entry 0x0c; spread on, direction and amount from memory map bytes 17 (bits 0, 1) and 18 |
 | `0x132004` | DRAM PLL: limits from PLL info entry 0x04; used above the VCO maximum of the reference PLL |
@@ -30,14 +30,14 @@ and its timings are those of strap 7.
 ## Comparison with captures
 
 `regress/memprog-captures.json` holds 13 captured stock scripts of five boards (Tesla P40, GTX 750 Ti, GTX 1070,
-GTX 1070 Ti, GTX 1080 Ti). All 192 captured values of the derived registers are equal.
+GTX 1070 Ti, GTX 1080 Ti). All 194 captured values of the derived registers are equal.
 
 - The rules were found on the P40 and, for the PLLs, on the P40, GTX 1070 and GTX 1070 Ti. The GTX 750 Ti (PLL and timing words)
   is an independent test. The PLL words of the GTX 1080 Ti were computed before the comparison.
 - The straps of the P40 and the 750 Ti are read in the traces. For the other three boards the strap is the one that fits all
   scripts of the board, so their timing rows are weaker evidence. Their images are not from the captured boards.
-- MR1 bits 5:4: the rule gives 2 on GM107 and GP104, and stock writes 1. The bits are left out there.
-- GDDR5X at 5505 MHz: MR0, MR1 and bit 28 of `0x..2a0` differ from the GDDR5 rules. They are left out.
+- MR1 bits 5:4: only the P40 image has the value 2 in the information entry; the other four boards have 3. Both cases match.
+- GDDR5X at 5505 MHz: MR0 and bit 28 of `0x..2a0` differ from the GDDR5 rules. They are left out.
 
 ## Limits
 

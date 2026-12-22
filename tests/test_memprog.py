@@ -53,9 +53,9 @@ class Timing(unittest.TestCase):
     def rows(self, **k):
         import struct
         d = bytearray(range(52)); struct.pack_into("<I", d, 4, 24 | 5 << 7); struct.pack_into("<I", d, 8, 27 << 16)
-        d[46], d[47] = 0x81, 0x00
+        d[46], d[47] = 0x91, 0x00
         s = bytearray(11); s[6], s[8] = 0x22, 0x40
-        return {o: (m, v & m) for o, m, v, _, _ in memprog.timing_rows(bytes(d), s, **{"odt": False, "x5": False, **k})}
+        return {o: (m, v & m) for o, m, v, _, _ in memprog.timing_rows(bytes(d), s, **{"info3": None, "x5": False, **k})}
 
     def test_mode_registers(self):
         r = self.rows()
@@ -63,9 +63,9 @@ class Timing(unittest.TestCase):
                          ((0xfff, 0x71d), (3, 3), (0xff0, 0x220), (0x20, 0x20), (0xf, 4)))
 
     def test_board_scopes(self):
-        self.assertEqual(self.rows(odt=True)[0x330], (0x3f, 0x24))
+        self.assertEqual([self.rows(info3=x)[0x330] for x in (2, 3, 0x0a)], [(0x3f, 0x24), (0x3f, 0x14), (0x3f, 0x24)])
         r = self.rows(x5=True)
-        self.assertNotIn(0x300, r); self.assertNotIn(0x330, r); self.assertEqual(r[0x2a0][0], 0xefffffff)
+        self.assertNotIn(0x300, r); self.assertEqual(r[0x2a0][0], 0xefffffff)
 
     def test_strap_register(self):
         self.assertEqual((memprog.STRAP["GM"], memprog.STRAP["GP"]), ((0x101000, 2, 0xf), (0x10ebb0, 0, 0x1f)))
@@ -88,7 +88,7 @@ class Captures(unittest.TestCase):
                 compared += len(got)
         if missing:
             self.skipTest("images not in VBIOSLAB_INDEX: %s; %d values compared" % (", ".join(sorted(missing)), compared))
-        self.assertEqual(compared, 192)
+        self.assertEqual(compared, 194)
 
     def test_wrong_strap_does_not_match(self):
         c = next(c for c in FIXTURE["captures"] if c["board"] == "GTX 750 Ti" and c["mhz"] == 2700)

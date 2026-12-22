@@ -127,7 +127,7 @@ def pll_rows(pll, entry, mhz):
 
 # ---------------------------------------------------------------- timing table, mode registers
 
-def timing_rows(d, strap, odt, x5):
+def timing_rows(d, strap, info3, x5):
     w = [u32(d, 4 * i) for i in range(11)]
     rows = [(o, ALL, w[i], "timing table dword %d" % i, "memprog-timing") for i, o in TIMING]
     cl, wl, wr = w[1] & 0x7f, w[1] >> 7 & 0x7f, w[2] >> 16 & 0x7f
@@ -135,18 +135,19 @@ def timing_rows(d, strap, odt, x5):
              (0x354, 3, (cl > 20) | (wr > 19) << 1, "MR8 from CL, WR", "memprog-mode"),
              (0x344, 0xff0, strap[6] << 4, "MR6 from strap byte 6", "memprog-mode"),
              (0xd40, 0x20, (strap[8] >> 6 & 1) << 5, "strap byte 8 bit 6", "memprog-flag")]
-    if len(d) > 47:
+    if len(d) > 47:                 # stock _nv000298rm: bits 7:6 if bits 2:0 of byte 3 of the memory information entry are 2, else 5:4
         lo = (d[46] & 3) << 2 | d[47] & 3
-        rows.append((0x330, 0xf, lo, "MR1 bits 3:0 from timing bytes 46, 47", "memprog-mode") if not odt else
-                    (0x330, 0x3f, d[46] >> 6 << 4 | lo, "MR1 bits 5:0 from timing bytes 46, 47", "memprog-mode"))
+        hi = None if info3 is None else d[46] >> 6 if info3 & 7 == 2 else d[46] >> 4 & 3
+        rows.append((0x330, 0xf, lo, "MR1 bits 3:0 from timing bytes 46, 47; bits 5:4 need a Memory Information Table", "memprog-mode")
+                    if hi is None else
+                    (0x330, 0x3f, hi << 4 | lo, "MR1 bits 5:0 from timing bytes 46, 47 and information entry byte 3", "memprog-mode"))
     if x5:                          # a GTX 1080 Ti script at 5505 MHz differs from the GDDR5 rules in these bits only
-        rows = [(o, m & ~(1 << 28), v, w, k) if o == 0x2a0 else (o, m, v, w, k) for o, m, v, w, k in rows if o not in (0x300, 0x330)]
+        rows = [(o, m & ~(1 << 28), v, w, k) if o == 0x2a0 else (o, m, v, w, k) for o, m, v, w, k in rows if o != 0x300]
     return rows
 
 
 NOT_DERIVED = {
-    "GDDR5X": "MR0, MR1 and bit 28 of 0x2a0 are left out: the GDDR5 rules do not give the words of a GTX 1080 Ti at 5505 MHz",
-    "MR1 bits 5:4": "GP102 stock writes timing byte 46 bits 7:6; GM107 and GP104 write 1 where that rule gives 2, cause unknown",
+    "GDDR5X": "MR0 and bit 28 of 0x2a0 are left out: the GDDR5 rules do not give the words of a GTX 1080 Ti at 5505 MHz",
     "order, polls, training": "the sequence between the writes is not in the rows",
     "control registers": "0x200, 0x338, 0x348, 0x604, 0x60c, 0x65c, 0x698, 0x69c, 0x800, 0x808, 0x824, 0x82c, 0x830, 0x910, 0x914, "
                          "0x978: stock changes bits of the current register value",
@@ -174,7 +175,11 @@ def build(path, strap, mhz):
     clock, tweak = mem.get("clock", {}), mem.get("tweak", {})
     if (clock.get("status"), clock.get("version"), tweak.get("status"), tweak.get("version")) != ("decoded", 0x11, "decoded", 0x20):
         raise Refused("needs a decoded Memory Clock Table 0x11 and Memory Tweak Table 0x20")
-    base = r["prefix_bytes"]
+    base, info3 = r["prefix_bytes"], None
+    if sel["info_entries"]:
+        k = min(sel["info_entries"], key=lambda e: (e["slot"], e["index"]))["index"]
+        ih = mem["info"]["header"]
+        info3 = b[base + mem["info"]["rel"] + ih["header_size"] + k * ih["entry_size"] + 3]
     ch, th = clock["header"], tweak["header"]
     if ch["base_entry_size"] < 19 or ch["strap_entry_size"] < 9 or g >= ch["strap_entry_count"]:
         raise Refused("Memory Clock Table entries are too short for the rules, or strap index %d is outside them" % g)
@@ -194,7 +199,7 @@ def build(path, strap, mhz):
     if not ptr:
         raise Refused("no PLL info pointer in BIT 'C'")
     rows, freq = pll_rows(decode.pll_table(b, base, container.expansion(b, base), ptr), entry, mhz)
-    rows = [(fb + o, m, v & m, w, k) for o, m, v, w, k in timing_rows(b[q:q + th["base_entry_size"]], sub, fam == "GP102", "GDDR5X" in types)] + rows
+    rows = [(fb + o, m, v & m, w, k) for o, m, v, w, k in timing_rows(b[q:q + th["base_entry_size"]], sub, info3, "GDDR5X" in types)] + rows
     reg, sh, mask = STRAP[fam[:2]]
     return section("decoded", sorted({k for *_, k in rows} | {"memprog-strap"}), evidence_class="offline derivation; not run on hardware",
                    family=fam, strap=strap, ramcfg_index=g, memory_types=types, mhz=mhz,
