@@ -41,6 +41,9 @@ class Pll(unittest.TestCase):
         w = self.words(PASCAL, mem_entry(0, 40), 3615)
         self.assertEqual((w[0x132030], w[0x132034]), (0, 0))
 
+    def test_spread_without_width(self):
+        self.assertEqual(memprog.spread(1, 0x34, 0x555, 0, 1, 27000), (1, 0x05550555))
+
     def test_refused_paths(self):
         for mhz, e, why in ((2000, mem_entry(3, 40), "doubled"), (3615, mem_entry(3, 40, sdm=0), "integer-only")):
             with self.assertRaisesRegex(memprog.Refused, why):
@@ -71,6 +74,18 @@ class Timing(unittest.TestCase):
         self.assertEqual((memprog.STRAP["GM"], memprog.STRAP["GP"]), ((0x101000, 2, 0xf), (0x10ebb0, 0, 0x1f)))
 
 
+    def test_clock_limit(self):
+        self.assertEqual([self.rows(limit=l, mhz=m)[0x338] for l, m in ((3800, 4004), (3800, 3800), (3800, 405), (0, 4004))],
+                         [(0xc00, 0xc00), (0xc00, 0), (0xc00, 0), (0xc00, 0)])
+        self.assertNotIn(0x338, self.rows())
+
+
+def image(prefix):
+    path = mcp_server.image_path(prefix)
+    if not os.path.isfile(path): raise OSError("indexed image is not on this machine: %s" % path)
+    return path
+
+
 class Captures(unittest.TestCase):
     """Derived words against captured stock scripts. An image that the index does not hold is a named skip."""
 
@@ -79,7 +94,7 @@ class Captures(unittest.TestCase):
         for c in FIXTURE["captures"]:
             with self.subTest(board=c["board"], script=c["script"]):
                 try:
-                    path = mcp_server.image_path(c["rom_sha256_prefix"])
+                    path = image(c["rom_sha256_prefix"])
                 except (OSError, ValueError):
                     missing.add(c["board"]); continue
                 rows = {x["address"]: (int(x["mask"], 16), x["value"]) for x in memprog.build(path, c["strap"], c["mhz"])["registers"]}
@@ -88,18 +103,20 @@ class Captures(unittest.TestCase):
                 compared += len(got)
         if missing:
             self.skipTest("images not in VBIOSLAB_INDEX: %s; %d values compared" % (", ".join(sorted(missing)), compared))
-        self.assertEqual(compared, 194)
+        self.assertEqual(compared, 207)
 
     def test_wrong_strap_does_not_match(self):
         c = next(c for c in FIXTURE["captures"] if c["board"] == "GTX 750 Ti" and c["mhz"] == 2700)
         try:
-            path = mcp_server.image_path(c["rom_sha256_prefix"])
+            path = image(c["rom_sha256_prefix"])
         except (OSError, ValueError):
             self.skipTest("GTX 750 Ti image not in VBIOSLAB_INDEX")
         rows = {x["address"]: x["value"] for x in memprog.build(path, 5, 2700)["registers"]}
         self.assertNotEqual(rows["0x10f290"], c["writes"]["0x10f290"])
         with self.assertRaisesRegex(memprog.Refused, "no Memory Clock Table entry"):
             memprog.build(path, 6, 9000)
+        for strap, mhz in ((-10, 2700), (16, 2700), (6, 0)):
+            with self.assertRaises(memprog.Refused): memprog.build(path, strap, mhz)
 
 
 if __name__ == "__main__":

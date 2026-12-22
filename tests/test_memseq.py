@@ -35,6 +35,12 @@ class Format(unittest.TestCase):
         self.assertIn("no end step", m.check(SMALL[:-1])[0])
         self.assertIn("0x36", m.check(SMALL[:1] + [(0x36, [0])] + SMALL[1:])[0])
         self.assertIn("pairs", m.check([(0x21, [1])] + SMALL)[0])
+        self.assertEqual(m.check(SMALL + SMALL[:2]), ["2 steps after the end step 7: they do not run"])
+
+    def test_malformed_steps_are_refused_and_steps_after_the_end_do_not_count(self):
+        for bad in ((0x15, [1]), (0x21, [1, 2, 3]), (0x00, [])):
+            with self.assertRaisesRegex(m.Refused, "step 1"): m.writes(SMALL[:1] + [bad] + SMALL[1:])
+        self.assertEqual(m.writes(SMALL + [(0x21, [9, 9])]), m.writes(SMALL))
 
     def test_poll_uses_the_last_value_and_register(self):
         polls = [e for e in m.events(P40["UP"]) if e["do"] == "poll"]
@@ -60,6 +66,17 @@ class Sources(unittest.TestCase):
         head, tail = late[60:], ["W 8 10.004000 " + " ".join(x.split()[3:]) for x in late[:60]]
         self.assertEqual([s for _, s in m.from_trace(head + tail)], [P40["UP"]])
 
+    def test_two_whole_scripts_in_one_buffer_are_both_reported(self):
+        lines = trace(m.encode(P40["INIT"])) + trace(m.encode(P40["UP"]), t=10.01)
+        self.assertEqual([s for _, s in m.from_trace(lines)], [P40["INIT"], P40["UP"]])
+
+    def test_a_script_completed_by_old_words_is_marked(self):
+        lines = trace(m.encode(P40["UP"]))
+        part = [(n, s) for n, s in m.from_trace(lines + trace(m.encode(P40["UP"][:-9] + [(0x2e, [77])] + P40["UP"][-8:]), t=11.0)[:-4])]
+        self.assertEqual(part[0][1], P40["UP"]); self.assertEqual(len(part), 2); self.assertRegex(part[1][0], r"\+old\d+$")
+        same = m.from_trace(lines + ["W 4 11.0" + lines[5][len("W 8 10.000050"):].replace(lines[5].split()[5], hex(int(lines[5].split()[5], 16) & 0xffffffff))])
+        self.assertEqual([s for _, s in same], [P40["UP"]])
+
     def test_ordinary_writes_are_not_a_script(self):
         rng = random.Random(2)
         self.assertEqual(m.from_trace(trace([rng.getrandbits(32) for _ in range(4000)])), [])
@@ -72,9 +89,12 @@ class Sources(unittest.TestCase):
         words = m.encode(SMALL)
         src = "pub const A: [u32; %d] = [%s];\nconst B: [u32; 2] = [1, 2];" % (len(words), ", // x 0x5\n".join("0x%04x_%04x" % (w >> 16, w & 0xffff) for w in words))
         self.assertEqual(self.read(src), [("A", SMALL)])
+        self.assertEqual(self.read("/* " + src.replace(" A:", " OLD:") + " */\n" + src), [("A", SMALL)])
 
     def test_nothing_found_is_an_error(self):
         with self.assertRaisesRegex(m.Refused, "no memory script"): self.read("hello")
+        for bad in ("{not json", '{"scripts": [[1, 2]]}', '{"A": [[1]]}'):
+            with self.assertRaisesRegex(m.Refused, "JSON"): self.read(bad)
         with self.assertRaisesRegex(m.Refused, "INIT, UP, DOWN"): m.pick(FIXTURE)
 
 
@@ -93,9 +113,10 @@ class Compare(unittest.TestCase):
     def test_label_against_the_image(self):
         import mcp_server
         try: rom = mcp_server.image_path("e0a79d1f36572f77")
-        except (OSError, ValueError): self.skipTest("Tesla P40 image not in VBIOSLAB_INDEX")
+        except (OSError, ValueError): rom = ""
+        if not os.path.isfile(rom): self.skipTest("Tesla P40 image not in VBIOSLAB_INDEX")
         ev, n = m.label(P40["UP"], rom, 0, 3615)
-        self.assertEqual((n["equal"], n["differs"]), (16, 0))
+        self.assertEqual((n["equal"], n["differs"]), (17, 0))
         wrong = [(op, [x ^ 1 if a[k - 1] == 0x9a0290 and k else x for k, x in enumerate(a)]) for op, a in P40["UP"]]
         self.assertEqual(m.label(wrong, rom, 0, 3615)[1]["differs"], 1)
 
@@ -118,6 +139,7 @@ class Interpreter(unittest.TestCase):
         for name, s in P40.items():
             r = self.run_or_skip(s)
             self.assertTrue(r["accepted"], r["reason"]); self.assertEqual(r["script_writes"], r["script_writes_done_in_order"], name)
+            self.assertEqual((r["polls"], r["poll_reads"]), (sum(e["do"] == "poll" for e in m.events(s)),) * 2, name)
 
     def test_broken_scripts_are_refused(self):
         s = P40["INIT"]

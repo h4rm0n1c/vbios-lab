@@ -92,7 +92,7 @@ def spread(m, n, sdm, amount, down, ref):
     dev = ((n << 13) + 0x1000 + sdm) * amount // 10000
     hi, lo = sdm if down else sdm + dev, sdm - dev
     x = (hi - lo) * m; k = x * 66
-    if not x: low, step = 0, 0
+    if not x: low, step = 1, 0                # an amount of 0 or a very small one: stock 0x23558f, 0x2355d1
     elif ref >= k: low, step = 1, (k // 2 + ref) // k - 1
     else:
         k = (ref // 2 + x * 132) // ref
@@ -120,6 +120,8 @@ def pll_rows(pll, entry, mhz):
     rows = [(0x132024, ALL, p << 16 | n << 8 | m, "reference PLL M, N, P", "memprog-pll"),
             (0x132030, ALL, sdm << 16 | low, "reference PLL SDM and spread step", "memprog-pll"),
             (0x132034, ALL, ends, "reference PLL spread limits", "memprog-pll")] + rows
+    if p > 0x3f:
+        raise Refused("reference PLL divider %d does not fit the 6-bit field of 0x132024" % p)
     out = R["ref"] * ((n << 13) + sdm + 0x1000) // (m * p << 13)
     return rows, {"path": "DRAM PLL" if dram else "reference PLL", "reference_khz": out,
                   "memory_khz": out * nd // md if dram else out}
@@ -127,7 +129,7 @@ def pll_rows(pll, entry, mhz):
 
 # ---------------------------------------------------------------- timing table, mode registers
 
-def timing_rows(d, strap, info3, x5):
+def timing_rows(d, strap, info3, x5, limit=None, mhz=0):
     w = [u32(d, 4 * i) for i in range(11)]
     rows = [(o, ALL, w[i], "timing table dword %d" % i, "memprog-timing") for i, o in TIMING]
     cl, wl, wr = w[1] & 0x7f, w[1] >> 7 & 0x7f, w[2] >> 16 & 0x7f
@@ -141,6 +143,9 @@ def timing_rows(d, strap, info3, x5):
         rows.append((0x330, 0xf, lo, "MR1 bits 3:0 from timing bytes 46, 47; bits 5:4 need a Memory Information Table", "memprog-mode")
                     if hi is None else
                     (0x330, 0x3f, hi << 4 | lo, "MR1 bits 5:0 from timing bytes 46, 47 and information entry byte 3", "memprog-mode"))
+    if limit is not None:           # stock _nv000180rm keeps the word, _nv020814rm compares it with the target clock
+        rows.append((0x338, 0xc00, 0xc00 if 0 < limit < mhz else 0,
+                     "clock limit %s of the memory information entry" % ("%d MHz" % limit if limit else "0 (none)"), "memprog-limit"))
     if x5:                          # a GTX 1080 Ti script at 5505 MHz differs from the GDDR5 rules in these bits only
         rows = [(o, m & ~(1 << 28), v, w, k) if o == 0x2a0 else (o, m, v, w, k) for o, m, v, w, k in rows if o != 0x300]
     return rows
@@ -149,7 +154,7 @@ def timing_rows(d, strap, info3, x5):
 NOT_DERIVED = {
     "GDDR5X": "MR0 and bit 28 of 0x2a0 are left out: the GDDR5 rules do not give the words of a GTX 1080 Ti at 5505 MHz",
     "order, polls, training": "the sequence between the writes is not in the rows",
-    "control registers": "0x200, 0x338, 0x348, 0x604, 0x60c, 0x65c, 0x698, 0x69c, 0x800, 0x808, 0x824, 0x82c, 0x830, 0x910, 0x914, "
+    "control registers": "0x200, 0x338 (except bits 11:10), 0x348, 0x604, 0x60c, 0x65c, 0x698, 0x69c, 0x800, 0x808, 0x824, 0x82c, 0x830, 0x910, 0x914, "
                          "0x978: stock changes bits of the current register value",
     "0x33c": "stock also needs the current value; the EDC part is BIT 'i' +0x25 bit 6",
     "PLL control": "0x132000, 0x132020, 0x132028, 0x13202c, 0x137320, 0x1373ec, 0x1373f0, 0x1373f4: bits of the current value",
@@ -164,6 +169,10 @@ def build(path, strap, mhz):
     fam, dec = r["inferred"]["family"], r["decoded"]
     if fam not in FAMILIES:
         raise Refused("family %s: the rules were read and compared for Maxwell and Pascal GDDR5 / GDDR5X only" % fam)
+    if not 0 <= strap <= STRAP[fam[:2]][2]:
+        raise Refused("strap %d: the strap field of this family holds 0 to %d" % (strap, STRAP[fam[:2]][2]))
+    if mhz < 1:
+        raise Refused("clock %d MHz" % mhz)
     mem = dec["memory"]
     sel = memory.select(mem, strap)
     g = sel["ramcfg_index"]
@@ -175,14 +184,17 @@ def build(path, strap, mhz):
     clock, tweak = mem.get("clock", {}), mem.get("tweak", {})
     if (clock.get("status"), clock.get("version"), tweak.get("status"), tweak.get("version")) != ("decoded", 0x11, "decoded", 0x20):
         raise Refused("needs a decoded Memory Clock Table 0x11 and Memory Tweak Table 0x20")
-    base, info3 = r["prefix_bytes"], None
+    base, info3, limit = r["prefix_bytes"], None, None
     if sel["info_entries"]:
         k = min(sel["info_entries"], key=lambda e: (e["slot"], e["index"]))["index"]
         ih = mem["info"]["header"]
-        info3 = b[base + mem["info"]["rel"] + ih["header_size"] + k * ih["entry_size"] + 3]
+        i = base + mem["info"]["rel"] + ih["header_size"] + k * ih["entry_size"]
+        info3 = b[i + 3]
+        if ih["entry_size"] >= 7: limit = (b[i + 5] | b[i + 6] << 8) & 0x1fff
     ch, th = clock["header"], tweak["header"]
     if ch["base_entry_size"] < 19 or ch["strap_entry_size"] < 9 or g >= ch["strap_entry_count"]:
         raise Refused("Memory Clock Table entries are too short for the rules, or strap index %d is outside them" % g)
+    # the first entry that reaches the clock, as stock _nv045096rm; 51 GM107 images have two entries for 0..162 MHz
     e = next((e for e in clock["entries"] if not e["unused"] and e["min_mhz"] <= mhz <= e["max_mhz"]
               and e["straps"][g]["timing_index"] != 0xff), None)
     if e is None:
@@ -199,7 +211,7 @@ def build(path, strap, mhz):
     if not ptr:
         raise Refused("no PLL info pointer in BIT 'C'")
     rows, freq = pll_rows(decode.pll_table(b, base, container.expansion(b, base), ptr), entry, mhz)
-    rows = [(fb + o, m, v & m, w, k) for o, m, v, w, k in timing_rows(b[q:q + th["base_entry_size"]], sub, info3, "GDDR5X" in types)] + rows
+    rows = [(fb + o, m, v & m, w, k) for o, m, v, w, k in timing_rows(b[q:q + th["base_entry_size"]], sub, info3, "GDDR5X" in types, limit, mhz)] + rows
     reg, sh, mask = STRAP[fam[:2]]
     return section("decoded", sorted({k for *_, k in rows} | {"memprog-strap"}), evidence_class="offline derivation; not run on hardware",
                    family=fam, strap=strap, ramcfg_index=g, memory_types=types, mhz=mhz,

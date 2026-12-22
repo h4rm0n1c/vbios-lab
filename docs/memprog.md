@@ -17,6 +17,7 @@ Families: GM107, GM108, GM200, GM204, GM206, GP102, GP104, GP106, GP107, GP108. 
 | MR6 bits 11:4 | strap entry byte 6 |
 | MR1 bits 5:0 | bits 3:2 and 1:0: timing bytes 46 and 47, bits 1:0. Bits 5:4: timing byte 46 bits 7:6 if bits 2:0 of byte 3 of the Memory Information Table entry are 2 (`_nv000180rm`, `_nv000298rm`), else bits 5:4 |
 | `0x..d40` bit 5 | strap entry byte 8 bit 6 |
+| `0x..338` bits 11:10 | 3 if the clock is above the limit in the Memory Information Table entry (bytes 5 and 6, bits 12:0, MHz; 0 = no limit), else 0 |
 | `0x132024`, `0x132030`, `0x132034` | reference PLL: limits from PLL info entry 0x0c; spread on, direction and amount from memory map bytes 17 (bits 0, 1) and 18 |
 | `0x132004` | DRAM PLL: limits from PLL info entry 0x04; used above the VCO maximum of the reference PLL |
 
@@ -30,13 +31,14 @@ and its timings are those of strap 7.
 ## Comparison with captures
 
 `regress/memprog-captures.json` holds 13 captured stock scripts of five boards (Tesla P40, GTX 750 Ti, GTX 1070,
-GTX 1070 Ti, GTX 1080 Ti). All 194 captured values of the derived registers are equal.
+GTX 1070 Ti, GTX 1080 Ti). All 207 captured values of the derived registers are equal.
 
 - The rules were found on the P40 and, for the PLLs, on the P40, GTX 1070 and GTX 1070 Ti. The GTX 750 Ti (PLL and timing words)
   is an independent test. The PLL words of the GTX 1080 Ti were computed before the comparison.
 - The straps of the P40 and the 750 Ti are read in the traces. For the other three boards the strap is the one that fits all
   scripts of the board, so their timing rows are weaker evidence. Their images are not from the captured boards.
 - MR1 bits 5:4: only the P40 image has the value 2 in the information entry; the other four boards have 3. Both cases match.
+- `0x..338` bits 11:10: only the GTX 1070 image has a limit (3800 MHz) for its strap, and only its 4004 MHz script sets the bits.
 - GDDR5X at 5505 MHz: MR0 and bit 28 of `0x..2a0` differ from the GDDR5 rules. They are left out.
 
 ## Limits
@@ -45,6 +47,8 @@ GTX 1070 Ti, GTX 1080 Ti). All 194 captured values of the derived registers are 
 - Stock writes a register only when its value changes, so a captured script can lack a word.
 - `not_derived` lists what the rows leave out: order, polls and training, the control registers whose other bits come from
   the current value, and voltage.
+- 51 of 819 Maxwell and Pascal images (all GM107) have two table entries for 0 to 162 MHz with different timings. The tool takes
+  the first, as stock does (`_nv045096rm`).
 - A clock inside a Memory Clock Table range is not shown to be stable.
 - Refused: a clock between the reference PLL maximum and the DRAM PLL minimum, and boards with an integer-only reference PLL.
   No capture shows those paths.

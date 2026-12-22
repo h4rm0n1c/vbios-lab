@@ -53,8 +53,11 @@ def encode(steps):
 def check(steps):
     """Problems that make stock's interpreter stop, found without running it."""
     out = []
-    if not steps or steps[-1][0] != 0x16:
+    end = next((i for i, (op, _) in enumerate(steps) if op == 0x16), None)
+    if end is None:
         out.append("no end step (0x16)")
+    elif end != len(steps) - 1:
+        out.append("%d steps after the end step %d: they do not run" % (len(steps) - 1 - end, end))
     for i, (op, a) in enumerate(steps):
         if op not in VALID:
             out.append("step %d: opcode 0x%02x is not accepted" % (i, op))
@@ -70,11 +73,16 @@ def result_bytes(steps):
     slots = [a[0] for op, a in steps if op in SLOT_OPS and a]
     return 4 * (max(slots) + 1) if slots else 0
 
-def events(steps):
-    """Flat list of dicts: write, poll, delay, fb, timestamp, end, op."""
+def events(steps, strict=True):
+    """Flat list of dicts: write, poll, delay, fb, timestamp, end, op. Stops at the end step.
+    A malformed step is refused, or with strict=False shown by its opcode number."""
     value = reg = None
     for i, (op, a) in enumerate(steps):
         name = OPS.get(op, ("op%02x" % op, None))[0]
+        want = OPS.get(op, (None, None))[1]
+        if op == 0x21 and len(a) % 2 or want is not None and len(a) != want:
+            if strict: raise Refused("step %d: opcode 0x%02x with %d arguments (see the list command)" % (i, op, len(a)))
+            yield {"step": i, "do": "op%02x" % op, "args": a}; continue
         if op == 0x21:
             for r, v in zip(a[::2], a[1::2]):
                 yield {"step": i, "do": "write", "register": r, "value": v}
@@ -88,9 +96,10 @@ def events(steps):
             yield {"step": i, "do": "fb_stop" if a and a[0] else "fb_start"}
         else:
             yield {"step": i, "do": name, "args": a}
+        if op == 0x16: return
 
-def writes(steps):
-    return [(e["register"], e["value"]) for e in events(steps) if e["do"] == "write"]
+def writes(steps, strict=True):
+    return [(e["register"], e["value"]) for e in events(steps, strict) if e["do"] == "write"]
 
 
 # ---------------------------------------------------------------- sources
@@ -122,31 +131,40 @@ def _memory_register(r):
 
 def from_trace(lines, gap=0.001, settle=0.02):
     """Scripts that the CPU writes to a mapped window (write-combined order does not matter). Writes are grouped by pauses longer than
-    `gap` seconds; a group is added to the memory seen before, and new or changed chains in it are reported. A chain that a longer
-    one replaces within `settle` seconds was a half-written script, and is left out."""
-    out, mem, fresh, last, first = [], {}, set(), None, None
+    `gap` seconds; a group is added to the memory seen before, and the chains it writes or changes are reported. Within `settle`
+    seconds a later chain replaces a half-written one: one that is the unchanged tail of the later chain (stock can write the tail
+    first), or that older words complete. A script that one group writes whole is else always reported. One that older words complete
+    is reported with a mark: its name ends in `+oldN`, N = words older than `settle`: the CPU rewrote only a part, or the trace
+    lost writes."""
+    out, mem, when, fresh, changed, last, first = [], {}, {}, set(), set(), None, None
     def flush():
         if not fresh: return
         lo, hi = min(fresh), max(fresh)
         # a script lies in one run of addresses near the fresh words; older words complete it
         near = {a: v for a, v in mem.items() if lo - 0x1000 <= a <= hi + 0x1000}
         for at, steps in _chains(near, _memory_register):
-            size = 4 * len(encode(steps))
-            if any(at <= a < at + size for a in fresh):
-                out.append((first, at, size, steps))
+            size = 4 * len(encode(steps)); words = range(at, at + size, 4)
+            whole = fresh.issuperset(words)
+            if whole or not changed.isdisjoint(words):
+                out.append((first, at, size, steps, whole, sum(when[a] < first - settle for a in words)))
     for line in lines:
         f = line.split()
         if len(f) < 6 or f[0] != "W" or not f[1].isdigit(): continue
         width, t, addr, val = int(f[1]), float(f[2]), int(f[4], 16), int(f[5], 16)
         if width not in (4, 8): continue
         if last is not None and t - last > gap:
-            flush(); fresh.clear(); first = None
+            flush(); fresh.clear(); changed.clear(); first = None
         first = t if first is None else first; last = t
         for k in range(width // 4):
-            mem[addr + 4 * k] = val >> 32 * k & 0xffffffff; fresh.add(addr + 4 * k)
+            a, v = addr + 4 * k, val >> 32 * k & 0xffffffff
+            if mem.get(a) != v: changed.add(a)
+            mem[a] = v; when[a] = t; fresh.add(a)
     flush()
-    return [("t%.6f@0x%x" % (t, at), steps) for i, (t, at, size, steps) in enumerate(out)
-            if not any(u - t < settle and b <= at and at + size <= b + n and n > size for u, b, n, _ in out[i + 1:])]
+    def half(at, size, steps, whole, b, n, later):
+        if whole: return b < at and at + size == b + n and later[-len(steps):] == steps
+        return b < at + size and at < b + n
+    return [("t%.6f@0x%x%s" % (t, at, "+old%d" % old if old else ""), steps) for i, (t, at, size, steps, whole, old) in enumerate(out)
+            if not any(u - t < settle and half(at, size, steps, whole, b, n, later) for u, b, n, later, *_ in out[i + 1:])]
 
 def from_listing(text):
     """`nvx-trace pmu --script` output."""
@@ -169,7 +187,7 @@ def from_listing(text):
 def from_source(text):
     """Word arrays `NAME: [u32; N] = [ ... ]` that decode as scripts."""
     out = []
-    text = re.sub(r"//[^\n]*", "", text)
+    text = re.sub(r"/\*.*?\*/|//[^\n]*", "", text, flags=re.S)
     for m in re.finditer(r"(\w+)\s*:\s*&?(?:'static\s+)?\[u32(?:;[^\]]*)?\]\s*=\s*&?\[(.*?)\]\s*;", text, re.S):
         w = [int(x.replace("_", ""), 0) for x in re.findall(r"\b0x[0-9a-fA-F_]+|\b\d[\d_]*\b", m[2])]
         try: s = decode(w)
@@ -180,6 +198,7 @@ def from_source(text):
 def from_json(d):
     out, d = [], d.get("scripts", d)
     for name, s in d.items():
+        if not isinstance(s, list): continue            # a note beside the scripts
         if s and all(isinstance(x, (int, str)) for x in s):
             out.append((name, decode([x if isinstance(x, int) else int(x, 16) for x in s])))
         else:
@@ -191,7 +210,8 @@ def read(path):
     with (gzip.open if path.endswith(".gz") else open)(path, "rt", errors="replace") as f:
         text = f.read()
     if text.lstrip().startswith("{"):
-        out = from_json(json.loads(text))
+        try: out = from_json(json.loads(text))
+        except (ValueError, TypeError, AttributeError) as x: raise Refused("%s: not the JSON form of a script list: %s" % (path, x))
     elif re.search(r"^[RW] [1248] \d+\.\d+ \d+ 0x", text, re.M):
         out = from_trace(text.splitlines())
     elif re.search(r"cmd q\d+ unit 0x02", text):
@@ -304,7 +324,9 @@ def execute(steps, out_bytes=None, poll=None, budget=2000000):
         def read(self, addr, width, pc):
             if addr >> 24 != 0x14 or width != 32: return super().read(addr, width, pc)
             reg = addr & 0xffffff
-            v = 0x132000a1 if reg == 0 else answers.get(reg, 0) if poll is None else poll
+            v = 0x132000a1 if reg == 0 else poll if poll is not None else 0
+            if poll is None and reg in answers:         # the script's polls of this register, one after another
+                v = answers[reg].pop(0) if len(answers[reg]) > 1 else answers[reg][0]
             log.append(("read", reg, v)); return v
         def write(self, addr, width, value, pc):
             if addr >> 24 != 0x14 or width != 32: return super().write(addr, width, value, pc)
@@ -317,8 +339,9 @@ def execute(steps, out_bytes=None, poll=None, budget=2000000):
             super()._step(pc, asm)
 
     answers = {}
-    for e in events(steps):
-        if e["do"] == "poll" and e["register"] is not None: answers[e["register"]] = (e["value"] or 0) & e["mask"] or answers.get(e["register"], 0)
+    for e in events(steps, False):
+        if e["do"] == "poll" and e["register"] is not None: answers.setdefault(e["register"], []).append((e["value"] or 0) & e["mask"])
+    polled = set(answers)
     cpu = Pmu(loaded["rows"], loaded["dmem"], stubs=PMU["stubs"])
     for port, f in ((0x2c, cpu.tick), (0x30, lambda: 0), (0x7c4, lambda: 4 if cpu.stopped else 0)): cpu.io[port] = Forever(f)
     msg, queue, rpc_at = 0x20000, 0x21000, 0x30000
@@ -331,7 +354,7 @@ def execute(steps, out_bytes=None, poll=None, budget=2000000):
     done = cpu.run(start=PMU["handler"], budget=budget)
     pc = cpu.trace["pcs"][-1] if cpu.trace["pcs"] else None
     ok = cpu.pc == fc.RETURN_TO
-    want = writes(steps); got = [(r, v) for k, r, v in log if k == "write" and r != 0x10a7e4]
+    want = writes(steps, False); got = [(r, v) for k, r, v in log if k == "write" and r != 0x10a7e4]
     pos = 0                                     # the script's writes, in order, among the writes of the handler
     for x in got:
         if pos < len(want) and x == want[pos]: pos += 1
@@ -341,6 +364,7 @@ def execute(steps, out_bytes=None, poll=None, budget=2000000):
             "outcome": "returned" if ok else cpu.outcome or done["reason"], "pc": None if pc is None else "0x%x" % pc,
             "reason": None if ok else PMU["exits"].get(pc, done["reason"]),
             "script_writes": len(want), "script_writes_done_in_order": pos, "register_reads": sum(k == "read" for k, *_ in log),
+            "polls": sum(e["do"] == "poll" for e in events(steps, False)), "poll_reads": sum(k == "read" and r in polled for k, r, _ in log),
             "steps": len(cpu.trace["pcs"])}
 
 
