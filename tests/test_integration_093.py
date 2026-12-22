@@ -12,7 +12,7 @@ import firmware  # noqa: E402
 import mcp_server  # noqa: E402
 import synth  # noqa: E402
 
-LIBRARY_ONLY = ("falcon_exec", "falcon_unknown", "fw_dmem")
+LIBRARY_ONLY = ("falcon_exec", "falcon_unknown", "fw_dmem", "falcon_call")
 
 
 class LibraryOnlyTests(unittest.TestCase):

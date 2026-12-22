@@ -71,6 +71,7 @@ PMU images and 0x200 in their SEC2 images. The bootloader, below that offset, ha
 | `fw_layout` overlay rows | relative to the application | |
 | `fw_program_census` | relative to the delimited code section (IMEM for LS application code) | IMEM |
 | `vbioslab.fw_dmem` | both: `imem` and `payload_off`, derived from the descriptor | IMEM; `*_payload_off` added where given |
+| `falcon-call` | IMEM; `p:0x...` gives a payload offset | IMEM |
 | `vbioslab.falcon_exec` | those of the rows the caller passes; pass IMEM-addressed rows | |
 
 **Where the load address is known.** Only for the four stock LS images (GP104 `0x114f698`, `0x1153af0`; GV100
@@ -119,6 +120,17 @@ to 18 rows print with other names (for example `$s15` and `$xdbase1`).
   0xe400 and 0xd730 in 0xd700. The `$r12` reading is an observation on these two images; the module does not use it.
 - `vbioslab.falcon_exec`, `vbioslab.falcon_unknown`: the experimental executor. Its results are exploratory evidence
   from documented instruction semantics, not hardware behaviour. No tool loads it.
+- `python3 -m vbioslab falcon-call` (`vbioslab.falcon_call`): runs chosen functions of a stock PMU or SEC2 LS image
+  on `falcon_exec`, from registers, DMEM, I/O and BAR0 replies that the caller gives (`--help`). It is a command, not
+  an MCP tool: its reply is [E], an interpreter's result for the given state, and must not read as hardware behaviour.
+  An unset register, flag, DMEM byte, port or register stops the run; `outcome` is `returned`, `reached`,
+  `firmware_exit`, `step_limit` or `stopped` with the reason, and only `returned` carries a result. The reply lists
+  what the run assumed: every value read from the image's initial DMEM, each stub, and each supplied reply.
+  Semantics: envytools `docs/hw/falcon` defines most instructions; `lcall`, `lbra`, compare-and-branch and the
+  `mpush`/`mpopret` family are not in it and are checked by running the GV100 image's own 64-bit multiply, divide and
+  shift against Python. The register order inside an `mpush` block cannot be seen this way. Everything else that runs
+  is named in `instructions_without_a_semantic_check`. Not modelled: interrupts, the scheduler, overlay loading,
+  other tasks.
 
 ## Evidence labels and field limits
 
