@@ -33,6 +33,7 @@
   "nvrs_vbios": {"default": {"image": "{gv100_image}"}, "realistic": {"image": "{gv100_image}", "commands": ["volt-devices"]}},
   "nvrs_diff": {"default": {}, "default_error_ok": "needs chip over MCP (owner decision 1); the refusal names the full-corpus command line", "realistic": {"chip": "GV100"}},
   "vbios_locate": {"default": {"image": "{gv100_image}", "offset": "0x100"}, "realistic": {"image": "{gv100_image}", "offset": "0x4e89"}},
+  "vbios_memprog": {"default": {"image": "{gv100_image}", "strap": 0, "mhz": 877}, "realistic": {"image": "e0a79d1f36572f77", "strap": 0, "mhz": 3615}},
   "vbios_vf_curve": {"default": {"image": "{gv100_image}"}, "realistic": {"image": "{gv100_image}", "clocks": {"GPCCLK": 1530, "XBARCLK": 1450, "MCLK": 877}}},
   "vbios_read": {"default": {"image": "{gv100_image}", "offset": "0"}, "realistic": {"image": "{gv100_image}", "offset": "0x4e89", "length": 32}},
   "vbios_census": {"default": {}, "realistic": {"where": ["generation=Maxwell1"], "group_by": ["chip"]}},

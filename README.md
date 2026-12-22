@@ -5,8 +5,14 @@ and what the structures whose layout is established say about each board.
 It is a research instrument. It does not replace [envytools](https://github.com/envytools/envytools), which
 decodes far more; it uses envytools as one of its sources and as a reference.
 
-Version 0.9.4. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
+Version 0.9.5. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
 Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
+
+## 0.9.5
+
+Adds `vbios_memprog` (the register words of stock's GDDR5 memory switch, from the image) and two commands: `memseq` (read,
+compare and run PMU memory scripts offline) and `falcon-call` (run stock PMU or SEC2 functions offline). Upgrading from 0.9.4
+needs a corpus inventory rebuild. Details: [docs/release-0.9.5.md](docs/release-0.9.5.md).
 
 ## 0.9.4
 
