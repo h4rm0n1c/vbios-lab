@@ -562,10 +562,10 @@ class LocalSourceRetrievalTests(RetrievalCase):
         if not _real_stock():
             self.skipTest("stock object is not configured")
         try:
-            library("fw_index", {"chip": "GV100", "image": "114fd40"})
-        except (RuntimeError, OSError, ValueError) as exc:
+            library("fw_index", {"chip": "GV100", "image": "0x1153b38"})
+        except (RuntimeError, OSError) as exc:
             self.skipTest("stock firmware or envydis is not available: %s" % exc)
-        self.whole("fw_index", {"chip": "GV100", "image": "114fd40"})
+        self.whole("fw_index", {"chip": "GV100", "image": "0x1153b38"})
 
 
 @unittest.skipUnless(_real_nvdriver(), "nvdriver source is not configured")

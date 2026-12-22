@@ -15,6 +15,7 @@
   "no_bit_i_image": "afa9b787f215b264",
   "stock_ucode": "114fd40",
   "stock_code_ucode": "1151738",
+  "stock_ls_image": "0x1153b38",
   "trace": "trace.20Y2jOXn"
  },
  "tools": {
@@ -47,8 +48,8 @@
   "fw_disasm": {"default": {"source": "stock", "chip": "GV100", "image": "{stock_code_ucode}"}, "realistic": {"source": "stock", "chip": "GV100", "image": "{stock_code_ucode}", "length": 256}},
   "fw_vbios_ucodes": {"default": {"census": true}, "realistic": {"image": "{gv100_image}"}},
   "fw_layout": {"default": {"chip": "GV100", "descriptor": "0x114f6e0"}, "realistic": {"source": "stock", "chip": "GP104", "descriptor": "0x114f680"}},
-  "fw_index": {"default": {"chip": "GV100", "image": "{stock_ucode}"}, "realistic": {"chip": "GV100", "image": "{stock_ucode}", "isa": "fuc5"}},
-  "fw_xref": {"default": {"chip": "GV100", "image": "{stock_ucode}"}, "default_error_ok": "needs an address or a start/end range", "realistic": {"chip": "GV100", "image": "{stock_ucode}", "start": "0x0", "end": "0x400"}},
+  "fw_index": {"default": {"chip": "GV100", "image": "{stock_ls_image}"}, "realistic": {"chip": "GV100", "image": "{stock_ls_image}", "isa": "fuc5"}},
+  "fw_xref": {"default": {"chip": "GV100", "image": "{stock_ls_image}"}, "default_error_ok": "needs an address or a start/end range", "realistic": {"chip": "GV100", "image": "{stock_ls_image}", "start": "0x0", "end": "0x400"}},
   "nvgpu_hw": {"default": {}, "default_error_ok": "needs a name, address or unit", "realistic": {"name": "NV_PMC_BOOT_0"}},
   "nv_names_check": {"default": {"paths": ["{nvdriver_src}/src/nvidia/src/gpu/pmu_volt.rs"]}, "realistic": {"paths": ["{nvdriver_src}/src/nvidia/src/gpu/pmu_volt.rs"], "chips": ["GV100"]}},
   "stock_nvoc_class": {"default": {"class_id": "ClockManager"}, "realistic": {"class_id": "OBJVBIOS"}},
