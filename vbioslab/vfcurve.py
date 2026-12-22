@@ -1,0 +1,751 @@
+"""What rail voltage a VBIOS asks for at a clock, and what clock it asks for at a voltage (VFE evaluator).
+
+`Board(decoded)` takes the `decoded` sections of one image (`inventory.describe_bytes`) and `vf_curve` answers one
+request. The arithmetic is offline: a result is what the tables ask stock to do, never a proof that a part is stable
+there. Rules and their proof are in docs/vf-curve.md and in RULES below. Everything that is not established is
+refused (`Refused`), never guessed.
+"""
+import math
+
+import inventory
+from evidence import cite
+
+VOLT_STEP_UV = 6250
+SUPPORTED_HAL = {2: "GP102/GP104/GP106/GP107/GP108 (clocks HAL 2)", 3: "GV100 (clocks HAL 3)"}
+SLAVE_RULES = ("ratio_before_rounding", "ratio_after_rounding")
+PAIR_KINDS = ("curve_point", "lowest_voltage_for")
+FUSE_SAMPLES, TEMP_STEP = 32, 5
+CURVE_MV = (625, 675, 725, 775, 825, 875, 925, 975, 1025, 1075)
+CHECKED = {3: "GV100: 14 GPC curve points and 8 memory/video points of two V100-PCIE-32GB cards under stock (nvdriver #534 "
+              "captures), one fitted fuse value per card. No slave-domain point was checked",
+           2: "GP10x: 11 PMU-evaluated points (GPC, memory, video) of one GTX 1080 Ti (GP102, VBIOS 86.02.39.00.9E) running "
+              "under nvdriver with stock PMU firmware (nvdriver FIELD-REPORT-gtx-1080ti-gp102.md). NOT checked: any "
+              "slave-domain point, GP104/106/107/108, P40"}
+EVIDENCE = ("vfe-eval", "vfe-grid", "vfe-ratio", "vfe-limits")
+RULES = {
+    "voltage_for_clock": "[D] stock takes the first V/F point that reaches the clock (_nv012733rm 0x6319090); [O] 6.25 mV steps, "
+                         "whole-MHz points floored to the clock step",
+    "clock_step": "[D] stock quantises through NDIV = clock x divider / reference and back with integer division "
+                  "(_nv012721rm 0x633c0a0, _nv014137rm 0x633c1a0); [I] the step value here comes from the FLL table",
+    "ratio": "[D] slave = master MHz x ratio // 100 (_nv012735rm 0x631a770), then the domain's quantise method; [I] that "
+             "method rounds down",
+    "ratio_before_rounding": "[I] the master is the curve value before the clock step: rests on one stock capture (#689). "
+                             "The stock RM code passes a V/F point's clock; whether that is already rounded was not traced",
+    "ratio_after_rounding": "[I] caller's choice: ratio of the rounded master clock. It does not reproduce #689",
+    "table": "[O] a memory or video clock needs its program entry's voltage equation, rounded up to the 6.25 mV step",
+}
+
+
+class Refused(ValueError):
+    """The tables or the chip are outside the rules that are established."""
+
+
+def _finite(x):
+    return x is not None and math.isfinite(x)
+
+
+class Board:
+    def __init__(self, decoded):
+        d = decoded
+        need = {k: d.get(k) for k in ("voltage_map", "clock_programming", "clock_domains", "fll_table",
+                                      "voltage_device", "voltage_rail")}
+        for k, s in need.items():
+            if not isinstance(s, dict) or s.get("status") != "decoded":
+                why = (s or {}).get("reason") or (s or {}).get("status") or "absent"
+                raise Refused("table %s is not decoded (%s): only Pascal and Volta images with these tables are covered"
+                              % (k, why))
+        vm, cp, cd, fll, dev, rail = need.values()
+        if vm["version"] >> 4 != 3 or "variables" not in vm:
+            raise Refused("voltage map version 0x%02x is not VFE 3.x" % vm["version"])
+        if cp["version"] != 0x10:
+            raise Refused("Clock Programming version 0x%02x: only 0x10 is covered" % cp["version"])
+        self.hal = cd.get("header", {}).get("clocks_hal")
+        if self.hal not in SUPPORTED_HAL:
+            raise Refused("clocks HAL %r: voltage/clock rules are established only for %s"
+                          % (self.hal, "; ".join(SUPPORTED_HAL.values())))
+        self.vars, self.equs, self.programs = vm["variables"], vm["equation_entries"], cp["entries"]
+
+        volt = [v for v in self.vars if v["name"] == "voltage"]
+        if len(volt) != 1:
+            raise Refused("%d voltage variables" % len(volt))
+        self.v_lo, self.v_hi = (int(x) for x in volt[0]["out_range_f32"])
+        pwm = [e for e in dev["entries"] if e.get("pwm")]
+        if len(pwm) != 1 or (pwm[0]["base_uv"], pwm[0]["offset_scale_uv"]) != (300000, 1000000) \
+                or (self.v_lo - 300000) % VOLT_STEP_UV:
+            raise Refused("the voltage step is established only for one PWM device with base 300000 uV and scale "
+                          "1000000 uV (period 160, 6250 uV)")
+        self.device, self.rail = pwm[0], rail["entries"]
+        if len(self.rail) != 1:
+            raise Refused("%d voltage rails: only one-rail boards are covered" % len(self.rail))
+        self.rail = self.rail[0]
+
+        nafll = {(f["ref_freq_mhz"], f["mdiv"]) for f in fll["entries"] if f["used"]}
+        if len(nafll) != 1 or 0 in next(iter(nafll), (0, 0)):
+            raise Refused("the NAFLL entries do not give one reference clock and divider")
+        ref, mdiv = next(iter(nafll))
+        # GP10x domains are 2x clocks (GPC2CLK); GV100's are 1x and use half the step.
+        self.step = ref / mdiv / (2 if self.hal == 3 else 1)
+        self.step_basis = "FLL table ref %d MHz / mdiv %d%s" % (ref, mdiv, " / 2 (1x domains)" if self.hal == 3 else "")
+
+        names = [e["identity"]["name"] for e in cd["stock"]["entries"]]
+        self.domains, ratio_masters = {}, []
+        for i, e in enumerate(cd["entries"]):
+            if e.get("usage") != "MASTER":
+                continue
+            progs = [self.programs[k] for k in range(e["programming_first"], e["programming_last"] + 1)
+                     if k < len(self.programs)]
+            types = {p["type"] for p in progs}
+            if types == {"MASTER_RATIO"} and len(progs) == 1 and progs[0]["source"] == "FLL" and i == 0:
+                ratio_masters.append(names[i])
+                self.gpc, self.gpc_prog = names[i], progs[0]
+                self.domains[names[i]] = {"kind": "curve", "index": i, "ratio": 100}
+                for s in progs[0]["slaves"]:
+                    if s["domain_index"] is not None and s.get("ratio"):
+                        self.domains[names[s["domain_index"]]] = {"kind": "ratio", "index": s["domain_index"],
+                                                                  "ratio": s["ratio"]}
+            elif types == {"MASTER_TABLE"}:
+                rows = [(p["max_mhz"], self._vf(p)) for p in progs]
+                self.domains[names[i]] = {"kind": "table", "index": i, "rows": rows}
+                slaves = sorted({s["domain_index"] for p in progs for s in p["slaves"] if s["domain_index"] is not None})
+                for j in slaves:
+                    pairs = [(next((s["mhz"] for s in p["slaves"] if s["domain_index"] == j), 0), self._vf(p))
+                             for p in progs]
+                    self.domains[names[j]] = {"kind": "table", "index": j, "master": names[i], "rows": pairs}
+        if not ratio_masters:
+            raise Refused("no single FLL MASTER_RATIO program for the GPC domain")
+        self._check_root(self._vf(self.gpc_prog), 1)
+
+        pstate = d.get("pstate") or {}
+        p0 = [e for e in pstate.get("entries", []) if e.get("level") == 15]
+        self.p0_max = {}
+        if len(p0) == 1:
+            for name, dom in self.domains.items():
+                c = p0[0].get("clocks", [])
+                if dom["index"] < len(c) and c[dom["index"]].get("max_mhz"):
+                    self.p0_max[name] = c[dom["index"]]["max_mhz"]
+
+    # ---- tables ------------------------------------------------------------------------------
+
+    def _vf(self, program):
+        eq = [v["vfe_equation"] for v in program.get("vf", []) if v["vfe_equation"] is not None]
+        if len(eq) != 1:
+            raise Refused("program %d has %d V/F equations" % (program["index"], len(eq)))
+        return eq[0]
+
+    def _equation(self, i):
+        if i is None or not 0 <= i < len(self.equs):
+            raise Refused("equation index %r is outside the table" % i)
+        e = self.equs[i]
+        if e["type"] not in (1, 2, 3):
+            raise Refused("equation %d has type %d: only quadratic, min/max and compare are established" % (i, e["type"]))
+        if e["type"] == 3 and e["function"] > 2 or e["type"] == 3 and "criteria_f32" not in e:
+            raise Refused("equation %d: compare function %d or 16-bit criteria is not established" % (i, e["function"]))
+        return e
+
+    def _variable(self, i):
+        if not 0 <= i < len(self.vars):
+            raise Refused("variable index %d is outside the table" % i)
+        v = self.vars[i]
+        if v["type"] not in (2, 3, 4, 5, 6):
+            raise Refused("variable %d has type %d (%s): not established" % (i, v["type"], v["name"] or "unnamed"))
+        return v
+
+    def _var_inputs(self, i, out, depth=0):
+        if depth > 16:
+            raise Refused("variable %d: references do not end" % i)
+        v = self._variable(i)
+        lo, hi = v["out_range_f32"]
+        if lo == hi:
+            return
+        if v["type"] == 3:
+            out.add(("temperature", v["channel"]))
+        elif v["type"] == 4:
+            if v.get("offset_raw") is None or "scale_raw" not in v:
+                raise Refused("fuse variable %d carries no scale and offset" % i)
+            out.add(("fuse", v["fuse_id"], i))
+        elif v["type"] in (5, 6):
+            parts = [self._variable(k)["out_range_f32"] for k in v["variables"]]
+            if v["type"] == 5 and [0.0, 0.0] in parts:
+                return
+            for k in v["variables"]:
+                self._var_inputs(k, out, depth + 1)
+
+    def inputs(self, root):
+        """The unread values the equation chain at `root` can depend on: ("fuse", id, variable) and
+        ("temperature", channel). A variable whose clamp is one value, or whose coefficients are zero, is not one."""
+        out, todo, seen = set(), [root], set()
+        while todo:
+            i = todo.pop()
+            if i in seen:
+                continue
+            seen.add(i)
+            e = self._equation(i)
+            if e["next"] is not None:
+                todo.append(e["next"])
+            if e["type"] == 1:
+                if e["coefficients_f32"][1] or e["coefficients_f32"][2]:
+                    self._var_inputs(e["variable"], out)
+                else:
+                    self._variable(e["variable"])
+            else:
+                todo += e["equations"]
+                if e["type"] == 3:
+                    self._var_inputs(e["variable"], out)
+        return out
+
+    def _check_root(self, i, output_type):
+        if self._equation(i)["output_type"] != output_type:
+            raise Refused("equation %d has output type %d, expected %d (%s)"
+                          % (i, self._equation(i)["output_type"], output_type, {1: "MHz", 2: "uV"}[output_type]))
+        return self.inputs(i)
+
+    # ---- evaluation --------------------------------------------------------------------------
+
+    def _value(self, i, ctx):
+        v = self._variable(i)
+        lo, hi = v["out_range_f32"]
+        if lo == hi:
+            return lo
+        t = v["type"]
+        if t == 2:
+            r = ctx["uv"]
+            if ctx.get("free"):
+                return max(r, lo)
+        elif t == 3:
+            r = ctx["temp"][v["channel"]]
+        elif t == 4:
+            r = ctx["fuse"][v["fuse_id"]]
+        else:
+            a, b = v["variables"]
+            x = self._value(a, ctx)
+            if t == 5:
+                r = 0.0 if x == 0 else x * self._value(b, ctx)
+            else:
+                r = x + self._value(b, ctx)
+        return min(max(r, lo), hi)
+
+    def evaluate(self, i, ctx):
+        """Equation `i`: its own result, clamped to its out range, plus the `next` chain."""
+        e = self._equation(i)
+        if e["type"] == 1:
+            a, b, c = e["coefficients_f32"]
+            r = a
+            if b or c:
+                t = self._value(e["variable"], ctx)
+                r += b * t + c * t * t
+        elif e["type"] == 2:
+            sides = e["equations"]
+            if ctx.get("free") and not e["max"]:          # extrapolation: drop constant upper caps
+                keep = [k for k in sides if not self._is_constant(k)]
+                sides = keep or sides
+            r = (max if e["max"] else min)(self.evaluate(k, ctx) for k in sides)
+        else:
+            t, c = self._value(e["variable"], ctx), e["criteria_f32"]
+            r = self.evaluate(e["equations"][0 if (t == c, t >= c, t > c)[e["function"]] else 1], ctx)
+        lo, hi = e["out_range_f32"]
+        r = min(max(r, lo), hi)
+        if e["next"] is not None:
+            r += self.evaluate(e["next"], ctx)
+        return r
+
+    def _is_constant(self, i):
+        e = self._equation(i)
+        return e["type"] == 1 and not any(e["coefficients_f32"][1:]) and e["next"] is None
+
+    # ---- clock and voltage steps -------------------------------------------------------------
+
+    def quantise(self, mhz):
+        """Highest clock step, in whole MHz, that is not above the whole MHz of `mhz`."""
+        m = int(mhz)
+        n = int((m + 1) / self.step)
+        while n and int(n * self.step) > m:
+            n -= 1
+        return int(n * self.step)
+
+    def grid(self, top=None):
+        return range(self.v_lo, (top or self.v_hi) + 1, VOLT_STEP_UV)
+
+    def clock_at(self, domain, ctx, rule):
+        """Clock of a curve or ratio domain at ctx["uv"]."""
+        raw = self.evaluate(self._vf(self.gpc_prog), ctx)
+        dom = self.domains[domain]
+        if dom["kind"] == "curve":
+            return self.quantise(raw)
+        master = int(raw) if rule == "ratio_before_rounding" else self.quantise(raw)
+        return self.quantise(master * dom["ratio"] // 100)
+
+    def table_voltage(self, eq, ctx):
+        """A table entry's voltage, rounded up to the step and not below the lowest step."""
+        uv = self.evaluate(eq, ctx)
+        return max(self.v_lo, int(math.ceil((uv - 0.01) / VOLT_STEP_UV)) * VOLT_STEP_UV)
+
+    def program_max(self, domain):
+        dom = self.domains[domain]
+        if dom["kind"] == "table":
+            return max(m for m, _ in dom["rows"])
+        return self.gpc_prog["max_mhz"] * dom["ratio"] // 100
+
+    def voltage_for(self, domain, mhz, ctx, rule, cache):
+        """(uV or None, extrapolation reason or None) for `domain` to run at `mhz`."""
+        dom, top = self.domains[domain], self.program_max(domain)
+        if dom["kind"] == "table":
+            rows = [(m, eq) for m, eq in dom["rows"] if m >= mhz]
+            over = None
+            if not rows:
+                rows = [max(dom["rows"])]
+                over = "above the top table entry (%d MHz): the VBIOS states no voltage for it; this is the top entry's" % top
+            return self.table_voltage(min(rows)[1], dict(ctx, uv=self.v_lo)), over
+        reasons = "above the program maximum (%d MHz)" % top if mhz > top else None
+        root, gpc = self._vf(self.gpc_prog), self.domains[self.gpc]
+        for uv in self.grid():
+            if uv not in cache:
+                cache[uv] = self.evaluate(root, dict(ctx, uv=uv))
+            raw = cache[uv]
+            if dom is gpc:
+                got = self.quantise(raw)
+            else:
+                got = self.quantise((int(raw) if rule == "ratio_before_rounding" else self.quantise(raw)) * dom["ratio"] // 100)
+            if got >= int(mhz):
+                return uv, reasons
+        free = dict(ctx, free=True)
+        for uv in self.grid(self.device["max_uv"]):
+            if self.clock_at(domain, dict(free, uv=uv), rule) >= int(mhz):
+                return uv, "not reached by the VBIOS curve (voltage up to %g mV, clock cap %d MHz): the polynomial " \
+                           "without those clamps" % (self.v_hi / 1000, top)
+        return None, "no voltage up to the rail maximum gives this clock, even without the curve's clamps"
+
+    def limits(self, ctx):
+        """{limit name: uV} of the rail's limit equations and the PWM device's maximum."""
+        out = {"rail maximum (voltage device)": self.device["max_uv"]}
+        for key, name in (("rel_limit_vfe", "reliability limit"), ("alt_rel_limit_vfe", "alternate reliability limit"),
+                          ("ov_limit_vfe", "overvoltage limit")):
+            i = self.rail.get(key)
+            if i is not None:
+                out[name] = self.evaluate(i, dict(ctx, uv=self.v_lo))
+        return out
+
+    def limit_inputs(self):
+        out = set()
+        for key in ("rel_limit_vfe", "alt_rel_limit_vfe", "ov_limit_vfe"):
+            i = self.rail.get(key)
+            if i is not None:
+                out |= self._check_root(i, 2)
+        return out
+
+    def fuse_range(self, var):
+        lo, hi = self.vars[var]["out_range_f32"]
+        bounded = lambda a, b: _finite(a) and _finite(b) and abs(a) < 1e30 and abs(b) < 1e30
+        if bounded(lo, hi):
+            return (lo, hi)
+        # An unclamped variable: if every use is a linear equation with a clamped result, the values at which the
+        # results saturate cover everything the fuse can change.
+        users = [e for e in self.equs if e["type"] in (1, 3) and e.get("variable") == var]
+        ends = []
+        for e in users:
+            if e["type"] != 1 or e["coefficients_f32"][2] or not bounded(*e["out_range_f32"]):
+                return None
+            a, b, _ = e["coefficients_f32"]
+            ends += [(x - a) / b for x in e["out_range_f32"]] if b else []
+        if not ends or any(var in v.get("variables", []) for v in self.vars):
+            return None
+        return (min(ends), max(ends))
+
+
+# ---- request -----------------------------------------------------------------------------------
+
+def _number(x, what):
+    if isinstance(x, bool):
+        raise ValueError("%s must be a number, not %r" % (what, x))
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        raise ValueError("%s must be a number, not %r" % (what, x))
+    if not math.isfinite(v) or v <= 0 and what != "temperature_c":
+        raise ValueError("%s must be a positive number, not %r" % (what, x))
+    return v
+
+
+def _domain(board, name):
+    hit = [k for k in board.domains if k.lower() == str(name).lower()]
+    if not hit:
+        raise ValueError("unknown clock domain %r; this image's: %s" % (name, ", ".join(board.domains)))
+    return hit[0]
+
+
+def _given_fuses(board, fuses):
+    ids = {v["fuse_id"] for v in board.vars if v["type"] == 4}
+    out = {}
+    for k, v in (fuses or {}).items():
+        try:
+            i = int(str(k), 0)
+        except ValueError:
+            raise ValueError("fuses keys are VFE fuse ids, not %r; this image's: %s" % (k, sorted(ids)))
+        if i not in ids:
+            raise ValueError("fuse id %d is not in this image's VFE variables %s" % (i, sorted(ids)))
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+            raise ValueError("fuse %d must be a number, not %r" % (i, v))
+        out[i] = float(v)
+    return out
+
+
+def _spread(lo, hi, n):
+    """lo, hi and up to n evenly spaced whole values between."""
+    vals = {lo, hi}
+    for k in range(1, n):
+        vals.add(float(round(lo + (hi - lo) * k / n)))
+    return sorted(v for v in vals if lo <= v <= hi)
+
+
+def _whole(lo, hi):
+    return sorted({lo, hi, *(float(i) for i in range(math.ceil(lo), math.floor(hi) + 1))})
+
+
+def _runs(values):
+    """[[first, last]] runs of values that are at most 1 apart."""
+    out = []
+    for v in sorted(values):
+        if out and v - out[-1][1] <= 1.0001:
+            out[-1][1] = v
+        else:
+            out.append([v, v])
+    return [[round(a, 3), round(b, 3)] for a, b in out]
+
+
+def _fuse_vars(board, deps):
+    """{fuse id: (lo, hi) clamp} of the fuse inputs in `deps`; an unbounded clamp is None."""
+    out = {}
+    for d in deps:
+        if d[0] == "fuse":
+            r = board.fuse_range(d[2])
+            prev = out.get(d[1], r)
+            out[d[1]] = None if r is None or prev is None else (min(r[0], prev[0]), max(r[1], prev[1]))
+    return out
+
+
+def _temps(temperature, channels, fine=False):
+    if temperature is not None:
+        return [temperature]
+    if not channels:
+        return [None]
+    return [float(t) for t in range(0, 106, 1 if fine else TEMP_STEP)]
+
+
+def _ctx(fuse, temp):
+    return {"fuse": fuse, "temp": {0: temp, 1: temp}, "uv": 0}
+
+
+def _pair(board, p):
+    if not isinstance(p, (list, tuple)) or len(p) not in (2, 3):
+        raise ValueError("each pair is [mV, MHz] or [mV, MHz, domain], not %r" % (p,))
+    mv, mhz = _number(p[0], "pair mV"), _number(p[1], "pair MHz")
+    name = _domain(board, p[2]) if len(p) == 3 else board.gpc
+    uv = int(round(mv * 1000))
+    if (uv - board.v_lo) % VOLT_STEP_UV or not board.v_lo <= uv <= board.v_hi:
+        raise ValueError("pair voltage %g mV is not a 6.25 mV step in %g..%g mV" % (mv, board.v_lo / 1000, board.v_hi / 1000))
+    return uv, int(mhz), name
+
+
+def _reproduces(board, pair, ctx, rule, kind):
+    uv, mhz, name = pair
+    dom = board.domains[name]
+    if dom["kind"] == "table":
+        rows = [(m, eq) for m, eq in dom["rows"] if m >= mhz]
+        return bool(rows) and board.table_voltage(min(rows)[1], dict(ctx, uv=board.v_lo)) == uv
+    if kind == "curve_point":
+        return board.clock_at(name, dict(ctx, uv=uv), rule) == mhz
+    return board.clock_at(name, dict(ctx, uv=uv), rule) >= mhz and \
+        (uv <= board.v_lo or board.clock_at(name, dict(ctx, uv=uv - VOLT_STEP_UV), rule) < mhz)
+
+
+def _pair_deps(board, pair):
+    dom = board.domains[pair[2]]
+    if dom["kind"] == "table":
+        rows = [(m, eq) for m, eq in dom["rows"] if m >= pair[1]]
+        return board._check_root(min(rows)[1], 2) if rows else set()
+    return board.inputs(board._vf(board.gpc_prog))
+
+
+def fit(board, pairs, given, temperature, rule, kind="curve_point"):
+    """All values of the one unread fuse (and, when not given, the temperatures) that reproduce every pair."""
+    deps = set().union(*(_pair_deps(board, p) for p in pairs))
+    ranges = {i: r for i, r in _fuse_vars(board, deps).items() if i not in given}
+    if len(ranges) != 1:
+        raise ValueError("fitting needs exactly one unread fuse; these pairs depend on unread fuse ids %s%s"
+                         % (sorted(ranges) or "none", ": give all but one in fuses" if ranges else ""))
+    fid, r = next(iter(ranges.items()))
+    if r is None:
+        raise Refused("fuse %d has no bounded clamp to search" % fid)
+    channels = {d[1] for d in deps if d[0] == "temperature"}
+    cands = [(f, t) for f in _whole(*r) for t in _temps(temperature, channels, fine=True)]
+    best, order = 0, list(dict.fromkeys(pairs))
+    for n, p in enumerate(order):
+        left = [(f, t) for f, t in cands if _reproduces(board, p, _ctx(given | {fid: f}, t), rule, kind)]
+        if not left:
+            break
+        cands, best = left, n + 1
+    result = {"pair_kind": kind, "fuse_id": fid, "clamp": [round(x, 3) for x in r], "pairs": len(pairs), "distinct_pairs": len(order)}
+    if best < len(order):
+        f, t = cands[0]
+        result.update(reproduces_all=False, compatible=[], note="no fuse value in the clamp%s reproduces every pair; "
+                      "%d of %d (in the order given) can be met together, e.g. fuse %g; the first that cannot is "
+                      "[%g mV, %d MHz, %s]" % (" at any temperature" if temperature is None else "", best, len(order), f,
+                                              order[best][0] / 1000, order[best][1], order[best][2]))
+        return result, None
+    # a pair every fuse value meets at every searched temperature says nothing about the fuse
+    silent = sum(all(_reproduces(board, p, _ctx(given | {fid: f}, t), rule, kind)
+                     for f in _spread(*r, 8) for t in _temps(temperature, channels)) for p in order)
+    unknowns = 1 + (temperature is None and bool(channels))
+    fuses = sorted({f for f, _ in cands})
+    result.update(reproduces_all=True, compatible=_runs(fuses), unknowns=unknowns,
+                  pairs_that_constrain_nothing=silent, free_tests=max(0, len(order) - silent - unknowns))
+    if temperature is None and channels:
+        ts = [t for _, t in cands]
+        result["compatible_temperature_c"] = [min(ts), max(ts)]
+    if not result["free_tests"]:
+        result["note"] = "no free test: the pairs only determine the unknowns"
+    return result, (fid, fuses)
+
+
+def _samples(board, deps, given, temperature, fitted):
+    """[(fuse values, temperature)] covering every unread input, and what was unknown."""
+    ranges = {i: r for i, r in _fuse_vars(board, deps).items() if i not in given}
+    combos, unknown = [dict(given)], {}
+    widest = max(ranges, key=lambda i: ranges[i][1] - ranges[i][0] if ranges[i] else 0, default=None)
+    for i, r in sorted(ranges.items()):
+        if fitted and fitted[0] == i:
+            vals = fitted[1] if len(fitted[1]) <= FUSE_SAMPLES else sorted({*fitted[1][::len(fitted[1]) // FUSE_SAMPLES],
+                                                                              fitted[1][-1]})
+            unknown["fuse %d" % i] = {"fitted": _runs(fitted[1])}
+        else:
+            if r is None:
+                raise ValueError("fuse %d has no bounded clamp: give it in fuses" % i)
+            vals = _spread(*r, FUSE_SAMPLES if i == widest else 4)
+            unknown["fuse %d" % i] = {"range_over_clamp": [round(x, 3) for x in r], "sampled": len(vals)}
+        combos = [c | {i: v} for c in combos for v in vals]
+    channels = {d[1] for d in deps if d[0] == "temperature"}
+    temps = _temps(temperature, channels)
+    if temperature is None and channels:
+        unknown["temperature"] = {"range_c": [0, 105], "channels": sorted(channels), "step_c": TEMP_STEP}
+    return [(c, t) for c in combos for t in temps], unknown
+
+
+def _span(values, div=1):
+    """One number when all samples agree, else [min, max]; None stays visible."""
+    got = [v for v in values if v is not None]
+    if not got:
+        return None
+    lo, hi = min(got) / div, max(got) / div
+    lo, hi = (int(x) if x == int(x) else round(x, 3) for x in (lo, hi))
+    return lo if lo == hi else [lo, hi]
+
+
+def _limit_state(uvs, limits):
+    """Text verdict over the samples: uvs[i] is the rail of sample i (None: no voltage), limits[i] its limits."""
+    over, unknown, total = {}, 0, len(uvs)
+    for uv, lim in zip(uvs, limits):
+        if uv is None:
+            unknown += 1
+            continue
+        for name, v in lim.items():
+            if uv > v + 0.5:
+                over[name] = over.get(name, 0) + 1
+    names = set().union(*(set(x) for x in limits))
+    if unknown == total:
+        return "limit unknown: no voltage"
+    out = "; ".join("above %s%s" % (n, "" if c == total else " for some fuse/temperature values") for n, c in sorted(over.items()))
+    out = out or "inside limits"
+    if unknown:
+        out += "; limit unknown for samples with no voltage"
+    missing = {"reliability limit", "overvoltage limit"} - names
+    return out + ("; limit unknown: no %s" % ", ".join(sorted(missing)) if missing else "")
+
+
+def vf_curve(decoded, mhz=None, mv=None, clocks=None, fuses=None, temperature_c=None, pairs=None,
+             slave_rule="ratio_before_rounding", pair_kind="curve_point"):
+    """One request against one image's decoded sections. At most one of mhz (GPC domain), mv and clocks; none gives a
+    short curve. Unread fuses and temperature give [min, max] over their clamps, never one assumed value."""
+    if sum(x is not None for x in (mhz, mv, clocks)) > 1:
+        raise ValueError("give at most one of mhz, mv and clocks")
+    if slave_rule not in SLAVE_RULES:
+        raise ValueError("slave_rule must be one of %s, not %r" % (", ".join(SLAVE_RULES), slave_rule))
+    if pair_kind not in PAIR_KINDS:
+        raise ValueError("pair_kind must be one of %s, not %r" % (", ".join(PAIR_KINDS), pair_kind))
+    other = next(r for r in SLAVE_RULES if r != slave_rule)
+    board = Board(decoded)
+    given = _given_fuses(board, fuses)
+    temperature = None
+    if temperature_c is not None:
+        temperature = _number(temperature_c, "temperature_c")
+        if not 0 <= temperature <= 105:
+            raise ValueError("temperature_c must be 0..105 (the VFE temperature clamp)")
+    curve_deps = board._check_root(board._vf(board.gpc_prog), 1)
+    out = {"evidence_status": "found", "chip_rules": SUPPORTED_HAL[board.hal],
+           "units": "MHz of the image's clock domains (%s%s); mV on the shared rail"
+                    % (board.gpc, ", twice the GPC clock tools show" if board.gpc == "GPC2CLK" else ""),
+           "steps": {"clock_mhz": board.step, "clock_basis": board.step_basis, "voltage_mv": 6.25,
+                     "voltage_grid_mv": [board.v_lo / 1000, board.v_hi / 1000]},
+           "slave_rule": slave_rule}
+    fitted = None
+    if pairs:
+        out["fit"], fitted = fit(board, [_pair(board, p) for p in pairs], given, temperature, slave_rule,
+                                 pair_kind)
+        if fitted is None:
+            out["evidence_status"] = "not_found"
+            out["scope"] = "every whole value of fuse %d in its clamp" % out["fit"]["fuse_id"]
+            return out
+
+    limit_deps = board.limit_inputs()
+    ratio_names = [n for n, d in board.domains.items() if d["kind"] != "table"]
+    if clocks is not None:
+        if not isinstance(clocks, dict) or not clocks:
+            raise ValueError("clocks is an object {domain: MHz}")
+        request = {_domain(board, k): _number(v, "clock of %s" % k) for k, v in clocks.items()}
+    elif mhz is not None:
+        request = {board.gpc: _number(mhz, "mhz")}
+    else:
+        request = {}
+    deps = set(limit_deps)
+    deps |= curve_deps if not request or any(board.domains[n]["kind"] != "table" for n in request) or mv is not None else set()
+    tables = [n for n, d in board.domains.items() if d["kind"] == "table"]
+    unavailable = {}
+    for n in (tables if mv is not None else [n for n in request if board.domains[n]["kind"] == "table"]):
+        try:
+            need = set().union(*(board._check_root(eq, 2) for _m, eq in board.domains[n]["rows"]))
+        except Refused as exc:
+            unavailable[n] = str(exc)
+            continue
+        missing = [i for i, r in _fuse_vars(board, need).items() if r is None and i not in given]
+        if missing:
+            unavailable[n] = "fuse %s has no bounded clamp: give it in fuses" % ", ".join(map(str, missing))
+        else:
+            deps |= need
+    samples, unknown = _samples(board, deps, given, temperature, fitted)
+    ctxs = [_ctx(f, t) for f, t in samples]
+    limits = [board.limits(c) for c in ctxs]
+    out["inputs"] = {"given_fuses": {str(k): v for k, v in given.items()},
+                     "given_temperature_c": temperature, "unknown": unknown}
+    out["limits_mv"] = {name: _span([x.get(name) for x in limits], 1000) for name in limits[0]}
+
+    if request:
+        out["mode"] = "clocks"
+        caches = [{} for _ in ctxs]
+        per, need, rows = {}, {}, {}
+        for name, want in request.items():
+            if name in unavailable:
+                rows[name] = {"request_mhz": want, "rail_mv": None, "limits": "limit unknown",
+                              "not_available": unavailable[name]}
+                continue
+            res = [board.voltage_for(name, want, c, slave_rule, caches[i]) for i, c in enumerate(ctxs)]
+            need[name] = [uv for uv, _ in res]
+            row = {"request_mhz": want, "rail_mv": _span(need[name], 1000),
+                   "limits": _limit_state(need[name], limits)}
+            why = sorted({w for _, w in res if w})
+            if why:
+                row["extrapolation"] = why
+                if any(w is None for _, w in res):
+                    row["extrapolation_for"] = "some fuse/temperature values"
+            if None in need[name]:
+                row["no_voltage_for"] = "%d of %d samples" % (need[name].count(None), len(ctxs))
+            top = board.p0_max.get(name)
+            row["stock_p0_max_mhz"] = top
+            if top is not None:
+                row["above_stock_p0"] = want > top
+            if board.domains[name]["kind"] == "ratio":
+                alt = [board.voltage_for(name, want, c, other, caches[i])[0] for i, c in enumerate(ctxs)]
+                if alt != need[name]:
+                    row["rail_mv_" + other] = _span(alt, 1000)
+            rows[name] = row
+        if not need:
+            out.update(evidence_status="not_available", reason="; ".join(unavailable.values()), domains=rows)
+            return out
+        rail = [None if any(need[n][i] is None for n in need) else max(need[n][i] for n in need) for i in range(len(ctxs))]
+        setters = sorted({n for i, r in enumerate(rail) if r is not None for n in need if need[n][i] == r})
+        setters = setters or sorted(n for n in need if None in need[n])
+        out["domains"] = rows
+        out["rail"] = {"rail_mv": _span(rail, 1000), "set_by": setters, "limits": _limit_state(rail, limits),
+                       "covers": "only the requested domains; every other running domain also needs its own voltage"}
+        if set(rows) - set(need):
+            out["rail"]["excludes"] = sorted(set(rows) - set(need))
+            out["evidence_status"] = "partial"
+            out["coverage"] = "rail of %s only" % ", ".join(sorted(need))
+        if None in rail:
+            out["rail"]["no_voltage_for"] = "%d of %d samples" % (rail.count(None), len(ctxs))
+        if mhz is not None:
+            out["at_that_point"] = _at_points(board, ratio_names, ctxs, need[board.gpc], slave_rule, other)
+    else:
+        if mv is not None:
+            uv = _number(mv, "mv") * 1000
+            step = int(uv // VOLT_STEP_UV) * VOLT_STEP_UV
+            if step < board.v_lo:
+                raise ValueError("%g mV is below the lowest voltage step of the curve, %g mV" % (uv / 1000, board.v_lo / 1000))
+            steps = [step]
+            out["mode"] = "mv"
+            if step > board.v_hi:
+                out["extrapolation"] = ("above the curve's voltage range (%g mV): the VBIOS clamps the voltage there, so "
+                                        "stock asks no higher clock; this says nothing about the silicon" % (board.v_hi / 1000))
+            if step != uv:
+                out["rounded_down_to_mv"] = step / 1000
+        else:
+            steps = [int(x * 1000) for x in CURVE_MV if board.v_lo <= x * 1000 <= board.v_hi]
+            out["mode"] = "curve"
+        table = []
+        for uv in steps:
+            row = {"mv": uv / 1000}
+            for n in ratio_names:
+                at = [board.clock_at(n, dict(c, uv=uv), slave_rule) for c in ctxs]
+                row[n] = _span(at)
+                if board.domains[n]["kind"] == "ratio":
+                    alt = [board.clock_at(n, dict(c, uv=uv), other) for c in ctxs]
+                    if alt != at:
+                        row.setdefault(other, {})[n] = _span(alt)
+            row["limits"] = _limit_state([uv] * len(ctxs), limits)
+            table.append(row)
+        out["points"] = table
+        if mv is not None:
+            out["table_domains_max_mhz"] = {
+                n: _span([max([m for m, eq in board.domains[n]["rows"]
+                               if board.table_voltage(eq, dict(c, uv=board.v_lo)) <= steps[0]], default=0) for c in ctxs])
+                for n in tables if n not in unavailable}
+            if unavailable:
+                out["table_domains_not_available"] = unavailable
+            out["table_domains_note"] = "highest table entry whose voltage fits under this rail (0: none)"
+        out["stock_p0_max_mhz"] = {n: board.p0_max[n] for n in ratio_names if n in board.p0_max}
+    out["domain_ratios_percent"] = {n: d["ratio"] for n, d in board.domains.items() if d["kind"] == "ratio"}
+    out["table_domains"] = tables
+    out["rules"] = [RULES[k] for k in ("voltage_for_clock", "clock_step", "ratio", slave_rule)] \
+        + ([RULES["table"]] if tables else [])
+    out["checked_against_hardware"] = CHECKED[board.hal]
+    out["notes"] = ["A curve voltage is what stock asks for, not a proof of stability.",
+                    "Not applied: power, thermal and reliability arbitration, any minimum-voltage floor, fuse-version "
+                    "fallback to the default value, fabric ratios other than the VBIOS ones."]
+    out["evidence"] = cite(*EVIDENCE)
+    return out
+
+
+def _at_points(board, names, ctxs, gpc_uv, rule, other):
+    """Clocks of the curve and ratio domains at the V/F point chosen for the GPC request."""
+    out = {}
+    for n in names:
+        at = [None if u is None else board.clock_at(n, dict(c, uv=u, free=u > board.v_hi), rule) for c, u in zip(ctxs, gpc_uv)]
+        out[n] = _span(at)
+        if board.domains[n]["kind"] == "ratio":
+            alt = [None if u is None else board.clock_at(n, dict(c, uv=u, free=u > board.v_hi), other)
+                   for c, u in zip(ctxs, gpc_uv)]
+            if alt != at:
+                out.setdefault(other, {})[n] = _span(alt)
+    return out
+
+
+def from_file(path, **request):
+    """vf_curve for an image file."""
+    with open(path, "rb") as stream:
+        b = stream.read(inventory.MAX_FILE + 1)
+    r = inventory.describe_bytes(b, path)
+    if not r.get("nvidia"):
+        raise ValueError("%s holds no NVIDIA PCI ROM image" % path)
+    out = {"image": {"sha256": r["sha256"], "device": r["device"]}}
+    try:
+        out.update(vf_curve(r["decoded"], **request))
+    except Refused as exc:
+        out.update(evidence_status="not_available", reason=str(exc))
+    return out

@@ -403,6 +403,20 @@ CITES.update({
                     "(Memory Tweak Table)"),
 })
 
+CITES.update({
+    "vfe-eval": ("inference", "n/a", "VFE equation semantics (clamp, then add the next equation; compare 0 ==, 1 >=, 2 >): "
+                 "the table layout of vfe3x; how equations combine is not read from stock code (the PMU evaluates them); "
+                 "checked by stock V/F points (docs/vf-curve.md)"),
+    "vfe-grid": ("observed", "n/a", "6.25 mV voltage step and whole-MHz clock points: stock PMU captures (nvdriver #534, "
+                 "GTX 1080 Ti field report); _nv012733rm (0x6319090), _nv012721rm (0x633c0a0), _nv014137rm (0x633c1a0)"),
+    "vfe-ratio": ("stock-derived", "n/a", "slave ratio _nv012735rm (0x631a770) and _nv012738rm (0x631a6c0); ratio before "
+                  "rounding is inference from the #689 capture"),
+    "vfe-limits": ("public layout", "n/a", "voltage rail limit equation indices (public layout) and the PWM device maximum; "
+                   "a stock V100 reports reliability 1068.75 mV and overvoltage 1125 mV (nvdriver HANDOFF, live "
+                   "0x2080b202)"),
+})
+
+
 def cite(*keys):
     """The citations of `keys` as dicts, for an output record."""
     return [{"key": k, "layer": CITES[k][0], "status": CITES[k][1], "source": CITES[k][2]} for k in keys]

@@ -60,7 +60,7 @@ schemas; `tests/test_docs.py` checks registered tool and input names against thi
 
 | Tier | Tools |
 |---|---|
-| Image only (a path works unconfigured) | `vbios_profile`, `vbios_locate`, `vbios_read`, `vbios_initregs`, `vbios_objvbios` with `image` |
+| Image only (a path works unconfigured) | `vbios_profile`, `vbios_locate`, `vbios_read`, `vbios_vf_curve`, `vbios_initregs`, `vbios_objvbios` with `image` |
 | Corpus index | `vbios_find`, `vbios_census`, `vbios_select`, `vbios_pairwise`, `vbios_coverage`, `nvrs_diff`, `fw_vbios_ucodes` with `census`, and every image tool given a SHA-256 prefix |
 | Stock object and Unicorn Python | `stock_hal`, `stock_gpu_children`, `stock_gpu_hal_slot` |
 | Stock object (and nvdriver tools) | `stock_control`, `stock_address`, `stock_callsites`, `stock_field_writers`, `stock_register_refs`, `fw_index`, `fw_xref`, `fw_list`/`fw_info`/`fw_disasm` with `source=stock` |
@@ -157,6 +157,21 @@ adjusted only when strictly greater than the end of image 0.
 ### `vbios_read`
 Inputs: `image`, `offset`, `length` (default 64, at most 256), `space` (default `image`). Returns the file and
 image offsets and up to 256 bytes as hex. It reads the file you name; it does not decode.
+
+### `vbios_vf_curve`
+The voltage an image asks for at a clock, or the clock it asks for at a voltage. GV100 and GP102..GP108 only; other
+chips and unknown table types give `evidence_status` `not_available` with a `reason`. Rules, proof and limits:
+[vf-curve.md](vf-curve.md).
+
+Inputs: `image`; at most one of `mhz` (GPC domain), `mv` or `clocks` (`{domain: MHz}`, each independent); none gives
+a short curve. Optional: `fuses` (`{fuse id: value}`), `temperature_c`, `pairs` (measured `[mV, MHz]` or
+`[mV, MHz, domain]`), `pair_kind` (`curve_point` or `lowest_voltage_for`), `slave_rule` (`ratio_before_rounding` or
+`ratio_after_rounding`). Domain units are the image's (GP10x `GPC2CLK` is twice the GPC clock).
+
+Reply: a value that depends on an unread input is `[min, max]`. With `clocks` or `mhz`: per domain `rail_mv`,
+`limits` (`inside limits`, `above ...`, `limit unknown ...`), `extrapolation` and `above_stock_p0`; `rail` has the
+highest requirement and `set_by`. `fit` lists every fuse value that reproduces the pairs, `pairs`, `unknowns` and
+`free_tests`; no value gives `not_found`. `evidence_status` `partial` means a requested domain is left out of `rail`.
 
 ### `vbios_census`, `vbios_select`
 Inputs: `where` (select conditions: `field=value`, `field in A,B`, `has:SECTION`, `version:SECTION>=N`),

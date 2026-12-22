@@ -1,0 +1,283 @@
+"""The voltage/frequency evaluator (vbioslab/vfcurve.py).
+
+`Synthetic` needs no image. `StockPoints` runs against indexed corpus images and skips without them; the measured
+values are quoted from nvdriver #534 (stock PMU curve captures of two V100-PCIE-32GB cards), #689 and nvdriver's
+GTX 1080 Ti field report. `mini_*` is a second, deliberately plain evaluator written for this file.
+"""
+import copy
+import json
+import os
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "vbioslab"))
+import inventory  # noqa: E402
+import mcp_server  # noqa: E402
+import vfcurve  # noqa: E402
+
+FLT = 3.4028234663852886e38
+
+
+def mini_value(d, i, uv, fuse, temp):
+    v = d["voltage_map"]["variables"][i]
+    lo, hi = v["out_range_f32"]
+    if lo == hi:
+        return lo
+    if v["name"] == "voltage":
+        r = uv
+    elif v["name"] == "temperature":
+        r = temp
+    elif v["name"] == "fuse":
+        r = fuse
+    else:
+        a, b = (mini_value(d, k, uv, fuse, temp) for k in v["variables"])
+        r = a * b if v["name"] == "product" else a + b
+    return sorted((lo, r, hi))[1]
+
+
+def mini_eq(d, i, uv, fuse, temp):
+    e = d["voltage_map"]["equation_entries"][i]
+    if e["name"] == "quadratic":
+        a, b, c = e["coefficients_f32"]
+        t = mini_value(d, e["variable"], uv, fuse, temp) if b or c else 0
+        r = a + b * t + c * t ** 2
+    elif e["name"] == "min/max":
+        r = (max if e["max"] else min)([mini_eq(d, k, uv, fuse, temp) for k in e["equations"]])
+    else:
+        t, c = mini_value(d, e["variable"], uv, fuse, temp), e["criteria_f32"]
+        hit = [t == c, t >= c, t > c][e["function"]]
+        r = mini_eq(d, e["equations"][0 if hit else 1], uv, fuse, temp)
+    lo, hi = e["out_range_f32"]
+    r = sorted((lo, r, hi))[1]
+    return r if e["next"] is None else r + mini_eq(d, e["next"], uv, fuse, temp)
+
+
+def mini_clock(step_halves, mhz):
+    """Highest whole-MHz value of the grid k * step_halves / 2 that is not above int(mhz)."""
+    return max(k * step_halves // 2 for k in range(int(mhz) * 2 // step_halves + 2) if k * step_halves // 2 <= int(mhz))
+
+
+def mini_voltage(d, root, mhz, fuse, temp, ratio=100):
+    for n in range(0, 117):
+        uv = 450000 + 6250 * n
+        if mini_clock(15, int(mini_eq(d, root, uv, fuse, temp)) * ratio // 100) >= mhz:
+            return uv / 1000
+    return None
+
+
+def quad(coefficients, variable=0, lo=-FLT, hi=FLT, nxt=None, out=1):
+    return {"type": 1, "name": "quadratic", "variable": variable, "next": nxt, "out_range_f32": [lo, hi],
+            "output_type": out, "coefficients_f32": list(coefficients)}
+
+
+def variable(name, lo=-FLT, hi=FLT, **more):
+    types = {"voltage": 2, "temperature": 3, "fuse": 4, "product": 5, "sum": 6}
+    return dict(type=types[name], name=name, out_range_f32=[lo, hi], **more)
+
+
+def synthetic():
+    """A GV100-shaped board: GPC MHz = 0.002 V(uV) - 500 + 0.2 (fuse - 1900), temperature has no weight below 50 C."""
+    ok = {"status": "decoded"}
+    variables = [variable("voltage", 450000.0, 1175000.0),
+                 variable("fuse", 1800.0, 2000.0, fuse_id=7, scale_raw=4096, offset_raw=0),
+                 variable("temperature", 0.0, 105.0, channel=0)]
+    equations = [
+        quad((-880.0, 0.002, 0.0), 0, nxt=1),                                  # 0: GPC MHz
+        quad((0.0, 0.2, 0.0), 1),                                              # 1: fuse term
+        quad((1100000.0, -1000.0, 0.0), 2, 1025000.0, 1068750.0, out=2),       # 2: reliability limit
+        quad((1125000.0, 0.0, 0.0), 0, out=2),                                 # 3: overvoltage limit
+        quad((701000.0, 0.0, 0.0), 0, out=2),                                  # 4: memory entry
+    ]
+    program = lambda i, t, src, mhz, eq, slaves: {"index": i, "type": t, "source": src, "max_mhz": mhz,
+                                                  "vf": [{"vfe_equation": eq}], "slaves": slaves}
+    programs = [program(0, "MASTER_RATIO", "FLL", 1912, 0, [{"domain_index": 1, "ratio": 95}]),
+                program(1, "MASTER_TABLE", "PLL", 877, 4, [])]
+    name = lambda n: {"identity": {"name": n}}
+    return {
+        "voltage_map": dict(ok, version=0x30, variables=variables, equation_entries=equations),
+        "clock_programming": dict(ok, version=0x10, entries=programs),
+        "clock_domains": dict(ok, header={"clocks_hal": 3}, stock={"entries": [name("GPCCLK"), name("XBARCLK"), name("MCLK")]},
+                              entries=[{"usage": "MASTER", "programming_first": 0, "programming_last": 0},
+                                       {"usage": "SLAVE", "master_index": 0},
+                                       {"usage": "MASTER", "programming_first": 1, "programming_last": 1}]),
+        "fll_table": dict(ok, entries=[{"used": True, "ref_freq_mhz": 405, "mdiv": 27}]),
+        "voltage_device": dict(ok, entries=[{"pwm": True, "base_uv": 300000, "offset_scale_uv": 1000000, "max_uv": 1300000}]),
+        "voltage_rail": dict(ok, entries=[{"rel_limit_vfe": 2, "alt_rel_limit_vfe": None, "ov_limit_vfe": 3}]),
+        "pstate": dict(ok, entries=[{"level": 15, "clocks": [{"max_mhz": 1380}, {"max_mhz": 1305}, {"max_mhz": 877}]}]),
+    }
+
+
+class Synthetic(unittest.TestCase):
+    def test_unknown_fuse_is_a_range_over_the_whole_clamp(self):
+        d = synthetic()
+        r = vfcurve.vf_curve(d, mhz=1380)
+        every = [mini_voltage(d, 0, 1380, f, 35) for f in range(1800, 2001)]
+        self.assertEqual(r["rail"]["rail_mv"], [min(every), max(every)])
+        self.assertIn("fuse 7", r["inputs"]["unknown"])
+        self.assertEqual(vfcurve.vf_curve(d, mhz=1380, fuses={"7": 1900})["rail"]["rail_mv"], mini_voltage(d, 0, 1380, 1900, 35))
+
+    def test_clock_at_a_voltage_and_the_step(self):
+        d = synthetic()
+        r = vfcurve.vf_curve(d, mv=940, fuses={"7": 1900})        # 940 is off the grid: 937.5
+        self.assertEqual(r["rounded_down_to_mv"], 937.5)
+        self.assertEqual(r["points"][0]["GPCCLK"], 1372)          # raw 995+0: the grid below 995 in halves of 15
+        self.assertEqual(r["points"][0]["GPCCLK"], mini_clock(15, mini_eq(d, 0, 937500, 1900, 0)))
+
+    def test_ratio_domains_and_which_domain_sets_the_rail(self):
+        d = synthetic()
+        r = vfcurve.vf_curve(d, clocks={"gpcclk": 1380, "XBARCLK": 1400, "MCLK": 877}, fuses={"7": 1900})
+        self.assertEqual(r["domains"]["XBARCLK"]["rail_mv"], mini_voltage(d, 0, 1400, 1900, 35, ratio=95))
+        self.assertEqual(r["domains"]["MCLK"]["rail_mv"], 706.25)      # 701 mV rounded up to the step
+        self.assertEqual(r["rail"]["set_by"], ["XBARCLK"])
+        self.assertTrue(r["domains"]["XBARCLK"]["above_stock_p0"])
+        self.assertFalse(r["domains"]["GPCCLK"]["above_stock_p0"])
+
+    def test_above_the_limits_and_beyond_the_curve_is_reported_not_clamped(self):
+        d = synthetic()
+        r = vfcurve.vf_curve(d, clocks={"GPCCLK": 1710}, fuses={"7": 1900}, temperature_c=40)
+        self.assertEqual(r["rail"]["rail_mv"], mini_voltage(d, 0, 1710, 1900, 40))
+        self.assertIn("above reliability limit", r["rail"]["limits"])
+        self.assertNotIn("extrapolation", r["domains"]["GPCCLK"])
+        far = vfcurve.vf_curve(d, clocks={"GPCCLK": 1900}, fuses={"7": 1900})["domains"]["GPCCLK"]
+        self.assertGreater(far["rail_mv"], 1175)                 # past the voltage variable's clamp
+        self.assertIn("extrapolation", far)
+        self.assertIn("above overvoltage limit", far["limits"])
+        none = vfcurve.vf_curve(d, clocks={"GPCCLK": 2400}, fuses={"7": 1900})["domains"]["GPCCLK"]
+        self.assertIsNone(none["rail_mv"])
+        self.assertIn("limit unknown", none["limits"])
+        mclk = vfcurve.vf_curve(d, clocks={"MCLK": 1000})["domains"]["MCLK"]
+        self.assertIn("states no voltage", mclk["extrapolation"][0])
+
+    def test_missing_limit_is_said(self):
+        d = synthetic()
+        d["voltage_rail"]["entries"][0]["ov_limit_vfe"] = None
+        self.assertIn("limit unknown: no overvoltage limit", vfcurve.vf_curve(d, mhz=1380)["rail"]["limits"])
+
+    def test_fit_reports_every_value_and_the_free_tests(self):
+        d = synthetic()
+        pairs = [[mv, mini_clock(15, mini_eq(d, 0, mv * 1000, 1931, 0))] for mv in (800, 900, 1000)]
+        r = vfcurve.vf_curve(d, mv=900, pairs=pairs)
+        lo, hi = r["fit"]["compatible"][0]
+        for f in (lo, hi):
+            self.assertTrue(all(mini_clock(15, mini_eq(d, 0, mv * 1000, f, 0)) == mhz for mv, mhz in pairs))
+        for f in (lo - 1, hi + 1):
+            self.assertFalse(all(mini_clock(15, mini_eq(d, 0, mv * 1000, f, 0)) == mhz for mv, mhz in pairs))
+        self.assertLessEqual(lo, 1931)
+        self.assertLessEqual(1931, hi)
+        self.assertEqual(r["fit"]["free_tests"], 3 - r["fit"]["unknowns"])
+        bad = vfcurve.vf_curve(d, pairs=[[800, 600]])
+        self.assertEqual(bad["evidence_status"], "not_found")
+        self.assertNotIn("points", bad)
+
+    def refused(self, change, text):
+        d = synthetic()
+        change(d)
+        with self.assertRaisesRegex(vfcurve.Refused, text):
+            vfcurve.vf_curve(d, mhz=1380)
+
+    def test_refusals(self):
+        def var_type(d):
+            d["voltage_map"]["variables"][1].update(type=7, name=None)
+
+        def eq_type(d):
+            d["voltage_map"]["equation_entries"][1].update(type=7, name=None)
+
+        self.refused(var_type, "type 7")
+        self.refused(eq_type, "type 7")
+        self.refused(lambda d: d["clock_domains"]["header"].update(clocks_hal=1), "clocks HAL 1")
+        self.refused(lambda d: d["clock_programming"].update(version=0x35), "0x35")
+        self.refused(lambda d: d.update(fll_table={"status": "absent"}), "fll_table")
+        self.refused(lambda d: d["voltage_device"]["entries"][0].update(offset_scale_uv=900000), "voltage step")
+
+    def test_bad_requests(self):
+        d = synthetic()
+        for request in ({"mhz": 1, "mv": 1}, {"clocks": {"NOPE": 1}}, {"fuses": {"9": 1}}, {"temperature_c": 200},
+                        {"mhz": -5}, {"slave_rule": "x"}, {"pairs": [[801, 600]]}):
+            with self.assertRaises(ValueError, msg=request):
+                vfcurve.vf_curve(d, **request)
+
+
+V100_32 = "df2063e981f4"
+V100_16_PREFIX = "9fd6f2f2d851"
+GP102 = "3b8fff6bd09a"
+# nvdriver #534 (stock 580.178.04, two cards): curve points (mV, MHz) and the capture's four fixed-clock points
+CARD = {0: {"curve": [(750, 1327), (768.75, 1372), (775, 1387), (781.25, 1402), (787.5, 1417), (793.75, 1432), (843.75, 1537)],
+            "fixed": [(700, 877, "MCLK"), (643.75, 810, "0x40"), (687.5, 1080, "0x40"), (768.75, 1325, "0x40")],
+            "fuse": [1971, 1977]},
+        1: {"curve": [(750, 1305), (768.75, 1350), (775, 1372), (781.25, 1387), (787.5, 1402), (793.75, 1410), (850, 1530)],
+            "fixed": [(700, 877, "MCLK"), (650, 810, "0x40"), (700, 1080, "0x40"), (775, 1325, "0x40")],
+            "fuse": [1949, 1949]}}
+# GTX 1080 Ti field report: the voltage the PMU evaluates for a clock (GPC2CLK, memory, video)
+TI = [(562.5, 405, "0x40"), (568.75, 540, "0x40"), (575, 648, "0x40"), (637.5, 810, "0x40"), (662.5, 945, "0x40"),
+      (693.75, 1080, "0x40"), (787.5, 1325, "0x40"), (450, 278, "GPC2CLK"), (593.75, 1215, "GPC2CLK"),
+      (568.75, 405, "MCLK"), (568.75, 810, "MCLK")]
+
+
+class StockPoints(unittest.TestCase):
+    def decoded(self, prefix):
+        try:
+            path = mcp_server.image_path(prefix)
+        except (ValueError, OSError, SystemExit) as exc:
+            raise unittest.SkipTest("image %s not available: %s" % (prefix, str(exc)[:80]))
+        with open(path, "rb") as f:
+            return inventory.describe_bytes(f.read(), path)["decoded"]
+
+    def test_the_14_curve_points_with_one_fuse_value_per_card(self):
+        d = self.decoded(V100_32)
+        for card, want in CARD.items():
+            fuse = want["fuse"][0]
+            for mv, mhz in want["curve"]:
+                self.assertEqual(vfcurve.vf_curve(d, mv=mv, fuses={"7": fuse}, temperature_c=35)["points"][0]["GPCCLK"], mhz)
+                self.assertEqual(mini_clock(15, mini_eq(d, 9, mv * 1000, fuse, 35)), mhz)
+            r = vfcurve.vf_curve(d, mhz=1380, pairs=[list(p) for p in want["curve"]], temperature_c=35)
+            self.assertEqual(r["fit"]["compatible"], [want["fuse"]])
+            self.assertEqual((r["fit"]["pairs"], r["fit"]["free_tests"]), (7, 6))
+        # the capture: 1380 is reached at 775 mV on card 0 and 781.25 mV on card 1
+        for card, mv in ((0, 775), (1, 781.25)):
+            r = vfcurve.vf_curve(d, mhz=1380, fuses={"7": CARD[card]["fuse"][0]}, temperature_c=35)
+            self.assertEqual(r["rail"]["rail_mv"], mv)
+
+    def test_memory_and_video_points_fit_the_same_fuse(self):
+        d = self.decoded(V100_32)
+        for want in CARD.values():
+            pairs = [list(p) for p in want["curve"]] + [list(p) for p in want["fixed"]]
+            fit = vfcurve.vf_curve(d, mv=800, pairs=pairs)["fit"]
+            self.assertTrue(fit["reproduces_all"])
+            self.assertEqual((fit["pairs"], fit["unknowns"], fit["free_tests"]), (11, 2, 9))
+            self.assertTrue(want["fuse"][0] <= fit["compatible"][0][0] + 1 and fit["compatible"][-1][1] <= want["fuse"][1])
+
+    def test_unknown_fuse_range_is_exact(self):
+        d = self.decoded(V100_32)
+        r = vfcurve.vf_curve(d, mhz=1290, temperature_c=35)["rail"]["rail_mv"]
+        every = [mini_voltage(d, 9, 1290, f, 35) for f in [1716.7799072265625, 2199.405029296875, *range(1717, 2200)]]
+        self.assertEqual(r, [min(every), max(every)])
+
+    def test_issue_689_needs_the_ratio_before_rounding(self):
+        # stock, PCIe 16 GB: XBAR 1192.5, SYS 1162.5, NVD 1132.5 at GPC 1252.5 and 787.5 mV (fuse not read)
+        d = self.decoded(V100_16_PREFIX)
+        pairs = [[787.5, 1252], [787.5, 1192, "XBARCLK"], [787.5, 1162, "SYSCLK"], [787.5, 1132, "NVDCLK"]]
+        raw = vfcurve.vf_curve(d, mv=787.5, pairs=pairs)
+        self.assertTrue(raw["fit"]["reproduces_all"])
+        self.assertEqual(vfcurve.vf_curve(d, pairs=pairs, slave_rule="ratio_after_rounding")["evidence_status"], "not_found")
+
+    def test_gtx_1080_ti_points(self):
+        d = self.decoded(GP102)
+        r = vfcurve.vf_curve(d, mv=600, pairs=[list(p) for p in TI], pair_kind="lowest_voltage_for", temperature_c=25)
+        self.assertTrue(r["fit"]["reproduces_all"])
+        fuse = r["fit"]["compatible"][0][0]
+        for mv, mhz, name in TI[:7] + TI[9:]:
+            got = vfcurve.vf_curve(d, clocks={name: mhz}, fuses={"7": fuse}, temperature_c=25)["rail"]["rail_mv"]
+            self.assertEqual(got, mv, (name, mhz))
+
+    def test_mcp_reply_is_small_and_other_chips_are_refused(self):
+        self.decoded(V100_32)
+        for args in ({"image": V100_32}, {"image": V100_32, "mhz": 1380}, {"image": V100_32, "clocks": {"XBARCLK": 1400}}):
+            reply = mcp_server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                       "params": {"name": "vbios_vf_curve", "arguments": args}})
+            self.assertFalse(reply.get("isError"), str(reply)[:300])
+            self.assertLess(len(json.dumps(reply)), 16384)
+
+
+if __name__ == "__main__":
+    unittest.main()

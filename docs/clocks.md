@@ -1,7 +1,8 @@
 # Clock tables (from 0.5.0)
 
 Module `vbioslab/clocks.py` has these decoders. It reads tables and nothing else. It does not evaluate a VFE
-equation, read a sensor or compute a clock or a voltage.
+equation, read a sensor or compute a clock or a voltage. `vbioslab/vfcurve.py` does the evaluation
+([vf-curve.md](vf-curve.md)).
 
 | Structure | Where | Versions | Inventory key |
 |---|---|---|---|
