@@ -416,6 +416,7 @@ vbioslab/registers.py          register names, nvdriver references and BAR0 trac
 vbioslab/falcon_registers.py   attributed public/community Falcon register names (separate from rnndb)
 vbioslab/semantic.py           computed nvdriver register references
 vbioslab/regress.py            known-answer regression runner
+vbioslab/memseq.py             PMU memory scripts: read, label, compare, run offline (command only, docs/memseq.md)
 vbioslab/memprog.py            memory switch register words and their MCP tool (tools_memprog.py, docs/memprog.md)
 vbioslab/vfcurve.py            voltage/frequency evaluator and its MCP tool (tools_vfcurve.py, docs/vf-curve.md)
 vbioslab/stockhal.py           bounded stock object execution and HAL binding cache (docs/stock-hal.md)

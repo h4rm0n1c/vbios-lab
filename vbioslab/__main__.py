@@ -9,6 +9,8 @@
                                                                 board profile of one file, with evidence
     python3 -m vbioslab memprog FILE --strap N --mhz M [--json OUT]
                                                                 memory switch register words for one strap and clock (GDDR5)
+    python3 -m vbioslab memseq list|show|state|diff|run SOURCE[#NAME] [...]
+                                                                PMU memory scripts: read, label, compare, run offline (docs/memseq.md)
     python3 -m vbioslab envytools INVENTORY.json ENVY_DIR OUT.tsv  board structure from nvbios output
     python3 -m vbioslab synth OUT.rom [--full] [--nvgi] [--ccb41] [--pp30] [--pascal] [--power] [--kepler]
                                                                 write a synthetic test image
@@ -40,7 +42,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 COMMANDS = {"inventory": "inventory.py", "population": "population.py", "pairwise": "pairwise.py", "profile": "profile.py",
             "envytools": "envytools_adapter.py", "synth": "synth.py", "coverage": "coverage.py", "provenance": "provenance.py",
             "select": "selection.py", "initscripts": "initscript.py", "initregs": "initscript.py", "register": "registers.py",
-            "objvbios": "objvbios.py", "memprog": "memprog.py", "regrefs": "semantic.py", "nvrs-diff": "nvrs_diff.py",
+            "objvbios": "objvbios.py", "memprog": "memprog.py", "memseq": "memseq.py", "regrefs": "semantic.py", "nvrs-diff": "nvrs_diff.py",
     "nvoc": "nvoc.py", "regress": "regress.py", "program-census": "program_census.py",
     "pstate40-domains": "domain_identity.py", "falcon-call": "falcon_call.py"}
 
