@@ -5,8 +5,15 @@ and what the structures whose layout is established say about each board.
 It is a research instrument. It does not replace [envytools](https://github.com/envytools/envytools), which
 decodes far more; it uses envytools as one of its sources and as a reference.
 
-Version 0.9.3. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
+Version 0.9.4. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
 Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
+
+## 0.9.4
+
+Adds `vbios_vf_curve`: the voltage an image asks for at a clock, or the reverse, for GV100 and GP102..GP108.
+`stock_register_refs` finds constants on all paths and through forwarding helpers, and lists weaker leads apart from
+references. Upgrading from 0.9.3 needs a corpus inventory rebuild and a call-site index rebuild. Details:
+[docs/release-0.9.4.md](docs/release-0.9.4.md).
 
 ## 0.9.3
 

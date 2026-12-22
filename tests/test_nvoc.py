@@ -37,6 +37,13 @@ class NvOcStaticTests(unittest.TestCase):
         self.assertEqual((out[0]["gpu_offset"], out[0]["hal_binders"]), ("0x2078", ["_nv006048rm"]))
         self.assertNotIn("gpu_offset", out[1])
 
+    def test_wrong_name_lists_similar_ones(self):
+        for wrong, right in (("OBJPMU", "Pmu"), ("ClkManager", "ClockManager"), ("Volt", "OBJVOLT"), ("Fifo", "KernelFifo")):
+            with self.assertRaisesRegex(ValueError, f"similar names: .*{right}"):
+                nvoc.class_info(wrong)
+        with self.assertRaisesRegex(ValueError, "no similar name"):
+            nvoc.class_info("NoSuchClass")
+
     def test_unknown_class_id_is_explicit(self):
         self.assertFalse(nvoc.class_info("0xdeadbeef")["known"])
 

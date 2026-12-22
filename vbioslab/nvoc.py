@@ -6,6 +6,7 @@ child-list accessor through :mod:`stockhal`'s Unicorn loader.
 """
 import argparse
 import copy
+import difflib
 import hashlib
 import json
 import os
@@ -31,7 +32,21 @@ def _parse_id(value):
         row = _BY_NAME.get(value.lower())
         if row:
             return int(row["id"])
-        raise ValueError("class must be an id (e.g. 0x824313) or known name")
+        close = near_names(value)
+        raise ValueError("class must be an id (e.g. 0x824313) or known name"
+                         + (f"; similar names: {', '.join(close)}" if close else "; no similar name"))
+
+
+def near_names(value, limit=6):
+    """Known class names close to a wrong one: stock uses both OBJ<NAME> and <Name>, and pairs such as Pmu/KernelPmu."""
+    def core(name):
+        return name.lower().removeprefix("obj").removeprefix("kernel")
+    want = core(str(value))
+    names = [row["name"] for row in _CLASS_ROWS if row.get("name")]
+    same = [n for n in names if want and core(n) == want]
+    part = [n for n in names if len(want) >= 3 and (want in n.lower() or (len(core(n)) >= 3 and core(n) in want))]
+    fuzzy = difflib.get_close_matches(want, {core(n) for n in names}, limit, 0.7)
+    return list(dict.fromkeys(same + [n for c in fuzzy for n in names if core(n) == c] + part))[:limit]
 
 
 def class_info(class_id):
