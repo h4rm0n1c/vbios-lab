@@ -498,12 +498,18 @@ def _parse_falcon_listing(text):
     """Parse envydis -n listing. PCs and operands are hexadecimal byte offsets.
 
     Before the mnemonic envydis marks targets with `B` (branch), `C` (call) or `CB` (both). Code bytes are printed
-    in lowercase, and the byte pattern accepts lowercase only so that `CB` is not counted as a byte."""
+    in lowercase, and the byte pattern accepts lowercase only so that `CB` is not counted as a byte.
+
+    `absolute` marks a direct target that is an IMEM address: call, lcall, lbra, and the one bra encoding that is not
+    pc-relative (falcon.c `abt`: 0x20f4 under mask 0x3ffe), which prints like any other bra."""
     rows = []
     for line in text.splitlines():
         m = re.match(r"\s*([0-9a-fA-F]+):\s*((?:[0-9a-f]{2}\s+)+)(?:[A-Z]+\s+)?(.*?)\s*$", line)
         if m:
-            rows.append({"pc": int(m.group(1), 16), "size": len(m.group(2).split()), "asm": m.group(3)})
+            code, op = bytes.fromhex(m.group(2)), m.group(3).split(" ")[0]
+            rows.append({"pc": int(m.group(1), 16), "size": len(code), "asm": m.group(3),
+                         "absolute": op in ("call", "lcall", "lbra") or
+                         op == "bra" and int.from_bytes(code[:2], "little") & 0x3ffe == 0x20f4})
     return rows
 
 
@@ -570,8 +576,8 @@ def _falcon_index_data(data, sha256, isa="fuc5", space=None):
             m = re.search(r"0x([0-9a-fA-F]+)\s*$", asm)
             if m:
                 dst = int(m.group(1), 16)
-                # bra is pc-relative and envydis already prints it as a payload offset; the others are IMEM.
-                if known and asm.split()[0] != "bra":
+                # envydis already prints a pc-relative target as a payload offset; an absolute one is IMEM.
+                if known and x["absolute"]:
                     dst = _payload_of(space, dst, pc)
                 edges.append({"pc": pc, "target": dst, "kind": "call" if "call" in asm else "branch"})
                 refs.append({"pc": pc, "target": dst, "kind": "call" if "call" in asm else "branch"})
@@ -646,7 +652,9 @@ def _falcon_index_data(data, sha256, isa="fuc5", space=None):
 
 # Sent with every fw_index and fw_xref reply; fw_disasm has its own, because its listing is not converted.
 LS_ADDRESS_NOTE = ("PCs, targets, functions and each access's function are payload offsets; address_space.rule gives "
-                   "the IMEM address. call/lcall/lbra operands are IMEM and were converted; bra is pc-relative. "
+                   "the IMEM address. Absolute operands (call, lcall, lbra, the absolute bra form) are IMEM and were "
+                   "converted. A call or bra through a register has no target here, so no reference is not proof of "
+                   "no caller. "
                    "data_words values are stored IMEM words, their target a payload offset. DMEM addresses are not "
                    "code addresses. Linear disassembly: no instruction row at a start in starts_not_decoded.")
 UNKNOWN_ADDRESS_NOTE = ("IMEM load address unknown for this image: call/lcall/lbra operands are IMEM addresses taken "
@@ -655,7 +663,8 @@ UNKNOWN_ADDRESS_NOTE = ("IMEM load address unknown for this image: call/lcall/lb
 
 
 LS_DISASM_NOTE = ("offset and the listed PCs are payload offsets; address_space.rule gives the IMEM address. Listed "
-                  "call/lcall/lbra operands are IMEM addresses as encoded, not converted; bra targets are payload offsets.")
+                  "call/lcall/lbra operands are IMEM addresses as encoded, not converted; bra targets are payload offsets, "
+                  "except in the absolute form (bytes f4/f5, then x & 0x3f == 0x20), which is IMEM.")
 UNKNOWN_DISASM_NOTE = ("IMEM load address unknown for this image: listed call/lcall/lbra operands are IMEM addresses "
                        "and need not be payload offsets; bra targets are payload offsets.")
 
@@ -691,11 +700,22 @@ def _input_payload(space, imem):
                                  "application. For bootloader code give this payload offset."} if in_boot else None)
 
 
+def _require_code_image(row):
+    if row.get("tag") and row["tag"] != "0x23":
+        raise ValueError("selected stock record is bundle metadata/signature, not a Falcon code image")
+    if row.get("tag") is None and not any(word in row["name"].lower() for word in ("image", "bootloader", "falcon")):
+        raise ValueError("selected stock record is not identified as a code image")
+
+
 def falcon_index(chip, image, isa=None):
     rows=_stock_records(chip)
     hits=[r for r in rows if image.lower() in (r.get("id","").lower(),r.get("name","").lower(),r.get("descriptor","").lower())]
     if len(hits)!=1: raise ValueError(f"image selector {image!r} matched {len(hits)} stock descriptors")
-    row=hits[0]; variant=isa or ("fuc5" if row["chip"]=="GP104" else "fuc6")
+    row=hits[0]
+    if row.get("isa")=="riscv":
+        raise ValueError("this record is RISC-V code; fw_index and fw_xref decode Falcon code only (use fw_disasm)")
+    _require_code_image(row)
+    variant=isa or ("fuc5" if row["chip"]=="GP104" else "fuc6")
     if variant not in ("fuc5","fuc6"): raise ValueError("isa must be fuc5 or fuc6")
     space=_ls_address_space(row,rows)
     # The index depends on every layout field, not only on the image bytes.
@@ -819,10 +839,7 @@ def stock_disasm(chip, image, offset, length, space="payload"):
     hits = [r for r in rows if image.lower() in (r.get("id", "").lower(), r.get("name", "").lower(), r.get("descriptor", "").lower())]
     if len(hits) != 1:
         raise ValueError(f"image selector {image!r} matched {len(hits)} stock descriptors")
-    if hits[0].get("tag") and hits[0]["tag"] != "0x23":
-        raise ValueError("selected stock record is bundle metadata/signature, not a Falcon code image")
-    if hits[0].get("tag") is None and not any(word in hits[0]["name"].lower() for word in ("image", "bootloader", "falcon")):
-        raise ValueError("selected stock record is not identified as a code image")
+    _require_code_image(hits[0])
     code = hits[0]["_data"]
     is_riscv = hits[0].get("isa") == "riscv"
     fields = hits[0].get("descriptor_fields", {})

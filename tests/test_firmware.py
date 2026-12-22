@@ -105,7 +105,7 @@ class FirmwareSyntheticTests(unittest.TestCase):
 
     def test_falcon_listing_pc_is_hex_byte_offset(self):
         rows = firmware._parse_falcon_listing("00009936: 7e 10 5e 00           lcall 0x5e10\n")
-        self.assertEqual(rows, [{"pc": 0x9936, "size": 4, "asm": "lcall 0x5e10"}])
+        self.assertEqual(rows, [{"pc": 0x9936, "size": 4, "asm": "lcall 0x5e10", "absolute": True}])
 
     def test_envydis_base_and_length_are_passed_as_hex(self):
         # envytools envydis.c reads -b and -l with sscanf("%x").
@@ -132,7 +132,7 @@ class FirmwareSyntheticTests(unittest.TestCase):
         # bra b32 $r10 0x0 e <PC + 0x10>. LFBTARG is a pc-relative 16-bit field.
         rows = firmware._parse_falcon_listing(
             firmware._envydis("fuc5", bytes([0xb3, 0xa9, 0x00, 0x10, 0x00]), 0x1200, 5))
-        self.assertEqual(rows, [{"pc": 0x1200, "size": 5, "asm": "bra b32 $r10 0x0 e 0x1210"}])
+        self.assertEqual(rows, [{"pc": 0x1200, "size": 5, "asm": "bra b32 $r10 0x0 e 0x1210", "absolute": False}])
 
     def test_falcon_index_invalidates_overwritten_base_and_keeps_indexed_operand(self):
         listing = (

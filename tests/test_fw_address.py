@@ -80,6 +80,23 @@ class SyntheticAddressTests(unittest.TestCase):
         targets = {e["pc"]: e["target"] for e in self.index()["edges"]}
         self.assertEqual(targets, {0: 0x10, 0x100: 0x120, 0x12a: 0x130, 0x130: 0x130, 0x134: 0x141})
 
+    def test_the_absolute_bra_encoding_is_converted(self):
+        # Same text, same target 0x20: only the bytes tell the absolute form (f4 20) from a pc-relative one (f4 0e).
+        for code, target in (("f4 20 20", 0x120), ("f5 20 20 00", 0x120), ("f4 e0 20", 0x120), ("f4 0e 20", 0x20)):
+            with self.subTest(code=code):
+                listing = f"00000110: {code}              bra 0x20\n"
+                with patch.object(firmware, "_envydis", lambda *a: listing):
+                    space = firmware._ls_address_space(self.rows[0], self.rows)
+                    edges = firmware._falcon_index_data(bytes(0x200), "", space=space)["edges"]
+                self.assertEqual([e["target"] for e in edges], [target])
+
+    def test_riscv_and_metadata_records_are_refused(self):
+        self.rows[0]["isa"] = "riscv"
+        with self.assertRaisesRegex(ValueError, "RISC-V"):
+            self.index()
+        with self.assertRaisesRegex(ValueError, "not identified as a code image"):
+            tools_firmware.fw_index("GP104", "layout")
+
     def test_data_words_are_imem_function_pointers(self):
         self.assertEqual(self.index()["pointer_words"], [{"offset": 0x180, "value": 0x20, "target": 0x120}])
 

@@ -99,8 +99,12 @@ code can also give a call that does not exist.
 `function` and cross-references by function were wrong on the four LS images: rerun earlier results. The index
 cache name carries the new format (`-v3`) and a digest of the address space, so earlier caches are not read.
 
-envydis can also print an absolute branch as `bra` (its `abt` operand form). The tools treat every `bra` as
-pc-relative. None occurs in code in the four stock images.
+One `bra` encoding is absolute (envydis `abt`; bytes `f4`/`f5`, then `x & 0x3f == 0x20`) but prints like the others. The
+index recognises it by its bytes and converts it. In the four stock images it occurs only in data decoded as code.
+
+`fw_index` and `fw_xref` refuse RISC-V records and records that are not code. For GP104 `fw_index` decodes as `fuc5` and
+`fw_disasm` as `fuc6`; on the four stock LS images both give the same instruction boundaries, starts and edges, and 13
+to 18 rows print with other names (for example `$s15` and `$xdbase1`).
 
 ## Library modules without MCP tools
 
