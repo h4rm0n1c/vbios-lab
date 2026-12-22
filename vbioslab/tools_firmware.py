@@ -47,7 +47,7 @@ def fw_info(source="stock", image=None, chip=None, ucode=None):
     raise ValueError("source must be stock or vbios")
 
 
-def fw_disasm(source="vbios", image=None, chip=None, offset=0, length=64):
+def fw_disasm(source="vbios", image=None, chip=None, offset=0, length=64, space="payload"):
     if not image:
         raise ValueError("image is required")
     n = int(length, 0) if isinstance(length, str) else int(length)
@@ -61,9 +61,9 @@ def fw_disasm(source="vbios", image=None, chip=None, offset=0, length=64):
         if len(hits) == 1 and (hits[0].get("descriptor", "").lower() in firmware.LS_LAYOUT_DESCRIPTORS or
                                "LS layout" in hits[0].get("name", "")):
             raise ValueError("selected record is an LS layout descriptor; use fw_layout for header fields and overlay rows")
-        return firmware.stock_disasm(chip, image, offset, n)
+        return firmware.stock_disasm(chip, image, offset, n, space)
     if source == "vbios":
-        return firmware.disasm_vbios(image, offset, n)
+        return firmware.disasm_vbios(image, offset, n, space)
     raise ValueError("source must be stock or vbios")
 
 
@@ -97,12 +97,12 @@ def fw_vbios_ucodes(image=None, census=False, include_identity_conflicts=False, 
 
 
 def fw_index(chip, image, isa=None):
-    """Full-image cached Falcon xref index; addresses are hex byte offsets."""
+    """Full-image cached Falcon xref index; addresses are hex payload byte offsets."""
     return firmware.falcon_index(chip, image, isa)
 
 
-def fw_xref(chip, image, address=None, start=None, end=None, isa=None):
-    return firmware.falcon_xref(chip, image, address, start, end, isa)
+def fw_xref(chip, image, address=None, start=None, end=None, isa=None, space="payload"):
+    return firmware.falcon_xref(chip, image, address, start, end, isa, space)
 
 
 TOOLS = {
@@ -110,12 +110,14 @@ TOOLS = {
                 {"source": {"type": "string", "enum": ["stock", "vbios"]}, "chip": S, "image": S}, []),
     "fw_info": (fw_info, "Descriptor metadata for one stock firmware image (select by descriptor hex/name with chip), or Falcon ucode table metadata for a VBIOS. Evidence distinguishes stock-derived nvdriver fields from public BIT 'p' layout.",
                 {"source": {"type": "string", "enum": ["stock", "vbios"]}, "image": S, "chip": S, "ucode": S}, ["image"]),
-    "fw_disasm": (fw_disasm, "Disassemble a bounded range (maximum 512 bytes) from one extracted stock image or the VBIOS Devinit Falcon image using envytools envydis. Offset is relative to the image payload; ISA is returned explicitly. Printed lcall/lbra targets are IMEM addresses, not payload offsets (PMU/SEC2 LS images: add app_start_offset). LS layout records are descriptor metadata; use fw_layout.",
-                  {"source": {"type": "string", "enum": ["stock", "vbios"]}, "image": S, "chip": S, "offset": I, "length": I}, ["image"]),
+    "fw_disasm": (fw_disasm, "Disassemble a bounded range (maximum 512 bytes) from one extracted stock image or the VBIOS Devinit Falcon image using envytools envydis. Offset and printed PCs are relative to the image payload, or give offset as IMEM with space=imem (stock PMU/SEC2 LS images only); ISA is returned explicitly. Printed call/lcall/lbra targets are IMEM addresses (see address_space); bra targets are payload offsets. LS layout records are descriptor metadata; use fw_layout.",
+                  {"source": {"type": "string", "enum": ["stock", "vbios"]}, "image": S, "chip": S, "offset": I, "length": I,
+                   "space": {"type": "string", "enum": ["payload", "imem"]}}, ["image"]),
     "fw_vbios_ucodes": (fw_vbios_ucodes, "List one bounded page of a VBIOS BIT 'p' Falcon ucode table (limit defaults to 20; offset/limit paginate rows), or set census=true to count by family. Census excludes identity conflicts by default and reports the count; set include_identity_conflicts=true to include them.",
                          {"image": S, "census": {"type": "boolean"}, "include_identity_conflicts": {"type": "boolean"}, "offset": {"type": "integer"}, "limit": {"type": "integer"}}, []),
-    "fw_index": (fw_index, "Build/read a sha256-cached static full-image Falcon code index: direct call/branch graph, function starts, DMEM accesses (literal bases resolved within a basic block; unresolved expressions and known base values retained), immediate loads and data words equal to code starts. This describes decoded reachability, not observed execution. PCs are hex byte offsets into decoded image; absolute call targets are IMEM addresses and differ from them on PMU/SEC2 LS images (see address_note). GP104 defaults explicitly to fuc5; isa may be fuc5 or fuc6.",
+    "fw_index": (fw_index, "Build/read a sha256-cached static full-image Falcon code index: direct call/branch graph, function starts, DMEM accesses (literal bases resolved within a basic block; unresolved expressions and known base values retained), immediate loads and data words equal to code starts. This describes linear decoding, not observed execution. PCs, targets and functions are hex payload byte offsets; on stock PMU/SEC2 LS images call targets are converted from IMEM with the LS descriptor (address_space); elsewhere the load address is unknown. GP104 defaults explicitly to fuc5; isa may be fuc5 or fuc6.",
                  {"chip": S, "image": S, "isa": S}, ["chip", "image"]),
-    "fw_xref": (fw_xref, "Query a static Falcon index for references/constants/data words at an address, or DMEM accesses in [start,end), including unresolved indexed operands with a known base in range. These are decoded static references, not observed execution. Addresses are hex byte offsets (instruction PCs) or DMEM byte addresses.",
-                {"chip": S, "image": S, "address": I, "start": I, "end": I, "isa": S}, ["chip", "image"]),
+    "fw_xref": (fw_xref, "Query a static Falcon index for references/constants/data words at an address, or DMEM accesses in [start,end), including unresolved indexed operands with a known base in range. These are decoded static references, not observed execution. address is a code address (payload offset, or IMEM with space=imem) or a DMEM byte address; start/end are DMEM.",
+                {"chip": S, "image": S, "address": I, "start": I, "end": I, "isa": S,
+                 "space": {"type": "string", "enum": ["payload", "imem"]}}, ["chip", "image"]),
 }

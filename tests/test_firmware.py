@@ -144,7 +144,7 @@ class FirmwareSyntheticTests(unittest.TestCase):
         )
         with patch.object(firmware, "_envydis", return_value=listing):
             index = firmware._falcon_index_data(bytes(16), "test-sha")
-        self.assertEqual(index["schema"], 2)
+        self.assertEqual(index["schema"], 3)
         self.assertNotIn("instructions", index)
         direct, indexed = index["dmem_accesses"]
         self.assertFalse(direct["resolved"])

@@ -1,0 +1,163 @@
+"""fw_index / fw_xref / fw_disasm address spaces: payload offsets and Falcon IMEM addresses.
+
+The synthetic image needs no local source. It models an LS image: a bootloader below app_start_offset 0x100 loaded
+at IMEM 0x5e00, then the application at IMEM 0. The stock checks run where the stock object is configured;
+tools/qualify/fw_address.py recomputes every start on all four stock LS images.
+"""
+import os
+import struct
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "vbioslab"))
+import firmware  # noqa: E402
+import registers  # noqa: E402
+import tools_firmware  # noqa: E402
+
+LISTING = """
+00000000: 7e 10 5e 00           lcall 0x5e10
+00000010: f8 00                 ret
+00000100: 7e 20 00 00        C  lcall 0x20
+00000104: f8 00                 ret
+00000110: 89 18 13 00           mov $r9 0x1318
+00000114: bf 99                 ld b32 $r9 D[$r9]
+00000120: 89 98 13 00           mov $r9 0x1398
+00000124: bf 99                 ld b32 $r10 D[$r9]
+00000126: 89 20 00 00           mov $r9 0x20
+0000012a: f4 0e 06              bra 0x130
+00000130: 3e 30 00 00           lbra 0x30
+00000134: 7e 41 00 00           lcall 0x41
+00000138: f8 00                 ret
+"""
+
+
+def layout_record(image_size):
+    """A minimal nvfw_ls_desc_v2 with no overlays, for an image of image_size bytes."""
+    record = bytearray(0x290)
+    # secure, bootloader start/size/imem/entry, app start/size/imem offset/imem entry
+    struct.pack_into("<9I", record, 0x50, 0, 0, 0xff, 0x5e00, 0x5e00, 0x100, image_size - 0x100, 0, 0)
+    return bytes(record)
+
+
+def stock_rows(descriptor="0x114f698"):
+    image = bytearray(0x200)
+    struct.pack_into("<I", image, 0x180, 0x20)    # the IMEM address of the function at payload 0x120
+    struct.pack_into("<I", image, 0x184, 0x120)   # its payload offset: not a function pointer
+    common = {"chip": "GP104", "evidence": "synthetic"}
+    return [{**common, "id": "image", "name": "PMU LS image", "descriptor": descriptor, "sha256": "ab" * 32,
+             "_data": bytes(image)},
+            {**common, "id": "layout", "name": "layout", "descriptor": "0x114f680", "sha256": "cd" * 32,
+             "_data": layout_record(len(image))}]
+
+
+class SyntheticAddressTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.rows = stock_rows()
+        for patcher in (patch.object(firmware, "_stock_records", lambda chip: self.rows),
+                        patch.object(firmware, "_envydis", lambda *a: LISTING),
+                        patch.object(firmware.tempfile, "gettempdir", lambda: self.tmp.name)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def index(self):
+        return tools_firmware.fw_index("GP104", "image")
+
+    def test_starts_and_containing_functions_are_payload_offsets(self):
+        index = self.index()
+        # 0x10: bootloader's own call; 0x120: lcall 0x20; 0x141: a call target with no row in the listing.
+        self.assertEqual(index["functions"], ["0x0", "0x10", "0x100", "0x120", "0x141"])
+        self.assertEqual(index["starts_not_decoded"], ["0x141"])
+        self.assertEqual([(a["pc"], a["function"]) for a in index["dmem_accesses"]],
+                         [(0x114, 0x100), (0x124, 0x120)])
+
+    def test_absolute_targets_are_converted_and_relative_ones_are_not(self):
+        targets = {e["pc"]: e["target"] for e in self.index()["edges"]}
+        self.assertEqual(targets, {0: 0x10, 0x100: 0x120, 0x12a: 0x130, 0x130: 0x130, 0x134: 0x141})
+
+    def test_data_words_are_imem_function_pointers(self):
+        self.assertEqual(self.index()["pointer_words"], [{"offset": 0x180, "value": 0x20, "target": 0x120}])
+
+    def test_xref_takes_either_space_and_replies_with_both(self):
+        by_payload = tools_firmware.fw_xref("GP104", "image", address="0x120")
+        by_imem = tools_firmware.fw_xref("GP104", "image", address="0x20", space="imem")
+        for reply in (by_payload, by_imem):
+            self.assertEqual(reply["code_address"], {"payload": "0x120", "imem": "0x20"})
+            self.assertEqual(reply["references_to"], [{"pc": 0x100, "target": 0x120, "kind": "call",
+                                                       "pc_imem": 0, "target_imem": 0x20}])
+            self.assertEqual([x["offset"] for x in reply["data_words"]], [0x180])
+        self.assertEqual([x["pc_imem"] for x in by_payload["constants_loaded_as_imem"]], [0x26])
+        self.assertEqual([x["pc"] for x in by_imem["constants_loaded"]], [0x126])
+        boot = tools_firmware.fw_xref("GP104", "image", address="0x10")
+        self.assertEqual(boot["code_address"], {"payload": "0x10", "imem": "0x5e10"})
+        access = tools_firmware.fw_xref("GP104", "image", start="0x1398", end="0x139c")["accesses"][0]
+        self.assertEqual((access["pc_imem"], access["function_imem"]), (0x24, 0x20))
+
+    def test_unknown_load_address_keeps_operands_and_says_so(self):
+        self.rows = stock_rows(descriptor="0x1234")
+        index = self.index()
+        self.assertEqual(index["address_space"]["status"], "unknown")
+        self.assertIn("IMEM load address unknown", index["address_note"])
+        self.assertEqual({e["pc"]: e["target"] for e in index["edges"]}[0x100], 0x20)
+        self.assertEqual(index["functions"], ["0x0"])
+        reply = tools_firmware.fw_xref("GP104", "image", address="0x20")
+        self.assertIsNone(reply["code_address"]["imem"])
+        for call in (lambda: tools_firmware.fw_xref("GP104", "image", address="0x20", space="imem"),
+                     lambda: tools_firmware.fw_disasm("stock", "image", "GP104", 0, 16, space="imem")):
+            with self.assertRaisesRegex(ValueError, "unknown"):
+                call()
+
+    def test_disasm_offset_in_either_space(self):
+        for offset, space in ((0x120, "payload"), (0x20, "imem")):
+            reply = tools_firmware.fw_disasm("stock", "image", "GP104", offset, 16, space=space)
+            self.assertEqual((reply["offset"], reply["imem_offset"]), ("0x120", "0x20"))
+            self.assertIn("not converted", reply["address_note"])
+        with self.assertRaisesRegex(ValueError, "payload or imem"):
+            tools_firmware.fw_disasm("stock", "image", "GP104", 0, 16, space="virtual")
+
+    def test_a_record_without_a_descriptor_is_indexed_with_an_unknown_base(self):
+        # The GSP boot and booter payloads are files: their rows have no descriptor key.
+        del self.rows[0]["descriptor"]
+        self.assertEqual(self.index()["address_space"]["status"], "unknown")
+
+    def test_an_index_cache_of_the_earlier_format_is_not_read(self):
+        old = Path(self.tmp.name) / "vbios-lab-firmware" / "index"
+        old.mkdir(parents=True)
+        (old / ("ab" * 32 + "-fuc5-v2.json")).write_text('{"schema": 2, "functions": ["0x0"]}')
+        self.assertEqual(self.index()["schema"], 3)
+
+
+def _real_stock():
+    try:
+        return (firmware._cfg_path("VBIOSLAB_STOCK_OBJECT", "stock_object").is_file() and
+                (firmware._cfg_path("VBIOSLAB_ENVYTOOLS", "envytools") / "build/envydis/envydis").exists())
+    except RuntimeError:
+        return False
+
+
+@unittest.skipUnless(_real_stock(), "stock object or envydis is not configured")
+class StockAddressTests(unittest.TestCase):
+    def test_ls_images_take_their_offset_from_the_descriptor(self):
+        # image record, app_start_offset, share of call targets that must follow a ret / exit / branch row
+        for chip, image, app in (("GP104", "0x114f698", 0x100), ("GV100", "0x114f6f8", 0x100),
+                                 ("GP104", "0x1153af0", 0x200), ("GV100", "0x1153b38", 0x200)):
+            with self.subTest(image=image):
+                index = firmware.falcon_index(chip, image)
+                self.assertEqual(index["address_space"]["app_start_offset"], app)
+                rows = firmware._stock_records(chip)
+                data = next(r for r in rows if r["descriptor"] == image)["_data"]
+                listing = firmware._parse_falcon_listing(firmware._envydis(index["isa"], data, 0, len(data)))
+                after_end = {b["pc"] for a, b in zip(listing, listing[1:])
+                             if a["asm"].split()[0] in ("ret", "iret", "exit", "lbra", "bra", "mpopret",
+                                                        "mpopaddret")}
+                starts = [int(x, 16) for x in index["functions"]]
+                self.assertGreater(sum(s in after_end for s in starts) / len(starts), 0.85)
+
+
+if __name__ == "__main__":
+    unittest.main()

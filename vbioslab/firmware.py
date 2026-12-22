@@ -18,6 +18,10 @@ import re
 ROOT = Path(__file__).resolve().parent
 MAX_DISASM = 512
 LS_LAYOUT_DESCRIPTORS = {"0x114f680", "0x114f6e0", "0x1153b08", "0x1153b50"}
+# Stock LS image record -> the layout descriptor record that describes it (same pairs as program_census and fw_dmem).
+LS_IMAGE_LAYOUT = {("GP104", "0x114f698"): "0x114f680", ("GP104", "0x1153af0"): "0x1153b08",
+                   ("GV100", "0x114f6f8"): "0x114f6e0", ("GV100", "0x1153b38"): "0x1153b50"}
+ADDRESS_SPACES = ("payload", "imem")
 APP_IDS = {1: "PRE_OS", 4: "DEVINIT", 5: "FWSEC"}
 TARGET_IDS = {1: "PMU"}
 DESCRIPTOR_FIELDS = ("stored_size", "uncompressed_size", "virtual_entry", "interface_offset",
@@ -503,8 +507,51 @@ def _parse_falcon_listing(text):
     return rows
 
 
-def _falcon_index_data(data, sha256, isa="fuc5"):
-    """Build static xrefs for one whole Falcon image; all addresses are hex byte offsets."""
+def _ls_address_space(row, rows):
+    """Where an LS image record loads in IMEM, from its layout descriptor; status "unknown" for any other record."""
+    layout = LS_IMAGE_LAYOUT.get((row["chip"], row.get("descriptor", "").lower()))  # GSP files have none
+    if layout is None:
+        return {"status": "unknown", "evidence": "no descriptor read by this tool gives this record's IMEM load address"}
+    import ls_layout
+    record = next(r for r in rows if r["descriptor"].lower() == layout)
+    fields = ls_layout.decode(record["_data"], "v2" if layout in ("0x114f680", "0x114f6e0") else "v1")["fields"]
+    app = fields["app_start_offset"]
+    boot = fields["bootloader_start_offset"]
+    if app + fields["app_size"] != len(row["_data"]) or boot + fields["bootloader_size"] > app:
+        raise RuntimeError(f"LS layout {layout} does not fit image record {row['descriptor']}")
+    return {"status": "ls_descriptor", "app_start_offset": app, "app_imem_entry": fields["app_imem_entry"],
+            "bootloader_start_offset": boot, "bootloader_imem_offset": fields["bootloader_imem_offset"],
+            "rule": "IMEM = payload - app_start_offset; below app_start_offset (bootloader) "
+                    "IMEM = payload - bootloader_start_offset + bootloader_imem_offset",
+            "evidence": f"stock LS layout record {layout} (fw_layout): app_start_offset, app_size, bootloader fields"}
+
+
+def _imem_of(space, payload):
+    """IMEM address of a payload offset, or None where the load address is unknown."""
+    if space["status"] == "unknown":
+        return None
+    app = space["app_start_offset"]
+    if payload >= app:
+        return payload - app
+    return payload - space["bootloader_start_offset"] + space["bootloader_imem_offset"]
+
+
+def _payload_of(space, imem, origin):
+    """Payload offset of the IMEM address that code at payload offset `origin` names. Application IMEM addresses
+    are virtual and can equal the bootloader's, so the bootloader's range applies only to the bootloader's code."""
+    app = space["app_start_offset"]
+    boot, at = space["bootloader_start_offset"], space["bootloader_imem_offset"]
+    if origin < app and at <= imem < at + app - boot:
+        return imem - at + boot
+    return imem + app
+
+
+def _falcon_index_data(data, sha256, isa="fuc5", space=None):
+    """Build static xrefs for one whole Falcon image. PCs, targets and function starts are payload byte offsets.
+    `space` (_ls_address_space) converts the absolute operands of call, lcall and lbra, which are IMEM addresses;
+    with an unknown load address they are taken as payload offsets."""
+    space = space or {"status": "unknown", "evidence": "no address space given"}
+    known = space["status"] != "unknown"
     listing = _envydis(isa, data, 0, len(data))
     ins = _parse_falcon_listing(listing)
     bypc = {x["pc"]: x for x in ins}
@@ -520,6 +567,9 @@ def _falcon_index_data(data, sha256, isa="fuc5"):
             m = re.search(r"0x([0-9a-fA-F]+)\s*$", asm)
             if m:
                 dst = int(m.group(1), 16)
+                # bra is pc-relative and envydis already prints it as a payload offset; the others are IMEM.
+                if known and asm.split()[0] != "bra":
+                    dst = _payload_of(space, dst, pc)
                 edges.append({"pc": pc, "target": dst, "kind": "call" if "call" in asm else "branch"})
                 refs.append({"pc": pc, "target": dst, "kind": "call" if "call" in asm else "branch"})
                 if "call" in asm:
@@ -560,15 +610,24 @@ def _falcon_index_data(data, sha256, isa="fuc5"):
             dest=re.match(r"(?:mov|sethi|clear|ld|shl|shr|add|sub|mul|and|or|xor|not|extr|xbit|neg|adc|bfi|bfe)(?:\s+b(?:8|16|32))?\s+\$(r\d+)\b",asm)
             if dest and not (mov and dest.group(1)==mov.group(1)):
                 bases.pop(dest.group(1),None)
-    starts=sorted(t for t in function_targets if t in bypc)
+    if known:
+        # A call is evidence for a start even where the linear listing has no row there. The descriptor adds the
+        # application's first byte and entry, so that application code is not counted to the bootloader.
+        function_targets |= {space["app_start_offset"], space["app_start_offset"] + space["app_imem_entry"]}
+        starts = sorted(t for t in function_targets if 0 <= t < len(data))
+    else:
+        starts = sorted(t for t in function_targets if t in bypc)
     for a in accesses:
         idx=__import__('bisect').bisect_right(starts,a["pc"])-1
         a["function"]=starts[idx] if idx>=0 else None
     # Candidate little-endian dwords equal to known entry/call targets.
-    ptrs=set(starts); tables=[]
+    # A stored function pointer is an IMEM address.
+    ptrs={_imem_of(space,t):t for t in starts if t>=space["app_start_offset"]} if known else {t:t for t in starts}
+    tables=[]
     for off in range(0,len(data)-3,4):
         val=struct.unpack_from("<I",data,off)[0]
-        if val and val in ptrs: tables.append({"offset":off,"value":val})
+        if val and val in ptrs:
+            tables.append({"offset":off,"value":val,**({"target":ptrs[val]} if known else {})})
     from bisect import bisect_right
     calls=sorted(e["pc"] for e in edges if e["kind"]=="call")
     terms=[x["pc"] for x in ins if re.match(r"(?:lbra|bra|ret|exit)",x["asm"])]
@@ -576,18 +635,48 @@ def _falcon_index_data(data, sha256, isa="fuc5"):
         ci=bisect_right(calls,c["pc"]); ti=bisect_right(terms,c["pc"])
         c["next_call"]=(f"0x{calls[ci]:x}" if ci<len(calls) and
                         (ti==len(terms) or terms[ti]>calls[ci]) else None)
-    return {"schema":2,"sha256":sha256,"isa":isa,"address_unit":"hex byte offset into decoded image",
+    return {"schema":3,"sha256":sha256,"isa":isa,"address_unit":"hex byte offset into decoded image",
+        "address_space":space,"starts_not_decoded":[f"0x{x:x}" for x in starts if x not in bypc],
         "size":len(data),"instruction_count":len(ins),"functions":[f"0x{x:x}" for x in starts],
         "edges":edges,"references":refs,"constants":consts,"dmem_accesses":accesses,"pointer_words":tables}
 
 
-# fw_index / fw_xref output. PCs are payload offsets; lcall / lbra operands are Falcon IMEM addresses, and the two
-# differ by the LS descriptor's app_start_offset on the stock PMU and SEC2 images. The index does not convert.
-ADDRESS_NOTE = ("PCs are payload offsets; absolute call/branch targets (lcall, lbra) are IMEM addresses and are not "
-                "converted. Where they differ (stock PMU and SEC2 LS images: IMEM = payload - app_start_offset, see "
-                "fw_layout) `functions`, each access's `function`, `next_call` against a PC, data words equal to code "
-                "starts are wrong, and fw_xref references_to finds calls by the IMEM address, not by the callee's PC. See "
-                "docs/firmware.md, 'Address spaces'.")
+# Sent with every fw_index and fw_xref reply; fw_disasm has its own, because its listing is not converted.
+LS_ADDRESS_NOTE = ("PCs, targets, functions and each access's function are payload offsets; address_space.rule gives "
+                   "the IMEM address. call/lcall/lbra operands are IMEM and were converted; bra is pc-relative. "
+                   "data_words values are stored IMEM words, their target a payload offset. DMEM addresses are not "
+                   "code addresses. Linear disassembly: no instruction row at a start in starts_not_decoded.")
+UNKNOWN_ADDRESS_NOTE = ("IMEM load address unknown for this image: call/lcall/lbra operands are IMEM addresses taken "
+                        "unconverted as payload offsets, so function starts and cross-references are right only if "
+                        "the code loads at IMEM 0.")
+
+
+LS_DISASM_NOTE = ("offset and the listed PCs are payload offsets; address_space.rule gives the IMEM address. Listed "
+                  "call/lcall/lbra operands are IMEM addresses as encoded, not converted; bra targets are payload offsets.")
+UNKNOWN_DISASM_NOTE = ("IMEM load address unknown for this image: listed call/lcall/lbra operands are IMEM addresses "
+                       "and need not be payload offsets; bra targets are payload offsets.")
+
+
+def address_note(space):
+    return UNKNOWN_ADDRESS_NOTE if space["status"] == "unknown" else LS_ADDRESS_NOTE
+
+
+def disasm_note(space):
+    return UNKNOWN_DISASM_NOTE if space["status"] == "unknown" else LS_DISASM_NOTE
+
+
+def _check_space(space_name, space):
+    if space_name not in ADDRESS_SPACES:
+        raise ValueError("space must be payload or imem")
+    if space_name == "imem" and space["status"] == "unknown":
+        raise ValueError("space=imem: the IMEM load address of this image is unknown; give a payload offset")
+
+
+def _input_payload(space, imem):
+    """Payload offset of a caller's IMEM address: the application's, else the bootloader's."""
+    app, boot, at = space["app_start_offset"], space["bootloader_start_offset"], space["bootloader_imem_offset"]
+    return imem + app if imem + app < space["size"] or not at <= imem < at + app - boot else imem - at + boot
+
 
 def falcon_index(chip, image, isa=None):
     rows=_stock_records(chip)
@@ -595,27 +684,48 @@ def falcon_index(chip, image, isa=None):
     if len(hits)!=1: raise ValueError(f"image selector {image!r} matched {len(hits)} stock descriptors")
     row=hits[0]; variant=isa or ("fuc5" if row["chip"]=="GP104" else "fuc6")
     if variant not in ("fuc5","fuc6"): raise ValueError("isa must be fuc5 or fuc6")
-    cache=Path(tempfile.gettempdir())/"vbios-lab-firmware"/"index"/(row["sha256"]+"-"+variant+"-v2.json")
-    if cache.is_file(): return {**json.loads(cache.read_text()), "address_note": ADDRESS_NOTE}
-    result=_falcon_index_data(row["_data"],row["sha256"],variant)
-    cache.parent.mkdir(parents=True,exist_ok=True); cache.write_text(json.dumps(result,separators=(",",":")))
-    return {**result, "address_note": ADDRESS_NOTE}
+    space=_ls_address_space(row,rows)
+    base=space.get("app_start_offset","nobase")
+    cache=Path(tempfile.gettempdir())/"vbios-lab-firmware"/"index"/f"{row['sha256']}-{variant}-{base}-v3.json"
+    if cache.is_file():
+        result=json.loads(cache.read_text())
+    else:
+        result=_falcon_index_data(row["_data"],row["sha256"],variant,space)
+        cache.parent.mkdir(parents=True,exist_ok=True); cache.write_text(json.dumps(result,separators=(",",":")))
+    return {**result, "address_note": address_note(space)}
 
 
-def falcon_xref(chip,image,address=None,start=None,end=None,isa=None):
+def falcon_xref(chip,image,address=None,start=None,end=None,isa=None,space="payload"):
     idx=falcon_index(chip,image,isa)
+    where={**idx["address_space"],"size":idx["size"]}
+    _check_space(space,where)
+    known=where["status"]!="unknown"
     a=int(address,0) if isinstance(address,str) else address
     lo=int(start,0) if isinstance(start,str) else start
     hi=int(end,0) if isinstance(end,str) else end
+    common={"sha256":idx["sha256"],"address_space":idx["address_space"],"address_note":address_note(where)}
+    def imem(x):
+        return None if x is None else _imem_of(where,x)
+    def access(x):
+        return {**x,"pc_imem":imem(x["pc"]),"function_imem":imem(x["function"])} if known else x
+    def constant(x):
+        return {**x,"pc_imem":imem(x["pc"])} if known else x
     if a is not None:
-        return {"sha256":idx["sha256"],"address":f"0x{a:x}","address_note":ADDRESS_NOTE,
-            "references_to":[x for x in idx["references"] if x["target"]==a],
-            "accesses":[x for x in idx["dmem_accesses"] if x["address"]==a],
-            "constants_loaded":[x for x in idx["constants"] if x["value"]==a],
-            "data_words":[x for x in idx["pointer_words"] if x["value"]==a]}
+        code=_input_payload(where,a) if space=="imem" else a
+        out={**common,"address":f"0x{a:x}","space":space,
+            "code_address":{"payload":f"0x{code:x}","imem":f"0x{imem(code):x}" if known and code>=0 else None},
+            "references_to":[{**x,"pc_imem":imem(x["pc"]),"target_imem":imem(x["target"])} if known else x
+                             for x in idx["references"] if x["target"]==code],
+            "accesses":[access(x) for x in idx["dmem_accesses"] if x["address"]==a],
+            "constants_loaded":[constant(x) for x in idx["constants"] if x["value"]==a],
+            "data_words":[x for x in idx["pointer_words"] if x.get("target",x["value"])==code]}
+        if known and imem(code)!=a and imem(code) and f"0x{code:x}" in idx["functions"]:
+            # A register loaded with a function's IMEM address: a candidate function pointer.
+            out["constants_loaded_as_imem"]=[constant(x) for x in idx["constants"] if x["value"]==imem(code)]
+        return out
     if lo is not None and hi is not None:
-        return {"sha256":idx["sha256"],"range":[f"0x{lo:x}",f"0x{hi:x}"],"address_note":ADDRESS_NOTE,
-            "accesses":[x for x in idx["dmem_accesses"] if
+        return {**common,"range":[f"0x{lo:x}",f"0x{hi:x}"],
+            "accesses":[access(x) for x in idx["dmem_accesses"] if
                 (x["address"] is not None and lo<=x["address"]<hi) or
                 (x["address"] is None and x.get("base_value") is not None and lo<=x["base_value"]<hi)]}
     raise ValueError("give address or both start and end")
@@ -654,7 +764,7 @@ def _riscv_disasm(code, offset):
         return p.stdout
 
 
-def disasm_vbios(image, offset, length):
+def disasm_vbios(image, offset, length, space="payload"):
     from mcp_server import image_path
     path = image_path(image)
     table = _falcon_table(path)
@@ -673,14 +783,18 @@ def disasm_vbios(image, offset, length):
     # `offset` is relative to the Falcon payload; range is bounded before any bytes are returned.
     start = int(offset, 0) if isinstance(offset, str) else int(offset)
     n = min(int(length), MAX_DISASM)
+    where = {"status": "unknown", "evidence": "the relation of this BIT 'p' payload to IMEM is not established here; "
+                                              "fw_vbios_ucodes reports the descriptor's IMEM fields"}
+    _check_space(space, where)
     if start < 0 or n < 1 or start + n > len(code):
         raise ValueError(f"offset/length exceeds Devinit payload ({len(code)} bytes)")
     return {"image": image, "name": hit["application"] + "/" + hit["target"], "offset": f"0x{start:x}",
             "length": n, "isa": table.get("_isa", "fuc6"), "disassembly": _envydis(table.get("_isa", "fuc6"), code[start:start+n], start, n),
-            "evidence": hit.get("nvdriver_devinit", "public-layout BIT 'p' descriptor")}
+            "evidence": hit.get("nvdriver_devinit", "public-layout BIT 'p' descriptor"),
+            "address_space": where, "address_note": disasm_note(where)}
 
 
-def stock_disasm(chip, image, offset, length):
+def stock_disasm(chip, image, offset, length, space="payload"):
     rows = _stock_records(chip)
     hits = [r for r in rows if image.lower() in (r.get("id", "").lower(), r.get("name", "").lower(), r.get("descriptor", "").lower())]
     if len(hits) != 1:
@@ -698,11 +812,18 @@ def stock_disasm(chip, image, offset, length):
         code = code[fields["image_offset"]:fields["image_offset"] + fields.get("code_size", len(code))]
     start = int(offset, 0) if isinstance(offset, str) else int(offset)
     n = min(int(length), MAX_DISASM)
+    where = _ls_address_space(hits[0], rows)
+    _check_space(space, where)
+    if space == "imem":
+        start = _input_payload({**where, "size": len(code)}, start)
     if start < 0 or n < 1 or start + n > len(code):
         raise ValueError(f"offset/length exceeds decoded image ({len(code)} bytes)")
     isa = "riscv64" if is_riscv else "fuc6" if chip.upper() in ("GP104", "GV100") else "fuc5"
     disassembly = (_riscv_disasm(code[start:start+n], start) if is_riscv else
                    _envydis(isa, code[start:start+n], start, n))
-    return {"source": "stock", "chip": chip.upper(), "image": hits[0]["name"], "offset": f"0x{start:x}", "length": n,
-            "isa": isa, "disassembly": disassembly, "sha256": hits[0]["sha256"],
+    addresses = {} if is_riscv else {"address_space": where, "address_note": disasm_note(where)}
+    if where["status"] != "unknown":
+        addresses["imem_offset"] = f"0x{_imem_of(where, start):x}"
+    return {**addresses, "source": "stock", "chip": chip.upper(), "image": hits[0]["name"], "offset": f"0x{start:x}",
+            "length": n, "isa": isa, "disassembly": disassembly, "sha256": hits[0]["sha256"],
             "evidence": hits[0]["evidence"]}

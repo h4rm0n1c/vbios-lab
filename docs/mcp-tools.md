@@ -318,10 +318,12 @@ stock image, or the Falcon ucode table of a VBIOS. The reply separates stock-der
 public BIT 'p' layout.
 
 ### `fw_disasm`
-Inputs: `image`, `source`, `chip`, `offset`, `length`. At most 512 source bytes are disassembled and returned as text. Falcon code goes
+Inputs: `image`, `source`, `chip`, `offset`, `length`, `space` (`payload`, the default, or `imem`, for `offset`;
+`imem` works on the four stock LS images only). At most 512 source bytes are disassembled and returned as text. Falcon code goes
 through envytools `envydis`, RISC-V through LLVM `objdump`; the ISA is returned. Needs the configured envytools
-tree (built with `cmake`) or `llvm_objdump`; the offset is relative to the image payload. Printed `lcall` / `lbra`
-targets are Falcon IMEM addresses, not payload offsets ([firmware.md](firmware.md), "Address spaces").
+tree (built with `cmake`) or `llvm_objdump`. The reply's `offset` and printed PCs are relative to the image payload.
+Printed `call` / `lcall` / `lbra` targets are Falcon IMEM addresses; `address_space` and `address_note` give the
+relation, or say that it is unknown ([firmware.md](firmware.md), "Address spaces").
 
 ### `fw_vbios_ucodes`
 Inputs: `image` or `census`, `include_identity_conflicts` (census only; conflicts are excluded by default and
@@ -349,11 +351,12 @@ they are metadata, not executable images.
 `fw_index` inputs: `chip`, `image` (both required), `isa` (`fuc5` or `fuc6`; GP104 defaults to `fuc5`).
 Builds or reads the sha256-cached full-image Falcon index: direct call and branch graph, function starts,
 DMEM accesses with literal bases resolved within a basic block (unresolved expressions are kept), immediate
-loads and data words equal to function starts. PCs are hex byte offsets into the decoded image. `fw_xref` inputs:
-`chip`, `image`, `isa`, and `address` or `start` and `end`: references, constants and data words at an
-address, or DMEM accesses in `[start, end)`. Both need the stock object. Every reply carries `address_note`: on the
-stock PMU and SEC2 images PCs and absolute call targets are in different address spaces, so function starts and
-each access's function are wrong there ([firmware.md](firmware.md), "Address spaces").
+loads and data words equal to function starts. PCs, targets and function starts are payload byte offsets. `fw_xref`
+inputs: `chip`, `image`, `isa`, and `address` (with `space`: `payload`, the default, or `imem`) or `start` and
+`end` (DMEM): references, constants and data words at an address, or DMEM accesses in `[start, end)`. Both need the
+stock object. Every reply carries `address_space` and `address_note`: call targets are converted from IMEM with
+the LS descriptor on the four stock LS images; for other images the load address is `unknown` and operands are used
+unconverted ([firmware.md](firmware.md), "Address spaces").
 
 ## nvdriver, registers and evidence
 

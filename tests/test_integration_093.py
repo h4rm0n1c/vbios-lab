@@ -42,13 +42,5 @@ class ProfileSectionStatusTests(unittest.TestCase):
         self.assertEqual({listing[k] for k in null}, {"absent"})
 
 
-class AddressNoteTests(unittest.TestCase):
-    def test_index_and_xref_replies_say_the_two_address_spaces(self):
-        index = {"sha256": "0" * 64, "references": [], "dmem_accesses": [], "constants": [], "pointer_words": []}
-        with mock.patch.object(firmware, "falcon_index", return_value=index):
-            for reply in (firmware.falcon_xref("GP104", "x", address=0), firmware.falcon_xref("GP104", "x", start=0, end=1)):
-                self.assertEqual(reply["address_note"], firmware.ADDRESS_NOTE)
-
-
 if __name__ == "__main__":
     unittest.main()
