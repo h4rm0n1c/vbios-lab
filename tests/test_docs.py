@@ -65,7 +65,8 @@ class ToolDocumentationTests(unittest.TestCase):
 
 class DataFileDocumentationTests(unittest.TestCase):
     def test_every_data_file_is_named_in_a_doc(self):
-        docs = read("README.md") + "".join(read("docs", f) for f in os.listdir(os.path.join(ROOT, "docs")))
+        docs = read("README.md") + "".join(read("docs", f) for f in os.listdir(os.path.join(ROOT, "docs"))
+                                           if f.endswith(".md"))
         files = [f for d in ("vbioslab", "regress") for f in os.listdir(os.path.join(ROOT, d))
                  if f.endswith((".json", ".tsv", ".txt")) and os.path.isfile(os.path.join(ROOT, d, f))]
         self.assertTrue(files)

@@ -494,6 +494,11 @@ class CorpusRetrievalTests(RetrievalCase):
         self.assertGreater(len(want["images"]), 0)
 
     def test_corpus_lists_without_a_limit(self):
+        # The server refuses an index written by another version, so there is no corpus list to page.
+        import corpuslib
+        prov = corpuslib.load_index(CONFIGURED_INDEX)[2]
+        if not prov.get("version_match") and os.environ.get(corpuslib.ALLOW_MISMATCH_ENV) != "1":
+            self.skipTest("the configured corpus index was written by %s; rebuild it to run this" % prov.get("tool"))
         client, want = self.whole("vbios_find", {"limit": 100000})
         self.assertEqual(want["returned"], want["count"])
         self.whole("vbios_census", {"group_by": ["chip", "generation", "file_kind", "bios_version"], "limit": 100000})
