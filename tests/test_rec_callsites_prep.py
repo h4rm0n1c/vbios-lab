@@ -25,7 +25,7 @@ import stockhal  # noqa: E402
 import tools_callsites  # noqa: E402
 
 COMMAND = "python3 -m vbioslab callsites-prepare"
-SCHEMA = 8   # tools_callsites._INDEX_SCHEMA in 0.9.1; written out so this file also loads against 0.9.0 code
+SCHEMA = tools_callsites._INDEX_SCHEMA
 
 
 def no_build(_obj):

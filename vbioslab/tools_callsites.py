@@ -1,6 +1,7 @@
 """Cached x86-64 indirect call and tail-call sites in the configured stock object."""
 from __future__ import annotations
 
+import bisect
 import hashlib
 import json
 import os
@@ -29,7 +30,7 @@ _REGISTER_HELPERS = {
 _REGISTER_ARGUMENTS = {"_nv053907rm": ("ECX", "sampled"),
                        "_nv053912rm": ("ECX", "sampled"),
                        "_nv053913rm": ("ECX", "sampled")}
-_INDEX_SCHEMA = 8
+_INDEX_SCHEMA = 9
 _PROCESS_INDEX = {}
 _PROCESS_SIGNATURES = {}
 # Building the index scans every .text function of the stock object (about 150 s for 580.178.04), so lookups never
@@ -302,6 +303,223 @@ def _scan_bytes(code, symbols, image_base, start_offset=0, thunk_calls=None, fie
     return sites
 
 
+# --- register addresses the same-block scan above cannot see -------------------------------------------------
+# A second pass over each function: forward constant propagation over its control-flow graph (a value survives a join
+# only when every known predecessor agrees), which also finds forwarding wrappers of the established accessors.
+_BASE_ACCESSORS = {name: {"rcx": {_REGISTER_HELPERS[name]}} for name in _REGISTER_ARGUMENTS}
+_ARGUMENTS = ("rdi", "rsi", "rdx", "rcx", "r8", "r9")
+_CALLER_SAVED = ("rax", "rcx", "rdx", "rsi", "rdi", "r8", "r9", "r10", "r11")
+_MENTION_RANGE = (0x1000, 0x1000000)        # below: mostly field offsets and sizes; above: not BAR0
+_MENTION_LIMIT = 50                          # names listed; common sizes such as 0x1000 occur in hundreds of functions
+
+
+def _canonical(name):
+    """64-bit name of an x86-64 register name."""
+    if name[0] == "r" and name[1:2].isdigit():
+        return name.rstrip("dwb")
+    if len(name) == 3 and name[0] in "er":
+        return "r" + name[1:]
+    if name in ("sil", "dil", "bpl", "spl"):
+        return "r" + name[:-1]
+    if len(name) == 2 and name[1] in "lhx":
+        return "r" + name[0] + "x"
+    if name in ("si", "di", "bp", "sp"):
+        return "r" + name
+    return name
+
+
+def _register_shaped(value):
+    return _MENTION_RANGE[0] <= value < _MENTION_RANGE[1] and value % 4 == 0
+
+
+def _flow(code, start, relocs, entries):
+    """(sites, mentions) of one function. `relocs`: {section offset of a relocation: symbol name}; `entries`: section
+    offsets that code pointers in data name (jump tables, callbacks): nothing is known there.
+
+    sites: (offset, "call"|"jmp", target symbol, {register: value}) at every relocated call or tail jump.
+    values: ("c", n) a constant on all known paths, ("a", reg) the unchanged entry value of an argument register,
+    ("s", n) something unknown plus the static offset n. mentions: register-shaped constants the code forms."""
+    from capstone import Cs, CS_ARCH_X86, CS_MODE_64
+    from capstone.x86 import X86_OP_IMM, X86_OP_MEM, X86_OP_REG
+    md = Cs(CS_ARCH_X86, CS_MODE_64)
+    md.detail = True
+    ins = list(md.disasm(code, start))
+    if not ins:
+        return [], set()
+    index = {i.address: n for n, i in enumerate(ins)}
+    names = {}
+    def reg(i, r):
+        key = names.get(r)
+        if key is None:
+            key = names[r] = _canonical(i.reg_name(r))
+        return key
+    reloc_of, target, leaders = {}, {}, {0}
+    for n, i in enumerate(ins):
+        for off in range(i.address, i.address + i.size):
+            if off in relocs:
+                reloc_of[n] = relocs[off]
+                break
+        m = i.mnemonic
+        if m.startswith("j"):
+            op = i.operands[0]
+            if op.type == X86_OP_IMM and n not in reloc_of and int(op.imm) in index:
+                target[n] = index[int(op.imm)]
+                leaders.add(target[n])
+            leaders.add(n + 1)
+        elif m.startswith("ret") or m in ("ud2", "int3"):
+            leaders.add(n + 1)
+    unknown = {index[e] for e in entries if e in index and e != start}
+    leaders = sorted(x for x in leaders | unknown if x < len(ins))
+    end = {a: b for a, b in zip(leaders, leaders[1:] + [len(ins)])}
+    sites, mentions = {}, set()
+
+    def run(a, state):
+        for n in range(a, end[a]):
+            i = ins[n]
+            m, ops = i.mnemonic, i.operands
+            if m in ("call", "jmp"):
+                if n in reloc_of:
+                    sites[n] = (i.address, m, reloc_of[n], dict(state))
+                if m == "call":
+                    for r in _CALLER_SAVED:
+                        state.pop(r, None)
+                continue
+            if m.startswith("j") or m in ("cmp", "test", "push", "nop", "endbr64", "bt"):
+                continue
+            dst = reg(i, ops[0].reg) if ops and ops[0].type == X86_OP_REG else None
+            value = None
+            if dst and len(ops) == 2 and ops[0].size >= 4:
+                src = ops[1]
+                mask = (1 << (8 * ops[0].size)) - 1
+                if m in ("mov", "movabs"):
+                    if src.type == X86_OP_IMM and n not in reloc_of:
+                        value = ("c", int(src.imm) & mask)
+                    elif src.type == X86_OP_REG and src.size >= 4:
+                        value = state.get(reg(i, src.reg))
+                elif m == "lea" and src.type == X86_OP_MEM and n not in reloc_of:
+                    total, dynamic = int(src.mem.disp), False
+                    for r, scale in ((src.mem.base, 1), (src.mem.index, int(src.mem.scale))):
+                        if r:
+                            have = state.get(reg(i, r))
+                            if have and have[0] == "c":
+                                total += have[1] * scale
+                            else:
+                                dynamic = True
+                                if have and have[0] == "s":
+                                    total += have[1] * scale
+                    value = ("s", total) if dynamic else ("c", total & mask)
+                elif m in ("add", "sub") and src.type == X86_OP_IMM:
+                    have, delta = state.get(dst), int(src.imm) * (1 if m == "add" else -1)
+                    if have and have[0] == "c":
+                        value = ("c", (have[1] + delta) & mask)
+                    elif have and have[0] == "s":
+                        value = ("s", have[1] + delta)
+                elif m == "add" and src.type == X86_OP_REG:
+                    pair = state.get(dst), state.get(reg(i, src.reg))
+                    known = [v for v in pair if v and v[0] in "cs"]
+                    if len(known) == 2 and known[0][0] == known[1][0] == "c":
+                        value = ("c", (known[0][1] + known[1][1]) & mask)
+                    elif known:
+                        value = ("s", sum(v[1] for v in known))
+                elif m == "xor" and src.type == X86_OP_REG and reg(i, src.reg) == dst:
+                    value = ("c", 0)
+                elif m.startswith("cmov"):
+                    other = state.get(reg(i, src.reg)) if src.type == X86_OP_REG else None
+                    value = other if other == state.get(dst) else None
+            for r in i.regs_access()[1]:
+                state.pop(reg(i, r), None)
+            if dst:
+                state.pop(dst, None)
+                if value is not None:
+                    state[dst] = value
+                    if value[0] in "cs" and _register_shaped(value[1]):
+                        mentions.add(value[1])
+        return state
+
+    inputs = {0: {r: ("a", r) for r in _ARGUMENTS}, **{n: {} for n in unknown}}
+    work = list(inputs)
+    while work:
+        a = work.pop()
+        state = run(a, dict(inputs[a]))
+        last = end[a] - 1
+        m = ins[last].mnemonic
+        next_blocks = [target[last]] if last in target else []
+        if m != "jmp" and not m.startswith("ret") and m not in ("ud2", "int3") and end[a] < len(ins):
+            next_blocks.append(end[a])
+        for b in next_blocks:
+            if b in unknown:
+                continue
+            old = inputs.get(b)
+            new = state if old is None else {r: v for r, v in old.items() if state.get(r) == v}
+            if old is None or new != old:
+                inputs[b] = dict(new)
+                work.append(b)
+    for a in sorted(inputs):                  # sites as seen with the final (smallest) input of each block
+        run(a, dict(inputs[a]))
+    return [sites[n] for n in sorted(sites)], mentions
+
+
+def _find_wrappers(functions):
+    """{name: {register: {"read", "write"}}} for functions that pass their own unchanged argument register as the
+    address of an established accessor (or of such a wrapper) on some path."""
+    wrappers = {}
+    changed = True
+    while changed:
+        changed = False
+        known = {**wrappers, **_BASE_ACCESSORS}
+        for name, sites in functions.items():
+            if name in _BASE_ACCESSORS:
+                continue
+            for _off, _kind, helper, state in sites:
+                for register, accesses in known.get(helper, {}).items():
+                    value = state.get(register)
+                    if value and value[0] == "a":
+                        have = wrappers.setdefault(name, {}).setdefault(value[1], set())
+                        if not accesses <= have:
+                            have |= accesses
+                            changed = True
+    return wrappers
+
+
+def _flow_refs(functions, mentions, image_base, linear_refs):
+    """The index entries of the second pass. functions: {name: (section start, sites)}."""
+    wrappers = _find_wrappers({name: sites for name, (_start, sites) in functions.items()})
+    known = {**wrappers, **_BASE_ACCESSORS}
+    seen = {(r["instruction"], r["address"]) for r in linear_refs if r["address"] is not None}
+    seen_offset = {(r["instruction"], (r.get("expression") or {}).get("static_offset")) for r in linear_refs
+                   if r["status"] == "non-constant"}
+    refs, indirect, told = [], [], {}
+    for name, (_start, sites) in functions.items():
+        for off, kind, helper, state in sites:
+            at = image_base + off
+            if helper.startswith("__x86_indirect_thunk_"):
+                for register in ("rcx", "rdx"):
+                    value = state.get(register)
+                    if value and value[0] == "c" and _register_shaped(value[1]):
+                        indirect.append([name, value[1], at, register])
+                continue
+            for register, accesses in known.get(helper, {}).items():
+                value = state.get(register)
+                if not value or value[0] == "a":
+                    continue
+                constant = value[0] == "c"
+                if (at, value[1]) in (seen if constant else seen_offset):
+                    continue
+                for access in sorted(accesses):
+                    refs.append({"instruction": at, "caller": name, "helper": helper, "access": access,
+                                 "address": value[1] if constant else None, "argument_register": register.upper(),
+                                 "status": "constant" if constant else "non-constant",
+                                 "address_evidence": ("all_paths" if helper in _BASE_ACCESSORS else "via_wrapper")
+                                 if constant else "unresolved",
+                                 "expression": None if constant else {"static_offset": value[1]},
+                                 "kind": "tail" if kind == "jmp" else "call"})
+    for name, values in mentions.items():
+        for value in values:
+            told.setdefault(str(value), []).append(name)
+    return {"flow_refs": refs, "indirect_args": indirect, "constant_mentions": {k: sorted(v) for k, v in told.items()},
+            "register_wrappers": {n: {r.upper(): sorted(a) for r, a in regs.items()} for n, regs in wrappers.items()}}
+
+
 def _build_index(obj):
     try:
         import capstone  # noqa: F401
@@ -342,14 +560,36 @@ def _build_index(obj):
     sites = []
     writers = []
     register_refs = []
+    relocs, entries = {}, set()
+    for section_name in parsed["sections"]:
+        if not section_name.startswith(".rela") or "orc" in section_name:
+            continue
+        in_text = section_name == ".rela.text"
+        if not in_text and not section_name.startswith((".rela.rodata", ".rela.data", ".rela__jump_table")):
+            continue
+        for off, symbol_idx, typ, addend in parsed["iter_relocations"](section_name):
+            symbol = parsed["symbols"][symbol_idx]
+            if in_text:
+                relocs[off] = symbol["name"]
+            if symbol.get("st_type") == 3 and symbol.get("st_shndx") == section_index:     # .text+addend
+                entries.update((symbol["st_value"] + addend, symbol["st_value"] + addend + 4) if typ == 2
+                               else (symbol["st_value"] + addend,))
+    flow, mentions = {}, {}
+    ordered_entries = sorted(entries)
     for (start, size), name in funcs.items():
         if start < 0 or start + size > len(text):
             continue
+        low, high = bisect.bisect_right(ordered_entries, start), bisect.bisect_left(ordered_entries, start + size)
+        sites_of, told = _flow(text[start:start + size], start, relocs, ordered_entries[low:high])
+        flow[name] = (start, sites_of)
+        if told:
+            mentions[name] = told
         sites.extend(_scan_bytes(text[start:start + size],
                                  [{"name": name, "st_value": start, "st_size": size, "section": ".text"}],
                                  base + start, start, thunk_calls, writers, helper_calls, register_refs))
     return {"schema": _INDEX_SCHEMA, "object_sha256": hashlib.sha256(data).hexdigest(), "image_base": base,
             "sites": sites, "field_writers": writers, "register_refs": register_refs,
+            **_flow_refs(flow, mentions, base, register_refs),
             "evidence": "indirect memory displacement matches are candidates [I], not proof of receiver type; field writers are candidate stores and base object types are not established"}
 
 
@@ -819,28 +1059,39 @@ def t_stock_register_refs(address):
         index = _index()
     except IndexNotPrepared as exc:
         return _not_prepared(exc, address=f"0x{target:x}")
-    for ref in index.get("register_refs", []):
-        if ref.get("argument_evidence") != "sampled" or ref.get("status") not in ("constant", "candidate"):
+    linear = [r for r in index.get("register_refs", []) if r.get("argument_evidence") == "sampled"]
+    for ref in linear + index.get("flow_refs", []):
+        exact = ref.get("status") in ("constant", "candidate") and ref.get("address") == target
+        indexed = (ref.get("status") == "non-constant" and target >= _MENTION_RANGE[0]
+                   and (ref.get("expression") or {}).get("static_offset") == target)
+        if not (exact or indexed):
             continue
-        if ref.get("address") == target:
-            row = dict(ref)
-            row["instruction"] = f"0x{row['instruction']:x}"
+        row = dict(ref)
+        row["instruction"] = f"0x{row['instruction']:x}"
+        if exact:
             row["address"] = f"0x{target:x}"
-            rows.append(row)
-            continue
-        if ref.get("status") == "non-constant" and (ref.get("expression") or {}).get("static_offset") == target:
-            row = dict(ref)
-            row["instruction"] = f"0x{row['instruction']:x}"
-            non_constant.append(row)
+        if row.get("helper") in index.get("register_wrappers", {}):
+            row["helper_evidence"] = "forwards its own argument register to an established accessor"
+        (rows if exact else non_constant).append(row)
+    proven = {r["caller"] for r in rows} | {r["caller"] for r in non_constant}
+    indirect = [{"caller": name, "instruction": f"0x{at:x}", "register": register.upper()}
+                for name, value, at, register in index.get("indirect_args", []) if value == target and name not in proven]
+    named = proven | {r["caller"] for r in indirect}
+    mentioned = [n for n in index.get("constant_mentions", {}).get(str(target), []) if n not in named]
     has_candidates = any(r.get("address_evidence") == "linear_predecessor_candidate" for r in rows)
     return {"address": f"0x{target:x}",
             "readers": sorted({r["caller"] for r in rows if r["access"] == "read"}),
             "writers": sorted({r["caller"] for r in rows if r["access"] == "write"}),
             "references": rows, "non_constant_candidates": non_constant,
+            "use_not_established": {
+                "indirect_call_argument": indirect, "constant_in_function": mentioned[:_MENTION_LIMIT],
+                "constant_in_function_total": len(mentioned),
+                "meaning": "leads only, never readers or writers: the constant is passed to an indirect call whose "
+                           "target is not known, or is merely formed in the function (it can be a size or other number)"},
             "evidence_status": ("partial" if has_candidates else "found") if rows else "not_found",
             **({"coverage": "includes a tail-call address from an uninterrupted local predecessor assignment; other branch paths may differ"} if has_candidates else {}),
             **register_refs_scope(),
-            "limits": "Known helper symbols and same-basic-block MOV/LEA propagation only. non_constant_candidates share a static offset but the register argument may include a dynamic base/index and is not asserted equal to the queried address."}
+            "limits": "Accessors: the three established helpers and functions that forward their own argument register to them. non_constant_candidates share a static offset (0x1000 and up) but the register argument includes an unknown base or index and is not asserted equal to the queried address."}
 
 
 def register_refs_scope():
@@ -849,12 +1100,14 @@ def register_refs_scope():
     helpers = ", ".join("%s (%s, %s argument)" % (h, _REGISTER_HELPERS.get(h, "?"), arg)
                         for h, (arg, _ev) in sorted(_REGISTER_ARGUMENTS.items()))
     return {"scope": ("calls in the configured stock object to the stock register-access helpers whose argument "
-                      "register is established (%s) where that argument is a constant equal to this address "
-                      "after same-basic-block MOV/LEA propagation" % helpers),
-            "not_searched": ("accesses through other helpers or wrappers, inlined MMIO, computed or indexed "
-                             "addresses (indexed forms are only listed in non_constant_candidates) and values set "
-                             "in another basic block; not_found therefore does not mean the stock driver never "
-                             "reads or writes this register (stock BAR0 traces show observed accesses)")}
+                      "register is established (%s), and to functions that forward their own argument to one of them, "
+                      "where that argument is a constant equal to this address: in the same basic block, or on every "
+                      "known path through the function (address_evidence all_paths)" % helpers),
+            "not_searched": ("accesses through other or indirect accessors, inlined MMIO, addresses taken from "
+                             "objects or tables, unit-relative offsets added to a base elsewhere, and computed "
+                             "addresses (a constant base is only listed in non_constant_candidates); not_found "
+                             "therefore does not mean the stock driver never reads or writes this register (stock "
+                             "BAR0 traces show observed accesses)")}
 
 
 TOOLS = {
@@ -866,6 +1119,6 @@ TOOLS = {
         {"offset": {"type": "string"}, "width": {"type": "integer"}, "caller": {"type": "string"}, "address": {"type": "string"}, "limit": {"type": "integer"},
          "page": {"type": "object", "properties": {"limit": {"type": "integer"}, "offset": {"type": "integer"}}}}, ["offset"]),
     "stock_register_refs": (t_stock_register_refs,
-        "Find known stock register-access helper calls with this constant register argument. Returns reader and writer functions; other argument forms remain unclassified. `scope` and `not_searched` say what was searched and what was not (the same text as nv_register stock_static): not_found does not mean the stock driver never accesses the register. Reads the prepared callsite index, as stock_callsites.",
+        "Find known stock register-access helper calls with this constant register argument. Includes forwarding wrappers of those helpers and constants that agree on all paths. Returns reader and writer functions; `non_constant_candidates` (constant base, computed address) and `use_not_established` (leads only) are separate and never counted as readers or writers. `scope` and `not_searched` say what was searched and what was not (the same text as nv_register stock_static): not_found does not mean the stock driver never accesses the register. Reads the prepared callsite index, as stock_callsites.",
         {"address": {"type": "string"}}, ["address"]),
 }
