@@ -54,6 +54,14 @@ CITES = {
     # tables
     "pstate40": ("stock-derived", "merged", "#1314, nvdriver master nvml_ctrl prom_pstate40_p0_mclk_khz: P-state Table 4.0, "
                  "P0 = id 0x0f, clock domain 3 low 14 bits = memory clock MHz on GM10x"),
+    "perf40": ("public layout", "contested", "P-state table 0x40. pcie_speed_code / pcie_speed_gt_s: entry byte +0x0b & 3 as "
+              "Nouveau nvkm/subdev/bios/perf.c nvbios_perfEp reads it (0 -> 5.0, 1/3 -> 2.5, 2 -> 8.0 GT/s). envytools "
+              "nvbios.c reads the same byte differently (bit 0 -> 2.5, else bit 5 -> 5.0, else 8.0); where the two differ "
+              "the row also has pcie_speed_envytools_gt_s. It is a table value, not the link capability of the board (some "
+              "Fermi images hold code 2). clock_frequencies_mhz: sub-entry first u16 & 0x3fff (nvbios_perfSp, x 1000 kHz); "
+              "Nouveau reads only the sub-entries in the chip's clock domain list and ignores the header presence mask "
+              "(envytools marks those sub-entries disabled); envytools labels Pascal sub-entry 8 PCIe. Id 0xff entries "
+              "are unused (clk/base.c nvkm_pstate_new): the fields are null"),
     "pstate40-kepler": ("public layout", "n/a", "envytools nvbios.c P-state 4.0: for chipsets 0xe4..0x12f (GK104 to GM20x) "
                         "clock entry 3 is memclk, MHz in bits 0..13; the R470 reader is not identified"),
     "pstate40-gm20x": ("stock-derived", "pending", "#1406: the same domain 3 rule on GM20x"),

@@ -13,6 +13,22 @@ def _end(b, a, n):
 
 KEPLER_CHIPS = ("GK104", "GK106", "GK107", "GK110", "GK180", "GK208")   # envytools chipsets 0xe4..0x108 (GK210: none)
 
+# Entry byte +0x0b & 3 as Nouveau reads it (nvbios_perfEp), in GT/s.
+PERF40_PCIE_GT_S = {0: 5.0, 1: 2.5, 2: 8.0, 3: 2.5}
+
+def _perf40(row, flags):
+    """Adds the perf40 readings to a P-state 4.0 row. `flags` is entry byte +0x0b, None when the base entry is too
+    short to hold it. A P-state id 0xff entry is unused (Nouveau nvkm_pstate_new skips it): its values are None."""
+    used = row["pstate_id"] != 0xff
+    code = flags & 3 if used and flags is not None else None
+    row["pcie_speed_code"] = code
+    row["pcie_speed_gt_s"] = None if code is None else PERF40_PCIE_GT_S[code]
+    row["clock_frequencies_mhz"] = [w & 0x3fff for w in row["clock_words"]] if used else None
+    if code is not None:
+        other = 2.5 if flags & 0x01 else 5.0 if flags & 0x20 else 8.0      # envytools nvbios.c, same byte
+        if other != row["pcie_speed_gt_s"]:
+            row["pcie_speed_envytools_gt_s"] = other
+
 def pstate40(b, a, family=None, interpretation=domain_identity.R580):
     """P-state Table 4.0 (P+0x00). `interpretation` selects the driver rule for `domains` (the P-state 4.0
     domain-identity layer, domain_identity.pstate40_domains): "r580-178.04" (static 580.178.04 reading, the
@@ -40,10 +56,12 @@ def pstate40(b, a, family=None, interpretation=domain_identity.R580):
         row = {"pstate_id": b[e], "p0": b[e] == 0x0f,
                "base_raw": [[k, 1, b[e + k]] for k in range(1, bs)],
                "clock_words": [u16(b, e + bs + k * cs) for k in range(cc)]}
+        _perf40(row, b[e + 11] if bs >= 12 else None)
         if cc > 3 and mclk_ev:
             row["memory_clock_mhz"] = row["clock_words"][3] & 0x3fff
         rows.append(row)
-    ev = ["pstate40"] + ([mclk_ev] if mclk_ev in ("pstate40-gm20x", "pstate40-kepler") else [])
+    ev = ["pstate40"] + (["perf40"] if any(r["clock_frequencies_mhz"] is not None for r in rows) else [])
+    ev += [mclk_ev] if mclk_ev in ("pstate40-gm20x", "pstate40-kepler") else []
     out = section(status, ev, version=v, header={"header_size": hs, "base_entry_size": bs, "clock_entry_size": cs,
                                                   "clock_count": cc, "entry_count": n}, entries=rows)
     dom = domain_identity.pstate40_domains(b, a, interpretation)
