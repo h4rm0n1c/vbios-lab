@@ -127,6 +127,8 @@ CATALOGUE = {
         image=IMAGE,
         offset="Address to translate (integer or hex string).",
         space="Coordinates of offset: pointer (value stored in the ROM, default), image or file.")},
+    "vbios_memprog": {"effects": READ, "narrow": None, "params": _p(
+        image=IMAGE, strap="Strap value read on the board (0..31).")},
     "vbios_vf_curve": {"effects": READ,
                        "narrow": "ask for one mhz, mv or clocks instead of the short curve", "params": _p(
         image=IMAGE,

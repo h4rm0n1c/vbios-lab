@@ -120,6 +120,10 @@ def pll_info(b, base, exp, toks):
     ptr = (C or {}).get("fields", {}).get("pll_info_ptr") if (C or {}).get("version") == 1 else None
     if not ptr:
         return section("absent", ["bit-C"], reason="no BIT 'C' version 1 PLL-info pointer")
+    return pll_table(b, base, exp, ptr)
+
+def pll_table(b, base, exp, ptr):
+    """The PLL info table behind a BIT 'C' pointer (version 1 +8, version 2 +0)."""
     a = base + resolve(ptr, exp)
     ev = ["bit-C", "pll-info"]
     if a < 0 or a + 5 > len(b):

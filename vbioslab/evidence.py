@@ -393,9 +393,16 @@ CITES.update({
                   "index = M0209 entry; M0209 +2 & 7: 1 direct, 2 remapped through entry +3); envytools mem.c"),
     "mem-partition": ("public layout", "n/a", "envytools mem.c UNK0D header (+1 header, +2 entry size, +3 count); NVIDIA "
                       "BIT document name"),
-    "mem-strap": ("public layout", "n/a", "nouveau ramcfg.c / fb base.c: the strap is register 0x101000 bits 5:2, read on "
-                  "the board; the information table entry of that strap gives the type and group, the group indexes the "
-                  "Memory Clock Table strap entries. A file does not hold the strap. Stock: _nv000237rm (5-bit strap)"),
+    "mem-strap": ("stock-derived", "read", "the strap is read on the board; a file does not hold it. Stock _nv006018rm installs the "
+                  "getter by chip: GM107..GM206 _nv060176rm, 0x101000 bits 5:2 (also nouveau ramcfg.c); GP100..GP108 _nv060177rm, "
+                  "0x10ebb0 bits 4:0 (also nvgpu gc6_sci_strap_r); GV100 _nv060178rm, 0x118fb0 bits 4:0. The information table entry "
+                  "of that strap gives the type and group, the group indexes the Memory Clock Table strap entries: _nv000237rm"),
+    "memprog-strap": ("stock-derived", "read", "_nv006018rm: strap getter by chip, see mem-strap"),
+    "memprog-pll": ("stock-derived", "read", "_nv019852rm (reference and DRAM PLL search), _nv019859rm (sigma-delta and spread), limits from "
+                    "the PLL info table, spread from memory map bytes 8, 17, 18; docs/memprog.md lists the captures"),
+    "memprog-timing": ("stock-derived", "read", "_nv020814rm / _nv045800rm write the first eleven dwords of the Memory Tweak Table entry"),
+    "memprog-mode": ("stock-derived", "read", "_nv020814rm: MR0, MR1, MR6, MR8 from CL, WL, WR, timing bytes 46 and 47, strap byte 6"),
+    "memprog-flag": ("stock-derived", "read", "_nv000234rm, _nv020814rm: 0x10fd40 / 0x9a0d40 bit 5 = strap entry byte 8 bit 6"),
     "mem-config": ("inference", "n/a", "configurations grouped by strap index; a signature hashes the strap entry and "
                    "the referenced tweak entry of every clock entry"),
     "r470-memory": ("stock-derived (R470)", "comparison", "R470 readers with the R580 formats: _nv000152rm (information "

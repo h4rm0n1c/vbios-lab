@@ -415,6 +415,7 @@ vbioslab/registers.py          register names, nvdriver references and BAR0 trac
 vbioslab/falcon_registers.py   attributed public/community Falcon register names (separate from rnndb)
 vbioslab/semantic.py           computed nvdriver register references
 vbioslab/regress.py            known-answer regression runner
+vbioslab/memprog.py            memory switch register words and their MCP tool (tools_memprog.py, docs/memprog.md)
 vbioslab/vfcurve.py            voltage/frequency evaluator and its MCP tool (tools_vfcurve.py, docs/vf-curve.md)
 vbioslab/stockhal.py           bounded stock object execution and HAL binding cache (docs/stock-hal.md)
 vbioslab/stock_fields.py        stock object field registry (docs/stock-fields.md)
@@ -451,6 +452,8 @@ parts with the `reply_part` argument every tool takes (docs/mcp-tools.md, "Retri
 - `vbios_locate`: one address between `pointer` (as stored in the ROM), `image` and `file` coordinates, with the
   IFR prefix and the expansion-ROM delta applied as stock does (`_nv060069rm`), and the decoded table at or below it.
 - `vbios_read`: up to 256 bytes at an address, in the same coordinates.
+- `vbios_memprog`: the timing, mode register and PLL words of stock's GDDR5 memory switch for one strap and clock,
+  derived from the image (Maxwell, Pascal). Not a proof that a clock is safe. See [docs/memprog.md](docs/memprog.md).
 - `vbios_vf_curve`: the rail voltage an image asks for at a clock, or the clock it asks for at a voltage, also for
   clocks above stock, against the VBIOS voltage limits (GV100 and GP102..GP108). Unread fuses and temperature give
   ranges; measured pairs can fit a fuse. A curve voltage is not a proof of stability. See [docs/vf-curve.md](docs/vf-curve.md).
