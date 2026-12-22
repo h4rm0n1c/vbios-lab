@@ -97,7 +97,7 @@ code can also give a call that does not exist.
 `tools/qualify/fw_address.py` recomputes the starts from `fw_layout` and `fw_disasm` and compares them with
 `fw_index`. Before 0.9.3 `fw_index` treated IMEM operands as payload offsets, so `functions`, each access's
 `function` and cross-references by function were wrong on the four LS images: rerun earlier results. The index
-cache name carries the new format (`-v3`) and a digest of the address space, so earlier caches are not read.
+cache name carries the new format (`-v4`) and a digest of the address space, so earlier caches are not read.
 
 One `bra` encoding is absolute (envydis `abt`; bytes `f4`/`f5`, then `x & 0x3f == 0x20`) but prints like the others. The
 index recognises it by its bytes and converts it. In the four stock images it occurs only in data decoded as code.

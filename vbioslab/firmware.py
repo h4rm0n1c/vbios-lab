@@ -494,6 +494,10 @@ def _envydis(isa, code, offset, length):
     return p.stdout.decode(errors="replace")
 
 
+# Part of the index cache name. Raise it with every change of what an index says, not only of its fields.
+INDEX_FORMAT = 4
+
+
 def _parse_falcon_listing(text):
     """Parse envydis -n listing. PCs and operands are hexadecimal byte offsets.
 
@@ -571,9 +575,10 @@ def _falcon_index_data(data, sha256, isa="fuc5", space=None):
     branch_ops = ("lcall", "call", "lbra", "bra")
     for i, x in enumerate(ins):
         pc, asm = x["pc"], x["asm"]
-        # Calls and branches encode direct destinations as their final hex operand.
+        # Calls and branches encode direct destinations as their final hex operand. envydis can add a remark after it
+        # for bits that it does not know: `bra 0x20 [unknown: 00 c0 00]`.
         if asm.startswith(branch_ops):
-            m = re.search(r"0x([0-9a-fA-F]+)\s*$", asm)
+            m = re.search(r"0x([0-9a-fA-F]+)\s*(?:\[unknown: [^\]]*\])?$", asm)
             if m:
                 dst = int(m.group(1), 16)
                 # envydis already prints a pc-relative target as a payload offset; an absolute one is IMEM.
@@ -644,7 +649,7 @@ def _falcon_index_data(data, sha256, isa="fuc5", space=None):
         ci=bisect_right(calls,c["pc"]); ti=bisect_right(terms,c["pc"])
         c["next_call"]=(f"0x{calls[ci]:x}" if ci<len(calls) and
                         (ti==len(terms) or terms[ti]>calls[ci]) else None)
-    return {"schema":3,"sha256":sha256,"isa":isa,"address_unit":"hex byte offset into decoded image",
+    return {"schema":INDEX_FORMAT,"sha256":sha256,"isa":isa,"address_unit":"hex byte offset into decoded image",
         "address_space":space,"starts_not_decoded":[f"0x{x:x}" for x in starts if x not in bypc],
         "size":len(data),"instruction_count":len(ins),"functions":[f"0x{x:x}" for x in starts],
         "edges":edges,"references":refs,"constants":consts,"dmem_accesses":accesses,"pointer_words":tables}
@@ -659,14 +664,16 @@ LS_ADDRESS_NOTE = ("PCs, targets, functions and each access's function are paylo
                    "code addresses. Linear disassembly: no instruction row at a start in starts_not_decoded.")
 UNKNOWN_ADDRESS_NOTE = ("IMEM load address unknown for this image: call/lcall/lbra operands are IMEM addresses taken "
                         "unconverted as payload offsets, so function starts and cross-references are right only if "
-                        "the code loads at IMEM 0.")
+                        "the code loads at IMEM 0. The same is true for the absolute bra form. A call or bra through a "
+                        "register has no target here, so no reference is not proof of no caller.")
 
 
 LS_DISASM_NOTE = ("offset and the listed PCs are payload offsets; address_space.rule gives the IMEM address. Listed "
                   "call/lcall/lbra operands are IMEM addresses as encoded, not converted; bra targets are payload offsets, "
                   "except in the absolute form (bytes f4/f5, then x & 0x3f == 0x20), which is IMEM.")
 UNKNOWN_DISASM_NOTE = ("IMEM load address unknown for this image: listed call/lcall/lbra operands are IMEM addresses "
-                       "and need not be payload offsets; bra targets are payload offsets.")
+                       "and need not be payload offsets; bra targets are payload offsets, except in the absolute form "
+                       "(bytes f4/f5, then x & 0x3f == 0x20), which is IMEM.")
 
 
 def address_note(space):
@@ -703,7 +710,7 @@ def _input_payload(space, imem):
 def _require_code_image(row):
     if row.get("tag") and row["tag"] != "0x23":
         raise ValueError("selected stock record is bundle metadata/signature, not a Falcon code image")
-    if row.get("tag") is None and not any(word in row["name"].lower() for word in ("image", "bootloader", "falcon")):
+    if row.get("tag") is None and not any(word in row["name"].lower() for word in ("image", "bootloader", "booter", "falcon")):
         raise ValueError("selected stock record is not identified as a code image")
 
 
@@ -720,7 +727,7 @@ def falcon_index(chip, image, isa=None):
     space=_ls_address_space(row,rows)
     # The index depends on every layout field, not only on the image bytes.
     base=hashlib.sha256(json.dumps(space,sort_keys=True).encode()).hexdigest()[:16]
-    cache=Path(tempfile.gettempdir())/"vbios-lab-firmware"/"index"/f"{row['sha256']}-{variant}-{base}-v3.json"
+    cache=Path(tempfile.gettempdir())/"vbios-lab-firmware"/"index"/f"{row['sha256']}-{variant}-{base}-v{INDEX_FORMAT}.json"
     if cache.is_file():
         result=json.loads(cache.read_text())
     else:
@@ -757,7 +764,7 @@ def falcon_xref(chip,image,address=None,start=None,end=None,isa=None,space="payl
             "accesses":[access(x) for x in idx["dmem_accesses"] if x["address"]==a],
             "constants_loaded":[constant(x) for x in idx["constants"] if x["value"]==a],
             "data_words":[x for x in idx["pointer_words"] if x.get("target",x["value"])==code]}
-        if known and inside and imem(code)!=a and imem(code) and f"0x{code:x}" in idx["functions"]:
+        if known and imem(code)!=a and imem(code) and f"0x{code:x}" in idx["functions"]:
             # A register loaded with a function's IMEM address: a candidate function pointer.
             out["constants_loaded_as_imem"]=[constant(x) for x in idx["constants"] if x["value"]==imem(code)]
         return out

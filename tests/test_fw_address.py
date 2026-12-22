@@ -82,9 +82,11 @@ class SyntheticAddressTests(unittest.TestCase):
 
     def test_the_absolute_bra_encoding_is_converted(self):
         # Same text, same target 0x20: only the bytes tell the absolute form (f4 20) from a pc-relative one (f4 0e).
-        for code, target in (("f4 20 20", 0x120), ("f5 20 20 00", 0x120), ("f4 e0 20", 0x120), ("f4 0e 20", 0x20)):
+        # envydis adds a remark for the bits that it does not know, after the target.
+        for code, text, target in (("f4 20 20", "bra 0x20", 0x120), ("f5 20 20 00", "bra 0x20", 0x120),
+                                   ("f4 e0 20", "bra 0x20 [unknown: 00 c0 00]", 0x120), ("f4 0e 20", "bra 0x20", 0x20)):
             with self.subTest(code=code):
-                listing = f"00000110: {code}              bra 0x20\n"
+                listing = f"00000110: {code}              {text}\n"
                 with patch.object(firmware, "_envydis", lambda *a: listing):
                     space = firmware._ls_address_space(self.rows[0], self.rows)
                     edges = firmware._falcon_index_data(bytes(0x200), "", space=space)["edges"]
@@ -185,13 +187,18 @@ class SyntheticAddressTests(unittest.TestCase):
     def test_a_record_without_a_descriptor_is_indexed_with_an_unknown_base(self):
         # The GSP boot and booter payloads are files: their rows have no descriptor key.
         del self.rows[0]["descriptor"]
-        self.assertEqual(self.index()["address_space"]["status"], "unknown")
+        for name in ("image", "GSP Falcon generic bootloader", "SEC2 Booter Load", "SEC2 Booter Unload"):
+            with self.subTest(name=name):
+                self.rows[0]["name"] = name
+                self.assertEqual(tools_firmware.fw_index("GP104", name)["address_space"]["status"], "unknown")
 
     def test_an_index_cache_of_the_earlier_format_is_not_read(self):
-        old = Path(self.tmp.name) / "vbios-lab-firmware" / "index"
-        old.mkdir(parents=True)
-        (old / ("ab" * 32 + "-fuc5-v2.json")).write_text('{"schema": 2, "functions": ["0x0"]}')
-        self.assertEqual(self.index()["schema"], 3)
+        self.index()
+        cache, = (Path(self.tmp.name) / "vbios-lab-firmware" / "index").iterdir()
+        cache.write_text('{"schema": 0, "functions": []}')
+        self.assertEqual(self.index()["schema"], 0)    # the name of this format is read
+        with patch.object(firmware, "INDEX_FORMAT", firmware.INDEX_FORMAT + 1):
+            self.assertEqual(self.index()["schema"], firmware.INDEX_FORMAT)
 
 
 def _real_stock():
