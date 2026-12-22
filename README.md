@@ -5,8 +5,16 @@ and what the structures whose layout is established say about each board.
 It is a research instrument. It does not replace [envytools](https://github.com/envytools/envytools), which
 decodes far more; it uses envytools as one of its sources and as a reference.
 
-Version 0.9.2. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
+Version 0.9.3. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
 Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
+
+## 0.9.3
+
+Corrects `fw_index` and `fw_xref`: on the stock LS images they mixed IMEM addresses with payload offsets, so function
+starts, call targets and the function named for each access were wrong by 0x100 (PMU) or 0x200 (SEC2). They now refuse
+input that they cannot decode. Adds the P-state 4.0 PCIe speed and clock frequencies and the FLL table to
+`vbios_profile`. Upgrading from 0.9.2 needs a corpus inventory rebuild. Which older results to check, and details:
+[docs/release-0.9.3.md](docs/release-0.9.3.md).
 
 ## 0.9.2
 
