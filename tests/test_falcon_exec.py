@@ -920,5 +920,68 @@ class FalconExecTests(unittest.TestCase):
         self.assertIn("UNKNOWN", out["reason"])
         self.assertIn("branch condition", out["reason"])
 
+    def test_two_register_mulu_alias_matches_arith_rst(self):
+        # arith.rst lists the R2,R2,R1 form for both multiplies: DST aliases
+        # SRC1, inputs are the low 16 bits, 16x16 -> 32, no flags.
+        emu = Falcon([{"pc": 0, "size": 3, "asm": "mulu $r1 $r2"}])
+        emu.regs[1], emu.regs[2] = 0xffff, 0xffff
+        emu.flags["c"] = True
+        emu.run(budget=1)
+        self.assertEqual(emu.regs[1], 0xfffe0001)
+        self.assertTrue(emu.flags["c"])
+        emu = Falcon([{"pc": 0, "size": 3, "asm": "muls $r1 $r2"}])
+        emu.regs[1], emu.regs[2] = 0x8001, 0x2
+        emu.run(budget=1)
+        self.assertEqual(emu.regs[1], (-0x7fff * 2) & 0xffffffff)
+
+    def test_xcld_stops_when_external_base_or_port_is_not_modelled(self):
+        rows = [
+            {"pc": 0, "size": 5, "asm": "mov $r1 0x0"},
+            {"pc": 5, "size": 3, "asm": "mov $r2 0x0"},
+            {"pc": 8, "size": 2, "asm": "xcld $r1 $r2"},
+        ]
+        emu = Falcon(rows, external_code=bytes(0x200),
+                     decode_code_page=lambda code, base: [])
+        emu.special["xcbase"] = 1
+        out = emu.run(start=0, budget=3)
+        self.assertIn("external base/port is not modelled", out["reason"])
+        emu = Falcon(rows, external_code=bytes(0x200),
+                     decode_code_page=lambda code, base: [])
+        emu.special["xtargets"] = 2
+        out = emu.run(start=0, budget=3)
+        self.assertIn("external base/port is not modelled", out["reason"])
+        emu = Falcon(rows, external_code=bytes(0x200),
+                     decode_code_page=lambda code, base: [])
+        out = emu.run(start=0, budget=3)
+        self.assertNotIn("external base/port", out["reason"])
+
+    def test_vtlb_multihit_reports_last_physical_page_per_vm_rst(self):
+        # vm.rst VTLB: phys = i on every match, so the multihit result carries
+        # the last matching physical page; bit 30 marks the multihit.
+        emu = Falcon([{"pc": 0, "size": 3, "asm": "vtlb $r1 $r2"}],
+                     tlb_pages={3: (5, 1), 5: (5, 1)})
+        emu.regs[2] = 0x0500
+        emu.run(budget=1)
+        self.assertEqual(emu.regs[1], 5 | (1 << 24) | 0x40000000)
+
+    def test_itlb_keeps_secret_page_per_vm_rst(self):
+        # vm.rst ITLB: a page containing secret code cannot be cleared.
+        emu = Falcon([{"pc": 0, "size": 2, "asm": "itlb $r1"}], tlb_pages={7: (3, 4)})
+        emu.regs[1] = 7
+        emu.run(budget=1)
+        self.assertIn(7, emu.code_tlb)
+        emu = Falcon([{"pc": 0, "size": 2, "asm": "itlb $r1"}], tlb_pages={7: (3, 1)})
+        emu.regs[1] = 7
+        emu.run(budget=1)
+        self.assertNotIn(7, emu.code_tlb)
+
+    def test_every_result_carries_the_exploratory_evidence_label(self):
+        for emu in (Falcon([{"pc": 0, "size": 2, "asm": "exit"}]),
+                    UnknownFalcon([{"pc": 0, "size": 3, "asm": "iord $r1 0x240"}],
+                                  inferred_fuc6_dmem_vm="tag-only")):
+            out = emu.run(start=0, budget=1)
+            self.assertEqual(out["evidence"],
+                             "EXPLORATORY EXECUTION [E]: interpreter result, not hardware behaviour")
+
 if __name__ == "__main__":
     unittest.main()

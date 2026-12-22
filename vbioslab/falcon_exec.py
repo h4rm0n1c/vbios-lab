@@ -335,7 +335,9 @@ class Falcon:
             except Stop as e:
                 reason = str(e)
                 break
-        result = {"reason": reason, "pc": self.pc, "steps": len(self.trace["pcs"]), "trace": self.trace}
+        result = {"reason": reason, "pc": self.pc, "steps": len(self.trace["pcs"]), "trace": self.trace,
+                  # Every dynamic outcome is interpreter output, never a hardware observation.
+                  "evidence": "EXPLORATORY EXECUTION [E]: interpreter result, not hardware behaviour"}
         if self.inferred_fuc6_dmem_vm:
             result["inferred_semantics"] = (f"INFERRED, NOT ESTABLISHED: {self.inferred_fuc6_dmem_vm}: "
                                             f"{self.INFERRED_FUC6_DMEM_VM[self.inferred_fuc6_dmem_vm]}")
@@ -453,14 +455,17 @@ class Falcon:
         # DST with SRC1. Both inputs are signed low-16-bit values, and the
         # complete signed 32-bit product is written back to the destination.
         # envydis/falcon.c tab2 OP3B row for opcode 0x100fd prints this as
-        # `muls REG1, REG2` (no separate third destination operand).
-        m = re.fullmatch(r"muls \$(r\d+) \$(r\d+)", asm)
+        # `mulu/muls REG1, REG2` (no separate third destination operand):
+        # arith.rst lists the R2,R2,R1 form for both multiplies; DST aliases
+        # SRC1 and the inputs are the low 16 bits of each register.
+        m = re.fullmatch(r"(mulu|muls) \$(r\d+) \$(r\d+)", asm)
         if m:
-            dst, src = int(m[1][1:]), int(m[2][1:])
+            dst, src = int(m[2][1:]), int(m[3][1:])
             a = self.regs[dst] & 0xffff
             b = self.regs[src] & 0xffff
-            if a & 0x8000: a -= 0x10000
-            if b & 0x8000: b -= 0x10000
+            if m[1] == "muls":
+                if a & 0x8000: a -= 0x10000
+                if b & 0x8000: b -= 0x10000
             self.regs[dst] = (a * b) & 0xffffffff
             return
         m = re.fullmatch(r"(add|adc|sub|sbb) b(8|16|32) \$(r\d+)(?: \$(r\d+))? (\$(r\d+)|0x[0-9a-f]+)", asm)
@@ -858,6 +863,10 @@ class Falcon:
                 if m[4]: port += int(m[4],16)
             value_reg = int(m[5][1:])
             value = self.regs[value_reg]
+            # io.rst defines per-register behaviour (commands on write, status on
+            # read, ...); there is no generic register model.  The write is
+            # recorded only and the caller's io script remains the model of any
+            # later read of the same port.
             self.trace["io"].append({"pc":pc,"op":"W","port":port,"value":value})
             if self.inferred_fuc6_dmem_vm and port == 0x164:
                 self.inferred_aperture_enabled = bool(value & 0x10000)
@@ -875,10 +884,18 @@ class Falcon:
             ext_offset = self.regs[int(m[2][1:])]
             local = self.regs[int(m[3][1:])] & 0xffff
             external_base = self.special["xcbase"] if mode == "code_load" else self.special["xdbase"]
+            xfer_port = (self.special["xtargets"] >> port_bits) & 7
             self.trace["xfer"].append({"pc": pc, "mode": mode,
-                "port": (self.special["xtargets"] >> port_bits) & 7,
+                "port": xfer_port,
                 "external_base": external_base, "external_offset": ext_offset,
                 "local_address": local})
+            # xfer.rst: the external address is ($ext_base << 8) + $ext_offset
+            # and port selects the external space.  The code page source below
+            # uses $ext_offset in port 0's memory only, so any other base/port
+            # would silently load the wrong page: stop instead.
+            if mode == "code_load" and (external_base != 0 or xfer_port != 0):
+                raise Stop(f"xcld external base/port is not modelled at PC 0x{pc:x}: "
+                           f"xcbase 0x{external_base:x}, port {xfer_port}")
             if mode != "code_load" or self.external_code is None or self.decode_code_page is None:
                 raise Stop(f"external memory input is not mapped for {mode} at PC 0x{pc:x}")
             if (ext_offset & 0xff) or (local & 0xff) or ext_offset + 0x100 > len(self.external_code):
@@ -910,7 +927,9 @@ class Falcon:
                         if flags and virt == virt_page]
                 flags = 0
                 for _, page_flags in hits: flags |= page_flags
-                result = ((hits[0][0] if hits else 0) | (flags << 24) |
+                # vm.rst VTLB: the loop assigns phys = i on every match, so a
+                # multihit result carries the last matching physical page.
+                result = ((hits[-1][0] if hits else 0) | (flags << 24) |
                           (0x80000000 if not hits else 0) |
                           (0x40000000 if len(hits) > 1 else 0))
             self.regs[dst] = result & 0xffffffff
