@@ -28,6 +28,8 @@
                                                                 deduplicated Falcon code, reachability, families and sites
     python3 -m vbioslab pstate40-domains FILE [--interpretation r580-178.04|r470] [--json]
                                                                 P-state 4.0 domain identity under the named driver rule
+    python3 -m vbioslab falcon-call --chip CHIP --image DESCRIPTOR --call ADDR[,rN=VALUE...] [...]
+                                                                run a stock PMU/SEC2 function offline [E]; --help
     python3 -m vbioslab callsites-prepare [--status]            build the stock callsite index and stock_hal bindings
                                                                 that stock_callsites/field_writers/register_refs read
 """
@@ -38,7 +40,7 @@ COMMANDS = {"inventory": "inventory.py", "population": "population.py", "pairwis
             "select": "selection.py", "initscripts": "initscript.py", "initregs": "initscript.py", "register": "registers.py",
             "objvbios": "objvbios.py", "regrefs": "semantic.py", "nvrs-diff": "nvrs_diff.py",
     "nvoc": "nvoc.py", "regress": "regress.py", "program-census": "program_census.py",
-    "pstate40-domains": "domain_identity.py"}
+    "pstate40-domains": "domain_identity.py", "falcon-call": "falcon_call.py"}
 
 def main():
     if len(sys.argv) == 2 and sys.argv[1] in ("--help", "-h", "help"):
