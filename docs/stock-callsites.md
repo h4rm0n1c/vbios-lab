@@ -78,8 +78,21 @@ from `nvoc_classes.json`. Jump-target blocks discard earlier linear state unless
 re-established. Other sites carry `class: null` and an unresolved reason; this is a conservative subset, not a
 complete receiver analysis.
 
-`stock_register_refs(address)` and the `nv_register` result's `stock_static` section expose known register-access
-helpers whose ECX register argument is a local MOV-propagated constant. Indexed LEA arguments preserve their
-static offset and dynamic index in `non_constant_candidates` (for example the `0xdf08 + 4*i` PMGR family).
-Helper symbols and access direction are explicitly listed in `tools_callsites.py`; calls through other wrappers,
-unknown register expressions and cross-basic-block values remain unclassified.
+`stock_register_refs(address)` and the `nv_register` result's `stock_static` section report four separate
+things. Only the first counts as a reader or writer.
+
+| Field | What it establishes [D] |
+|---|---|
+| `references` (`readers`, `writers`) | The address argument of an accessor call is this constant. `address_evidence`: `constant` (same basic block), `all_paths` (every known path through the function agrees; jump-table and callback targets are treated as unknown), `via_wrapper` (argument of a function that passes its own unchanged argument register to an accessor, on at least one of its paths), `linear_predecessor_candidate` (weaker, makes the answer `partial`). |
+| `non_constant_candidates` | The accessor argument is computed and this address (0x1000 and up) is its constant part, as in `0xdf08 + 4*i`. Not asserted equal to the address. |
+| `use_not_established.indirect_call_argument` | The constant is in RCX or RDX at an indirect call whose target is not known. |
+| `use_not_established.constant_in_function` | The function forms the constant (MOV, LEA, ADD). It may be a size or any other number. At most 50 names are listed; `constant_in_function_total` counts all. |
+
+The accessors are `_nv053907rm`, `_nv053912rm` and `_nv053913rm` (address in ECX) and the forwarding wrappers found
+from the code (`register_wrappers` in the index). Not seen: other and indirect accessors, inlined MMIO, addresses
+read from objects or tables, and unit-relative offsets added to a base elsewhere. An accessor call whose first
+argument is an aperture other than BAR0 would be listed with its aperture-relative value; that is not checked. Schema 9 also sees `xor ecx,ecx`, so it lists
+23 accesses at address 0: 22 reads and one write (`_nv018546rm`) whose aperture was not identified.
+
+Up to 0.9.3 `non_constant_candidates` was always empty: the filter skipped every non-constant row before the
+branch that listed them. Schema 9 and this correction change which callers that list returns.

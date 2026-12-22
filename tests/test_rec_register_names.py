@@ -205,7 +205,8 @@ class RealSourceTests(unittest.TestCase):
         alone = tools_callsites.t_stock_register_refs("0x0")
         if alone.get("evidence_status") == "not_available":
             self.skipTest("stock callsite index not prepared: " + str(alone.get("reason", ""))[:120])
-        self.assertEqual(alone["evidence_status"], "not_found")
+        # Schema 9 sees "xor ecx,ecx", so reads of PMC_BOOT_0 are listed; the scope and its hedge stay with the answer.
+        self.assertIn("_nv037741rm", alone["readers"])
         self.assertIn("does not mean the stock driver never", alone["not_searched"])
 
     @unittest.skipUnless(registers.NVDRIVER and os.path.isdir(registers.NVDRIVER or ""), "nvdriver not configured")
