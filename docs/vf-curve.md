@@ -24,7 +24,7 @@ vfcurve.from_file("v100.rom", mv=800, pairs=[[750, 1305], [850, 1530]])   # fit 
 | Fabric (ratio) clocks | master x ratio // 100, then the clock step | [D] `_nv012735rm` 0x631a770 (inverse `_nv012738rm` 0x631a6c0 rounds up). That the quantise method rounds down is [I] |
 | Ratio before rounding | the master is the curve value **before** the step (default) | [I], one capture: #689 (XBAR 1192.5 / SYS 1162.5 / NVD 1132.5 at GPC 1252.5). Stock RM code (`_nv012745rm` 0x6318a30) passes a V/F point's clock; if that point is already rounded, the rule is wrong there. Not traced. The other rule is reported wherever it differs |
 | Memory and video clocks | the lowest table entry that covers the clock; its equation (uV), rounded up to the step | [O] points below |
-| Limits | rail table `rel_limit_vfe`, `alt_rel_limit_vfe`, `ov_limit_vfe` equations; voltage device `max_uv` | indices: public layout. A stock V100 reports 1068.75 and 1125 mV, as computed. No minimum-voltage limit is read |
+| Limits | rail table `rel_limit_vfe`, `alt_rel_limit_vfe`, `ov_limit_vfe` equations; voltage device `max_uv` | indices: public layout. A stock V100 reports 1068.75 and 1125 mV, as computed. No minimum-voltage limit is read; that stock V100 also reports `vminLimit` 625 mV, so a lower answer would be raised to it |
 
 Not applied: power, thermal and reliability arbitration, minimum-voltage floors, the fuse-version fallback to the
 default value, and any clock not requested (the shared rail must also meet it).
@@ -60,12 +60,15 @@ clamped curve, which is what stock would ask.
 - 14 GPC curve points, all reproduced with one fuse value per card at 35 C (card 0: 1971..1977, card 1: 1949). The
   fuse values are fitted, not read.
 - 8 more points of other equations (memory 877 MHz, video 810/1080/1325 MHz), reproduced by the same fuse values.
-  All 11 points of a card fit one temperature: 31..39 C (card 0), 32 C (card 1); the capture log had 34..37 C.
+  All 11 points of a card fit one temperature: 31..39 C (card 0), 32 C (card 1). A stock live test of the same cards
+  that day logged 34..37 C; no temperature was recorded with the curve capture itself in the notes read.
 - No XBAR/SYS/NVD point was checked except #689, whose fuse is not read.
 
 **GP102** (one GTX 1080 Ti, VBIOS 86.02.39.00.9E, stock PMU firmware under nvdriver, nvdriver
 `FIELD-REPORT-gtx-1080ti-gp102.md`): 11 GPC, memory and video points, one fuse value (1984..1993 at 24 C, 1977..1989 at
-25 C; reported temperature 24..25 C). One of the 11 (GPC2CLK 278 at 450 mV, the bottom step) constrains nothing.
+25 C; over all temperatures 1966..1993 at 24..30 C). The report gives 24..25 C for a neighbouring stock run, not for
+these points. One of the 11 (GPC2CLK 278 at 450 mV, the bottom step) constrains nothing. These are fitted as
+`lowest_voltage_for`; as curve points they do not all fit.
 
 **Not checked:** GP104, GP106, GP107, GP108 and the P40 (no stock voltage/clock pair was found in the captures
 searched), every GP10x XBAR/SYS clock, and every clock above stock. GP100 and other chips are refused.
