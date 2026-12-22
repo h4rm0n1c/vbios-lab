@@ -1071,7 +1071,7 @@ def t_stock_register_refs(address):
         if exact:
             row["address"] = f"0x{target:x}"
         if row.get("helper") in index.get("register_wrappers", {}):
-            row["helper_evidence"] = "forwards its own argument register to an established accessor"
+            row["helper_evidence"] = "forwards its own argument register to an established accessor on at least one of its paths"
         (rows if exact else non_constant).append(row)
     proven = {r["caller"] for r in rows} | {r["caller"] for r in non_constant}
     indirect = [{"caller": name, "instruction": f"0x{at:x}", "register": register.upper()}
