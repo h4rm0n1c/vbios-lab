@@ -43,6 +43,7 @@ layer and their status are defined in `vbioslab/evidence.py`; a profile prints t
 | bit-P-pts | stock-derived | pending | #1415 |
 | bit-P-vpstate | stock-derived | merged | master `nvml_ctrl::prom_perf_tables` |
 | bit-P-names, bit-i | public layout | | envytools |
+| fll10 | public layout | contested | FLL (NAFLL) table, BIT 'C' v2 +0x10: nvgpu (OE4T/linux-tegra-4.9 `30a11c940a50`) `fll_descriptor_entry_10`; nvdriver PR #332 refuses a non-zero byte +8. No stock reader read; docs/clocks.md |
 | pstate40 / pstate40-gm20x | stock-derived | merged / pending | #1314 / #1406 |
 | perf40 | public layout | contested | PCIe speed (entry byte +0x0b) and sub-entry clock frequencies of P-state Table 4.0, read as Nouveau `nvbios_perfEp` / `nvbios_perfSp`; envytools reads the PCIe byte differently and such rows also carry `pcie_speed_envytools_gt_s`. Table values, not link capability |
 | r580-pstate40 | stock-derived | read | static reading of 580.178.04: selector table `0x05d68be0`, `_nv000177rm` `0x063eedb0`, `_nv000301rm` `0x063ef030`, `_nv000185rm` `0x063f2640`; docs/kepler.md "P-state 4.0 domain identity" |

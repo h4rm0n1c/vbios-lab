@@ -99,6 +99,21 @@ def clock_programming(b, base, exp, toks, cd):
         out["relationships"] = rel
     return out
 
+def fll_table(b, base, exp, bitdir):
+    """The FLL (NAFLL) table behind BIT 'C' version 2 dword 4 (+0x10). The pointer is read from the token data here;
+    the decoded 'C' token keeps that dword under `unknown`, as before."""
+    C = next((t for t in (bitdir or {}).get("tokens", []) if t["id"] == "C"), None)
+    if not C or C["version"] != 2:
+        return section("absent", ["bit-C"], reason="no BIT 'C' version 2 token")
+    a = base + C["rel"]
+    ptr = u32(b[a:a + (C["size"] or 0)], 0x10) if 0 <= a <= len(b) else None
+    if not ptr:
+        return section("absent", ["bit-C"], reason="no FLL table pointer in BIT 'C' version 2 (dword at +0x10)")
+    a = base + resolve(ptr, exp)
+    out = clk.fll_table(b, a)
+    out["pointer"], out["rel"], out["evidence"] = ptr, a - base, ["bit-C"] + out["evidence"]
+    return out
+
 def pll_info(b, base, exp, toks):
     """BIT 'C' v1 PLL limits; only the stock 0x40 layout is decoded."""
     C = toks.get("C")
@@ -171,6 +186,7 @@ def decode(b, base, exp, bitdir, family):
     out["clock_domains"] = clocks(b, base, exp, toks)
     out["clock_programming"] = clock_programming(b, base, exp, toks, out["clock_domains"])
     out["pll_info"] = pll_info(b, base, exp, toks)
+    out["fll_table"] = fll_table(b, base, exp, bitdir)
     ctx = {"family": family, "base": base, "clock_domains": out["clock_domains"], "out": out,
            "interpretation": os.environ.get("VBIOSLAB_PSTATE40_INTERPRETATION", "r580-178.04")}
     P = toks.get("P")

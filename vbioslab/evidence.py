@@ -62,6 +62,13 @@ CITES = {
               "Nouveau reads only the sub-entries in the chip's clock domain list and ignores the header presence mask "
               "(envytools marks those sub-entries disabled); envytools labels Pascal sub-entry 8 PCIe. Id 0xff entries "
               "are unused (clk/base.c nvkm_pstate_new): the fields are null"),
+    "fll10": ("public layout", "contested", "FLL (NAFLL) table, BIT 'C' v2 dword at +0x10, version 0x10, 6-byte header, "
+              "15-byte entries: nvgpu (github.com/OE4T/linux-tegra-4.9 commit 30a11c940a50, "
+              "nvidia/nvgpu/drivers/gpu/nvgpu/include/nvgpu/bios.h fll_descriptor_header_10 / fll_descriptor_entry_10 / "
+              "NV_FLL_DESC_*, FLL_TABLE; clk/clk_fll.c devinit_get_fll_device_table; clk/clk.h clock-domain mask 0x1f). "
+              "nvgpu reads bytes +7..+8 as one u16 fll_params; the reader in nvdriver PR #332 (gp107_clock_fll.rs, "
+              "Michael S. Tsirkin, not merged) refuses an entry whose byte +8 is not 0. No stock reader was read; the "
+              "meaning of fll_params bits 6..15 is not established"),
     "pstate40-kepler": ("public layout", "n/a", "envytools nvbios.c P-state 4.0: for chipsets 0xe4..0x12f (GK104 to GM20x) "
                         "clock entry 3 is memclk, MHz in bits 0..13; the R470 reader is not identified"),
     "pstate40-gm20x": ("stock-derived", "pending", "#1406: the same domain 3 rule on GM20x"),

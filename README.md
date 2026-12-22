@@ -713,6 +713,7 @@ give the full rules of the 0.5.0 rows.
 | P-state Table | 0x50: header, entries, clock entries; nominal and max MHz; P0 = first level 0x0f; P0 MCLK = max(nominal, max) | master `read_prom_vbios_p0_clocks` (#636, #786) | merged |
 | P-state Table 5.0 min MHz, boot level (+7), P-state = 0xf - level | 0x50 | #530 | pending |
 | Clocks table ('C' v2 dword 2) | 0x10, 0x35: header, clocksHAL -> domain 0 (GPC2CLK / GPCCLK, kHz per MHz), MCLK index | master `read_prom_vbios_p0_clocks` | merged (code, no REA record) |
+| FLL (NAFLL) table ('C' v2 +0x10) | 0x10, header 6, 15-byte entries: device type, domain, id, LUT and FLL parameters, VIN indices, frequencies | nvgpu (public layout; no stock reader read; docs/clocks.md) | public layout, contested |
 | Clocks table entries | usage, programming range, MASTER OC delta range, SLAVE master; clocksHAL 2 domain names | #530, #1451 fixtures | pending |
 | Virtual P-state Table | 0x20, 0x21: header, rows (MHz bits 0..13), +7 TURBO_BOOST = vP-state 0x400, level and range rules | #797 (stock REA), #786 | merged |
 | Virtual P-state 2.x +6 / +8 / +11 | RATED_TDP, BOOST, CUDA_MAX | master code comments (no stock record; envytools differs) | merged code |
