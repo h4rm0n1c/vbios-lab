@@ -139,7 +139,7 @@ Inputs: `image`; `sections` (names to return in full); `strap` (memory configura
 for example `memory_tables.clock`; a bad step lists the keys). Returns identity, containers (IFR base, image
 chain, expansion-ROM delta, stock's `+0x1250` / `+0x124c` pair and whether it agrees with the profile),
 BIT tokens, every table pointer in stored, image and file coordinates, and the list of sections with their
-status, and `census_names` (the profile sections that `vbios_census`/`vbios_select` know under another name, e.g.
+status (`absent` for a section that is null for this image, for example `pstate40_domains` on a P-state 5.0 image), and `census_names` (the profile sections that `vbios_census`/`vbios_select` know under another name, e.g.
 `memory_tables` is `memory` there). Every decoded table is a section, including `power_topology`,
 `voltage_policy`, `power_leakage`, `init_scripts`, `gpio`, `clock_programming` and the `thermal_*` tables. An unknown
 name in `sections` is an error listing the valid names. An image named by SHA-256 prefix adds `image_ref` (the
@@ -320,7 +320,8 @@ public BIT 'p' layout.
 ### `fw_disasm`
 Inputs: `image`, `source`, `chip`, `offset`, `length`. At most 512 source bytes are disassembled and returned as text. Falcon code goes
 through envytools `envydis`, RISC-V through LLVM `objdump`; the ISA is returned. Needs the configured envytools
-tree (built with `cmake`) or `llvm_objdump`; the offset is relative to the image payload.
+tree (built with `cmake`) or `llvm_objdump`; the offset is relative to the image payload. Printed `lcall` / `lbra`
+targets are Falcon IMEM addresses, not payload offsets ([firmware.md](firmware.md), "Address spaces").
 
 ### `fw_vbios_ucodes`
 Inputs: `image` or `census`, `include_identity_conflicts` (census only; conflicts are excluded by default and
@@ -350,7 +351,9 @@ Builds or reads the sha256-cached full-image Falcon index: direct call and branc
 DMEM accesses with literal bases resolved within a basic block (unresolved expressions are kept), immediate
 loads and data words equal to function starts. PCs are hex byte offsets into the decoded image. `fw_xref` inputs:
 `chip`, `image`, `isa`, and `address` or `start` and `end`: references, constants and data words at an
-address, or DMEM accesses in `[start, end)`. Both need the stock object.
+address, or DMEM accesses in `[start, end)`. Both need the stock object. Every reply carries `address_note`: on the
+stock PMU and SEC2 images PCs and absolute call targets are in different address spaces, so function starts and
+each access's function are wrong there ([firmware.md](firmware.md), "Address spaces").
 
 ## nvdriver, registers and evidence
 

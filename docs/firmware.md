@@ -57,6 +57,41 @@ Configure `stock_object`, `nvdriver_src`, `envytools`, and `VBIOSLAB_INDEX` as
 for the other local-source tools. Missing local sources produce actionable tool
 errors; synthetic parser tests do not need any of them.
 
+## Address spaces
+
+On an LS image the payload is the bootloader followed by the application, and the descriptor's `app_start_offset`
+gives the application's position: **IMEM = payload - app_start_offset**. It is 0x100 in the stock GV100 and GP104
+PMU images and 0x200 in their SEC2 images. Tools and library modules do not all use the same space:
+
+| Where | Instruction addresses | `lcall` / `lbra` operands |
+|---|---|---|
+| `fw_disasm`, `fw_index`, `fw_xref` | payload offsets | IMEM (as encoded; not converted) |
+| `fw_layout` overlay rows | relative to the application | |
+| `fw_program_census` | relative to the delimited code section (IMEM for LS application code) | IMEM |
+| `vbioslab.fw_dmem` | both: `imem` and `payload_off`, derived from the descriptor | IMEM; `*_payload_off` added where given |
+| `vbioslab.falcon_exec` | those of the rows the caller passes; pass IMEM-addressed rows | |
+
+Known defect (present since `fw_index` was added, still present): `fw_index` treats `lcall` targets as payload
+offsets. On the GP104 PMU image 42 of 1,800 distinct call targets follow a `ret`-class instruction as printed and
+1,713 do after adding 0x100 (GV100 PMU: 35 and 1,545 of 1,629; GP104 SEC2 with 0x200: 8 and 628 of 710; GV100 SEC2:
+8 and 645 of 735). So on these four images `functions`, the `function` of each DMEM access and data words matched to
+code starts are wrong, and `fw_xref` lists the calls of a function under its IMEM address, not under its PC. Relative branches (`bra`), instruction PCs and literal DMEM addresses
+are not affected. To follow a call, add `app_start_offset` to its target.
+
+## Library modules without MCP tools
+
+- `vbioslab.ls_layout`: the layout decoder behind `fw_layout`; its overlay matcher has no tool.
+- `vbioslab.fw_dmem`: static DMEM analysis of an LS image: overlay placement table, operand-level DMEM references by
+  linear forward taint, and candidate dispatch tables. `fw_dmem.analyze(image_bytes, layout=ls_layout.stock(chip,
+  descriptor))`. Placement is refused when it is not unique and monotonic; it is refused on both stock SEC2 images
+  (non-monotonic). The dispatch table list is never complete (`complete: false`): a table needs 3 records and two
+  adjacent tables are read as one. `unlisted_dispatcher_operands` names the addresses a table-taking dispatcher also
+  receives. GP104 PMU: 5 tables listed; 0xd300 (one record) is missing and 0xc930 (two records) is joined to 0xc900,
+  which therefore shows 6 records although its call sites pass a count of 4 in `$r12`. GV100 PMU is the same with
+  0xe400 and 0xd730 in 0xd700. The `$r12` reading is an observation on these two images; the module does not use it.
+- `vbioslab.falcon_exec`, `vbioslab.falcon_unknown`: the experimental executor. Its results are exploratory evidence
+  from documented instruction semantics, not hardware behaviour. No tool loads it.
+
 ## Evidence labels and field limits
 
 Stock descriptor selection, source-object identity, packed sizes, compression

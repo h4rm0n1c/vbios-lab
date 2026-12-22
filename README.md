@@ -364,6 +364,8 @@ vbioslab/perf.py               Clocks table ('C' v2), P-state 5.0, vP-state 2.x,
 vbioslab/power.py              Voltage Device 5.0 / 1.x, Voltage Rail, voltage map 0x10, Power Sensors, INA3221
 vbioslab/clocks.py             Clock Programming, Clocks table stock rules, VFE 3.x, vP-state selectors (docs/clocks.md)
 vbioslab/kepler.py             R470 readings: P-state 4.0, vP-state 1.0, Power Sensors and Policy 0x1X, VDT modes, coolers
+vbioslab/fw_dmem.py            LS image DMEM placement, operand references, dispatch tables (library; docs/firmware.md)
+vbioslab/falcon_exec.py        experimental Falcon executor (library only; falcon_unknown.py: unknown inputs)
 vbioslab/domain_identity.py    P-state 4.0 domain identity (selector table, order field, public domain list; r580-178.04 and r470)
 vbioslab/memory.py             BIT 'M', memory information / clock / tweak / training tables, strap view (docs/memory.md)
 vbioslab/display.py            DCB 4.x devices, connector table, CCB I2C / DP AUX ports
@@ -1040,6 +1042,9 @@ extensions and inventory files. The tests use synthetic images whose values are 
   Tesla 2, Curie 1).
 - Truncated and malformed files become records (incomplete chain, `truncated` or `refused` sections, or an
   `error` field); they are not dropped. No read goes past the end of the file.
+- P-state 4.0 entries carry `pcie_speed_gt_s` and `clock_frequencies_mhz` (evidence `perf40`): public-layout
+  readings of the table, not the board's link capability or running clocks. They are null in unused (id 0xff)
+  entries. An inventory built before these keys existed lacks them; rebuild it.
 - The memory clock of P-state 4.0 domain 3 is given for GM10x (merged), GM20x (pending) and Kepler (below) only.
   P-state 5.0
   clocks are named through the Clocks table (clocksHAL); without a decoded Clocks table they stay unnamed.
