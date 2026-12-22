@@ -203,7 +203,7 @@ def t_profile(image, sections=None, strap=None, path=None):
                 f"{k} ({_PROFILE_OPTIONAL[k]})" if k in _PROFILE_OPTIONAL else k for k in bad)
                 + ". Valid names: " + ", ".join(sorted(p)))
         return {**{k: p.get(k) for k in ["identity", *sections]}, **ref}
-    avail = {k: (v.get("status") if isinstance(v, dict) and "status" in v else "present")
+    avail = {k: (v.get("status") if isinstance(v, dict) and "status" in v else "absent" if v is None else "present")
              for k, v in p.items() if k not in ("identity", "containers", "bit", "citations")}
     cont = _containers(p["containers"])
     cont["stock_objvbios"].update(_stock_resolve_check(p, cont))

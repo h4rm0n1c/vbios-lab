@@ -2,12 +2,15 @@
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "vbioslab"))
 import firmware  # noqa: E402
+import mcp_server  # noqa: E402
+import synth  # noqa: E402
 
 LIBRARY_ONLY = ("falcon_exec", "falcon_unknown", "fw_dmem")
 
@@ -24,6 +27,19 @@ class LibraryOnlyTests(unittest.TestCase):
             if name.endswith(".py") and name[:-3] not in LIBRARY_ONLY:
                 with open(os.path.join(ROOT, "vbioslab", name), encoding="utf-8") as stream:
                     self.assertNotRegex(stream.read(), r"(?m)^\s*(from|import)\b.*\b(%s)\b" % "|".join(LIBRARY_ONLY), name)
+
+
+class ProfileSectionStatusTests(unittest.TestCase):
+    def test_a_null_section_is_not_listed_as_present(self):
+        rom = synth.build(pascal=True)
+        with tempfile.NamedTemporaryFile(suffix=".rom") as stream:
+            stream.write(rom)
+            stream.flush()
+            listing = mcp_server.t_profile(stream.name)["sections"]
+            full = mcp_server.vprofile.build(stream.name)
+        null = [k for k in listing if full[k] is None]
+        self.assertIn("pstate40_domains", null)
+        self.assertEqual({listing[k] for k in null}, {"absent"})
 
 
 class AddressNoteTests(unittest.TestCase):
