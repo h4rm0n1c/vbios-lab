@@ -80,7 +80,9 @@ fields, the rule and the evidence) and `address_note`. For every other record an
 starts and cross-references are right only if that code loads at IMEM 0.
 
 **Inputs and replies.** `fw_xref address` and `fw_disasm offset` are payload offsets unless `space="imem"`. An IMEM
-address given to `fw_xref` or `fw_disasm` is taken as the application's; give a payload offset for bootloader code.
+address given to `fw_xref` or `fw_disasm` is taken as the application's. If it is also in the bootloader's range the
+reply gives that payload offset as `other_reading`. An IMEM address outside the image is refused, as is `space="imem"`
+with `start` and `end`, which are DMEM addresses. A payload address outside the image gets no `code_address`.
 `fw_xref` replies give `code_address` in both spaces, `pc_imem` on every hit, `target_imem` on references and
 `function_imem` on accesses. `fw_index` gives payload offsets only, with the rule in `address_space`. `data_words`
 hold IMEM words (`value`) and name the function's payload offset (`target`). When the address is a function start,
@@ -95,7 +97,10 @@ code can also give a call that does not exist.
 `tools/qualify/fw_address.py` recomputes the starts from `fw_layout` and `fw_disasm` and compares them with
 `fw_index`. Before 0.9.3 `fw_index` treated IMEM operands as payload offsets, so `functions`, each access's
 `function` and cross-references by function were wrong on the four LS images: rerun earlier results. The index
-cache name carries the new format (`-v3`), so earlier caches are not read.
+cache name carries the new format (`-v3`) and a digest of the address space, so earlier caches are not read.
+
+envydis can also print an absolute branch as `bra` (its `abt` operand form). The tools treat every `bra` as
+pc-relative. None occurs in code in the four stock images.
 
 ## Library modules without MCP tools
 

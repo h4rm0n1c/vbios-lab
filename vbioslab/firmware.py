@@ -519,6 +519,9 @@ def _ls_address_space(row, rows):
     boot = fields["bootloader_start_offset"]
     if app + fields["app_size"] != len(row["_data"]) or boot + fields["bootloader_size"] > app:
         raise RuntimeError(f"LS layout {layout} does not fit image record {row['descriptor']}")
+    if fields["app_imem_offset"]:
+        raise RuntimeError(f"LS layout {layout} loads the application at IMEM 0x{fields['app_imem_offset']:x}; "
+                           "the address rule was checked only for 0")
     return {"status": "ls_descriptor", "app_start_offset": app, "app_imem_entry": fields["app_imem_entry"],
             "bootloader_start_offset": boot, "bootloader_imem_offset": fields["bootloader_imem_offset"],
             "rule": "IMEM = payload - app_start_offset; below app_start_offset (bootloader) "
@@ -673,9 +676,19 @@ def _check_space(space_name, space):
 
 
 def _input_payload(space, imem):
-    """Payload offset of a caller's IMEM address: the application's, else the bootloader's."""
+    """Payload offset of a caller's IMEM address, and a second reading or None. Application IMEM addresses are
+    virtual and can equal the bootloader's: the application's is used, the bootloader's is the second reading."""
     app, boot, at = space["app_start_offset"], space["bootloader_start_offset"], space["bootloader_imem_offset"]
-    return imem + app if imem + app < space["size"] or not at <= imem < at + app - boot else imem - at + boot
+    in_app = 0 <= imem < space["size"] - app
+    in_boot = at <= imem < at + app - boot
+    if not in_app and not in_boot:
+        raise ValueError(f"IMEM address 0x{imem:x} is outside this image (application 0x0-0x{space['size'] - app:x}, "
+                         f"bootloader 0x{at:x}-0x{at + app - boot:x})")
+    if not in_app:
+        return imem - at + boot, None
+    return imem + app, ({"payload": f"0x{imem - at + boot:x}", "area": "bootloader",
+                         "note": "this IMEM address is also in the bootloader's range; the reply is for the "
+                                 "application. For bootloader code give this payload offset."} if in_boot else None)
 
 
 def falcon_index(chip, image, isa=None):
@@ -685,7 +698,8 @@ def falcon_index(chip, image, isa=None):
     row=hits[0]; variant=isa or ("fuc5" if row["chip"]=="GP104" else "fuc6")
     if variant not in ("fuc5","fuc6"): raise ValueError("isa must be fuc5 or fuc6")
     space=_ls_address_space(row,rows)
-    base=space.get("app_start_offset","nobase")
+    # The index depends on every layout field, not only on the image bytes.
+    base=hashlib.sha256(json.dumps(space,sort_keys=True).encode()).hexdigest()[:16]
     cache=Path(tempfile.gettempdir())/"vbios-lab-firmware"/"index"/f"{row['sha256']}-{variant}-{base}-v3.json"
     if cache.is_file():
         result=json.loads(cache.read_text())
@@ -711,19 +725,25 @@ def falcon_xref(chip,image,address=None,start=None,end=None,isa=None,space="payl
     def constant(x):
         return {**x,"pc_imem":imem(x["pc"])} if known else x
     if a is not None:
-        code=_input_payload(where,a) if space=="imem" else a
-        out={**common,"address":f"0x{a:x}","space":space,
-            "code_address":{"payload":f"0x{code:x}","imem":f"0x{imem(code):x}" if known and code>=0 else None},
+        code,other=_input_payload(where,a) if space=="imem" else (a,None)
+        inside=0<=code<idx["size"]
+        code_address={"payload":f"0x{code:x}","imem":f"0x{imem(code):x}" if known else None} if inside else {
+            "payload":None,"imem":None,"note":f"outside this image (0x{idx['size']:x} bytes): not a code address here, "
+                                              "matched only as a DMEM address or constant"}
+        if other: code_address["other_reading"]=other
+        out={**common,"address":f"0x{a:x}","space":space,"code_address":code_address,
             "references_to":[{**x,"pc_imem":imem(x["pc"]),"target_imem":imem(x["target"])} if known else x
                              for x in idx["references"] if x["target"]==code],
             "accesses":[access(x) for x in idx["dmem_accesses"] if x["address"]==a],
             "constants_loaded":[constant(x) for x in idx["constants"] if x["value"]==a],
             "data_words":[x for x in idx["pointer_words"] if x.get("target",x["value"])==code]}
-        if known and imem(code)!=a and imem(code) and f"0x{code:x}" in idx["functions"]:
+        if known and inside and imem(code)!=a and imem(code) and f"0x{code:x}" in idx["functions"]:
             # A register loaded with a function's IMEM address: a candidate function pointer.
             out["constants_loaded_as_imem"]=[constant(x) for x in idx["constants"] if x["value"]==imem(code)]
         return out
     if lo is not None and hi is not None:
+        if space!="payload":
+            raise ValueError("space applies to address only; start and end are DMEM addresses")
         return {**common,"range":[f"0x{lo:x}",f"0x{hi:x}"],
             "accesses":[access(x) for x in idx["dmem_accesses"] if
                 (x["address"] is not None and lo<=x["address"]<hi) or
@@ -814,8 +834,9 @@ def stock_disasm(chip, image, offset, length, space="payload"):
     n = min(int(length), MAX_DISASM)
     where = _ls_address_space(hits[0], rows)
     _check_space(space, where)
+    other = None
     if space == "imem":
-        start = _input_payload({**where, "size": len(code)}, start)
+        start, other = _input_payload({**where, "size": len(code)}, start)
     if start < 0 or n < 1 or start + n > len(code):
         raise ValueError(f"offset/length exceeds decoded image ({len(code)} bytes)")
     isa = "riscv64" if is_riscv else "fuc6" if chip.upper() in ("GP104", "GV100") else "fuc5"
@@ -824,6 +845,8 @@ def stock_disasm(chip, image, offset, length, space="payload"):
     addresses = {} if is_riscv else {"address_space": where, "address_note": disasm_note(where)}
     if where["status"] != "unknown":
         addresses["imem_offset"] = f"0x{_imem_of(where, start):x}"
+    if other:
+        addresses["other_reading"] = other
     return {**addresses, "source": "stock", "chip": chip.upper(), "image": hits[0]["name"], "offset": f"0x{start:x}",
             "length": n, "isa": isa, "disassembly": disassembly, "sha256": hits[0]["sha256"],
             "evidence": hits[0]["evidence"]}

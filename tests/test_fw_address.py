@@ -98,6 +98,51 @@ class SyntheticAddressTests(unittest.TestCase):
         access = tools_firmware.fw_xref("GP104", "image", start="0x1398", end="0x139c")["accesses"][0]
         self.assertEqual((access["pc_imem"], access["function_imem"]), (0x24, 0x20))
 
+    def test_an_imem_address_of_both_areas_reports_the_bootloader_reading(self):
+        # An application that reaches past the bootloader's IMEM 0x5e00-0x5eff, as in the stock images.
+        self.rows[0]["_data"] = bytes(0x6200)
+        self.rows[1]["_data"] = layout_record(0x6200)
+        other = {"payload": "0x10", "area": "bootloader"}
+        reply = tools_firmware.fw_xref("GP104", "image", address="0x5e10", space="imem")["code_address"]
+        self.assertEqual((reply["payload"], reply["imem"]), ("0x5f10", "0x5e10"))
+        self.assertLessEqual(other.items(), reply["other_reading"].items())
+        reply = tools_firmware.fw_disasm("stock", "image", "GP104", 0x5e10, 16, space="imem")
+        self.assertEqual(reply["offset"], "0x5f10")
+        self.assertLessEqual(other.items(), reply["other_reading"].items())
+        reply = tools_firmware.fw_xref("GP104", "image", address="0x20", space="imem")
+        self.assertNotIn("other_reading", reply["code_address"])
+
+    def test_a_bootloader_address_beyond_the_application_is_the_bootloaders(self):
+        reply = tools_firmware.fw_xref("GP104", "image", address="0x5e10", space="imem")
+        self.assertEqual(reply["code_address"], {"payload": "0x10", "imem": "0x5e10"})
+        self.assertEqual([x["pc"] for x in reply["references_to"]], [0])
+
+    def test_an_address_outside_the_image_gets_no_code_address(self):
+        reply = tools_firmware.fw_xref("GP104", "image", address="0x1398")  # a DMEM address is still answered
+        self.assertEqual((reply["code_address"]["payload"], reply["code_address"]["imem"]), (None, None))
+        self.assertEqual([x["pc"] for x in reply["accesses"]], [0x124])
+        for address in ("0x100", "0x999999"):  # the application's IMEM ends at 0x100
+            with self.assertRaisesRegex(ValueError, "outside this image"):
+                tools_firmware.fw_xref("GP104", "image", address=address, space="imem")
+
+    def test_space_is_refused_for_a_dmem_range(self):
+        with self.assertRaisesRegex(ValueError, "address only"):
+            tools_firmware.fw_xref("GP104", "image", start=0, end=4, space="imem")
+
+    def test_a_changed_layout_is_not_answered_from_the_cache(self):
+        self.assertNotIn("0x140", self.index()["functions"])
+        record = bytearray(self.rows[1]["_data"])
+        struct.pack_into("<I", record, 0x50 + 8 * 4, 0x40)
+        self.rows[1]["_data"] = bytes(record)
+        self.assertIn("0x140", self.index()["functions"])
+
+    def test_an_application_not_loaded_at_imem_0_is_refused(self):
+        record = bytearray(self.rows[1]["_data"])
+        struct.pack_into("<I", record, 0x50 + 7 * 4, 0x100)
+        self.rows[1]["_data"] = bytes(record)
+        with self.assertRaisesRegex(RuntimeError, "checked only for 0"):
+            self.index()
+
     def test_unknown_load_address_keeps_operands_and_says_so(self):
         self.rows = stock_rows(descriptor="0x1234")
         index = self.index()
@@ -147,10 +192,13 @@ class StockAddressTests(unittest.TestCase):
         for chip, image, app in (("GP104", "0x114f698", 0x100), ("GV100", "0x114f6f8", 0x100),
                                  ("GP104", "0x1153af0", 0x200), ("GV100", "0x1153b38", 0x200)):
             with self.subTest(image=image):
-                index = firmware.falcon_index(chip, image)
-                self.assertEqual(index["address_space"]["app_start_offset"], app)
                 rows = firmware._stock_records(chip)
-                data = next(r for r in rows if r["descriptor"] == image)["_data"]
+                row = next(r for r in rows if r["descriptor"] == image)
+                data = row["_data"]
+                # Built here: falcon_index could answer from a cache that earlier code wrote.
+                index = firmware._falcon_index_data(data, row["sha256"], "fuc5" if chip == "GP104" else "fuc6",
+                                                    firmware._ls_address_space(row, rows))
+                self.assertEqual(index["address_space"]["app_start_offset"], app)
                 listing = firmware._parse_falcon_listing(firmware._envydis(index["isa"], data, 0, len(data)))
                 after_end = {b["pc"] for a, b in zip(listing, listing[1:])
                              if a["asm"].split()[0] in ("ret", "iret", "exit", "lbra", "bra", "mpopret",
