@@ -45,8 +45,8 @@ caller-selected source range of at most 512 bytes.
   resolved from a base loaded by `mov` or `sethi` in the same straight-line block, unresolved
   dynamic accesses with their original memory expression and any known base,
   immediate loads and their next direct call, and aligned
-  data words equal to function starts. All PC values are hex byte offsets into
-  the decoded image. This is a static index: dynamic dispatch and arbitrary
+  data words equal to function starts' IMEM addresses. All PC values are hex byte offsets into
+  the decoded image ("Address spaces"). This is a static index: dynamic dispatch and arbitrary
   pointer aliases remain unresolved.
 - `fw_xref(chip=..., image=..., address=...)` queries direct references,
   literal DMEM accesses, immediate loads and candidate data words for an
@@ -61,22 +61,41 @@ errors; synthetic parser tests do not need any of them.
 
 On an LS image the payload is the bootloader followed by the application, and the descriptor's `app_start_offset`
 gives the application's position: **IMEM = payload - app_start_offset**. It is 0x100 in the stock GV100 and GP104
-PMU images and 0x200 in their SEC2 images. Tools and library modules do not all use the same space:
+PMU images and 0x200 in their SEC2 images. The bootloader, below that offset, has its own address: IMEM = payload -
+`bootloader_start_offset` + `bootloader_imem_offset`. Tools and library modules do not all use the same space:
 
-| Where | Instruction addresses | `lcall` / `lbra` operands |
+| Where | Instruction addresses | `call` / `lcall` / `lbra` operands |
 |---|---|---|
-| `fw_disasm`, `fw_index`, `fw_xref` | payload offsets | IMEM (as encoded; not converted) |
+| `fw_disasm` | payload offsets (`offset` may be given as IMEM with `space="imem"`) | IMEM (as encoded in the listing) |
+| `fw_index`, `fw_xref` | payload offsets | converted to payload offsets where the load address is known |
 | `fw_layout` overlay rows | relative to the application | |
 | `fw_program_census` | relative to the delimited code section (IMEM for LS application code) | IMEM |
 | `vbioslab.fw_dmem` | both: `imem` and `payload_off`, derived from the descriptor | IMEM; `*_payload_off` added where given |
 | `vbioslab.falcon_exec` | those of the rows the caller passes; pass IMEM-addressed rows | |
 
-Known defect (present since `fw_index` was added, still present): `fw_index` treats `lcall` targets as payload
-offsets. On the GP104 PMU image 42 of 1,800 distinct call targets follow a `ret`-class instruction as printed and
-1,713 do after adding 0x100 (GV100 PMU: 35 and 1,545 of 1,629; GP104 SEC2 with 0x200: 8 and 628 of 710; GV100 SEC2:
-8 and 645 of 735). So on these four images `functions`, the `function` of each DMEM access and data words matched to
-code starts are wrong, and `fw_xref` lists the calls of a function under its IMEM address, not under its PC. Relative branches (`bra`), instruction PCs and literal DMEM addresses
-are not affected. To follow a call, add `app_start_offset` to its target.
+**Where the load address is known.** Only for the four stock LS images (GP104 `0x114f698`, `0x1153af0`; GV100
+`0x114f6f8`, `0x1153b38`), from their layout descriptors. Replies carry `address_space` (`status`, the descriptor
+fields, the rule and the evidence) and `address_note`. For every other record and for the VBIOS Devinit image
+`status` is `unknown`: operands are used unconverted, as payload offsets, `space="imem"` is refused, and function
+starts and cross-references are right only if that code loads at IMEM 0.
+
+**Inputs and replies.** `fw_xref address` and `fw_disasm offset` are payload offsets unless `space="imem"`. An IMEM
+address given to `fw_xref` or `fw_disasm` is taken as the application's; give a payload offset for bootloader code.
+`fw_xref` replies give `code_address` in both spaces, `pc_imem` on every hit, `target_imem` on references and
+`function_imem` on accesses. `fw_index` gives payload offsets only, with the rule in `address_space`. `data_words`
+hold IMEM words (`value`) and name the function's payload offset (`target`). When the address is a function start,
+`constants_loaded_as_imem` lists immediates equal to its IMEM address (candidate function pointers).
+
+**Function starts** are payload 0, the application's first byte and entry, and every call target inside the payload.
+The listing is linear from offset 0, so bytes that are not code can leave no instruction row at a real target;
+those starts are kept and listed in `starts_not_decoded` (3, 2, 20 and 25 of them on GP104 PMU, GV100 PMU, GP104
+SEC2 and GV100 SEC2). Instructions and accesses just after such a start can be missing or misread. Data decoded as
+code can also give a call that does not exist.
+
+`tools/qualify/fw_address.py` recomputes the starts from `fw_layout` and `fw_disasm` and compares them with
+`fw_index`. Before 0.9.3 `fw_index` treated IMEM operands as payload offsets, so `functions`, each access's
+`function` and cross-references by function were wrong on the four LS images: rerun earlier results. The index
+cache name carries the new format (`-v3`), so earlier caches are not read.
 
 ## Library modules without MCP tools
 
