@@ -481,7 +481,9 @@ def dispatch_tables(image_bytes: bytes, layout: dict[str, Any], insns: list[dict
     preceding 12 instructions.
 
     Not reported: tables with fewer than min_records records or repeated ids;
-    a table inside another is only part of the outer one.
+    a table inside another, or directly after it, is only part of the outer one,
+    so the list is never complete and a count can be too large. Operands that a
+    table-taking dispatcher also receives are in unlisted_dispatcher_operands.
     """
     f = layout['fields']
     app_start = f['app_start_offset']
@@ -561,10 +563,27 @@ def dispatch_tables(image_bytes: bytes, layout: dict[str, Any], insns: list[dict
         seen.add(k)
         uniq.append(c)
 
+    # A dispatcher that takes a reported table also takes these other DMEM operands: the scan did not list
+    # them as tables (too short), or merged them into the table they point into.
+    dispatchers = {c['dispatcher'] for c in uniq if c['matches_reported_table']}
+    unlisted = []
+    for va in sorted({c['table_dmem_va'] for c in uniq
+                      if c['dispatcher'] in dispatchers and not c['matches_reported_table']}):
+        host = next((t for t in tables if t['dmem_va'] < va < t['dmem_va'] + 12 * t['count']), None)
+        if host:
+            host.setdefault('operands_inside', []).append(va)
+        unlisted.append({'dmem_va': va, 'inside_table': host['dmem_va'] if host else None,
+                         'dispatchers': sorted({c['dispatcher'] for c in uniq
+                                                if c['table_dmem_va'] == va and c['dispatcher'] in dispatchers})})
+
     return {
         'evidence': 'D (bytes) + I (shape heuristic)',
+        'complete': False,
+        'unlisted_dispatcher_operands': unlisted,
         'limits': ('heuristic record scan: tables are candidates, and an absent table is not evidence of absence '
-                   '(short and nested tables are not listed); does not decode dispatcher internals; a call is listed '
+                   '(short and nested tables are not listed, and adjacent tables can be joined, which overstates '
+                   'count: see unlisted_dispatcher_operands and operands_inside); does not decode dispatcher internals, '
+                   'including any record count the caller passes; a call is listed '
                    'because a DMEM-range immediate is loaded just before it, which does not prove it takes a table'),
         'tables': tables,
         'calls_after_dmem_immediate': uniq,

@@ -200,6 +200,15 @@ class FwDmemDispatchTests(unittest.TestCase):
         self.assertEqual(self._tables([0, 0, 0, 0])['tables'], [])
         self.assertEqual(len(self._tables([1, 2, 3])['tables']), 1)
 
+    def test_operands_the_scan_did_not_list_are_reported(self):
+        # 0x1024 starts the fourth record (a table joined to the first); 0x1800 holds no record run
+        out = self._tables([1, 2, 3, 4, 5], ("mov $r13 0x1000", "lcall 0x900", "mov $r13 0x1024", "lcall 0x900",
+                                             "mov $r13 0x1800", "lcall 0x900", "mov $r13 0x1900", "lcall 0xa00"))
+        self.assertFalse(out['complete'])
+        self.assertEqual([(u['dmem_va'], u['inside_table']) for u in out['unlisted_dispatcher_operands']],
+                         [(0x1024, 0x1000), (0x1800, None)])   # 0xa00 takes no listed table
+        self.assertEqual(out['tables'][0]['operands_inside'], [0x1024])
+
     def test_call_association_stops_at_calls_and_overwrites(self):
         calls = self._tables([1, 2, 3], ("mov $r13 0x1000", "lcall 0x900", "lcall 0xa00"))
         self.assertEqual([c['dispatcher'] for c in calls['calls_after_dmem_immediate']], [0x900])
@@ -278,6 +287,15 @@ class FwDmemStockDisasmTests(unittest.TestCase):
         insns = fw_dmem.parse_disassembly(self.gp104_dis, addr_adjust=-0x200)
         hit = [i for i in insns if i['payload_off'] == 0x261a1]
         self.assertEqual([(i['imem'], i['mn'], i['opstr']) for i in hit], [(0x260a1, 'mov', '$r0 0xd8')])
+
+    def test_unlisted_dispatcher_operands(self):
+        for chip, img, layout, dis, want in (
+                ('GP104', self.gp104_img, self.gp104_layout, self.gp104_dis, [(0xc930, 0xc900), (0xd300, None)]),
+                ('GV100', self.gv100_img, self.gv100_layout, self.gv100_dis, [(0xd730, 0xd700), (0xe400, None)])):
+            with self.subTest(chip=chip):
+                out = fw_dmem.analyze(img['_data'], layout=layout, disasm_text=dis)['dispatch_tables']
+                self.assertEqual([(u['dmem_va'], u['inside_table'])
+                                  for u in out['unlisted_dispatcher_operands']], want)
 
     def test_gv100_e900_dispatch_table(self):
         res = fw_dmem.analyze(self.gv100_img['_data'], layout=self.gv100_layout, isa='fuc6',
