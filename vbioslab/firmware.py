@@ -581,6 +581,14 @@ def _falcon_index_data(data, sha256, isa="fuc5"):
         "edges":edges,"references":refs,"constants":consts,"dmem_accesses":accesses,"pointer_words":tables}
 
 
+# fw_index / fw_xref output. PCs are payload offsets; lcall / lbra operands are Falcon IMEM addresses, and the two
+# differ by the LS descriptor's app_start_offset on the stock PMU and SEC2 images. The index does not convert.
+ADDRESS_NOTE = ("PCs are payload offsets; absolute call/branch targets (lcall, lbra) are IMEM addresses and are not "
+                "converted. Where they differ (stock PMU and SEC2 LS images: IMEM = payload - app_start_offset, see "
+                "fw_layout) `functions`, each access's `function`, `next_call` against a PC, data words equal to code "
+                "starts are wrong, and fw_xref references_to finds calls by the IMEM address, not by the callee's PC. See "
+                "docs/firmware.md, 'Address spaces'.")
+
 def falcon_index(chip, image, isa=None):
     rows=_stock_records(chip)
     hits=[r for r in rows if image.lower() in (r.get("id","").lower(),r.get("name","").lower(),r.get("descriptor","").lower())]
@@ -588,10 +596,10 @@ def falcon_index(chip, image, isa=None):
     row=hits[0]; variant=isa or ("fuc5" if row["chip"]=="GP104" else "fuc6")
     if variant not in ("fuc5","fuc6"): raise ValueError("isa must be fuc5 or fuc6")
     cache=Path(tempfile.gettempdir())/"vbios-lab-firmware"/"index"/(row["sha256"]+"-"+variant+"-v2.json")
-    if cache.is_file(): return json.loads(cache.read_text())
+    if cache.is_file(): return {**json.loads(cache.read_text()), "address_note": ADDRESS_NOTE}
     result=_falcon_index_data(row["_data"],row["sha256"],variant)
     cache.parent.mkdir(parents=True,exist_ok=True); cache.write_text(json.dumps(result,separators=(",",":")))
-    return result
+    return {**result, "address_note": ADDRESS_NOTE}
 
 
 def falcon_xref(chip,image,address=None,start=None,end=None,isa=None):
@@ -600,13 +608,13 @@ def falcon_xref(chip,image,address=None,start=None,end=None,isa=None):
     lo=int(start,0) if isinstance(start,str) else start
     hi=int(end,0) if isinstance(end,str) else end
     if a is not None:
-        return {"sha256":idx["sha256"],"address":f"0x{a:x}",
+        return {"sha256":idx["sha256"],"address":f"0x{a:x}","address_note":ADDRESS_NOTE,
             "references_to":[x for x in idx["references"] if x["target"]==a],
             "accesses":[x for x in idx["dmem_accesses"] if x["address"]==a],
             "constants_loaded":[x for x in idx["constants"] if x["value"]==a],
             "data_words":[x for x in idx["pointer_words"] if x["value"]==a]}
     if lo is not None and hi is not None:
-        return {"sha256":idx["sha256"],"range":[f"0x{lo:x}",f"0x{hi:x}"],
+        return {"sha256":idx["sha256"],"range":[f"0x{lo:x}",f"0x{hi:x}"],"address_note":ADDRESS_NOTE,
             "accesses":[x for x in idx["dmem_accesses"] if
                 (x["address"] is not None and lo<=x["address"]<hi) or
                 (x["address"] is None and x.get("base_value") is not None and lo<=x["base_value"]<hi)]}
