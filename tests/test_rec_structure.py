@@ -196,6 +196,11 @@ class Catalogue(unittest.TestCase):
                    if not spec.get("description")]
         self.assertEqual(missing, [])
 
+    def test_the_tool_list_stays_inside_the_reply_budget(self):
+        _by_id, _flat, out, _err = serve([b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}'])
+        spec = json.load(open(os.path.join(os.path.dirname(SERVER), "..", "tools", "qualify", "transport.json")))
+        self.assertLessEqual(len(out), spec["budgets"]["tools_list_bytes"])
+
     def test_annotations_say_which_tools_write_run_programs_or_use_the_network(self):
         tools = self.tools()
         for name in ("evidence_refresh", "stock_hal", "nvrs_vbios", "fw_index", "fw_program_census", "nv_register",

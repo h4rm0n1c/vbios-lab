@@ -37,8 +37,8 @@ from collections import OrderedDict
 import reply
 
 PARAM = "reply_part"
-DESCRIPTION = ("Fallback for a reply over the budget: {id, path} outlines the refused reply's value at a JSON Pointer "
-               "(\"\" = all), {id, path, offset[, limit]} pages it; reply_too_large gives id and the first request.")
+DESCRIPTION = ("Reads a refused reply in parts: {id, path} outlines, {id, path, offset[, limit]} pages; "
+               "the reply_too_large error gives the first request.")
 # Kept short: tools/list carries it once per tool. The shape is checked by check() and documented in docs/mcp-tools.md.
 SCHEMA = {"type": "object", "description": DESCRIPTION}
 STUB = "$part"
