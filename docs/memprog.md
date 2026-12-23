@@ -47,8 +47,11 @@ GTX 1070 Ti, GTX 1080 Ti). All 207 captured values of the derived registers are 
 - Stock writes a register only when its value changes, so a captured script can lack a word.
 - `not_derived` lists what the rows leave out: order, polls and training, the control registers whose other bits come from
   the current value, and voltage.
-- 51 of 819 Maxwell and Pascal images (all GM107) have two table entries for 0 to 162 MHz with different timings. The tool takes
+- 51 GM107 images of the corpus, and no other Maxwell or Pascal image, have two table entries for 0 to 162 MHz with different timings. The tool takes
   the first, as stock does (`_nv045096rm`).
+- Four GP106 and GP107 images have two Memory Information Table entries with different groups for strap 1. Stock expects one entry
+  and reports an error (0x4a, `_nv000180rm`), so the tool refuses that strap.
+- `_nv020814rm` can skip the `0x..338` limit rule by a flag of ClockManager. The tool does not model that flag.
 - A clock inside a Memory Clock Table range is not shown to be stable.
 - Refused: a clock between the reference PLL maximum and the DRAM PLL minimum, and boards with an integer-only reference PLL.
   No capture shows those paths.

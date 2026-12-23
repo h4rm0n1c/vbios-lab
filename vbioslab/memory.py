@@ -368,6 +368,10 @@ def index_of_strap(mem, strap):
         if not hits:
             return None, "no Memory Information Table entry for this strap", []
         first = min(hits, key=lambda e: (e["slot"], e["index"]))
+        same = [e for e in hits if e["slot"] == first["slot"]]
+        if len({e["stock_group"] for e in same}) > 1:   # four GP106 / GP107 images, strap 1
+            return None, ("entries %s have this strap and slot %d with different groups; stock expects one entry and reports an "
+                          "error (0x4a, _nv000180rm)" % (", ".join(str(e["index"]) for e in same), first["slot"])), hits
         return first["stock_group"], "Memory Information Table group", hits
     x = mem.get("strap_xlat", {})
     if x.get("index_by_strap"):

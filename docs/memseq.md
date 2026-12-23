@@ -32,7 +32,7 @@ Other opcodes that the handler accepts are shown by number.
 ## What was compared
 
 - The three P40 scripts found in the public trace equal the scripts decoded by hand (`regress/memseq-p40.json`).
-- `run`: all 38 scripts in five sources (P40, GTX 750 Ti, GTX 1070, 1070 Ti, 1080, P106-090; some sources share a script) are accepted,
+- `run`: all 38 scripts in five sources (boards P40, GTX 750 Ti, GTX 1070, 1070 Ti, 1080 and P106-090; some sources share a script) are accepted,
   each poll matches at its first read, and each script write is done
   in order. The tests hold the three P40 scripts; the others were run by hand on 23 December 2026. A script without an end step, with an unknown or refused opcode, with an odd write step, with a write to the
   trapped register, or with a result buffer that is too small is refused.

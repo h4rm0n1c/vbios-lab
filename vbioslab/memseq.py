@@ -389,7 +389,7 @@ def main(argv=None):
         if a.command != "state" and len(a.source) != (2 if a.command == "diff" else 1):
             raise Refused("%s takes %d source(s)" % (a.command, 2 if a.command == "diff" else 1))
         if a.command == "list":
-            rows = [{"index": i, "name": n, "steps": len(s), "writes": len(writes(s)), "script_bytes": 4 * len(encode(s)),
+            rows = [{"index": i, "name": n, "steps": len(s), "writes": len(writes(s, False)), "script_bytes": 4 * len(encode(s)),
                      "result_bytes": result_bytes(s), "problems": check(s)} for i, (n, s) in enumerate(read(a.source[0]))]
             say(rows, ["%(index)3d  %(name)-34s %(steps)3d steps %(writes)3d writes %(script_bytes)4d bytes, result buffer %(result_bytes)d" % r
                        + "".join("\n       " + p for p in r["problems"]) for r in rows])

@@ -253,6 +253,13 @@ class Image(unittest.TestCase):
         self.assertIn("refuses", memory.select(self.mem(info=info_table([(3, 0, 0, 0)], mode=2), clock=STD_CLOCK), 0)["rule"])
         self.assertEqual(m4["configurations"]["types"], ["HBM2"])
 
+    def test_two_entries_for_one_strap_and_slot(self):
+        info = lambda second: self.mem(info=info_table([(3, 1, 1, 0), (3, 1, second, 0)]), clock=STD_CLOCK)
+        self.assertEqual(memory.select(info(1), 1)["ramcfg_index"], 1)
+        s = memory.select(info(2), 1)
+        self.assertEqual(s["ramcfg_index"], None)
+        self.assertIn("entries 0, 1", s["rule"])
+
     def test_xlat_fallback_and_version_1(self):
         m = self.mem(info=None, clock=STD_CLOCK, xlat=bytes([3, 2, 1, 0] * 4))
         self.assertEqual(m["configurations"]["source"], "strap translation table")

@@ -401,7 +401,7 @@ CITES.update({
     "memprog-pll": ("stock-derived", "read", "_nv019852rm (reference and DRAM PLL search), _nv019859rm (sigma-delta and spread), limits from "
                     "the PLL info table, spread from memory map bytes 8, 17, 18; docs/memprog.md lists the captures"),
     "memprog-timing": ("stock-derived", "read", "_nv020814rm / _nv045800rm write the first eleven dwords of the Memory Tweak Table entry"),
-    "memprog-mode": ("stock-derived", "read", "_nv020814rm and the functions it calls (_nv045800rm writes MR0, MR1, MR6, MR8), _nv000298rm: from CL, WL, WR, timing bytes 46 and 47, strap byte 6"),
+    "memprog-mode": ("stock-derived", "read", "_nv020814rm and the functions it calls (_nv045776rm, _nv044293rm, _nv045791rm: MR0, MR1, MR6, MR8), _nv000298rm: from CL, WL, WR, timing bytes 46 and 47, strap byte 6"),
     "memprog-limit": ("stock-derived", "read", "_nv000180rm: bytes 5 and 6, bits 12:0, of the Memory Information Table entry, in MHz; "
                       "_nv020814rm sets 0x..338 bits 11:10 when it is not 0 and below the target clock"),
     "memprog-flag": ("stock-derived", "read", "_nv000234rm, _nv020814rm: 0x10fd40 / 0x9a0d40 bit 5 = strap entry byte 8 bit 6"),

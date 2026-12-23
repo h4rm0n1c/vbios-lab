@@ -127,6 +127,17 @@ class Compare(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()): self.assertEqual(m.main(["show", FIXTURE]), 1)
 
 
+class Malformed(unittest.TestCase):
+    def test_list_shows_the_problems_and_show_refuses(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "odd.json")
+            with open(path, "w") as f: json.dump({"A": [[32, [1, 0]], [33, [100]], [22, [0]]]}, f)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out): code = m.main(["list", path])
+            self.assertEqual(code or 0, 0); self.assertIn("step 1: a write step needs register and value pairs", out.getvalue())
+            with self.assertRaises(m.Refused): m.writes([(33, [100])])
+
+
 class Interpreter(unittest.TestCase):
     """Needs the stock object and envytools, as falcon-call does."""
     def run_or_skip(self, *a, **k):
