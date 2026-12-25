@@ -323,7 +323,10 @@ function the GPU binder installs at an aligned byte offset. Both carry the GPU b
 (`unverified` today), so they are labelled `[I]` like `stock_hal binder=_nv005978rm`. `stock_nvoc_vtable_slot`: `class_id`, `slot`;
 the recorded engine-stage wrapper/body in the GV100 spine only. The last covers stage methods only: an
 empty match means the slot is not recorded. The two executing tools need `stock_object` and
-`unicorn_python`. See [nvoc.md](nvoc.md).
+`unicorn_python`. They run the emulator in a worker process that exits, one chip at a time, and cache each
+chip's result under `gpu-hal/` in the stock HAL cache directory, keyed by the stock object, chip, binder and
+the code that ran it; a repeated question starts no emulator and a failed run is not stored. A worker is stopped
+after 600 s (`VBIOSLAB_GPU_RUN_TIMEOUT`). See [nvoc.md](nvoc.md).
 
 ## Firmware (`fw_*`)
 

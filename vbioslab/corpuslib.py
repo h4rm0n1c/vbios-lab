@@ -6,18 +6,23 @@ NAMES = {  # names envytools nvbios prints for BIT 'P' version 2 pointers (publi
     "0x30": "BOOST", "0x34": "CSTEP", "0x38": "POWER BASE CLOCK (virtual P-state)", "0x3c": "POWER TOPOLOGY", "0x40": "POWER LEAKAGE",
     "0x44": "PERF TEST SPEC", "0x48": "THERMAL CHANNEL", "0x4c": "THERMAL ADJUSTMENT", "0x50": "THERMAL POLICY",
     "0x54": "PSTATE MEMORY CLK FREQ", "0x58": "FAN COOLERS", "0x5c": "POWER FAN_MGMT", "0x60": "DI/DT", "0x64": "FAN TEST"}
-_cache = {}
+CACHE_BYTES = 64 << 20  # file contents kept; a whole corpus is gigabytes and a server lives for days
+_cache = {}             # sha256 -> bytes, least recently used first
 
 def file_bytes(r):
     """The bytes of record `r`'s file, checked against the record's SHA-256: a file that changed since the
     inventory (or another file at the same path) is refused, never compared under the old identity."""
-    b = _cache.get(r["sha256"])
+    b = _cache.pop(r["sha256"], None)
     if b is None:
         with open(r["path"], "rb") as stream:
             b = stream.read()
         if hashlib.sha256(b).hexdigest() != r["sha256"]:
             raise ValueError(f"{r['path']}: content differs from the inventory (sha256 {r['sha256']})")
-        _cache[r["sha256"]] = b
+    if len(b) <= CACHE_BYTES:
+        _cache[r["sha256"]] = b    # (again) the most recently used
+        held = sum(map(len, _cache.values()))
+        while held > CACHE_BYTES:
+            held -= len(_cache.pop(next(iter(_cache))))
     return b
 
 def window(r, off):

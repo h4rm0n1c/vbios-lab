@@ -263,12 +263,13 @@ CATALOGUE = {
         chips="Compare only with these chips' headers (default all configured).")},
     "stock_nvoc_class": {"effects": READ, "narrow": None, "params": _p(
         class_id="Class id (integer or hex), class name, or GPU+0xOFFSET for the class at a GPU child offset.")},
-    "stock_gpu_children": {"effects": ("cache_write",),
-                           "effects_note": "executes stock code in Unicorn in-process; caches the child lists",
+    "stock_gpu_children": {"effects": ("subprocess", "cache_write"),
+                           "effects_note": "executes stock code in Unicorn in a worker process for chips not cached",
                            "narrow": "fewer tags or page with offset/limit", "params": _p(tags=STOCK_TAGS,
         offset="Row offset for paging over (tag, child) rows (default 0).",
         limit="Rows per page, 1 to 1000 (default 100).")},
-    "stock_gpu_hal_slot": {"effects": READ, "effects_note": "executes stock code in Unicorn in-process",
+    "stock_gpu_hal_slot": {"effects": ("subprocess", "cache_write"),
+                           "effects_note": "executes stock code in Unicorn in a worker process for chips not cached",
                            "narrow": "fewer tags", "params": _p(
         slot="8-byte-aligned byte offset in the GPU object (integer or hex), e.g. 0x2e0.",
         tags=STOCK_TAGS)},

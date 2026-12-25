@@ -277,7 +277,8 @@ def literal_pattern(address):
     body = "_?".join(digits)
     return r"(?i)\b0x[0_]*" + body + r"\b"
 
-_nvref_cache = {}
+NVREF_ENTRIES = 2  # about 60 MiB each, and the default revision moves with every fetch
+_nvref_cache = {}  # (commit, include_tools_tests) -> literal index, least recently used first
 
 def _nvdriver_index(rev, include_tools_tests=False):
     if not NVDRIVER:
@@ -289,7 +290,9 @@ def _nvdriver_index(rev, include_tools_tests=False):
                            (rev, resolved.returncode, resolved.stderr.strip()))
     commit = resolved.stdout.strip()
     key = (commit, include_tools_tests)
-    if key in _nvref_cache: return _nvref_cache[key]
+    if key in _nvref_cache:
+        _nvref_cache[key] = idx = _nvref_cache.pop(key)  # now the most recently used
+        return idx
     paths = ["src", "kernel-open"] + (["tools", "tests"] if include_tools_tests else [])
     pat = r"(?i)\b0x[0-9a-f]+(?:_[0-9a-f]+)*\b"
     out = subprocess.run(["git", "-C", NVDRIVER, "grep", "-n", "-i", "-P", "-I", "-e", pat,
@@ -319,6 +322,8 @@ def _nvdriver_index(rev, include_tools_tests=False):
     idx["_resolved_commit"] = commit
     idx["_requested_rev"] = rev
     idx["_paths"] = paths
+    while len(_nvref_cache) >= NVREF_ENTRIES:
+        del _nvref_cache[next(iter(_nvref_cache))]
     _nvref_cache[key] = idx
     return idx
 
