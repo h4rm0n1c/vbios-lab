@@ -5,8 +5,14 @@ and what the structures whose layout is established say about each board.
 It is a research instrument. It does not replace [envytools](https://github.com/envytools/envytools), which
 decodes far more; it uses envytools as one of its sources and as a reference.
 
-Version 0.9.5. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
+Version 0.9.6. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
 Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
+
+## 0.9.6
+
+Fixes the memory use of a long-running server: `stock_gpu_hal_slot` and `stock_gpu_children` run stock code in a worker
+process that exits and cache what it returned, and two caches have a limit. No new tool and no decoder change. Upgrading
+from 0.9.5 needs a corpus inventory rebuild. Details: [docs/release-0.9.6.md](docs/release-0.9.6.md).
 
 ## 0.9.5
 
