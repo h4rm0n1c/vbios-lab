@@ -1147,14 +1147,21 @@ documents give the operation but not the encoding; there the field positions com
 **Order of `mpush`.** The documents do not name `mpush` and `mpop`. That `$r0` is at the highest address comes from stock's PMU
 firmware, which builds the first frame of a task by hand (`test_order_of_mpush`).
 
-**Not tested, because nothing we have gives the answer:**
+**Refused, because nothing we have gives the answer:**
 
-- `bra b8/b16/b32 R,I8 e/ne` with an immediate of 0x80 or more: zero-extended here, as envydis prints it. Stock's compiler never
-  uses the 8-bit form for such a value in a 16-bit or 32-bit compare, so the hardware may sign-extend it.
-- `bra b8 R,I16`: a form without a clear meaning.
-- A bit field that leaves the register, an immediate with bits above bit 9 in `extr`, `extrs` and `ins`.
-- Memory accesses that are not aligned: refused, although the documents describe a result.
-- Time, interrupts, the scheduler and anything a port does by itself.
+- `bra b16/b32 R,I8 e/ne` with an immediate of 0x80 or more, and `bra b32 R,I16 e/ne` with one of 0x8000 or more: no
+  document says how the immediate is extended. Stock's compiler never uses the 8-bit form for such a value in a 16-bit or
+  32-bit compare, so the hardware may sign-extend it.
+- `bra b8 R,I16 e/ne`: a form without a clear meaning.
+
+**Refused, although a document gives a result:**
+
+- Memory accesses that are not aligned (`data.rst`).
+- `extr` and `extrs` with a bit field that leaves the register, and `extr`, `extrs` and `ins` with an immediate that has
+  bits above bit 9 (`arith.rst`).
+
+**Not tested, because nothing we have gives the answer:** time, interrupts, the scheduler and anything a port does by
+itself.
 
 **Refused.** The run stops with a reason at: `iret`, `exit`, `xdfence`, `trap`, `setp bit,R`, `setp R,R`, `bset/bclr/btgl $flags,R`, `xbit R,$flags,R`, `xbit R,$flags ie/is/ta`, `extr R,R,R`, `extrs R,R,R`, `mov R,$pc`, `mov R,$tstatus`, `cimov` (and the other crypt forms), `fa/7`, `fe/5`, `f9/3`.
 
