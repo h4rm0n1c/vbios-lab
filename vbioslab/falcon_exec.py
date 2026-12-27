@@ -778,7 +778,7 @@ class Falcon:
             if m[3]:
                 amount = int(m[3], 16)
                 if m[3].startswith("-"): amount = -int(m[3][1:], 16)
-                self.sp = (self.sp + amount) & self.sp_mask
+                self.sp = (self.sp + amount) & self.sp_mask & ~3     # data.rst: the low 2 bits of $sp are 0
             if ret: self._return(pc)
             return
         # Conditional branches have a condition operand; do not silently

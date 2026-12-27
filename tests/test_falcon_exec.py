@@ -164,6 +164,14 @@ class FalconExecTests(unittest.TestCase):
                          [(0x74, 0x30), (0x78, 0x20), (0x7c, 0x10),
                           (0x74, 0x30), (0x78, 0x20), (0x7c, 0x10)])      # $r0 is at the highest address
 
+    def test_mpopadd_keeps_sp_aligned(self):
+        for amount, sp in (("0x2", 0x84), ("0x7", 0x88), ("-0x2", 0x80), ("-0x8", 0x7c)):
+            rows = [{"pc": 0, "size": 3, "asm": f"mpopadd $r0 {amount}"}]
+            emu = Falcon(rows, dmem_size=0x100, dmem={0x80: 7})
+            emu.sp = 0x80
+            emu.run(budget=1)
+            self.assertEqual((emu.regs[0], emu.sp), (7, sp), amount)
+
     def test_sized_mov_preserves_high_register_bits(self):
         rows = [{"pc": 0, "size": 2, "asm": "mov b8 $r1 $r2"}]
         emu = Falcon(rows)

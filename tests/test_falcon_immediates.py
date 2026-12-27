@@ -308,7 +308,7 @@ def expected(code, start, regs, flags, sp, dmem, ports):
         for n in range(r2, -1, -1):
             regs[n] = pop()
         if sub & 6:
-            sp = (sp + field(code, 2, len(code) - 2, True)) & 0xffff
+            sp = (sp + field(code, 2, len(code) - 2, True)) & 0xffff & ~3
         if sub & 1:
             pc = pop()
     elif op in (0xce, 0xcf):
@@ -535,8 +535,6 @@ def defined(name, code):
     if name.startswith(("extr", "ins")):
         imm = field(code, 2, len(code) - 2)
         return imm < 0x400 and (name.startswith("ins") or (imm & 31) + (imm >> 5) < 32)
-    if name.startswith("mpopadd"):      # the model refuses an address that is not a multiple of 4
-        return code[2] & 3 == 0 and code[-1] < 8
     return not name.startswith("bra b8 R,I16")
 
 
