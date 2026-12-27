@@ -72,6 +72,19 @@ class ProgramCensusSyntheticTests(unittest.TestCase):
         self.assertIn("opcode_histogram", result)
 
 
+class ConstantTransferTests(unittest.TestCase):
+    def test_sethi_replaces_the_high_half(self):
+        state = census._transfer_constant("mov $r12 -0x4ee", {})
+        state = census._transfer_constant("sethi $r12 0x20000", state)
+        self.assertEqual(state, {"$r12": 0x2fb12})
+        self.assertEqual(census._transfer_constant("sethi $r12 0x0", state), {"$r12": 0xfb12})
+        self.assertEqual(census._transfer_constant("sethi $r12 0x20000", {}), {})
+
+    def test_three_operand_result_goes_to_the_destination(self):
+        self.assertEqual(census._transfer_constant("add b32 $r1 $r2 0x5", {"$r1": 9, "$r2": 1}), {"$r1": 6, "$r2": 1})
+        self.assertEqual(census._transfer_constant("add b32 $r1 $r2 0x5", {"$r1": 9}), {})
+
+
 class ProgramCensusConfiguredTests(unittest.TestCase):
     def test_configured_stock_extracts_or_skips_cleanly(self):
         try:

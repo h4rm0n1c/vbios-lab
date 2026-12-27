@@ -83,9 +83,13 @@ def _edges_for(row):
 def _transfer_constant(asm, state):
     """Small integer constant transfer for Falcon register operands."""
     out = dict(state)
-    m = re.match(r"(?:mov|sethi)\s+(\$r\d+)\s+(-?0x[0-9a-fA-F]+)\b", asm)
+    m = re.match(r"(mov|sethi)\s+(\$r\d+)\s+(-?0x[0-9a-fA-F]+)\b", asm)
     if m:
-        out[m.group(1)] = int(m.group(2), 16) & 0xffffffff
+        value = int(m.group(3), 16) & 0xffffffff
+        if m.group(1) == "mov":
+            out[m.group(2)] = value
+        elif m.group(2) in out:             # sethi replaces the high half only; envydis prints it already shifted
+            out[m.group(2)] = out[m.group(2)] & 0xffff | value
         return out
     m = re.match(r"clear(?:\s+b(?:8|16|32))?\s+(\$r\d+)\b", asm)
     if m:
@@ -98,9 +102,9 @@ def _transfer_constant(asm, state):
         else:
             out.pop(m.group(1), None)
         return out
-    m = re.match(r"(add|sub|and|or|xor)\b.*?(\$r\d+)\s+(-?0x[0-9a-fA-F]+)\s*$", asm)
-    if m and m.group(2) in out:
-        old, val, op = out[m.group(2)], int(m.group(3), 16), m.group(1)
+    m = re.match(r"(add|sub|and|or|xor)(?: b32)? (\$r\d+)(?: (\$r\d+))? (-?0x[0-9a-fA-F]+)\s*$", asm)
+    if m and (m.group(3) or m.group(2)) in out:
+        old, val, op = out[m.group(3) or m.group(2)], int(m.group(4), 16), m.group(1)
         out[m.group(2)] = {"add": old + val, "sub": old - val, "and": old & val,
                            "or": old | val, "xor": old ^ val}[op] & 0xffffffff
         return out

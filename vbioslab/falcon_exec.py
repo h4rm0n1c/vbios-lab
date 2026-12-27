@@ -458,11 +458,12 @@ class Falcon:
         # `mulu/muls REG1, REG2` (no separate third destination operand):
         # arith.rst lists the R2,R2,R1 form for both multiplies; DST aliases
         # SRC1 and the inputs are the low 16 bits of each register.
-        m = re.fullmatch(r"(mulu|muls) \$(r\d+) \$(r\d+)", asm)
+        # The R2,R2,I8 and R2,R2,I16 forms (f0/f1) print as `mulu REG1, IMM`.
+        m = re.fullmatch(r"(mulu|muls) \$(r\d+) (?:\$(r\d+)|(-?0x[0-9a-f]+))", asm)
         if m:
-            dst, src = int(m[2][1:]), int(m[3][1:])
+            dst = int(m[2][1:])
             a = self.regs[dst] & 0xffff
-            b = self.regs[src] & 0xffff
+            b = (self.regs[int(m[3][1:])] if m[3] else int(m[4], 16)) & 0xffff
             if m[1] == "muls":
                 if a & 0x8000: a -= 0x10000
                 if b & 0x8000: b -= 0x10000
@@ -682,7 +683,11 @@ class Falcon:
             self.regs[int(m[1][1:])] = int(m[2], 16) & 0xffffffff; return
         m = re.fullmatch(r"sethi \$(r\d+) (0x[0-9a-f]+)", asm)
         if m:
-            i=int(m[1][1:]); self.regs[i]=(self.regs[i]&0xffff)|((int(m[2],16)&0xffff)<<16); return
+            # envydis prints the 32-bit operand: `sethi $r12 0x20000` for an immediate field of 2 (falcon.c, imm16hoff).
+            i, high = int(m[1][1:]), int(m[2], 16)
+            if high & 0xffff or high > 0xffffffff: raise Stop(f"sethi operand is not a shifted 16-bit value at PC 0x{pc:x}: {asm}")
+            self.regs[i] = (self.regs[i] & 0xffff) | high
+            return
         m = re.fullmatch(r"ld b(8|16|32) \$(r\d+) D\[\$(r\d+)\+\$(r\d+)(?:\*0x([0-9a-f]+))?\]", asm)
         if m:
             width=int(m[1]); scale=int(m[5],16) if m[5] else width//8

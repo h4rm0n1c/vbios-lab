@@ -154,6 +154,16 @@ class FirmwareSyntheticTests(unittest.TestCase):
         self.assertIsNone(indexed["address"])
         self.assertEqual(indexed["memory_operand"], "D[$r9+$r15*0x4]")
 
+    def test_index_constant_of_mov_and_sethi(self):
+        # 4c 12 fb, f1 c3 02 00, then f1 c3 00 00 and a load through the register: only the high half changes.
+        listing = ("00000000: 4c 12 fb        mov $r12 -0x4ee\n00000003: f1 c3 02 00     sethi $r12 0x20000\n"
+                   "00000007: f1 c3 00 00     sethi $r12 0x0\n0000000b: 98 cd 01        ld b32 $r13 D[$r12+0x4]\n"
+                   "0000000e: f1 e3 02 00     sethi $r14 0x20000\n00000012: 98 ed 01        ld b32 $r13 D[$r14+0x4]\n")
+        with patch("firmware._envydis", return_value=listing):
+            index = firmware._falcon_index_data(bytes(0x15), "a" * 64)
+        self.assertEqual([c["value"] for c in index["constants"]], [0xfffffb12, 0x2fb12, 0xfb12])
+        self.assertEqual([a["address"] for a in index["dmem_accesses"]], [0xfb16, None])
+
     def test_envydis_gets_base_and_length_in_hex(self):
         seen = {}
 

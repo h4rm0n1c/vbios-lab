@@ -495,7 +495,7 @@ def _envydis(isa, code, offset, length):
 
 
 # Part of the index cache name. Raise it with every change of what an index says, not only of its fields.
-INDEX_FORMAT = 4
+INDEX_FORMAT = 5
 
 
 def _parse_falcon_listing(text):
@@ -594,11 +594,16 @@ def _falcon_index_data(data, sha256, isa="fuc5", space=None):
         # Break register constants at control-flow joins; resolve nearby literal bases.
         if re.match(r"(?:lbra|bra|ret|exit)", asm):
             bases.clear()
-        mov = re.match(r"(?:mov|sethi)\s+\$(r\d+)\s+(0x[0-9a-fA-F]+)", asm)
+        mov = re.match(r"(mov|sethi)\s+\$(r\d+)\s+(-?0x[0-9a-fA-F]+)$", asm)
         if mov:
-            reg, value = mov.group(1), int(mov.group(2), 16)
-            bases[reg] = value
-            consts.append({"pc": pc, "value": value, "register": "$"+reg})
+            reg, value = mov.group(2), int(mov.group(3), 16) & 0xffffffff
+            if mov.group(1) == "sethi":     # replaces the high half only; envydis prints the operand already shifted
+                value = value | bases[reg] & 0xffff if reg in bases else None
+            if value is None:
+                mov = None
+            else:
+                bases[reg] = value
+                consts.append({"pc": pc, "value": value, "register": "$"+reg})
         # Falcon DMEM reads/writes. Track only direct D[base(+disp)] forms.
         mem = re.search(r"\b(ld|st)\s+(b8|b16|b32)\s+(?:\$(r\d+)\s+)?D\[\$(r\d+)(?:\+(0x[0-9a-fA-F]+))?\]", asm)
         if mem:
@@ -622,7 +627,7 @@ def _falcon_index_data(data, sha256, isa="fuc5", space=None):
             bases.clear()
         else:
             dest=re.match(r"(?:mov|sethi|clear|ld|shl|shr|add|sub|mul|and|or|xor|not|extr|xbit|neg|adc|bfi|bfe)(?:\s+b(?:8|16|32))?\s+\$(r\d+)\b",asm)
-            if dest and not (mov and dest.group(1)==mov.group(1)):
+            if dest and not (mov and dest.group(1)==mov.group(2)):
                 bases.pop(dest.group(1),None)
     if known:
         # A call is evidence for a start even where the linear listing has no row there. The descriptor adds the
