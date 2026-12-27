@@ -17,8 +17,9 @@ The answers are the same as in 0.9.5, with one exception: on an empty cache, the
 
 - **Tool effects:** `stock_gpu_hal_slot` (before: pure read) and `stock_gpu_children` (before: cache write) are now
   **subprocess, cache write**.
-- **`unicorn_python`:** both tools need it (configuration or `VBIOSLAB_UNICORN_PYTHON`), as before. The worker process
-  runs in that Python.
+- **`unicorn_python`:** both tools need it (configuration or `VBIOSLAB_UNICORN_PYTHON`). This is new for
+  `stock_gpu_hal_slot`: 0.9.5 answered without this setting, 0.9.6 refuses the call and names the setting. The worker
+  process runs in that Python.
 - **Cache:** `gpu-hal/` in the stock HAL cache directory (`VBIOSLAB_STOCKHAL_CACHE`, default
   `~/.cache/vbios-lab/stockhal`).
 - **`VBIOSLAB_GPU_RUN_TIMEOUT`:** seconds after which a worker is stopped, for all chips of one call (default 600).
