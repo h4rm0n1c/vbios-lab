@@ -84,6 +84,28 @@ class ConstantTransferTests(unittest.TestCase):
         self.assertEqual(census._transfer_constant("add b32 $r1 $r2 0x5", {"$r1": 9, "$r2": 1}), {"$r1": 6, "$r2": 1})
         self.assertEqual(census._transfer_constant("add b32 $r1 $r2 0x5", {"$r1": 9}), {})
 
+    def test_every_instruction_that_can_write_a_register_drops_its_value(self):
+        known = {"$r1": 0x100, "$r9": 0x1178}
+        for writer in ("mulu $r9 0x100", "muls $r9 0x100", "sar b32 $r9 0x1", "sbb b32 $r9 0x1", "sext $r9 0x7",
+                       "extrs $r9 $r1 0x0:0x3", "hswap b32 $r9", "bset $r9 0x1f", "ins $r9 $r1 0x0:0x3", "pop $r9",
+                       "mov $r9 $sp", "mov b8 $r9 $r1", "add b16 $r9 0x1", "clear b8 $r9", "mpop $r15"):
+            with self.subTest(writer=writer):
+                self.assertEqual(census._transfer_constant(writer, known), {"$r1": 0x100} if writer != "mpop $r15" else {})
+        for writer in ("mpopret $r0", "iret", "trap 0x0", "call 0x0", "??? $r1 $r9 [unknown instruction]"):
+            with self.subTest(writer=writer):
+                self.assertEqual(census._transfer_constant(writer, known), {})
+        for other in ("st b32 D[$r9] $r1", "cmp b32 $r9 0x1", "push $r9", "iowr I[$r9] $r1", "mov $sp $r9",
+                      "bset $flags $r9", "mpush $r15"):
+            with self.subTest(other=other):
+                self.assertEqual(census._transfer_constant(other, known), known)
+
+    def test_an_overwritten_register_loses_its_read_taint(self):
+        for writer, found in (("pop $r2", 0), ("mulu $r2 0x4", 0), ("push $r2", 1)):
+            rows = {n: {"pc": n, "size": 1, "asm": asm} for n, asm in enumerate(
+                ("iord $r1 I[0x12c]", "or $r2 $r1 0x14000000", writer, "ld b32 $r3 D[$r2]", "ret"))}
+            with self.subTest(writer=writer):
+                self.assertEqual(len(census._read_derived_accesses(rows, set(rows), [0])), found)
+
 
 class ProgramCensusConfiguredTests(unittest.TestCase):
     def test_configured_stock_extracts_or_skips_cleanly(self):

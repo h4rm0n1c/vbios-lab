@@ -83,40 +83,29 @@ def _edges_for(row):
 def _transfer_constant(asm, state):
     """Small integer constant transfer for Falcon register operands."""
     out = dict(state)
-    m = re.match(r"(mov|sethi)\s+(\$r\d+)\s+(-?0x[0-9a-fA-F]+)\b", asm)
-    if m:
-        value = int(m.group(3), 16) & 0xffffffff
-        if m.group(1) == "mov":
-            out[m.group(2)] = value
-        elif m.group(2) in out:             # sethi replaces the high half only; envydis prints it already shifted
-            out[m.group(2)] = out[m.group(2)] & 0xffff | value
-        return out
-    m = re.match(r"clear(?:\s+b(?:8|16|32))?\s+(\$r\d+)\b", asm)
-    if m:
-        out[m.group(1)] = 0
-        return out
-    m = re.match(r"mov(?:\s+b(?:8|16|32))?\s+(\$r\d+)\s+(\$r\d+)\b", asm)
-    if m:
-        if m.group(2) in out:
-            out[m.group(1)] = out[m.group(2)]
-        else:
-            out.pop(m.group(1), None)
-        return out
-    m = re.match(r"(add|sub|and|or|xor)(?: b32)? (\$r\d+)(?: (\$r\d+))? (-?0x[0-9a-fA-F]+)\s*$", asm)
-    if m and (m.group(3) or m.group(2)) in out:
-        old, val, op = out[m.group(3) or m.group(2)], int(m.group(4), 16), m.group(1)
-        out[m.group(2)] = {"add": old + val, "sub": old - val, "and": old & val,
-                           "or": old | val, "xor": old ^ val}[op] & 0xffffffff
-        return out
-    if re.match(r"(?:call|lcall)\b", asm):
-        return {}
-    # Unknown writes kill the destination; other instructions preserve state.
-    m = re.match(r"(?:ld|shl|shr|mul|div|extr|xbit|neg|not|adc|bfi|bfe|iord)\b.*?(\$r\d+)\b", asm)
-    if m:
-        out.pop(m.group(1), None)
-    m = re.match(r"(?:add|sub|and|or|xor|cmp)\b.*?(\$r\d+)\b", asm)
-    if m:
-        out.pop(m.group(1), None)
+    dest = value = None
+    imm = re.match(r"(mov|sethi)\s+(\$r\d+)\s+(-?0x[0-9a-fA-F]+)\b", asm)
+    clear = re.match(r"clear b32 (\$r\d+)\b", asm)
+    copy = re.match(r"mov(?: b32)? (\$r\d+) (\$r\d+)\b", asm)
+    alu = re.match(r"(add|sub|and|or|xor)(?: b32)? (\$r\d+)(?: (\$r\d+))? (-?0x[0-9a-fA-F]+)\s*$", asm)
+    if imm:
+        dest, value = imm.group(2), int(imm.group(3), 16) & 0xffffffff
+        if imm.group(1) == "sethi":     # replaces the high half only; envydis prints it already shifted
+            value = out[dest] & 0xffff | value if dest in out else None
+    elif clear:
+        dest, value = clear.group(1), 0
+    elif copy:
+        dest, value = copy.group(1), out.get(copy.group(2))
+    elif alu and (alu.group(3) or alu.group(2)) in out:
+        old, val, op = out[alu.group(3) or alu.group(2)], int(alu.group(4), 16), alu.group(1)
+        dest = alu.group(2)
+        value = {"add": old + val, "sub": old - val, "and": old & val,
+                 "or": old | val, "xor": old ^ val}[op] & 0xffffffff
+    # Whatever the instruction can write is unknown, unless it is computed above.
+    for n in firmware.written_registers(asm):
+        out.pop(f"$r{n}", None)
+    if value is not None:
+        out[dest] = value
     return out
 
 
@@ -346,9 +335,8 @@ def _read_derived_accesses(rows, pcs, entries):
             else:
                 out.pop(m.group(1), None)
             return out
-        m = re.match(r"(?:clear|ld|sethi)\b.*?\s+(\$r\d+)\b", asm)
-        if m:
-            out.pop(m.group(1), None)
+        for n in firmware.written_registers(asm):
+            out.pop(f"$r{n}", None)
         return out
     changed, rounds = True, 0
     while changed and rounds < max(8, len(pcs) * 2):

@@ -164,6 +164,32 @@ class FirmwareSyntheticTests(unittest.TestCase):
         self.assertEqual([c["value"] for c in index["constants"]], [0xfffffb12, 0x2fb12, 0xfb12])
         self.assertEqual([a["address"] for a in index["dmem_accesses"]], [0xfb16, None])
 
+    def index_of(self, *asms):
+        listing = "".join(f"{n:08x}: 00              {asm}\n" for n, asm in enumerate(asms))
+        with patch("firmware._envydis", return_value=listing):
+            return firmware._falcon_index_data(bytes(len(asms)), "a" * 64)
+
+    def test_index_drops_a_register_after_every_instruction_that_can_write_it(self):
+        writers = ("mulu $r9 0x100", "muls $r9 0x100", "sar b32 $r9 0x1", "sbb b32 $r9 0x1", "sext $r9 0x7",
+                   "extrs $r9 $r1 0x0:0x3", "hswap b32 $r9", "bset $r9 0x1f", "ins $r9 $r1 0x0:0x3", "pop $r9",
+                   "mov $r9 $sp", "mov b8 $r9 $r1", "clear b8 $r9", "mpop $r15", "mpopret $r0", "iret", "trap 0x0",
+                   "call 0x0", "??? $r1 $r9 [unknown: 00 00 07] [unknown instruction]")
+        for writer in writers:
+            with self.subTest(writer=writer):
+                index = self.index_of("mov $r9 0x1178", writer, "sethi $r9 0x20000", "ld b32 $r1 D[$r9]")
+                self.assertEqual([c["value"] for c in index["constants"]], [0x1178])
+                self.assertIsNone(index["dmem_accesses"][-1]["address"])
+        for other in ("st b32 D[$r9] $r1", "cmp b32 $r9 0x1", "push $r9", "iowr I[$r9] $r1", "mov $sp $r9",
+                      "bset $flags $r9", "mpush $r15", "mpop $r8", "mulu $r8 0x100"):
+            with self.subTest(other=other):
+                index = self.index_of("mov $r9 0x1178", other, "ld b32 $r1 D[$r9]")
+                self.assertEqual(index["dmem_accesses"][-1]["address"], 0x1178)
+
+    def test_index_clear_b32_gives_zero(self):
+        index = self.index_of("clear b32 $r9", "sethi $r9 0x20000", "ld b32 $r1 D[$r9]")
+        self.assertEqual([c["value"] for c in index["constants"]], [0x20000])
+        self.assertEqual(index["dmem_accesses"][0]["address"], 0x20000)
+
     def test_envydis_gets_base_and_length_in_hex(self):
         seen = {}
 

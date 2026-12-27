@@ -498,6 +498,27 @@ def _envydis(isa, code, offset, length):
 INDEX_FORMAT = 5
 
 
+# Mnemonics that do not write their first operand when it is a register. A mnemonic that is not here is taken to write it.
+NO_REG_WRITE = frozenset("st cmp cmpu cmps bra push mpush setp setf itlb xcld xdld xdst iowr iowrs".split())
+# After these no register keeps a known value: a called routine or a trap handler can write any of them, and the code
+# that follows iret, mpopret or mpopaddret in the listing is not reached from it.
+ANY_REG_WRITE = frozenset("call lcall trap iret mpopret mpopaddret".split())
+
+
+def written_registers(asm):
+    """Numbers of the registers that one listed instruction can write. The one rule of the constant trackers."""
+    words = [w for w in asm.split() if w not in ("b8", "b16", "b32")]
+    if not words:
+        return ()
+    if words[0] in ANY_REG_WRITE or words[0].startswith("?"):          # also an instruction that envydis cannot name
+        return range(16)
+    first = re.fullmatch(r"\$r(\d+)", words[1]) if len(words) > 1 else None
+    if not first or words[0] in NO_REG_WRITE:
+        return ()
+    last = int(first[1])
+    return range(last + 1) if words[0].startswith("mpop") else (last,)     # mpop $rN loads $r0..$rN
+
+
 def _parse_falcon_listing(text):
     """Parse envydis -n listing. PCs and operands are hexadecimal byte offsets.
 
@@ -594,16 +615,16 @@ def _falcon_index_data(data, sha256, isa="fuc5", space=None):
         # Break register constants at control-flow joins; resolve nearby literal bases.
         if re.match(r"(?:lbra|bra|ret|exit)", asm):
             bases.clear()
+        # The value that this instruction gives a register; it is stored after the memory operand is resolved.
+        reg = value = None
         mov = re.match(r"(mov|sethi)\s+\$(r\d+)\s+(-?0x[0-9a-fA-F]+)$", asm)
+        clear = re.match(r"clear b32 \$(r\d+)$", asm)
         if mov:
             reg, value = mov.group(2), int(mov.group(3), 16) & 0xffffffff
             if mov.group(1) == "sethi":     # replaces the high half only; envydis prints the operand already shifted
                 value = value | bases[reg] & 0xffff if reg in bases else None
-            if value is None:
-                mov = None
-            else:
-                bases[reg] = value
-                consts.append({"pc": pc, "value": value, "register": "$"+reg})
+        elif clear:
+            reg, value = clear.group(1), 0
         # Falcon DMEM reads/writes. Track only direct D[base(+disp)] forms.
         mem = re.search(r"\b(ld|st)\s+(b8|b16|b32)\s+(?:\$(r\d+)\s+)?D\[\$(r\d+)(?:\+(0x[0-9a-fA-F]+))?\]", asm)
         if mem:
@@ -623,12 +644,12 @@ def _falcon_index_data(data, sha256, isa="fuc5", space=None):
                 "memory_operand":re.search(r"D\[[^]]+\]",asm).group(0),"function":None})
         # Register values do not survive an arbitrary write or a call. Invalidate
         # after memory resolution so ld rN, D[rN+disp] uses the old base correctly.
-        if "call" in asm and asm.startswith(branch_ops):
-            bases.clear()
-        else:
-            dest=re.match(r"(?:mov|sethi|clear|ld|shl|shr|add|sub|mul|and|or|xor|not|extr|xbit|neg|adc|bfi|bfe)(?:\s+b(?:8|16|32))?\s+\$(r\d+)\b",asm)
-            if dest and not (mov and dest.group(1)==mov.group(2)):
-                bases.pop(dest.group(1),None)
+        for n in written_registers(asm):
+            bases.pop(f"r{n}", None)
+        if value is not None:
+            bases[reg] = value
+            if mov:
+                consts.append({"pc": pc, "value": value, "register": "$"+reg})
     if known:
         # A call is evidence for a start even where the linear listing has no row there. The descriptor adds the
         # application's first byte and entry, so that application code is not counted to the bootloader.
