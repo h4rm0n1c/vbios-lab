@@ -164,6 +164,25 @@ class FalconExecTests(unittest.TestCase):
                          [(0x74, 0x30), (0x78, 0x20), (0x7c, 0x10),
                           (0x74, 0x30), (0x78, 0x20), (0x7c, 0x10)])      # $r0 is at the highest address
 
+    def test_sethi_replaces_only_the_high_half(self):
+        rows = [{"pc": 0, "size": 3, "asm": "mov $r9 -0x4ee"}, {"pc": 3, "size": 4, "asm": "sethi $r9 0x20000"}]
+        emu = Falcon(rows)
+        emu.run(budget=2)
+        self.assertEqual(emu.regs[9], 0x2fb12)      # envydis prints the operand of sethi already shifted
+
+    def test_mpush_puts_r0_at_the_highest_address(self):
+        emu = Falcon([{"pc": 0, "size": 2, "asm": "mpush $r2"}], dmem_size=0x100)
+        emu.sp, emu.regs[:3] = 0x80, [0x10, 0x20, 0x30]
+        emu.run(budget=1)
+        self.assertEqual([emu.read(a, 32, 0) for a in (0x74, 0x78, 0x7c)], [0x30, 0x20, 0x10])
+        self.assertEqual(emu.sp, 0x74)
+
+    def test_mpop_takes_r0_from_the_highest_address(self):
+        emu = Falcon([{"pc": 0, "size": 2, "asm": "mpop $r2"}], dmem_size=0x100, dmem={0x74: 3, 0x78: 2, 0x7c: 1})
+        emu.sp = 0x74
+        emu.run(budget=1)
+        self.assertEqual((emu.regs[:3], emu.sp), ([1, 2, 3], 0x80))
+
     def test_mpopadd_keeps_sp_aligned(self):
         for amount, sp in (("0x2", 0x84), ("0x7", 0x88), ("-0x2", 0x80), ("-0x8", 0x7c)):
             rows = [{"pc": 0, "size": 3, "asm": f"mpopadd $r0 {amount}"}]
