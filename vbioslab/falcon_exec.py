@@ -688,15 +688,15 @@ class Falcon:
             if high & 0xffff or high > 0xffffffff: raise Stop(f"sethi operand is not a shifted 16-bit value at PC 0x{pc:x}: {asm}")
             self.regs[i] = (self.regs[i] & 0xffff) | high
             return
-        m = re.fullmatch(r"ld b(8|16|32) \$(r\d+) D\[\$(r\d+)\+\$(r\d+)(?:\*0x([0-9a-f]+))?\]", asm)
+        m = re.fullmatch(r"ld b(8|16|32) \$(r\d+) D\[\$(r\d+|sp)\+\$(r\d+)(?:\*0x([0-9a-f]+))?\]", asm)
         if m:
             width=int(m[1]); scale=int(m[5],16) if m[5] else width//8
-            addr=(self.regs[int(m[3][1:])] + self.regs[int(m[4][1:])] * scale) & 0xffffffff
+            addr=((self.sp if m[3] == "sp" else self.regs[int(m[3][1:])]) + self.regs[int(m[4][1:])] * scale) & 0xffffffff
             self.regs[int(m[2][1:])] = self.read(addr,width,pc); return
-        m = re.fullmatch(r"st b(8|16|32) D\[\$(r\d+)\+\$(r\d+)(?:\*0x([0-9a-f]+))?\] \$(r\d+)", asm)
+        m = re.fullmatch(r"st b(8|16|32) D\[\$(r\d+|sp)\+\$(r\d+)(?:\*0x([0-9a-f]+))?\] \$(r\d+)", asm)
         if m:
             width=int(m[1]); scale=int(m[4],16) if m[4] else width//8
-            addr=(self.regs[int(m[2][1:])] + self.regs[int(m[3][1:])] * scale) & 0xffffffff
+            addr=((self.sp if m[2] == "sp" else self.regs[int(m[2][1:])]) + self.regs[int(m[3][1:])] * scale) & 0xffffffff
             self.write(addr,width,self.regs[int(m[5][1:])],pc); return
         m = re.fullmatch(r"(ld|st) b(8|16|32)(?: \$(r\d+))? D\[\$(r\d+|sp)(?:\+(0x[0-9a-f]+))?\]", asm)
         if not m:

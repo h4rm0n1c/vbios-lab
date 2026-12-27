@@ -85,6 +85,15 @@ def unsized(sub, a, b):
     raise AssertionError(sub)
 
 
+def condition(sub, flags):
+    """branch.rst, table of conditions 08..0e and 18..1f."""
+    c, o, s, z = (flags[k] for k in "cosz")
+    if sub >= 0x1c:
+        return {0x1c: s == o and not z, 0x1d: s != o or z, 0x1e: s != o, 0x1f: s == o}[sub]
+    value = {0: c, 1: o, 2: s, 3: z, 4: not c and not z, 5: c or z, 6: True}[sub & 7]
+    return bool(value) != bool(sub & 0x10)
+
+
 def expected(code, start, regs, flags, sp, dmem, ports):
     """State after one instruction, from its bytes alone: registers, flags, sp, pc, memory or port access."""
     regs, flags, pc, access = list(regs), dict(flags), start + len(code), None
@@ -130,6 +139,11 @@ def expected(code, start, regs, flags, sp, dmem, ports):
             memory("R", regs[r2], field(code, 2, 1), r1)
         else:
             arithmetic(r1, r2, low & 0xf, field(code, 2, 1))
+    elif op < 0xc0 and low == 0x21 and expected.new:
+        index = regs[r1]                                             # st D[$sp + R*size], fuc5 and later
+        memory("W", sp, index, r2)
+    elif op < 0xc0 and low == 0x3a and code[2] & 0xf == 0:
+        memory("R", sp, regs[r1], r2)
     elif op < 0xc0 and low < 0x30:
         arithmetic(r1, r2, low & 0xf, field(code, 2, 2))             # old fuc only
     elif op < 0xc0 and low in (0x30, 0x31):
@@ -192,8 +206,10 @@ def expected(code, start, regs, flags, sp, dmem, ports):
         size = 1 + (op & 1)
         if code[1] == 0x30:
             sp = (sp + field(code, 2, size, True)) & 0xffff & ~3
-        else:
-            pc = start + field(code, 2, size, True) if code[1] == 0x0e else field(code, 2, size)
+        elif code[1] >= 0x20:
+            pc = field(code, 2, size)
+        elif condition(code[1], flags):
+            pc = start + field(code, 2, size, True)
     else:
         raise AssertionError(code.hex())
     return {"regs": regs, "flags": flags, "sp": sp, "pc": pc & 0xffffff, "access": access}
@@ -229,6 +245,8 @@ def forms():
         add(f"st b{8 << w} D[sp+I8]", (z | 0x30, 0xb1), 1)
         add(f"st b{8 << w} D[R+I8]", (z, 0xba), 1, OLD)
         add(f"st b{8 << w} D[R+I8] (35)", (z | 0x35, 0xba), 1, NEW)
+        add(f"ld b{8 << w} D[sp+R]", (z | 0x3a, 0xba, 0), 0)
+        add(f"st b{8 << w} D[sp+R]", (z | 0x21, 0xba), 0, NEW)
         for sub, size, name in ((0, 1, "e"), (4, 1, "ne"), (0xa, 2, "e"), (0xe, 2, "ne")):
             add(f"bra b{8 << w} R,I{8 * size} {name} near", (z | 0x33, 0xb0 | sub), size, NEW, b"\xf0")
         for sub, size, name in ((9, 1, "e"), (0xd, 1, "ne"), (0xb, 2, "e"), (0xf, 2, "ne")):
@@ -247,7 +265,8 @@ def forms():
     for size in (1, 2):
         add(f"mov R,I{8 * size}", (0xef + size, 0xb7), size, OLD)
         add(f"add sp,I{8 * size}", (0xf3 + size, 0x30), size)
-        add(f"bra I{8 * size}", (0xf3 + size, 0x0e), size)
+        for sub in (*range(8, 0xf), *range(0x18, 0x20)):
+            add(f"bra cc {sub:#x} I{8 * size}", (0xf3 + size, sub), size)
     for sub, name in ((2, "sext"), (9, "bset"), (0xa, "bclr"), (0xb, "btgl")):
         add(f"{name} R,I8", (0xf0, 0xb0 | sub), 1)
     add("iord I[R+I8]", (0xcf, 0xba), 1)
@@ -337,6 +356,8 @@ class ImmediateFormTests(unittest.TestCase):
             regs, flags, sp = state(rng)
             if "[" in name:
                 regs[0xb] = rng.randrange(0x400, 0xe000) & ~3
+                if name.endswith("D[sp+R]"):
+                    regs[0xa] = regs[0xb] = rng.randrange(0x40)
             expected.new, expected.before = isa in NEW, regs
             want = expected(code, row["pc"], regs, flags, sp, dmem, Ports())
             got = observed(row, regs, flags, sp, dmem, sp)
