@@ -160,14 +160,15 @@ class CallFalcon(Falcon):
         slots = {}
         if multiple and multiple[1] == "op":
             for reg in range(int(multiple[2]) + 1):
-                at = self.sp + 4 * reg
+                at = self.sp + 4 * (int(multiple[2]) - reg)     # $r0 is at the highest address
                 slots[reg] = all(self.known[at:at + 4])
                 self.known[at:at + 4] = b"\1" * 4       # an undefined register saved by mpush comes back undefined
         super()._step(pc, asm)
         if multiple and multiple[1] == "ush":
             for reg in range(int(multiple[2]) + 1):
                 if reg in self.undefined:
-                    self.known[self.sp + 4 * reg:self.sp + 4 * reg + 4] = bytes(4)
+                    at = self.sp + 4 * (int(multiple[2]) - reg)
+                    self.known[at:at + 4] = bytes(4)
         for reg, known in slots.items():
             (self.undefined.discard if known else self.undefined.add)(reg)
         if written is not None and (complete or written not in self.undefined):

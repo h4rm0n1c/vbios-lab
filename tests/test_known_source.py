@@ -483,7 +483,7 @@ class DocumentationGapTests(_KnownSourceBase):
 
     def test_mpush_mpop_register_order_is_a_documentation_gap(self):
         self.skipTest("documentation gap: envytools docs/hw/falcon never mentions mpush/mpop/mpopret; "
-                      "register count/order is not determined")
+                      "stock's firmware shows the order, see test_falcon_immediates.test_order_of_mpush")
 
     def test_bra_register_immediate_equality_form_is_a_documentation_gap(self):
         self.skipTest("documentation gap: isa.rst lists bra 0x/1x encodings only in the table; "

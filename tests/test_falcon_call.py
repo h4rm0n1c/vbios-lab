@@ -44,6 +44,10 @@ class DeclaredInputTests(unittest.TestCase):
     def test_an_unset_register_survives_save_and_restore_as_unset(self):
         _, row = one(loaded("mpush $r1", "mov $r0 0x5", "mov $r1 0x6", "mpop $r1", "mov b32 $r10 $r1", "ret"), {0: 7})
         self.assertIn("$r1 is read at 0x10", row["reason"])
+        for register, outcome in ((0, "returned"), (1, "stopped")):         # each register keeps its own state
+            _, row = one(loaded("mpush $r2", "clear b32 $r0", "clear b32 $r1", "clear b32 $r2", "mpop $r2",
+                                f"mov b32 $r10 $r{register}", "ret"), {0: 7})
+            self.assertEqual((row["outcome"], row.get("r10")), (outcome, "0x7" if register == 0 else None))
 
     def test_unset_flags_stop(self):
         for asm in ("bra e 0x4", "adc b32 $r10 $r10 $r11", "xbit $r9 $flags z", "bra ne 0x4"):

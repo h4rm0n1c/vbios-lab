@@ -48,7 +48,7 @@ VBIOSLAB_ENVYTOOLS=/path/to/envytools VBIOSLAB_REQUIRE_OPTIONAL=envytools \
   the architectural flag operations documented in `intr.rst`/`isa.rst`/`proc.rst`, and the
   interpreter deliberately stops on enabling delivery.
 - **Unaligned DMEM** (`data.rst` says unsupported/botched), `mpush`/`mpop` register order (no
-  documentation), and the `bra bW $rN imm e/ne` form (table only, no prose) are documentation gaps,
+  documentation; `tests/test_falcon_immediates.py` takes it from stock's firmware), and the `bra bW $rN imm e/ne` form (table only, no prose) are documentation gaps,
   reported as such and not asserted as expected behaviour.
 - No independent second assembler or second Falcon executor is used; an execution disagreement is
   decided against envytools' ISA documentation only where documentation determines the result.

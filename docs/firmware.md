@@ -98,7 +98,8 @@ code can also give a call that does not exist.
 `tools/qualify/fw_address.py` recomputes the starts from `fw_layout` and `fw_disasm` and compares them with
 `fw_index`. Before 0.9.3 `fw_index` treated IMEM operands as payload offsets, so `functions`, each access's
 `function` and cross-references by function were wrong on the four LS images: rerun earlier results. The index
-cache name carries the new format (`-v5`) and a digest of the address space, so earlier caches are not read.
+cache name carries the format (`-v5`) and a digest of the address space, so earlier caches are not read. Before 0.9.7
+(`-v4`) a constant built with `mov` and `sethi` was wrong in `constants` and in the addresses made from it.
 
 One `bra` encoding is absolute (envydis `abt`; bytes `f4`/`f5`, then `x & 0x3f == 0x20`) but prints like the others. The
 index recognises it by its bytes and converts it. In the four stock images it occurs only in data decoded as code.
@@ -128,8 +129,9 @@ to 18 rows print with other names (for example `$s15` and `$xdbase1`).
   what the run assumed: every value read from the image's initial DMEM, each stub, and each supplied reply.
   Semantics: envytools `docs/hw/falcon` defines most instructions; `lcall`, `lbra`, compare-and-branch and the
   `mpush`/`mpopret` family are not in it and are checked by running the GV100 image's own 64-bit multiply, divide and
-  shift against Python. The register order inside an `mpush` block cannot be seen this way. Everything else that runs
-  is named in `instructions_without_a_semantic_check`. Not modelled: interrupts, the scheduler, overlay loading,
+  shift against Python. The register order inside an `mpush` block cannot be seen this way; it comes from the task
+  frame that stock's PMU firmware builds by hand ($r0 at the highest address; before 0.9.7 the order was the opposite
+  one). Everything else that runs is named in `instructions_without_a_semantic_check`. Not modelled: interrupts, the scheduler, overlay loading,
   other tasks.
 
 ## Evidence labels and field limits
