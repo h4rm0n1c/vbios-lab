@@ -82,7 +82,7 @@ class Falcon:
 
     def __init__(self, rows, dmem_size=0x10000, dmem=None, io=None,
                  external_code=None, decode_code_page=None, initial_code=None,
-                 tlb_pages=None, mpush_count_delta=0, mpush_reverse=False,
+                 tlb_pages=None, mpush_count_delta=0, mpush_reverse=True,
                  uc_caps=None, inferred_fuc6_dmem_vm=None, gv100_trace_inputs=False):
         self.rows = {int(x["pc"]): x for x in rows}
         self.physical_rows = dict(self.rows)
@@ -744,15 +744,18 @@ class Falcon:
             self.regs[int(m[1][1:])] = self.read(self.sp, 32, pc)
             self.sp = (self.sp + 4) & self.sp_mask
             return
-        # Stack-multiple semantics (mpush, mpop, mpopret, mpopadd, mpopaddret)
-        # follow the behaviour rule published in xpu-forge/ghidra-falcon,
+        # mpush $rN stores like push $r0, push $r1, ... push $rN: $rN at the
+        # lowest address, $r0 at the highest. mpop reads it back. This order is
+        # visible in stock's PMU firmware: it builds the first frame of a task
+        # by hand, with the argument at word 5 of the 16, and the task takes
+        # that argument from $r10 after `mpop $r15`
+        # (tests/test_falcon_immediates.py, test_order_of_mpush).
+        # Up to 0.9.6 the order was the opposite one. The register count (N+1)
+        # and the direction of the stack follow the rule in xpu-forge/ghidra-falcon,
         # data/languages/falcon_stack.sinc, commit 8e4c9493 (AGPL-3.0), which was
-        # consulted when this code was written. No code or text from that file is
-        # reproduced here; these handlers are original. Checked independently
-        # against stock GP102-family PMU LS prologue/epilogue pairs: register
-        # count (N+1), stack direction, SP arithmetic and immediate ordering.
-        # Not observable from firmware: the register order inside the save block,
-        # which follows the external rule.
+        # consulted when this code was written; no code or text from that file is
+        # reproduced here. Both agree with stock's prologue/epilogue pairs and
+        # with the frame above.
         m = re.fullmatch(r"mpush \$r(\d+)", asm)
         if m:
             high = int(m[1])
