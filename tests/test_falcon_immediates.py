@@ -173,6 +173,24 @@ def expected(code, start, regs, flags, sp, dmem, ports):
         arithmetic(r1, r2, code[4] & 0xf, field(code, 2, 2))
     elif op in (0x3e, 0x7e):
         pc = field(code, 1, 3)
+    elif op < 0xc0 and low == 0x3c and code[2] & 0xf in (8, 9):      # R + R*size
+        if code[2] & 0xf == 8:
+            memory("R", regs[r2], regs[r1], code[2] >> 4)
+        else:
+            memory("W", regs[r2], regs[code[2] >> 4], r1)
+    elif op == 0xff and code[2] & 0xf in (0xe, 0xf):
+        address = regs[r2] + regs[r1] * 4
+        regs[code[2] >> 4] = ports[address]
+        access = ("R", address, 32, regs[code[2] >> 4])
+    elif op == 0xf3:
+        pc = field(code, 1, 2)
+    elif op == 0xfb:                                                 # mpopadd, mpopaddret (the order of the registers: falcon_exec.py)
+        word = lambda at: int.from_bytes(dmem[at:at + 4], "little")                             # noqa: E731
+        for n in range(r2 + 1):
+            regs[n] = word(sp + 4 * n)
+        sp = (sp + 4 * (r2 + 1) + field(code, 2, len(code) - 2, True)) & 0xffff
+        if sub & 1:
+            pc, sp = word(sp), sp + 4
     elif op in (0xce, 0xcf):
         port("R", r1)
     elif op in (0xf6, 0xf7) or op in (0xd0, 0xd1) and not expected.new:
@@ -274,6 +292,15 @@ def forms():
     for op, name in ((0, "iowr"), (1, "iowrs")):
         add(f"{name} I[R+I8]", (0xd0 | op, 0xba), 1, OLD)
         add(f"{name} I[R+I8] (f6)", (0xf6 | op, 0xba), 1, NEW)
+    for w in range(3):
+        add(f"ld b{8 << w} D[R+R]", (w << 6 | 0x3c, 0xba, 0x98), 0)
+        add(f"st b{8 << w} D[R+R]", (w << 6 | 0x3c, 0xba, 0x99), 0, NEW)
+    add("iord I[R+R]", (0xff, 0xba, 0x9f), 0)
+    add("iords I[R+R]", (0xff, 0xba, 0x9e), 0)
+    add("call I16 (f3)", (0xf3,), 2, NEW)
+    for size, sub in ((1, 4), (2, 2)):
+        add(f"mpopadd I{8 * size}", (0xfb, 0x30 | sub), size, NEW)
+        add(f"mpopaddret I{8 * size}", (0xfb, 0x31 | sub), size, NEW)
     add("call I16", (0xf4 | 1, 0x21), 2, OLD)
     add("lcall I24", (0x7e,), 3, ("fuc4",) + NEW)
     add("lbra I24", (0x3e,), 3, ("fuc4",) + NEW)
@@ -293,6 +320,8 @@ def defined(name, code):
     if name.startswith(("extr", "ins")):
         imm = field(code, 2, len(code) - 2)
         return imm < 0x400 and (name.startswith("ins") or (imm & 31) + (imm >> 5) < 32)
+    if name.startswith("mpopadd"):      # the model refuses an address that is not a multiple of 4
+        return code[2] & 3 == 0 and code[-1] < 8
     return not name.startswith("bra b8 R,I16")
 
 
@@ -322,6 +351,8 @@ def observed(row, regs, flags, sp, dmem, before_stack):
         access = (item["op"], item["port"], 32, item["value"])
     if row["asm"].split()[0] in ("call", "lcall"):
         access, machine.sp = None, before_stack
+    if row["asm"].startswith("mpop"):
+        access = None
     return {"regs": machine.regs, "flags": {k: bool(v) for k, v in machine.flags.items()}, "sp": machine.sp,
             "pc": machine.pc & 0xffffff, "access": access}
 
@@ -358,6 +389,8 @@ class ImmediateFormTests(unittest.TestCase):
                 regs[0xb] = rng.randrange(0x400, 0xe000) & ~3
                 if name.endswith("D[sp+R]"):
                     regs[0xa] = regs[0xb] = rng.randrange(0x40)
+                elif name.endswith("[R+R]"):
+                    regs[0xa] = regs[9] = rng.randrange(0x40)
             expected.new, expected.before = isa in NEW, regs
             want = expected(code, row["pc"], regs, flags, sp, dmem, Ports())
             got = observed(row, regs, flags, sp, dmem, sp)
