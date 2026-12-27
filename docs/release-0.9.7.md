@@ -24,7 +24,8 @@ and an index register.
 
 - **`falcon-call`** and **`memseq run`** (0.9.5, 0.9.6), and programs that use `vbioslab.falcon_exec` (0.9.0 to 0.9.6): rerun
   a result if the code that ran has a `sethi` with an operand other than 0. `fw_disasm` shows it. Firmware uses it for
-  addresses above 64 KiB (code of tasks and callbacks), for register addresses with high bits and for masks.
+  addresses above 64 KiB (code of tasks and callbacks), for register addresses with high bits and for masks. The same is
+  true for code that reads or builds the block of a `mpush` or `mpop` itself, for example the first frame of a task.
 - **`fw_index`, `fw_xref`, `fw_program_census`** (up to 0.9.6): rerun results that name an address or constant built with
   `sethi`, also with `sethi ... 0x0`, and results that say that an address is not used.
 - The table comparison of `memseq` (`read`, `compare`) and all VBIOS tools do not use this code: nothing to rerun.
