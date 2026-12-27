@@ -161,8 +161,8 @@ class FalconExecTests(unittest.TestCase):
         self.assertEqual(emu.regs[:3], [0x10, 0x20, 0x30])
         self.assertEqual(emu.sp, 0x80)
         self.assertEqual([(x["address"], x["value"]) for x in result["trace"]["dmem"]],
-                         [(0x74, 0x10), (0x78, 0x20), (0x7c, 0x30),
-                          (0x74, 0x10), (0x78, 0x20), (0x7c, 0x30)])
+                         [(0x74, 0x30), (0x78, 0x20), (0x7c, 0x10),
+                          (0x74, 0x30), (0x78, 0x20), (0x7c, 0x10)])      # $r0 is at the highest address
 
     def test_sized_mov_preserves_high_register_bits(self):
         rows = [{"pc": 0, "size": 2, "asm": "mov b8 $r1 $r2"}]
