@@ -5,8 +5,15 @@ and what the structures whose layout is established say about each board.
 It is a research instrument. It does not replace [envytools](https://github.com/envytools/envytools), which
 decodes far more; it uses envytools as one of its sources and as a reference.
 
-Version 0.9.6. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
+Version 0.9.7. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
 Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
+
+## 0.9.7
+
+Corrects the Falcon interpreter behind `falcon-call` and `memseq run`: `sethi` lost the high half of its operand, and
+`mpush` saved the registers in the wrong order. Corrects the same reading of `sethi` in `fw_index`, `fw_xref` and
+`fw_program_census`. Rerun earlier results of these; what to rerun is in
+[docs/release-0.9.7.md](docs/release-0.9.7.md). Upgrading from 0.9.6 needs a corpus inventory rebuild.
 
 ## 0.9.6
 
@@ -1064,6 +1071,92 @@ fc31689f767858aa7d030a8103fd839790b99d49e9cb54245d83b1da9986bbc6	/tmp/x/b.rom	id
 No firmware image, no table dump, no driver binary. `.gitignore` refuses the usual image and archive
 extensions and inventory files. The tests use synthetic images whose values are all invented
 (`vbioslab/synth.py`). `results/` holds hashes, sizes and identifiers only.
+
+## Falcon instructions: what is tested
+
+`vbioslab.falcon_exec` runs the Falcon instructions that `falcon-call` and `memseq run` need. This section says how far to
+trust it. No instruction is compared with a card here: these are tests against documents and against stock's own code.
+
+**Tested on the bytes.** `tests/test_falcon_immediates.py` decodes the instruction bytes itself, applies the operation of
+envytools `docs/hw/falcon`, and compares registers, all flags, `$sp`, the program counter, special registers and each memory or
+port access. It never uses the text of envydis for the expected value. Values are edge values (0, 1, the sign bits and limits of 8,
+16 and 32 bits) and random ones; operand registers may be the same register. It runs for `fuc3`, `fuc4`, `fuc5` and `fuc6` where
+the form exists. Sized instructions are tested for 8, 16 and 32 bits.
+
+| instruction | tested operands |
+|---|---|
+| `adc` | `R,I16`; `R,I8`; `R,R`; `R,R,I16`; `R,R,I8`; `R,R,R` |
+| `add` | `R,I16`; `R,I8`; `R,R`; `R,R,I16`; `R,R,I8`; `R,R,R`; `sp,I16`; `sp,I8`; `sp,R` |
+| `and` | `R,I16`; `R,I8`; `R,R`; `R,R,I16`; `R,R,I8`; `R,R,R` |
+| `bclr` | `$flags bit`; `R,I8`; `R,R` |
+| `bra` | `$r`; `R,I16 e/ne`; `R,I8 e/ne`; `condition, I16`; `condition, I8` |
+| `bset` | `$flags bit`; `R,I8`; `R,R` |
+| `btgl` | `$flags bit`; `R,I8`; `R,R` |
+| `call` | `$r`; `I16` |
+| `clear` | `R` |
+| `cmp` | `R,I16`; `R,I8`; `R,R` |
+| `cmps` | `R,I16`; `R,I8`; `R,R` |
+| `cmpu` | `R,I16`; `R,I8`; `R,R` |
+| `div` | `R,R,I16`; `R,R,I8`; `R,R,R` |
+| `extr` | `R,R,I16`; `R,R,I8` |
+| `extrs` | `R,R,I16`; `R,R,I8` |
+| `hswap` | `R`; `R,R` |
+| `ins` | `R,R,I16`; `R,R,I8` |
+| `iord` | `I[R+I8]`; `I[R+R]` |
+| `iords` | `I[R+I8]`; `I[R+R]` |
+| `iowr` | `I[R+I8]`; `I[R]` |
+| `iowrs` | `I[R+I8]`; `I[R]` |
+| `lbra` | `I24` |
+| `lcall` | `I24` |
+| `ld` | `D[R+I8]`; `D[R+R]`; `D[R]`; `D[sp+I8]`; `D[sp+R]` |
+| `mod` | `R,R,I16`; `R,R,I8`; `R,R,R` |
+| `mov` | `$special,R`; `R,$special`; `R,I16`; `R,I24`; `R,I32`; `R,I8`; `R,R` |
+| `mpop` | `R` |
+| `mpopadd` | `I16`; `I8` |
+| `mpopaddret` | `I16`; `I8` |
+| `mpopret` | `R` |
+| `mpush` | `R` |
+| `muls` | `R,I16`; `R,I8`; `R,R`; `R,R,I16`; `R,R,I8`; `R,R,R` |
+| `mulu` | `R,I16`; `R,I8`; `R,R`; `R,R,I16`; `R,R,I8`; `R,R,R` |
+| `neg` | `R`; `R,R` |
+| `not` | `R`; `R,R` |
+| `or` | `R,I16`; `R,I8`; `R,R`; `R,R,I16`; `R,R,I8`; `R,R,R` |
+| `pop` | `R` |
+| `push` | `R` |
+| `ret` | none |
+| `sar` | `R,I8`; `R,R`; `R,R,I8`; `R,R,R` |
+| `sbb` | `R,I16`; `R,I8`; `R,R`; `R,R,I16`; `R,R,I8`; `R,R,R` |
+| `setf` | `R` |
+| `sethi` | `R,I16`; `R,I8` |
+| `sext` | `R,I8`; `R,R`; `R,R,I8`; `R,R,R` |
+| `shl` | `R,I8`; `R,R`; `R,R,I8`; `R,R,R` |
+| `shlc` | `R,I8`; `R,R`; `R,R,I8`; `R,R,R` |
+| `shr` | `R,I8`; `R,R`; `R,R,I8`; `R,R,R` |
+| `shrc` | `R,I8`; `R,R`; `R,R,I8`; `R,R,R` |
+| `st` | `D[R+I8]`; `D[R+R]`; `D[R]`; `D[sp+I8]`; `D[sp+R]` |
+| `sub` | `R,I16`; `R,I8`; `R,R`; `R,R,I16`; `R,R,I8`; `R,R,R` |
+| `xbit` | `R,$flags bit`; `R,R,I8`; `R,R,R` |
+| `xor` | `R,I16`; `R,I8`; `R,R`; `R,R,I16`; `R,R,I8`; `R,R,R` |
+
+`I8` to `I32` are immediates, `R` a register, `$flags bit` one named bit. For the forms that only `fuc5` and later have, the
+documents give the operation but not the encoding; there the field positions come from envydis.
+
+**Tested with rows written by hand, not on the bytes** (`tests/test_falcon_exec.py`): `xcld`, `xcwait`, `itlb`, `ptlb`, `vtlb`,
+`sleep` on a flag that is clear. `xdwait` does nothing. `xdld` and `xdst` stop.
+
+**Order of `mpush`.** The documents do not name `mpush` and `mpop`. That `$r0` is at the highest address comes from stock's PMU
+firmware, which builds the first frame of a task by hand (`test_order_of_mpush`).
+
+**Not tested, because nothing we have gives the answer:**
+
+- `bra b8/b16/b32 R,I8 e/ne` with an immediate of 0x80 or more: zero-extended here, as envydis prints it. Stock's compiler never
+  uses the 8-bit form for such a value in a 16-bit or 32-bit compare, so the hardware may sign-extend it.
+- `bra b8 R,I16`: a form without a clear meaning.
+- A bit field that leaves the register, an immediate with bits above bit 9 in `extr`, `extrs` and `ins`.
+- Memory accesses that are not aligned: refused, although the documents describe a result.
+- Time, interrupts, the scheduler and anything a port does by itself.
+
+**Refused.** The run stops with a reason at: `iret`, `exit`, `xdfence`, `trap`, `setp bit,R`, `setp R,R`, `bset/bclr/btgl $flags,R`, `xbit R,$flags,R`, `xbit R,$flags ie/is/ta`, `extr R,R,R`, `extrs R,R,R`, `mov R,$pc`, `mov R,$tstatus`, `cimov` (and the other crypt forms), `fa/7`, `fe/5`, `f9/3`.
 
 ## Support and limits
 
