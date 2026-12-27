@@ -106,6 +106,13 @@ class ConstantTransferTests(unittest.TestCase):
             with self.subTest(writer=writer):
                 self.assertEqual(len(census._read_derived_accesses(rows, set(rows), [0])), found)
 
+    def test_site_addresses_wrap_at_32_bits(self):
+        asms = ("iowr I[$r9+0x8] $r2", "st b32 D[$r9+0x8] $r2")
+        rows = {n: {"pc": n, "size": 1, "asm": asm} for n, asm in enumerate(asms)}
+        constants = {n: {"$r9": 0xfffffffc} for n in rows}
+        _, _, io, high, unresolved = census._site_data(rows, set(rows), constants, [0x100], bytes(2), 0)
+        self.assertEqual((io[0]["register"], high, unresolved), (4, [], []))
+
 
 class ProgramCensusConfiguredTests(unittest.TestCase):
     def test_configured_stock_extracts_or_skips_cleanly(self):

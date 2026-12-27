@@ -190,6 +190,10 @@ class FirmwareSyntheticTests(unittest.TestCase):
         self.assertEqual([c["value"] for c in index["constants"]], [0x20000])
         self.assertEqual(index["dmem_accesses"][0]["address"], 0x20000)
 
+    def test_index_address_wraps_at_32_bits(self):
+        index = self.index_of("mov $r9 -0x4", "ld b32 $r1 D[$r9+0x8]")
+        self.assertEqual(index["dmem_accesses"][0]["address"], 4)
+
     def test_envydis_gets_base_and_length_in_hex(self):
         seen = {}
 

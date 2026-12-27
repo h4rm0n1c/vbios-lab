@@ -228,7 +228,7 @@ def _site_data(rows, pcs, constants, dmem_sizes, code, base):
             if value is None:
                 bm = re.fullmatch(r"(\$r\d+)(?:\s*\+\s*(0x[0-9a-fA-F]+|\d+))?", operand)
                 if bm and bm.group(1) in constants.get(pc, {}):
-                    value = constants[pc][bm.group(1)] + (int(bm.group(2), 0) if bm.group(2) else 0)
+                    value = (constants[pc][bm.group(1)] + (int(bm.group(2), 0) if bm.group(2) else 0)) & 0xffffffff
             access = {"pc": f"0x{pc:x}", "operation": op, "register": value,
                        "register_hex": f"0x{value:x}" if value is not None else None,
                        "register_name": io_names.get(value, "UNNAMED_IN_FALCON_RNNDB") if value is not None else None,
@@ -254,7 +254,7 @@ def _site_data(rows, pcs, constants, dmem_sizes, code, base):
             else:
                 bm = re.fullmatch(r"(\$r\d+)(?:\+(0x[0-9a-fA-F]+))?", operand)
                 if bm and bm.group(1) in constants.get(pc, {}):
-                    value = constants[pc][bm.group(1)] + (int(bm.group(2), 16) if bm.group(2) else 0)
+                    value = (constants[pc][bm.group(1)] + (int(bm.group(2), 16) if bm.group(2) else 0)) & 0xffffffff
             site = {"pc": f"0x{pc:x}", "operation": "read" if op == "ld" else "write",
                     "width": int(width[1:]), "address": value,
                     "address_hex": f"0x{value:x}" if value is not None else None,

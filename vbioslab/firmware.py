@@ -632,7 +632,7 @@ def _falcon_index_data(data, sha256, isa="fuc5", space=None):
             resolved=base in bases
             accesses.append({"pc":pc,"op":"read" if op=="ld" else "write","width":int(width[1:]),
                 "register":"$"+reg if reg else None,"base":"$"+base,"displacement":disp,
-                "address":bases.get(base,0)+disp if resolved else None,"resolved":resolved,
+                "address":(bases[base]+disp)&0xffffffff if resolved else None,"resolved":resolved,
                 "base_value":bases.get(base),"memory_operand":re.search(r"D\[[^]]+\]",asm).group(0),"function":None})
         elif re.search(r"\b(?:ld|st)\s+.*D\[", asm):
             operand=re.search(r"D\[([^]]+)\]",asm).group(1)
