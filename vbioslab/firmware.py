@@ -510,7 +510,7 @@ def written_registers(asm):
     words = [w for w in asm.split() if w not in ("b8", "b16", "b32")]
     if not words:
         return ()
-    if words[0] in ANY_REG_WRITE or words[0].startswith("?"):          # also an instruction that envydis cannot name
+    if words[0] in ANY_REG_WRITE or words[0].startswith(("?", "unk")):  # also what envydis cannot name
         return range(16)
     first = re.fullmatch(r"\$r(\d+)", words[1]) if len(words) > 1 else None
     if not first or words[0] in NO_REG_WRITE:

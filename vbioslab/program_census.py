@@ -306,19 +306,22 @@ def _read_derived_accesses(rows, pcs, entries):
                 origins.update(x for x in state.get(am.group(1), ()) if not x.startswith("HIGH@"))
             out[dest] = origins
             return out
-        dm = re.match(r"st\s+b(?:8|16|32)\s+D\[([^]]+)\]", asm)
-        if dm:
-            am = re.match(r"(\$r\d+)", dm.group(1))
-            if am and am.group(1) in state:
-                return out
-        m = re.match(r"(?:mov|add|sub|and|or|xor|shl|shr|mul|extr|xbit|neg|not|adc|bfi|bfe)\b.*?\s+(\$r\d+)\b(.*)", asm)
+        m = re.match(r"(mov|sethi|clear|add|adc|sub|sbb|shl|shr|sar|shlc|shrc|and|or|xor|mulu|muls|div|mod|sext|extrs?|ins|"
+                     r"bset|bclr|btgl|not|neg|hswap|xbit)(?: b(8|16|32))? (\$r\d+)(?: (.*))?$", asm)
         if m:
-            dest, rest = m.groups()
-            deps = set()
+            op, width, dest, rest = m.groups()
+            rest = rest or ""
+            count = len(rest.split())       # operands after the destination
+            # The destination is also a source: a b8 or b16 result keeps the high bits, some mnemonics change only a
+            # part, and the two-operand forms compute with the old value.
+            in_place = (width in ("8", "16") or op in ("sethi", "ins", "bset", "bclr", "btgl")
+                        or op in ("not", "neg", "hswap") and not count
+                        or op not in ("mov", "clear", "not", "neg", "hswap") and count == 1)
+            deps = {x for x in state.get(dest, ()) if not (op == "sethi" and x.startswith("HIGH@"))} if in_place else set()
             for reg in re.findall(r"\$r\d+", rest):
                 deps.update(state.get(reg, ()))
             imm = re.search(r"(-?0x[0-9a-fA-F]+)", rest)
-            if imm:
+            if imm and op in ("mov", "sethi", "add", "adc", "sub", "sbb", "and", "or", "xor"):
                 value = int(imm.group(1), 16) & 0xffffffff
                 if value & 0x10000000:
                     deps.add(f"HIGH@0x{value & ~0xffffff:x}")
@@ -327,16 +330,11 @@ def _read_derived_accesses(rows, pcs, entries):
             else:
                 out.pop(dest, None)
             return out
-        m = re.match(r"(?:mov|sethi)\s+(\$r\d+)\s+(-?0x[0-9a-fA-F]+)", asm)
-        if m:
-            value = int(m.group(2), 16) & 0xffffffff
-            if value & 0x10000000:
-                out[m.group(1)] = {f"HIGH@0x{value & ~0xffffff:x}"}
-            else:
-                out.pop(m.group(1), None)
-            return out
-        for n in firmware.written_registers(asm):
-            out.pop(f"$r{n}", None)
+        # Another instruction: taint goes only where a register is really overwritten (pop, mpop, a call). An
+        # instruction without a name is not known to overwrite anything.
+        if not asm.startswith(("?", "unk")):
+            for n in firmware.written_registers(asm):
+                out.pop(f"$r{n}", None)
         return out
     changed, rounds = True, 0
     while changed and rounds < max(8, len(pcs) * 2):

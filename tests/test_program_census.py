@@ -91,7 +91,8 @@ class ConstantTransferTests(unittest.TestCase):
                        "mov $r9 $sp", "mov b8 $r9 $r1", "add b16 $r9 0x1", "clear b8 $r9", "mpop $r15"):
             with self.subTest(writer=writer):
                 self.assertEqual(census._transfer_constant(writer, known), {"$r1": 0x100} if writer != "mpop $r15" else {})
-        for writer in ("mpopret $r0", "iret", "trap 0x0", "call 0x0", "??? $r1 $r9 [unknown instruction]"):
+        for writer in ("mpopret $r0", "iret", "trap 0x0", "call 0x0", "??? $r1 $r9 [unknown instruction]",
+                       "unkfa/7 $r1 $r9 [unknown instruction]", "unkfe/5 $r1 $r9 [unknown instruction]"):
             with self.subTest(writer=writer):
                 self.assertEqual(census._transfer_constant(writer, known), {})
         for other in ("st b32 D[$r9] $r1", "cmp b32 $r9 0x1", "push $r9", "iowr I[$r9] $r1", "mov $sp $r9",
@@ -100,11 +101,34 @@ class ConstantTransferTests(unittest.TestCase):
                 self.assertEqual(census._transfer_constant(other, known), known)
 
     def test_an_overwritten_register_loses_its_read_taint(self):
-        for writer, found in (("pop $r2", 0), ("mulu $r2 0x4", 0), ("push $r2", 1)):
-            rows = {n: {"pc": n, "size": 1, "asm": asm} for n, asm in enumerate(
-                ("iord $r1 I[0x12c]", "or $r2 $r1 0x14000000", writer, "ld b32 $r3 D[$r2]", "ret"))}
+        for writer in ("pop $r2", "mpop $r2", "call 0x0", "clear b32 $r2", "mov $r2 0x4", "mov b32 $r2 $r4",
+                       "mov $r2 $sp", "not b32 $r2 $r4", "extrs $r2 $r4 0x0:0x3", "add b32 $r2 $r4 0x1"):
             with self.subTest(writer=writer):
-                self.assertEqual(len(census._read_derived_accesses(rows, set(rows), [0])), found)
+                self.assertEqual(self.read_derived("mov b32 $r2 $r1", writer), 0)
+
+    @staticmethod
+    def read_derived(*asms):
+        """Read-derived accesses through $r2 after `asms`; $r1 holds a value read from a port."""
+        rows = {n: {"pc": n, "size": 1, "asm": asm}
+                for n, asm in enumerate(("iord $r1 I[0x12c]", *asms, "ld b32 $r3 D[$r2]", "ret"))}
+        return len(census._read_derived_accesses(rows, set(rows), [0]))
+
+    def test_a_computation_in_place_keeps_read_taint(self):
+        for op in ("mulu $r2 0x4", "muls $r2 0x4", "sar b32 $r2 0x1", "sbb b32 $r2 0x1", "shlc b32 $r2 0x1",
+                   "shrc b32 $r2 0x1", "sext $r2 0x7", "hswap b32 $r2", "bset $r2 0x1", "bclr $r2 0x0",
+                   "btgl $r2 0x1", "ins $r2 $r4 0x0:0x3", "extrs $r2 $r2 0x0:0x3", "div $r2 $r2 0x4",
+                   "mod $r2 $r2 0x4", "add b32 $r2 0x4", "add b32 $r2 $r4", "not b32 $r2", "sethi $r2 0x20000",
+                   "mov b8 $r2 $r4", "clear b16 $r2", "push $r2", "unkfa/7 $r2 $r4 [unknown instruction]"):
+            with self.subTest(op=op):
+                self.assertEqual(self.read_derived("mov b32 $r2 $r1", op), 1)
+
+    def test_a_computation_passes_on_the_read_taint_of_its_sources(self):
+        for op in ("mulu $r2 $r1 0x4", "muls $r2 $r1 0x4", "sar b32 $r2 $r1 0x1", "sbb b32 $r2 $r1 0x1",
+                   "shlc b32 $r2 $r1 0x1", "shrc b32 $r2 $r1 0x1", "sext $r2 $r1 0x7", "hswap b32 $r2 $r1",
+                   "bset $r2 $r1", "bclr $r2 $r1", "btgl $r2 $r1", "ins $r2 $r1 0x0:0x3", "extrs $r2 $r1 0x0:0x3",
+                   "div $r2 $r1 0x4", "mod $r2 $r1 0x4"):
+            with self.subTest(op=op):
+                self.assertEqual(self.read_derived(op), 1)
 
     def test_site_addresses_wrap_at_32_bits(self):
         asms = ("iowr I[$r9+0x8] $r2", "st b32 D[$r9+0x8] $r2")

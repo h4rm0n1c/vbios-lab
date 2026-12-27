@@ -57,7 +57,9 @@ and the two forms that are new. The README lists what is tested and what is not 
   low half is not known.
 - `clear b32` gives the value 0 in `fw_index` and `fw_xref`, so more addresses are resolved.
 - The static tools give no value for a register after an instruction that can write it and whose result they do not
-  compute, and for any register after `call`, `trap`, `iret`, `mpopret` or `mpopaddret`.
+  compute, and for any register after `call`, `trap`, `iret`, `mpopret`, `mpopaddret` or an instruction without a name.
+- `fw_program_census` now follows a read value through arithmetic in place, so it can list more
+  `read_derived_data_accesses`.
 
 ## Upgrade from 0.9.6
 
@@ -69,5 +71,6 @@ and the two forms that are new. The README lists what is tested and what is not 
 ## Known limitations
 
 - The interpreter is not compared with a card.
-- No document says how a compare and branch extends its immediate. Where that decides the result, the run stops; see the
-  README.
+- No document says how a compare and branch extends its immediate. The run stops for every immediate that is narrower than
+  the compare and has its top bit set, also where both extensions would give the same result, and for a byte compare with
+  a 16-bit immediate; see the README.
