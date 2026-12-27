@@ -172,6 +172,20 @@ class FalconExecTests(unittest.TestCase):
             emu.run(budget=1)
             self.assertEqual((emu.regs[0], emu.sp), (7, sp), amount)
 
+    def test_compare_and_branch_stops_where_the_immediate_is_not_established(self):
+        def outcome(asm, size, bits=None):
+            row = {"pc": 0, "size": size, "asm": asm}
+            if bits:
+                row["immediate_bits"] = bits
+            return Falcon([row]).run(budget=1)["reason"]
+        for case in (("bra b16 $r1 0x80 e 0x40", 4), ("bra b32 $r1 0x80 ne 0x40", 5, 8),
+                     ("bra b32 $r1 0x8000 e 0x40", 5, 16), ("bra b8 $r1 0x180 e 0x40", 5, 16),
+                     ("bra b8 $r1 0x1 e 0x40", 6), ("bra b32 $r1 0x80 e 0x40", 5), ("bra b8 $r1 0x1 e 0x40", 5)):
+            self.assertIn("unsupported bra", outcome(*case), case)
+        for case in (("bra b8 $r1 0x80 e 0x40", 4), ("bra b16 $r1 0x8000 e 0x40", 6), ("bra b32 $r1 0x7f e 0x40", 5),
+                     ("bra b32 $r1 0x80 e 0x40", 5, 16), ("bra b32 $r1 0x7fff e 0x40", 6)):
+            self.assertEqual(outcome(*case), "step budget", case)
+
     def test_sized_mov_preserves_high_register_bits(self):
         rows = [{"pc": 0, "size": 2, "asm": "mov b8 $r1 $r2"}]
         emu = Falcon(rows)

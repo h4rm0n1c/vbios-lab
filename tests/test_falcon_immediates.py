@@ -530,12 +530,18 @@ def immediates(size, rng):
 
 
 def defined(name, code):
-    """False where the documents give no result: a bit field that leaves the register or that sets bits above bit 9, and a
-    byte compared with a 16-bit immediate."""
+    """False for the forms that the executor must not run here: a bit field that leaves the register or that sets bits above
+    bit 9, a byte compared with a 16-bit immediate, and a compare and branch whose immediate is narrower than the compare
+    and has its top bit set (no document says how it is extended)."""
     if name.startswith(("extr", "ins")):
         imm = field(code, 2, len(code) - 2)
         return imm < 0x400 and (name.startswith("ins") or (imm & 31) + (imm >> 5) < 32)
-    return not name.startswith("bra b8 R,I16")
+    if name.startswith("bra b"):
+        width, size = 8 << (code[0] >> 6), 1 + (code[1] & 0xf in (0xa, 0xb, 0xe, 0xf))
+        if 8 * size > width:
+            return False
+        return 8 * size == width or field(code, 2, size) >> (8 * size - 1) == 0
+    return True
 
 
 class Ports(dict):
@@ -658,6 +664,19 @@ class ImmediateFormTests(unittest.TestCase):
             with self.subTest(form=name, row=row["asm"]):
                 got = observed(row, [0] * 16, dict.fromkeys(BITS, False), 0x1000, bytes(0x10000), {})
                 self.assertIsInstance(got, str, got)
+
+    def test_compare_and_branch_without_an_established_immediate_stops(self):
+        for isa in NEW:
+            cases = [(name, head + x.to_bytes(size, "little") + tail)
+                     for name, head, size, families, tail in forms() if name.startswith("bra b") and isa in families
+                     for x in immediates(size, random.Random(f"compare {isa}"))]
+            cases = [(name, code) for name, code in cases if not defined(name, code)]
+            self.assertEqual({name.split(" ", 1)[1].rsplit(" ", 2)[0] for name, _ in cases},
+                             {"b8 R,I16", "b16 R,I8", "b32 R,I8", "b32 R,I16"})
+            for (name, code), row in zip(cases, decode(isa, [code for _, code in cases])):
+                with self.subTest(isa=isa, form=name, code=code.hex()):
+                    got = observed(row, [0] * 16, dict.fromkeys(BITS, False), 0x1000, bytes(0x10000), {})
+                    self.assertIn("unsupported bra", got if isinstance(got, str) else "")
 
     def test_readme_lists_the_tested_forms(self):
         with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as file:

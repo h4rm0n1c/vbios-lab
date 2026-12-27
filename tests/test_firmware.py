@@ -132,7 +132,8 @@ class FirmwareSyntheticTests(unittest.TestCase):
         # bra b32 $r10 0x0 e <PC + 0x10>. LFBTARG is a pc-relative 16-bit field.
         rows = firmware._parse_falcon_listing(
             firmware._envydis("fuc5", bytes([0xb3, 0xa9, 0x00, 0x10, 0x00]), 0x1200, 5))
-        self.assertEqual(rows, [{"pc": 0x1200, "size": 5, "asm": "bra b32 $r10 0x0 e 0x1210", "absolute": False}])
+        self.assertEqual(rows, [{"pc": 0x1200, "size": 5, "asm": "bra b32 $r10 0x0 e 0x1210", "absolute": False,
+                                 "immediate_bits": 8}])
 
     def test_falcon_index_invalidates_overwritten_base_and_keeps_indexed_operand(self):
         listing = (

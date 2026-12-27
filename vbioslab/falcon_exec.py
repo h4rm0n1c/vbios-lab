@@ -330,6 +330,7 @@ class Falcon:
             self.trace["pcs"].append(pc)
             self.pc += row["size"]
             self._current_row_size = row["size"]
+            self._current_immediate_bits = row.get("immediate_bits")
             try:
                 self._step(pc, asm)
             except Stop as e:
@@ -810,8 +811,16 @@ class Falcon:
             self._return(pc); return
         m = re.fullmatch(r"bra b(8|16|32) \$(r\d+) (0x[0-9a-f]+) (e|ne) 0x([0-9a-f]+)", asm)
         if m:
-            width = int(m[1]); mask = (1 << width) - 1
-            equal = (self.regs[int(m[2][1:])] & mask) == (int(m[3], 16) & mask)
+            width, imm = int(m[1]), int(m[3], 16)
+            # No document defines this instruction. An immediate that is narrower than the compare and has its top bit
+            # set depends on its extension, and a byte compare with a 16-bit immediate has no clear meaning: stop.
+            # A row written by hand has no immediate_bits: then its size gives the width, or both widths must be safe.
+            bits = self._current_immediate_bits or {4: 8, 6: 16}.get(self._current_row_size)
+            for n in (bits,) if bits else (8, 16) if imm < 0x100 else (16,):
+                if width == 8 and n == 16 or n < width and imm >> (n - 1):
+                    raise Stop(f"unsupported bra at PC 0x{pc:x}: the meaning of this immediate is not established: {asm}")
+            mask = (1 << width) - 1
+            equal = (self.regs[int(m[2][1:])] & mask) == (imm & mask)
             if equal == (m[4] == "e"): self.pc = int(m[5], 16)
             return
         m = re.fullmatch(r"bra(?: ((?:not )?\$?p\d|\$?np\d|c|b|o|s|z|e|a|na|be|nc|nb|ae|no|ns|nz|ne|g|le|l|ge))? 0x([0-9a-f]+)", asm)

@@ -526,7 +526,10 @@ def _parse_falcon_listing(text):
     in lowercase, and the byte pattern accepts lowercase only so that `CB` is not counted as a byte.
 
     `absolute` marks a direct target that is an IMEM address: call, lcall, lbra, and the one bra encoding that is not
-    pc-relative (falcon.c `abt`: 0x20f4 under mask 0x3ffe), which prints like any other bra."""
+    pc-relative (falcon.c `abt`: 0x20f4 under mask 0x3ffe), which prints like any other bra.
+
+    `immediate_bits`, on a compare and branch only, is the width of the compared immediate (falcon.c, opcodes x33): both
+    widths print the same way."""
     rows = []
     for line in text.splitlines():
         m = re.match(r"\s*([0-9a-fA-F]+):\s*((?:[0-9a-f]{2}\s+)+)(?:[A-Z]+\s+)?(.*?)\s*$", line)
@@ -535,6 +538,8 @@ def _parse_falcon_listing(text):
             rows.append({"pc": int(m.group(1), 16), "size": len(code), "asm": m.group(3),
                          "absolute": op in ("call", "lcall", "lbra") or
                          op == "bra" and int.from_bytes(code[:2], "little") & 0x3ffe == 0x20f4})
+            if len(code) > 1 and m.group(3).startswith(("bra b8 ", "bra b16 ", "bra b32 ")):
+                rows[-1]["immediate_bits"] = 16 if code[1] & 0xf in (0xa, 0xb, 0xe, 0xf) else 8
     return rows
 
 
