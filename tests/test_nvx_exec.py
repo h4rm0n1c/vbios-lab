@@ -143,6 +143,21 @@ class OtherRom(Files):
         self.assertEqual(set(world.failed_objects()), {"gpu", "OBJINFOROM"})
 
 
+class RomWindow(unittest.TestCase):
+    def test_a_value_by_hand_wins_over_the_rom_file(self):
+        world = nx.World.__new__(nx.World)
+        for name, value in dict(stored={}, supplied={}, assumed={}, latch=False, latched={}, link=0, pmu={"after": {}}, narrow=set(), identity={},
+                                other_rom="k", first={0xe208: 0}, rom_flash=(bytes(range(16)), 0)).items():
+            setattr(world, name, value)
+        self.assertEqual(world.register(0x300004, 4), (0x07060504, nx.FROM_ROM))
+        world.supplied = {0x300004: 0xaabbccdd}
+        self.assertEqual(world.register(0x300004, 4), (0xaabbccdd, "supplied"))
+        self.assertEqual(world.register(0x300005, 1), (0xcc, "supplied"))
+        world.supplied, world.assumed = {}, {0x300008: 1}
+        world.first.update(world.assumed)
+        self.assertEqual(world.register(0x300008, 4), (1, "set by hand (--assume)"))
+
+
 class Replies(unittest.TestCase):
     def test_memory_that_was_never_written_is_no_value(self):
         text = nx.buffer_text(struct.pack("<3I", 1, 0, 0xcccccccc), 24)
@@ -171,7 +186,8 @@ class Replies(unittest.TestCase):
 
     def test_a_refusal_after_a_failed_start_is_marked(self):
         world = types.SimpleNamespace(not_ran=["_nv059940rm gpu OBJVBIOS: limit"], failed_objects=lambda: {"OBJVBIOS": ["limit"]},
-                                      attached=("gpu", "OBJINFOROM"), objects={"gpu": 1}, has_vbios=True, other_rom="")
+                                      attached=("gpu", "OBJINFOROM"), objects={"gpu": 1}, has_vbios=True, other_rom="",
+                                      ran=[text for _name, text in nx.STAGES])
         text = nx.refusal_doubt(world, {"ok": True, "return": 0x56})
         for part in ("NOT EVIDENCE OF A REFUSAL", "OBJVBIOS", "deleted during its start: OBJINFOROM"):
             self.assertIn(part, text)
@@ -181,7 +197,11 @@ class Replies(unittest.TestCase):
         world.other_rom = "k.rom (10de:13ba, INCOMPLETE: its chain of images goes past the end of the file)"
         self.assertIn("NOT EVIDENCE OF A REFUSAL", nx.refusal_doubt(world, {"ok": True, "return": 0x56}))
         self.assertEqual(nx.refusal_doubt(world, {"ok": True, "return": 0}), "")
-        world.other_rom, world.has_vbios = "", False
+        world.other_rom, world.ran = "", []
+        self.assertIn("ran only the attach", nx.refusal_doubt(world, {"ok": True, "return": 0x56}))
+        world.ran = [nx.STAGES[0][1]]
+        self.assertIn("up to preinit", nx.refusal_doubt(world, {"ok": True, "return": 0x56}))
+        world.has_vbios = False
         self.assertIn("no VBIOS image", nx.refusal_doubt(world, {"ok": True, "return": 0x56}))
 
 

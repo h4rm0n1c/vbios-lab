@@ -186,7 +186,7 @@ highest requirement and `set_by`. `fit` lists every fuse value that reproduces t
 
 ### `vbios_census`, `vbios_select`
 Inputs: `where` (select conditions: `field=value`, `field in A,B`, `has:SECTION`, `version:SECTION>=N`),
-plus `group_by` and `limit` (`vbios_census`) or `limit` (`vbios_select`). `vbios_census` returns the count
+plus `group_by` and `limit` (`vbios_census`) or `limit` (`vbios_select`). `has:` is true when the section was decoded, or for `inforom` located. `vbios_census` returns the count
 of distinct images that match, grouped by the named fields, with `more_groups` for the groups cut by
 `limit`. `vbios_select` returns the matching images' SHA-256 and path, `identity_conflict` per row and
 `identity_conflict_count` over all matches. `vbios_census` excludes identity-conflict images unless a condition
@@ -521,6 +521,15 @@ fields that it wrote, and which reads had no recorded value. `change` (`{"0x2140
 the world (about 5 minutes for GM107, 10 for GV100, then kept in `~/.cache/nvx`); a second call in that time gets the id of the running job. All results are `[E]`.
 `rom` puts the VBIOS file of another GM107 card on the registers of the recorded one; the reply is labelled MIXED. `assume` (`{"0x21c04": "0x1"}`) gives a value to a
 register that the trace does not have.
+
+The whole start is the evidence for a refusal: leave `stage` out. `stage: "attach"` with `before` is the fast way (about 15 seconds) for a control that needs only
+a few objects, but you must name their initialisers. For the InfoROM controls:
+
+    {"function": "0x2080014b", "args": ["buf=0x44424f,0"], "rom": "K2200.rom", "stage": "attach",
+     "before": ["_nv060116rm gpu OBJVBIOS", "_nv059940rm gpu OBJVBIOS", "_nv037356rm gpu OBJINFOROM"]}
+
+A buffer is a list of little-endian 32-bit words. 0x2080014b takes a tag of three letters (`OBD` = 4f 42 44 = 0x44424f) and answers with the version in byte 3
+and the number after the point in byte 4: `[0x0]=0x144424f, [0x4]=0x1 (1 byte)` is version 1.1.
 
 ### `pmu_handler`
 Inputs: `what` (required), `view` (`request`, `facts`), `request`, `set_bytes`, `explore`, `limit`. `request`: the firmware's handler of UNIT/FUNCTION runs with the

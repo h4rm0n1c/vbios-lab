@@ -831,6 +831,7 @@ class World:
         self.first = {o: v for o, v in self.first.items() if not PROM <= o < PROM + PROM_SIZE}
         if 0xe208 not in self.assumed:
             self.first[0xe208] = start and start | 1
+        self.first.update(self.assumed)  # also one in the PROM window
         self.holds[0xe208] = 0xffffffff  # stock clears bit 0 to see the whole flash; the trace of the recorded card has no write of it
 
     def construct(self, chip, light, stage, trace, rom, patience, tape, saved):
@@ -1521,7 +1522,8 @@ class World:
             other = self.pmu["after"].get(off, self.first.get(off, 0))
             answer = rows and next((value for upto, value in rows if nth <= upto), rows[-1][1])
             return (written & bits | other & ~bits if answer is None else answer) & mask, "as written"
-        if self.rom_flash and PROM <= off < PROM + PROM_SIZE and (found := self.prom(off, size)) is not None:
+        by_hand = off in self.supplied or off in self.assumed or size < 4 and (off & ~3 in self.supplied or off & ~3 in self.assumed)
+        if self.rom_flash and not by_hand and PROM <= off < PROM + PROM_SIZE and (found := self.prom(off, size)) is not None:
             return found, FROM_ROM
         if self.latch and off in self.latched:
             return self.latched[off] & mask, "written in this run"
@@ -2341,6 +2343,11 @@ def buffer_text(data, most, given=b""):
             + (f"\n  NEVER WRITTEN: stock copied new memory ({UNSET:#x}, the model's fill) that it did not write; a real driver returns old data there" if unset else ""))
 
 
+def buffer_lines(rec, most, which=""):
+    return [f"buffer {i} after the call{which and f' {which} --perturb'}: " + buffer_text(data, max(24, most), rec["given"][i] if i < len(rec["given"]) else b"")
+            for i, (_a, data) in enumerate(rec["buffers"])]
+
+
 def refusal_doubt(world, rec):
     """A refusal of a world whose start had failures, or whose VBIOS is absent or cut off, says nothing about the real driver by itself."""
     status = rec.get("return", 0) & 0xffffffff
@@ -2351,6 +2358,10 @@ def refusal_doubt(world, rec):
         reasons.append("stock has no VBIOS image in this world")
     if "INCOMPLETE" in world.other_rom:
         reasons.append("the --rom file is cut off, and what stock looked for can be in the missing part")
+    begun = [n for n, t in STAGES if t in world.ran or any(f"(all of {n})" in why for why in world.not_ran)]
+    if len(begun) < len(STAGES):
+        reasons.append(f"stock's start ran only {'up to ' + begun[-1] if begun else 'the attach'} (--stage), so an object that stock needs can be missing. "
+                       "--before calls can replace a part of the start; without --stage the whole start runs")
     if world.not_ran:
         gone = [n for n in world.attached if n not in world.objects]
         reasons.append(f"{len(world.not_ran)} of stock's initialisers failed (objects {', '.join(sorted(world.failed_objects()))}; all reasons: check --world)"
@@ -2401,6 +2412,10 @@ def cmd_run(ns):
             change = [d for d in difflib.unified_diff(a, b, "without", "with", n=0, lineterm="") if d[:2] not in ("--", "++", "@@")]
             print(f"{title} change:" + ("" if change else " none"))
             print("\n".join(clip(change, ns.max, "lines")) if change else "", end="\n" if change else "")
+        if [d for _a, d in before[-1]["buffers"]] == [d for _a, d in rec["buffers"]]:
+            print("buffers change: none")
+        else:
+            print("\n".join(buffer_lines(before[-1], ns.max, "without")))
     else:
         print("BAR0 in order (R read, W write, function < its callers):" if acc else "BAR0: no access")
         if acc:
@@ -2408,8 +2423,7 @@ def cmd_run(ns):
         if fields:
             print("fields written (last value, stock function):")
             print("\n".join(clip(fields, ns.max, "fields")))
-        for i, (_a, data) in enumerate(rec["buffers"]):
-            print(f"buffer {i} after the call: " + buffer_text(data, max(24, ns.max), rec["given"][i] if i < len(rec["given"]) else b""))
+    print("\n".join(buffer_lines(rec, ns.max, "with" if base else "")), end="\n" if rec["buffers"] else "")
     doubts = trust(stages if not base else base[0] + stages)
     reads = sum(a[0] == "R" for r in stages for a in r["access"])
     if not any("INVENTED" in d for d in doubts):
@@ -2525,7 +2539,7 @@ def tool_revision():
                               capture_output=True, text=True, timeout=10)
         if head.returncode:
             return "unknown"
-        status = subprocess.run(["git", "-C", str(HERE), "status", "--porcelain"],
+        status = subprocess.run(["git", "-C", str(HERE), "status", "--porcelain", "--untracked-files=no"],
                                 capture_output=True, text=True, timeout=10)
         return head.stdout.strip() + ("+dirty" if status.stdout.strip() else "")
     except (OSError, subprocess.SubprocessError):

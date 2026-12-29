@@ -6,7 +6,7 @@
 Every condition must hold (and). A condition is one of:
   KEY=VALUE  KEY!=VALUE  KEY>VALUE  KEY>=VALUE  KEY<VALUE  KEY<=VALUE  KEY~TEXT (TEXT is contained)
   KEY in A,B,C                      the value is one of the list
-  has:SECTION                       the decoded section has status "decoded" (pstate, voltage_map, bit.P, ...)
+  has:SECTION                       the decoded section has status "decoded" (pstate, voltage_map, bit.P, ...), or "located" (inforom)
 identity_conflict=true|false      the ROM has a corpus-validated conflict with its PCI-id identity
   version:SECTION OP VALUE          compares the section's version, e.g. version:virtual_pstate=0x10
   !CONDITION                        negation (quote it for the shell)
@@ -88,7 +88,7 @@ def section(r, name):
 def holds(r, s, cond):
     neg, kind, key, op, val = cond
     if kind == "has":
-        sec = section(r, key); ok = bool(sec) and sec.get("status") == "decoded"
+        sec = section(r, key); ok = bool(sec) and sec.get("status") in ("decoded", "located")
     elif kind == "version":
         sec = section(r, key) or {}
         ok = compare(sec.get("version", MISSING) if sec.get("status") != "absent" else MISSING, op, val)

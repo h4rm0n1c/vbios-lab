@@ -148,13 +148,20 @@ class Commands(Folder):
 
     def test_stock_run_options(self):
         with mock.patch.dict(os.environ, {"VBIOSLAB_STOCK_OBJECT": "/of/the/server"}):
-            _err, d = self.call("stock_run", function="_nv028265rm", args=["gpu"], before=["_nv1rm gpu"], change={"0x2140": "0x1"}, stage="init", mode="vector")
+            _err, d = self.call("stock_run", function="_nv028265rm", args=["gpu"], before=["_nv1rm gpu"], change={"0x2140": "0x1"}, stage="init")
         self.assertEqual((d["evidence_status"], d["output"], d.get("job")), ("found", ["ran"], None))
         _kind, (command,), env = self.seen[0]
         self.assertEqual([os.path.basename(command[0]), *command[1:]],
-                         ["nvx-exec", "vector", "_nv028265rm", "gpu", "--before", "_nv1rm gpu", "--perturb", "2140=0x1", "--diff", "--stage", "init"])
+                         ["nvx-exec", "run", "_nv028265rm", "gpu", "--before", "_nv1rm gpu", "--perturb", "2140=0x1", "--diff", "--stage", "init"])
         self.assertEqual(env["NVX_DEPS"], self.deps)
         self.assertNotIn("VBIOSLAB_STOCK_OBJECT", env)
+
+    def test_stock_run_vector_takes_only_what_the_command_has(self):
+        self.call("stock_run", function="_nv028265rm", change={"0x2140": "0x1"}, mode="vector")
+        self.assertEqual(self.seen[0][1][0][1:], ["vector", "_nv028265rm", "--set", "2140=0x1"])
+        err, _d = self.call("stock_run", function="_nv028265rm", mode="vector", before=["_nv1rm gpu"])
+        self.assertTrue(err)
+        self.assertEqual(len(self.seen), 1)
 
     def test_stock_run_with_another_rom(self):
         _err, d = self.call("stock_run", function="0x20800156", rom=__file__, assume={"0x21c04": 1})

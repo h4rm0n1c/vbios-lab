@@ -1,12 +1,12 @@
 # vbios-lab 0.10.1 release notes
 
-All changes are in `nvx/nvx-exec` and in the MCP tool `stock_run`, which uses it. Each one comes from a run that went wrong in real work.
+The changes are in `nvx/nvx-exec` and in the MCP tool `stock_run`, which uses it, and one is in `vbios_select` and `vbios_census`. Each one comes from a run that went wrong in real work.
 
 ## Answers that could be wrong
 
 - **A refusal after a failed start.** When some of the driver's initialisers failed, a control could answer "not supported" only for that reason.
   The reply now says `NOT EVIDENCE OF A REFUSAL`, with the objects that failed and those that the driver deleted during its start.
-  It says the same when the driver has no VBIOS image, or one from a file that is cut off.
+  It says the same when the driver has no VBIOS image, or one from a file that is cut off, and when `--stage` left out a part of the start.
 - **`--assume REG=VALUE`, `--perturb`, `--set`.** REG is hexadecimal and VALUE was decimal without `0x`, so `e208=600` became 0x258.
   A value of more than one digit without `0x` is now an error that shows both ways to write it. The MCP tool `stock_run` had the same fault in `change`; it now
   refuses such a value (`change` and `assume`) before a run starts.
@@ -17,10 +17,14 @@ All changes are in `nvx/nvx-exec` and in the MCP tool `stock_run`, which uses it
   showed the version of an InfoROM object without the number after the point. These bytes now follow with their count.
 - **Long replies.** After 24 words the reply was cut with `...`. It now shows as many words as `--max` (40), and says how many more there are.
 - **No VBIOS.** When stock did not take the VBIOS image, only `--verbose` said so. The first line of each reply now says `NO VBIOS`.
+- **A register in the PROM window.** With `--rom`, a value for such a register (`--perturb`, `--assume`) was accepted and not used. It is used now.
+- **`--diff`** did not show the reply. It now shows the buffers of both runs when they differ.
+- **`stock_run` with `mode: "vector"`:** `change` gave an error of the command line. It works now, and `before` is refused with the reason.
+- **`has:inforom`** (`vbios_select`, `vbios_census`) found no image. It now finds those with a located InfoROM.
 - **A damaged trace.** A cut-off `.gz` or `.xz` file, or a PCIDEV line that is not complete, now gives an error that names it.
 
-Rerun a result of 0.10.0 if it was a refusal in a world with failed initialisers, if a value for a register was written without `0x`, or if the size of
-the reply is not a multiple of 4.
+Rerun a result of 0.10.0 if it was a refusal in a world with failed initialisers, if a value for a register was written without `0x`, if the size of
+the reply is not a multiple of 4, if `--stage` left out a part of the start, or if it used `has:inforom`.
 
 ## New
 

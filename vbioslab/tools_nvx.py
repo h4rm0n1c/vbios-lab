@@ -204,6 +204,8 @@ def t_stock_run(function, args=(), chip="GM107", mode="run", before=(), change=N
     if rom and (chip != "GM107" or not os.path.isfile(rom)):
         raise ValueError("rom is for chip GM107" if chip != "GM107" else "rom: no such file")
     changed, assumed = list(_registers("change", change)), list(_registers("assume", assume))  # before a world is built
+    if before and mode == "vector":
+        raise ValueError("before is for mode run: a vector has no calls before the function")
     lack = _missing(*(["gm107/vbios.rom"] if chip == "GM107" else ["v100"]))
     if lack:
         return lack
@@ -217,8 +219,8 @@ def t_stock_run(function, args=(), chip="GM107", mode="run", before=(), change=N
     for x in before:
         command += ["--before", _word("before", x)]
     for pair in changed:
-        command += ["--perturb", pair]
-    if change:
+        command += ["--set" if mode == "vector" else "--perturb", pair]
+    if change and mode == "run":
         command.append("--diff")
     if stage:
         command += ["--stage", stage]
@@ -326,7 +328,8 @@ TOOLS = {
         "Run one function or RM control (0x2080....) of stock 580.178.04 offline, in a world made from a recorded trace: its return value, "
         "BAR0 reads and writes in order, and the object fields it wrote. mode=vector: a register-value vector for a test. change: run without "
         "and with other register values and show the difference. rom: a VBIOS file of another GM107 card, on the registers of the recorded card; the "
-        "reply is labelled MIXED. assume: values for registers that the trace does not have. change and assume "
+        "reply is labelled MIXED. assume: values for registers that the trace does not have. stage=attach is fast but starts no object: "
+        "give the initialisers in before (example in docs/mcp-tools.md), or leave stage out. change and assume "
         "are {\"0x2140\": \"0x1\"}. Needs nvx/setup.sh.",
         {"function": S, "args": {"type": "array", "items": S}, "chip": {"type": "string", "enum": list(CHIPS)},
          "mode": {"type": "string", "enum": ["run", "vector"]}, "before": {"type": "array", "items": S}, "change": {"type": "object"},
