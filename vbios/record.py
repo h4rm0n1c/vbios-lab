@@ -66,6 +66,7 @@ def run(w):
     after = binding.uccallback(cpu, binding.HOOK_MEM_ACCESS_CFUNC)(lambda uc, access, address, size, value, _key: read(uc, access, address, size, value, None))
     cpu._Uc__do_hook_add(UC_HOOK_MEM_READ_AFTER, after, 1, 0)
     cpu.hook_add(UC_HOOK_MEM_WRITE, write)
+    cpu.ctl_flush_tb()  # code that ran before has a translation without the block hook
     plain = cpu.mem_write
 
     def stand_in(address, data):
@@ -80,7 +81,8 @@ def run(w):
         ended = f"{type(error).__name__}: {error}"
     flush()
     first, last = min(w.E.entry_names), max(w.E.entry_names)
-    (out / "code.bin").write_bytes(cpu.mem_read(first, (last - first + 0x1ffff) // 0x10000 * 0x10000))
+    end = next(e for s, e, _ in cpu.mem_regions() if s <= last <= e) + 1
+    (out / "code.bin").write_bytes(cpu.mem_read(first, min(end, (last + 0xffff) & ~0xffff) - first))
     (out / "index.json").write_text(json.dumps(dict(
         object=hashlib.sha256(Path(os.environ["NV_KERNEL_O_BINARY"]).read_bytes()).hexdigest() if os.environ.get("NV_KERNEL_O_BINARY") else None,
         images=images, image=hashlib.sha256(bytes(cpu.mem_read(images[0][0], images[0][1] - images[0][0]))).hexdigest(), regs=REGS, ended=ended, **state,
