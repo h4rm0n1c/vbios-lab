@@ -68,6 +68,9 @@ class StockValues(unittest.TestCase):
     def test_fan_test(self):
         e, = X.fan_test(TEST, 0)["entries"]
         self.assertEqual((e["type"], e["skipped_by_stock"], e["duty_percent"], e["unknown"]), (0, True, 10, [[3, 2, 0x2710]]))
+        s = X.fan_test(b"\x15" + TEST[1:], 0)                                     # _nv000201rm checks byte 0 & 0xf0 only
+        self.assertEqual((s["status"], s["version"]), ("decoded", 0x15))
+        self.assertEqual(X.fan_test(b"\x20" + TEST[1:], 0)["status"], "unsupported")
 
     def test_memory_clock_by_strap(self):
         # _nv013033rm: 15 - selector is the P-state, byte 1 & 0xf must be 3, the value is & 0x3fff.
@@ -77,6 +80,8 @@ class StockValues(unittest.TestCase):
                          (2, True, [2505, 0, 900, 0x3fff], [1, 0, 0, 0]))
         self.assertEqual(mcp_server._declared_size(s["header"]), len(t))
         self.assertEqual([list(X.pstate_of(x)) for x in (0xff, 0x10, 0x20)], [["not_used"], ["selector_0x10"], ["unknown_selector"]])
+        t = H("100604020201") + H("0d03") + struct.pack("<3H", 111, 222, 333)       # header 4, value 2: stock reads entry + (strap + 1) x 2
+        self.assertEqual(X.pstate_memory_clock(t, 0)["entries"][0]["mhz_by_strap"], [111, 222])
         self.assertEqual(X.pstate_memory_clock(H("10050202 0401") + bytes(20), 0)["status"], "refused")
 
     def test_noise_aware_pll(self):

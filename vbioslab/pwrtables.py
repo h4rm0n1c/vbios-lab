@@ -161,7 +161,7 @@ def power_topology(b, a):
             bad.append("r%d" % i)
         return r
     rels, rstatus = rows(b, a + rbase, 0, rs, rn, "ptopo", rfmt, rel)
-    out = section("truncated" if "truncated" in (status, rstatus) else "decoded", ["ptopo"], version=v, header=hdr,
+    out = section("truncated" if "truncated" in (status, rstatus) else "decoded", ["ptopo"] if v2 else ["ptopo", "ptopo-names"], version=v, header=hdr,
                   channels=chans, relationships=rels, relationship_offset=rbase)
     if v2 and hs > 0x10 and b[a + 15]:
         sbase = rbase + rn * rs
@@ -245,7 +245,7 @@ def power_leakage(b, a):
                 bad.append(i)
             return r
     ents, status = rows(b, a, hs, es, n, "pleak", fmt, one)
-    out = section(status, ["pleak"], version=v, header=hdr, entries=ents)
+    out = section(status, ["pleak", "pleak-type3"] if fam == 0x10 and any(e.get("type") == 3 for e in ents) else ["pleak"], version=v, header=hdr, entries=ents)
     if bad:
         out.update(status="refused", reason="entries %s have a type the stock parser rejects (0x40)" % bad)
     return out

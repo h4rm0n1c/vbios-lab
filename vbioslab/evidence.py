@@ -62,26 +62,28 @@ CITES = {
               "names from the NVIDIA BIT document BIT_VIRTUAL_PTRS"),
     "bit-d": ("public layout", "n/a", "NVIDIA BIT document BIT_DP_PTRS and nouveau nvkm/subdev/bios/dp.c: version 1, one 16-bit pointer"),
     "mclk-strap": ("stock-derived", "read", "_nv013090rm: version 0x10, header >= 6, '6b'; _nv013033rm: entry = '1w' selector and "
-                   "kind (byte 1 & 0xf, only 3 used), then one word for each strap, & 0x3fff = MHz; the strap index is that of "
+                   "kind (byte 1 & 0xf, only 3 used), then one word for each strap at entry + (strap + 1) x value size, & 0x3fff = MHz; the strap index is that of "
                    "_nv000237rm (virtual strap field 5 through the BIT M translation table)"),
     "fan-cooler": ("stock-derived", "read", "_nv013029rm: header >= 4, entry >= 0x16 '2b5d' / >= 0x1a '2b6d', types 1 and 2; bytes 2, 3 "
                    "and 23 divided by 100; bytes 4 and 10 through the GPIO function table _nv059995rm, 0xff = none; "
                    "+11 24 bits, +14, +16, +20 words; type 2 also +18 and byte 22"),
     "fan-policy": ("stock-derived", "read", "_nv013030rm: header >= 4, entry >= 0x21 '3b1w7d' / 0x35 '3b1w12d' / 0x36 '3b1w12d1b', type 1; "
-                   "bytes 17..19 divided by 100; words at 21, 25, 29 multiplied by 8 (1/32 to 1/256 degC); bit 0 of byte 1 stored inverted"),
+                   "word 3 is the sampling period in ms in nvdriver master gv100_pmu_tables.rs; bytes 17..19 divided by 100; words at 21, 25, 29 multiplied by 8 (1/32 to 1/256 degC); bit 0 of byte 1 stored inverted"),
     "fan-public": ("public layout", "n/a", "names: envytools power.c envy_bios_parse_power_fan / _fan_mgmt and nouveau bios/fan.c; tach and "
                    "PWM function, RPM limits, hold time, cooler and channel index as in nvdriver master gv100_pmu_tables (GV100)"),
     "fan-test": ("stock-derived", "read", "_nv000201rm: version 0x1X, header > 3, entry > 4 '1b1d', type 1; _nv013324rm: byte 1 index (0xff none), "
                  "byte 2 at most 100, word 3 not 0 (unit not known)"),
+    "fan-mode": ("inference", "n/a", "fan policy flags bit 0 clear = PWM duty, set = speed: stock _nv013030rm only stores the inverted bit"),
     "didt": ("stock-derived", "read", "_nv000194rm: below version 0x20 bytes 2 and 3 are at most 5, always '5d5d' at the header end; "
              "0x20: entry 9 '1b2d', at most 32, type 0 left out. _nv033628rm (GM107) writes one control word and then all data "
              "words for each of five units; the same 30 writes in this order with these values are in the start of our GTX 750 Ti"),
     "napll": ("stock-derived", "read", "_nv000300rm / _nv013085rm: '7b1w2b', header >= 11; 0x10 entry >= 7 '1b2w2b': domain & 0x1f (0x10 = "
-              "none), words 1 and 3 multiplied by 1000 to kHz; 0x20 entry >= 9 '1b2d'; above 0x20 a third layout"),
+              "none), words 1 and 3 multiplied by 1000 to kHz; an entry is kept only when _nv000177rm gives the domain the "
+              "internal id 0xd (GPC2CLK: domain 0 on GM107); 0x20 entry >= 9 '1b2d'; above 0x20 a third layout"),
     "vstrap": ("stock-derived", "read", "_nv000354rm: 3-byte headers (version, entry size, count); field '1b1w': id, bits 4:0 / 9:5 low / "
                "high bit, 15:10 register entry; register '1b3d' read by _nv000919rm: bits 7:5 kind, 4:3 width. Field 0 "
                "returns 13500000, 14318180 or 27000000; _nv000237rm translates field 5 to the memory strap"),
-    "dp-info": ("stock-derived", "read", "_nv049179rm: versions 0x40..0x42, '9b'; output entries '1w' -> '1d1b6w2b'; levels behind them, "
+    "dp-info": ("stock-derived", "read", "_nv049179rm: '9b', other paths below 0x41 and below 0x42, no check of the version (this decoder takes 0x40 to 0x42 only); output entries '1w' -> '1d1b6w2b'; levels behind them, "
                 "row = byte 7 x output byte 17 + index, '4b' or for 0x42 '3b'"),
     "dp-public": ("public layout", "n/a", "names: nouveau nvkm/subdev/bios/dp.c (type, mask, flags, scripts, link compare, pc / dc / pe / tx_pu)"),
     "bit-P-names": ("public layout", "n/a", "names that envytools nvbios prints for BIT 'P' version 2 pointers"),
@@ -365,11 +367,14 @@ CITES = {
                      "28..30 type 1..4; _nv013096rm reads bytes 12, 13 and s16 at 14..22"),
     "therm-units": ("stock-derived", "read", "GM107 _nv013046rm / _nv013096rm multiply the policy temperatures and the offsets by 8 (1/32 to "
                     "1/256 degC) and add the offsets to word2; the low word of dword 8 times 1,000,000 is a time in ns; "
-                    "names rated / min / max and the degC unit of the adjustment offset are inferences from the values"),
+                    "names rated / min / max are an inference from the values. Adjustment: _nv016161rm adds word3 as a signed number "
+                    "after the scaling; nvdriver master nvml_ctrl.rs reads both words as signed 8.8 and adds word3 to a "
+                    "temperature in 1/256 degC"),
     "mhz-2x": ("stock-derived", "read", "GM107 stock compares the core MHz of these tables with GPC2CLK; nouveau gk104 / gm107 clock domain "
                "'core' uses divider 2000 (twice the GPC clock)"),
-    "cstep-step": ("stock-derived", "read", "_nv000250rm: entry +2 step code (0, 1, or a value times 1000), +3 bits 1:0 flags; header byte 6 "
-                   "bit 0 selects the other record form"),
+    "cstep-step": ("stock-derived", "read", "_nv000249rm: entries '1w3b', +2 step code (0, 1, or a value times 1000), +3 bits 1:0 flags (1 and 2 "
+                   "set a flag, 3 sets none). With header byte 6 bit 0 and index records of 8 bytes or more, _nv000250rm also "
+                   "reads the words +4 and +6 of the index record of a P-state and domain"),
     "vmap20-header": ("public layout", "n/a", "nouveau bios/vmap.c: header +7 / +8 / +12 = entries max0 / max1 / max2; stock uses word 10 in place "
                       "of the fused speedo when it is not zero (vmap20-eval)"),
     "therm-monitor": ("stock-derived", "read", "_nv000265rm: 0x1X, header >= 4, entry >= 2, entries '2b', class < 0xc"),
@@ -380,9 +385,13 @@ CITES = {
               "relationship entry size / count, relationships after the channels; channel '2b4d' / '2b5d' / '2b6d', "
               "relationship '2b1d' / '2b6d1b' / '2b11d'; <= 32 of each; 0x2X channels: type 0 skipped, byte 1 in "
               "0..0x37 or 0xa4..0xff, selector (+0 >> 4) & 3 <= 1 for types 1, 2, 3, 5 only, dwords not read hold 0"),
+    "ptopo-names": ("public layout", "n/a", "nvgpu pwrmonitor.c: volt_fixed_uv, curr_corr_slope, curr_corr_offset_ma; stock _nv013044rm stores "
+                    "these three dwords as they are"),
     "pleak": ("stock-derived", "read", "_nv000253rm: header >= 5 (byte 4 & 7 stored), <= 32 entries; 0x1X entry >= 0x15 "
               "'1b2w4d' / '5d' / '6d', types 1, 2, 3, 5..8, type 1 dwords 5 / 9 / 13 are IEEE-754 floats; 0x2X entry "
               ">= 0x19 '1b6d', types 1..3"),
+    "pleak-type3": ("stock-derived", "read", "_nv015562rm: type 3 result = d9 x high half of d13 (target clock) / low half (reference clock) x (1 V / d5) "
+                    "squared; that this is a power is an inference from the formula"),
     "dcb43": ("stock-derived", "merged", "_nv000066rm (read): version 0x43 '4b8d1b4d', header > 0x34; nvdriver master "
               "rom_dcb::parse_header"),
     "init-I": ("public layout", "n/a", "NVIDIA BIT document BIT_NVINIT_PTRS; open-gpu-kernel-modules "

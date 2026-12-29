@@ -203,8 +203,7 @@ def thermal_adjustment(b, a):
                         lambda i, f: {"channel_index": f[0], "word1": f[1], "word3": f[3], "scale": s16(f[1]) / 256,
                                       "offset_c": s16(f[3]) / 256})
     return section(status, ["therm-adjust", "therm-units"], version=v, header=hdr, entries=ents,
-                   note="scale = word1 and offset_c = word3 as signed 8.8 numbers; the unit of word3 (degC) is an "
-                        "inference from the values")
+                   note="scale = word1 and offset_c = word3 as signed 8.8 numbers")
 
 # ---------------------------------------------------------------- Thermal Policy (P+0x50)
 

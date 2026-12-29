@@ -95,10 +95,10 @@ Keys added in 0.5.0 (the full source text is in `vbioslab/evidence.py`; the rule
 | mem-config | inference | n/a | docs/memory.md |
 | bit-P-board, therm-device, therm-device2, therm-channel, therm-channel2, therm-adjust, therm-policy, therm-monitor, vpol, ptopo, pleak, init-len | stock-derived | read | docs/board.md |
 | gpio, dcb43 | stock-derived | merged | docs/board.md |
-| therm-units, cstep-step, mhz-2x, vdt50-settle, psens-class | stock-derived (inferences named in the text) | read | docs/board.md, docs/release-0.9.8.md |
+| therm-units, cstep-step, mhz-2x, vdt50-settle, psens-class, pleak-type3 | stock-derived (inferences named in the text) | read | docs/board.md, docs/release-0.9.8.md |
 | vmap20-header | public layout | n/a | nouveau bios/vmap.c |
 | bit-P-ext, bit-V, mclk-strap, fan-cooler, fan-policy, fan-test, didt, napll, vstrap, dp-info | stock-derived | read | docs/board.md section 8 |
-| bit-d, fan-public, dp-public | public layout | n/a | docs/board.md section 8 |
+| bit-d, fan-public, dp-public, ptopo-names | public layout | n/a | docs/board.md section 8 |
 | gpio-spec, gpio-names, gpio3x, therm-device-envy, init-I, init-len-public, init-names | public layout | n/a | docs/board.md |
 
 nvdriver references are to https://github.com/nvdriver/nvdriver (pull requests and paths in its tree).

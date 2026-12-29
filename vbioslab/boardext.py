@@ -14,14 +14,14 @@ def _temp(v):
     """A temperature word: 1/32 degC (stock multiplies by 8 to get its 1/256 degC format)."""
     return v / 32
 
-def _start(b, a, key, version, need_hs, need_es):
+def _start(b, a, key, version, need_hs, need_es, mask=0xff):
     """(header dict, None) or (None, section): the four-byte header with stock's size checks."""
     h = head(b, a, key)
     if isinstance(h, dict):
         return None, h
     v, hs, es, n = h
-    if v != version:
-        return None, unsupported([key], "version 0x%02x (only 0x%02x)" % (v, version), version=v)
+    if v & mask != version:
+        return None, unsupported([key], "version 0x%02x (only 0x%02x, mask 0x%02x)" % (v, version, mask), version=v)
     hdr = {"header_size": hs, "entry_size": es, "entry_count": n}
     if hs < need_hs or es < need_es:
         return None, section("refused", [key], version=v, header=hdr,
@@ -55,7 +55,7 @@ def pstate_memory_clock(b, a):
     for i in range(n):
         e = a + hs + i * (ehs + ses * straps)
         w = u16(b, e)
-        vals = [u16(b, e + ehs + s * ses) for s in range(straps)]
+        vals = [u16(b, e + (s + 1) * ses) for s in range(straps)]         # stock: (strap + 1) x value size, not the header size
         if w is None or None in vals:
             status = "truncated"; break
         kind = w >> 8 & 0xf
@@ -124,14 +124,14 @@ def fan_policy(b, a):
             r["thermal_channel_index"] = None if b[e + 53] == 0xff else b[e + 53]
         return r
     ents, status = rows(b, a, hs, es, hdr["entry_count"], key, fmt, one)
-    return section(status, [key, "fan-public"], version=0x10, header=dict(hdr, unknown=[[k, 1, b[a + k]] for k in range(4, hs)]),
-                   entries=ents, note="flags bit 0 clear: the policy uses the PWM duty of the curve, set: the speed")
+    return section(status, [key, "fan-public", "fan-mode"], version=0x10, header=dict(hdr, unknown=[[k, 1, b[a + k]] for k in range(4, hs)]),
+                   entries=ents, note="flags bit 0 clear: PWM duty, set: speed (an inference, evidence key fan-mode)")
 
 # ---------------------------------------------------------------- Fan test (P+0x64)
 
 def fan_test(b, a):
     key = "fan-test"
-    hdr, bad = _start(b, a, key, 0x10, 4, 5)
+    hdr, bad = _start(b, a, key, 0x10, 4, 5, 0xf0)
     if bad:
         return bad
 
@@ -143,7 +143,7 @@ def fan_test(b, a):
         r.update(cooler_index=None if d & 0xff == 0xff else d & 0xff, duty_percent=d >> 8 & 0xff, unknown=[[3, 2, d >> 16]])
         return r
     ents, status = rows(b, a, hdr["header_size"], hdr["entry_size"], hdr["entry_count"], key, "1b1d", one)
-    return section(status, [key], version=0x10, header=hdr, entries=ents)
+    return section(status, [key], version=b[a], header=hdr, entries=ents)
 
 # ---------------------------------------------------------------- DI/DT (P+0x60)
 
@@ -207,7 +207,8 @@ def noise_aware_pll(b, a):
         if not f[0]: r["skipped_by_stock"] = True
         return r
     ents, status = rows(b, a, hs, es, n, key, "1b2w2b" if v == 0x10 else "1b2d", v10 if v == 0x10 else v20)
-    return section(status, [key], version=v, header=hdr, entries=ents)
+    note = "stock uses an entry only when its domain is GPC2CLK (domain 0 on GM107)" if v == 0x10 else None
+    return section(status, [key], version=v, header=hdr, entries=ents, **({"note": note} if note else {}))
 
 # ---------------------------------------------------------------- Virtual straps (BIT V)
 
@@ -273,7 +274,7 @@ def dp_info(b, base, exp, D):
     v, hs, es, n = h
     hdr = {"header_size": hs, "entry_size": es, "entry_count": n}
     if not 0x40 <= v <= 0x42:
-        return unsupported([key], "version 0x%02x (stock 0x40 to 0x42)" % v, version=v, header=hdr, rel=a - base)
+        return unsupported([key], "version 0x%02x (this decoder: 0x40 to 0x42)" % v, version=v, header=hdr, rel=a - base)
     if hs < 9 or es < 2 or not _end(b, a, max(hs, 9)):
         return section("refused", [key], version=v, header=hdr, rel=a - base, reason="header < 9 or entry < 2 bytes, or past the file")
     sets, rs, per = b[a + 5], b[a + 6], b[a + 7]

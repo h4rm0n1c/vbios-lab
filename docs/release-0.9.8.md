@@ -40,7 +40,7 @@ size.
 | `thermal_policy` | `limit_rated_c`, `limit_min_c`, `limit_max_c`, `offsets_c`, `sampling_ms` |
 | `thermal_adjustment` | `scale`, `offset_c` |
 | `power_topology` (0x1X) | `fixed_voltage_uv`, `current_slope`, `current_offset_ma` |
-| `power_leakage` types 3 and 7 | `reference`: type 3 is a power that stock scales with clock and voltage, not leakage |
+| `power_leakage` types 3 and 7 | `reference`: type 3 is a value that stock scales with clock and voltage (probably a power), not leakage |
 | `voltage.table` | `settle_us` (the wait after a voltage change), `pwm_duty_step` |
 | `voltage_map` | `limit_entries`, `speedo_override` |
 | `operating_points.cstep` | `step_code`, `step_flags` |
@@ -66,6 +66,7 @@ size.
 
 - The meanings were read in the paths that stock takes for GM107. The layouts decode on all images with the same version
   byte, but for other chips the use of a field was not checked. The DI/DT registers are given for GM107 and GM108 only.
-- The names rated / min / max of the thermal limits, degC for the adjustment offset, and the name of the noise-aware PLL
-  table are inferences. The evidence texts say so.
+- The names rated / min / max of the thermal limits, "power" for leakage type 3, the meaning of fan policy flags bit 0,
+  and the name of the noise-aware PLL table are inferences. The evidence texts say so.
+- `dp_info` decodes versions 0x40 to 0x42. 89 images have 0x20, 0x21 or 0x30.
 - `virtual_straps` and `pstate_memory_clock` need the strap value of the board. The file does not hold it.
