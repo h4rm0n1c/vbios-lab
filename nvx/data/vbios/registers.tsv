@@ -1,0 +1,8 @@
+how	table	part	offset	register	evidence
+sender				_nv013539rm	0x674cb20: register access function; its arguments are the register, the width and the value
+sender				_nv013540rm	0x674ccd0: register access function; its arguments are the register, the width and the value
+sender				_nv030477rm	0x674ee50: register access function; its arguments are the register, the width and the value
+sender				_nv031155rm	0x674e200: register access function; its arguments are the register, the width and the value
+copy	BIT P + 0x08			PMU data port	recorded-writes.tsv: whole dwords of the timing entries are in the block that is copied through the port 0x10a1c4
+copy	BIT P + 0x20			PMU data port	recorded-writes.tsv: whole dwords of the entries are in the block that is copied through the port 0x10a1c4
+each	BIT P + 0x60	entry	0x14..0x24	0x419ee0, 0x419ad4, 0x419ae4, 0x419af4, 0x419afc	_nv033628rm@0x67af7a5, loop 0x67af783..0x67af7ad: each data word goes to the data register of each unit; the recording has the values with all five registers

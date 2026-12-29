@@ -1,0 +1,5 @@
+#!/bin/sh
+here=$(dirname "$(readlink -f "$0")")
+py=$here/deps/venv/bin/python3
+[ -x "$py" ] || py=python3
+PYTHONDONTWRITEBYTECODE=1 exec "$py" "$here/nvx_match.py" "$@"

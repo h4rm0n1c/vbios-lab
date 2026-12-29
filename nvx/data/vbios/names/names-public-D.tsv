@@ -1,0 +1,355 @@
+table	part	offset	width	entries	values_on_board	meaning	unit_scale	evidence	value_plausible	agrees_with_nvdriver	note
+BIT P + 0x00	header	0x0	1	1	0x40	table version (0x40 = P-state 4.0)	version	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/perf.c:40	yes	yes	Maxwell 4.0 branch
+BIT P + 0x00	header	0x1	1	1	0x21	header size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/perf.c:41	yes	yes	33 bytes
+BIT P + 0x00	header	0x2	1	1	0x20	base size of an entry	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/perf.c:44	yes	yes	32-byte base part
+BIT P + 0x00	header	0x3	1	1	0x04	size of one clock sub-entry	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/perf.c:46	yes	yes	stride = base + subentry_size*subentry_count
+BIT P + 0x00	header	0x4	1	1	0x09	number of clock sub-entries per entry	count	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/perf.c:45	yes	yes	9 clock domains
+BIT P + 0x00	header	0x5	1	1	0x04	number of entries	count	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/perf.c:43	yes	yes	4 P-state rows
+BIT P + 0x00	entry	0x0	1	4	0x07, 0xff, 0x0f	P-state id	pstate code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/perf.c:100	yes	other wording	used by clk/volt to select P-state
+BIT P + 0x00	entry	0x2	1	4	0x10, 0x00, 0x07	voltage index	index	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/perf.c:149	yes	other wording	unsigned 8-bit voltage-map/level index
+BIT P + 0x00	entry	0xb[1:0]	1	4	0x03, 0x00, 0x02	PCIe link speed (0=5.0 GT/s, 1/3=2.5 GT/s, 2=8.0 GT/s)	speed code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/perf.c:150	yes		board value 0 -> 5.0 GT/s
+BIT P + 0x00	sub entry	0x0[13:0]	2	36	810, 405, 648, 324, 255, 0	clock frequency in low 14 bits	MHz (value*1000 = kHz)	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/perf.c:193	yes	yes	P0 domain3=2700 MHz (memory), domain0..2=1080 MHz; bits14..15 are mode flags
+BIT P + 0x04	header	0x0	1	1	0x11	table version (0x11)	version	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:40	yes	yes	v0.11 memory timing mapping
+BIT P + 0x04	header	0x1	1	1	0x15	header size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:44	yes	yes	
+BIT P + 0x04	header	0x2	1	1	0x13	base entry size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:46	yes	yes	19-byte base part
+BIT P + 0x04	header	0x3	1	1	0x0b	strap sub-entry size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:48	yes	yes	11 bytes per strap
+BIT P + 0x04	header	0x4	1	1	0x10	strap sub-entry count	count	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:47	yes	yes	16 straps; stride=19+16*11=0xc3
+BIT P + 0x04	header	0x5	1	1	0x04	base entry count	count	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:45	yes	yes	
+BIT P + 0x04	entry	0x0	2	4	0x0000, 0x021d, 0x0514	minimum memory clock of range	MHz	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:100	yes		0, 0, 541, 1300 MHz
+BIT P + 0x04	entry	0x2	2	4	0x00a2, 0x021c, 0x04b0, 0x0dac	maximum memory clock of range	MHz	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:101	yes	no	"CONFLICT: nvdriver A BIT P + 0x04 entry 0x2 says ""maximum; nonzero selects delay and command scripts"" (gp106 parser). Nouveau: 162, 540, 1200, 3500 MHz selected by nvbios_rammapEm"
+BIT P + 0x04	entry	0x4[1]	1	4	0x00, 0x01	rammap flag bit 1	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:102	unknown		
+BIT P + 0x04	entry	0x4[3]	1	4	0x01, 0x00	rammap flag bit 3	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:103	unknown		
+BIT P + 0x04	entry	0x8[0]	1	4	0x01	rammap flag +0x8 bit 0	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:108	unknown		
+BIT P + 0x04	entry	0x8[3:2]	1	4	0x03, 0x00	rammap flag +0x8 bits 3:2	2-bit code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:109	unknown		
+BIT P + 0x04	entry	0x8[4]	1	4	0x00	rammap flag +0x8 bit 4	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:110	unknown		
+BIT P + 0x04	entry	0x9[8:0]	4	4	0x00000005, 0x00000027, 0x00000050	rammap dword +0x9 bits 8:0	raw	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:112	unknown		
+BIT P + 0x04	entry	0xa[17:9]	4	4	0x00000001, 0x00000027, 0x00000050	rammap dword +0x9 bits 17:9	raw	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:113	unknown		
+BIT P + 0x04	entry	0xa[18]	4	4	0x00000000, 0x00000001	rammap dword +0x9 bit 18	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:114	unknown		
+BIT P + 0x04	entry	0xa[19]	4	4	0x00000000	rammap dword +0x9 bit 19	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:115	unknown		
+BIT P + 0x04	entry	0xb[24:20]	4	4	0x00000007, 0x0000000f	rammap dword +0x9 bits 24:20	5-bit code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:116	unknown		
+BIT P + 0x04	entry	0xb[25]	4	4	0x00000001, 0x00000000	rammap dword +0x9 bit 25	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:117	unknown		
+BIT P + 0x04	entry	0xb[26]	4	4	0x00000000, 0x00000001	rammap dword +0x9 bit 26	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:118	unknown		
+BIT P + 0x04	entry	0xb[27]	4	4	0x00000000	rammap dword +0x9 bit 27	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:119	unknown		
+BIT P + 0x04	entry	0xd	1	4	0x44, 0xf2	rammap byte +0xd	raw	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:120	unknown		
+BIT P + 0x04	entry	0xe	1	4	0x00, 0x88	rammap byte +0xe	raw	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:121	unknown		
+BIT P + 0x04	entry	0xf	1	4	0x4f, 0xff	rammap byte +0xf	raw	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:122	unknown		
+BIT P + 0x04	entry	0x11[3:2]	1	4	0x00, 0x01, 0x02	rammap flag +0x11 bits 3:2	2-bit code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:123	unknown	other wording	
+BIT P + 0x04	sub entry	0x0	1	64	0x00, 0x04, 0xff, 0x70, 0x53, 0x03	memory timing index (ramcfg_timing)	index	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:218	unknown		sub-entry version 0x11, 16 strap entries x 4 base entries
+BIT P + 0x04	sub entry	0x1[0]	1	64	0x00, 0x01	ramcfg flag bit 0	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:219	unknown		
+BIT P + 0x04	sub entry	0x1[1]	1	64	0x00, 0x01	ramcfg flag bit 1	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:220	unknown		
+BIT P + 0x04	sub entry	0x1[2]	1	64	0x01, 0x00	ramcfg flag bit 2	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:221	unknown		
+BIT P + 0x04	sub entry	0x1[3]	1	64	0x00, 0x01	ramcfg flag bit 3	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:222	unknown		
+BIT P + 0x04	sub entry	0x1[4]	1	64	0x00, 0x01	ramcfg flag bit 4	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:223	unknown		
+BIT P + 0x04	sub entry	0x1[5]	1	64	0x01, 0x00	DLLoff flag	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:224	unknown		
+BIT P + 0x04	sub entry	0x1[6]	1	64	0x00, 0x01	ramcfg flag bit 6	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:225	unknown		
+BIT P + 0x04	sub entry	0x1[7]	1	64	0x00, 0x01	ramcfg flag bit 7	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:226	unknown		
+BIT P + 0x04	sub entry	0x2[1:0]	1	64	0x00, 0x01, 0x03, 0x02	ramcfg 2-bit field at +2	2-bit code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:227	unknown		
+BIT P + 0x04	sub entry	0x2[2]	1	64	0x00, 0x01	ramcfg flag +2 bit 2	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:228	unknown		
+BIT P + 0x04	sub entry	0x2[3]	1	64	0x01, 0x00	ramcfg flag +2 bit 3	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:229	unknown		
+BIT P + 0x04	sub entry	0x2[4]	1	64	0x00, 0x01	ramcfg flag +2 bit 4	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:230	unknown		
+BIT P + 0x04	sub entry	0x2[6]	1	64	0x01, 0x00	ramcfg flag +2 bit 6	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:231	unknown		
+BIT P + 0x04	sub entry	0x2[7]	1	64	0x01, 0x00	ramcfg flag +2 bit 7	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:232	unknown		
+BIT P + 0x04	sub entry	0x3[3:0]	1	64	0x00, 0x02, 0x07, 0x01	ramcfg low nibble +3	4-bit code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:233	unknown		
+BIT P + 0x04	sub entry	0x3[5:4]	1	64	0x01, 0x00, 0x03	ramcfg bits 5:4 at +3	2-bit code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:234	unknown		
+BIT P + 0x04	sub entry	0x3[7:6]	1	64	0x01, 0x00	ramcfg bits 7:6 at +3	2-bit code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:235	unknown		
+BIT P + 0x04	sub entry	0x4	1	64	0x06, 0x00, 0xec, 0x4f, 0x81, 0x32	ramcfg byte +4	raw	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:237	unknown		
+BIT P + 0x04	sub entry	0x6	1	64	0x00, 0x03, 0x01, 0x27, 0x30, 0x34	ramcfg byte +6	raw	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:238	unknown		
+BIT P + 0x04	sub entry	0x7[1]	1	64	0x00, 0x01	ramcfg flag +7 bit 1	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:239	unknown		
+BIT P + 0x04	sub entry	0x7[2]	1	64	0x00, 0x01	ramcfg flag +7 bit 2	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:240	unknown		
+BIT P + 0x04	sub entry	0x7[3]	1	64	0x00, 0x01	ramcfg flag +7 bit 3	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:241	unknown		
+BIT P + 0x04	sub entry	0x7[4]	1	64	0x01, 0x00	ramcfg flag +7 bit 4	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:242	unknown		
+BIT P + 0x04	sub entry	0x7[6]	1	64	0x00, 0x01	ramcfg flag +7 bit 6	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:243	unknown		
+BIT P + 0x04	sub entry	0x7[7]	1	64	0x00, 0x01	ramcfg flag +7 bit 7	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:244	unknown		
+BIT P + 0x04	sub entry	0x8[0]	1	64	0x00, 0x01	ramcfg flag +8 bit 0	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:245	unknown		
+BIT P + 0x04	sub entry	0x8[1]	1	64	0x00, 0x01	ramcfg flag +8 bit 1	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:246	unknown		
+BIT P + 0x04	sub entry	0x8[2]	1	64	0x00, 0x01	ramcfg flag +8 bit 2	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:247	unknown		
+BIT P + 0x04	sub entry	0x8[3]	1	64	0x00, 0x01	ramcfg flag +8 bit 3	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:248	unknown		
+BIT P + 0x04	sub entry	0x8[4]	1	64	0x00, 0x01	ramcfg flag +8 bit 4	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:249	unknown		
+BIT P + 0x04	sub entry	0x8[5]	1	64	0x00, 0x01	ramcfg flag +8 bit 5	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:250	unknown		
+BIT P + 0x04	sub entry	0x9	1	64	0x01, 0x05, 0x74, 0x00, 0x02, 0x04	ramcfg byte +9	raw	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/rammap.c:251	unknown		
+BIT P + 0x08	header	0x0	1	1	0x20	table version (0x20)	version	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/timing.c:43	yes		
+BIT P + 0x08	header	0x1	1	1	0x06	header size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/timing.c:53	yes		
+BIT P + 0x08	header	0x2	1	1	0x33	entry size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/timing.c:55	yes		51 bytes
+BIT P + 0x08	header	0x3	1	1	0x0c	sub-entry size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/timing.c:57	yes		snr=0 on this board so no sub-entries
+BIT P + 0x08	header	0x4	1	1	0x00	sub-entry count	count	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/timing.c:56	yes		0
+BIT P + 0x08	header	0x5	1	1	0x0c	entry count	count	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/timing.c:54	yes		
+BIT P + 0x08	entry	0x00	4	12	0x10485233, 0x030e0e0a, 0x071a3114, 0x040e1409, 0x134c8636, 0x00000000	raw memory timing dword 0	raw register word	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/timing.c:140	unknown		stored in nvbios_ramcfg.timing[0] for FB register programming
+BIT P + 0x08	entry	0x04	4	12	0x24d48291, 0x2c20c287, 0x2062028e, 0x2062028b, 0x2c31028b, 0x20e4c292	raw memory timing dword 1	raw register word	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/timing.c:141	unknown		stored in nvbios_ramcfg.timing[1] for FB register programming
+BIT P + 0x08	entry	0x08	4	12	0x8c100800, 0x8c050411, 0x88070411, 0x77040311, 0x8c140900, 0x00000000	raw memory timing dword 2	raw register word	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/timing.c:142	unknown		stored in nvbios_ramcfg.timing[2] for FB register programming
+BIT P + 0x08	entry	0x0c	4	12	0x230031ac, 0x2200118c, 0x2300194a, 0x23001b4a, 0x2300134a, 0x23003fcf	raw memory timing dword 3	raw register word	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/timing.c:143	unknown		stored in nvbios_ramcfg.timing[3] for FB register programming
+BIT P + 0x08	entry	0x10	4	12	0x43630033, 0x42e10033, 0x43620033, 0x43618033, 0x43610033, 0x43638033	raw memory timing dword 4	raw register word	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/timing.c:144	unknown		stored in nvbios_ramcfg.timing[4] for FB register programming
+BIT P + 0x08	entry	0x14	4	12	0xa6f270c2, 0xa6b270c2, 0xa6b27072, 0x00000000, 0xa6f270f2	raw memory timing dword 5	raw register word	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/timing.c:145	unknown		stored in nvbios_ramcfg.timing[5] for FB register programming
+BIT P + 0x08	entry	0x18	4	12	0x0000860f, 0x0000860b, 0x00000000	raw memory timing dword 6	raw register word	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/timing.c:146	unknown		stored in nvbios_ramcfg.timing[6] for FB register programming
+BIT P + 0x08	entry	0x1c	4	12	0x0034bc00, 0x00c35000, 0x00000000	raw memory timing dword 7	raw register word	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/timing.c:147	unknown		stored in nvbios_ramcfg.timing[7] for FB register programming
+BIT P + 0x08	entry	0x20	4	12	0x04073400, 0x040a3900, 0x0f073900, 0x02023900, 0x0f073400, 0x00000000	raw memory timing dword 8	raw register word	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/timing.c:148	unknown		stored in nvbios_ramcfg.timing[8] for FB register programming
+BIT P + 0x08	entry	0x24	4	12	0x00000007, 0x00000006, 0x00000000	raw memory timing dword 9	raw register word	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/timing.c:149	unknown		stored in nvbios_ramcfg.timing[9] for FB register programming
+BIT P + 0x08	entry	0x28	4	12	0x0d0ad4d4, 0x0a1444a7, 0x0d0c44d2, 0x0d086442, 0x0d043422, 0x0d0c44e5	raw memory timing dword 10	raw register word	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/timing.c:150	unknown		stored in nvbios_ramcfg.timing[10] for FB register programming
+BIT P + 0x08	entry	0x2c[5:0]	2	12	0x000c, 0x000a, 0x000e, 0x0000	timing bits 5:0 at +0x2c	6-bit code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/timing.c:156	unknown		
+BIT P + 0x08	entry	0x2c[13:6]	2	12	0x0032, 0x000a, 0x0014, 0x0009, 0x0036, 0x0000	timing bits 13:6 at +0x2c	8-bit code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/timing.c:157	unknown		
+BIT P + 0x08	entry	0x2e[1:0]	1	12	0x01, 0x00	timing bits 1:0 at +0x2e	2-bit code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/timing.c:151	unknown		
+BIT P + 0x08	entry	0x2e[5:4]	1	12	0x01, 0x03, 0x00	timing bits 5:4 at +0x2e	2-bit code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/timing.c:152	unknown		
+BIT P + 0x08	entry	0x2e[7:6]	1	12	0x02, 0x03, 0x00	timing bits 7:6 at +0x2e	2-bit code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/timing.c:153	unknown		
+BIT P + 0x08	entry	0x2f[1:0]	1	12	0x00	timing bits 1:0 at +0x2f	2-bit code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/timing.c:154	unknown		
+BIT P + 0x08	entry	0x30[2:0]	1	12	0x05, 0x00	timing bits 2:0 at +0x30	3-bit code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/timing.c:158	unknown		
+BIT P + 0x08	entry	0x30[7:3]	1	12	0x02, 0x05, 0x00	timing bits 7:3 at +0x30	5-bit code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/timing.c:159	unknown		
+BIT P + 0x08	entry	0x31[2:0]	2	12	0x0005, 0x0000	timing bits 2:0 at +0x31	3-bit code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/timing.c:161	unknown		
+BIT P + 0x08	entry	0x31[6:3]	2	12	0x000a, 0x0000	timing bits 6:3 at +0x31	4-bit code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/timing.c:162	unknown		
+BIT P + 0x08	entry	0x31[10:7]	2	12	0x000a, 0x0000	timing bits 10:7 at +0x31	4-bit code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/timing.c:163	unknown		
+BIT P + 0x08	entry	0x31[11]	2	12	0x0000	timing bit 11 at +0x31	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/timing.c:164	unknown		
+BIT P + 0x08	entry	0x31[14:12]	2	12	0x0003, 0x0000	timing bits 14:12 at +0x31	3-bit code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/timing.c:165	unknown		
+BIT P + 0x08	entry	0x31[15]	2	12	0x0000	timing bit 15 at +0x31	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/timing.c:166	unknown		
+BIT P + 0x0c	header	0x0	1	1	0x50	table version (0x50)	version	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/volt.c:42	yes	yes	v5.0 PWM voltage device table
+BIT P + 0x0c	header	0x1	1	1	0x1d	header size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/volt.c:57	yes	yes	
+BIT P + 0x0c	header	0x2	1	1	0x04	entry size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/volt.c:59	yes		4 bytes
+BIT P + 0x0c	header	0x3	1	1	0x08	entry count	count	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/volt.c:58	yes		
+BIT P + 0x0c	header	0x4[0]	4	1	0x00000001	PWM mode flag (bit 0 of flag dword)	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/volt.c:108	yes	yes	1 -> NVBIOS_VOLT_PWM; gk104_volt_set: div = 27648000 / pwm_freq, duty = (uv - base)*div / pwm_range
+BIT P + 0x0c	header	0x4[1]	4	1	0x00000001	ranged flag (bit 1 of flag dword)	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/volt.c:117	yes	other wording	nvdriver A names +0x4 as regulator mode bits 3:0 = 3 (PWM); nouveau uses bit 1 for GPIO ranged mode
+BIT P + 0x0c	header	0x5	4	1	288000003	PWM frequency (value/1000 = Hz)	mHz (value/1000 = Hz)	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/volt.c:110	yes		288000003 / 1000 = 288000 Hz PWM clock
+BIT P + 0x0c	header	0x6	1	1	0x88	VID mask (GPIO mode)	bitmask	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/volt.c:114	yes		0x88 (unused in PWM mode)
+BIT P + 0x0c	header	0xa	4	1	0x000927c0	minimum voltage	uV	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/volt.c:103	yes	yes	600000 uV = 0.60 V core floor
+BIT P + 0x0c	header	0xe	4	1	0x00124f80	maximum voltage	uV	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/volt.c:104	yes	yes	1200000 uV = 1.20 V core ceiling
+BIT P + 0x0c	header	0x12	4	1	600000	base voltage (low 24 bits)	uV	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/volt.c:105	yes	other wording	600000 uV; gk104_volt_get: uv = base + pwm_range * duty / div
+BIT P + 0x0c	header	0x16	4	1	600000	PWM voltage range / GPIO step	uV	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/volt.c:111	yes	other wording	600000 uV full-scale PWM range; GPIO step when flag bit0 clear
+BIT P + 0x0c	entry	0x0[20:0]	4	8	837500, 850000, 862500, 875000, 887500, 900000	entry voltage (low 21 bits)	uV	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/volt.c:155	yes	yes	837500..925000 uV = 0.8375..0.925 V, plausible core voltages
+BIT P + 0x0c	entry	0x2[7:0]	4	8	31, 30, 29, 27, 26, 24	VID (bits 30:23 of entry dword)	VID code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/volt.c:156	unknown		(nvbios_rd32 >> 23) & 0xff
+BIT P + 0x10	header	0x0	1	1	0x24	table version (0x24)?	version	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/therm.c:49	unknown		nouveau therm.c reads version but does not switch on it; board has 0x24
+BIT P + 0x10	header	0x1	1	1	0x04	header size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/therm.c:50	yes		
+BIT P + 0x10	header	0x2	1	1	0x03	entry size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/therm.c:51	yes		3 bytes
+BIT P + 0x10	header	0x3	1	1	0x0e	entry count	count	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/therm.c:52	yes		14 slots, last 8 are 0xff padding
+BIT P + 0x10	entry	0x0	1	14	0x01, 0x49, 0x00, 0x47, 0xff	entry tag (0x00 thrs section, 0x01 sensor, 0x04 critical, 0x07 down-clock, 0x08 fan boost, 0x10 offset_num, 0x11 offset_den, 0x12 slope_mult, 0x13 slope_div, 0x22 duty range, 0x24/0x25 fan trip, 0x26 pwm freq, 0x32 shutdown, 0x3b/0x3c bump/slowdown, 0x46 linear range)	tag code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/therm.c:86	unknown		board tags: 0x01,0x49,0x01,0x49,0x00,0x47,0xff...; 0x47/0x49/0xff are outside this parser
+BIT P + 0x10	entry	0x1[15:4]	2	14	14, 0, 1, 16	threshold temperature for tag 0x04/0x07/0x08/0x24/0x32	degrees C (value>>4)	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/therm.c:102	unknown		also tag 0x46 linear_min_temp at +1 and linear_max_temp at +2 (f+199..200)
+BIT P + 0x10	entry	0x1[3:0]	2	14	0, 2, 4	threshold hysteresis for tag 0x04/0x07/0x08/0x24/0x32	degrees C (value&0xf)	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/therm.c:103	unknown		for tag 0x24 also fan duty from LUT[(value>>12)&0xf] at f+180
+BIT P + 0x10	entry	0x1	2	14	224, 0, 18, 260	signed value (offset_num/den, slope_mult/div, fan trip duty, pwm_freq, bump/slowdown period)	signed 16-bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/therm.c:84	unknown		diode calibration: temp = (slope_mult/slope_div)*sensor + (offset_num/offset_den) + offset_constant/2
+BIT P + 0x10	entry	0x2	1	14	0, 1	sensor offset_constant /2 (tag 0x01)	degrees C (s8/2)	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/therm.c:95	unknown		board tag 0x01 entries have +2 = 0x00
+BIT P + 0x14	header	0x0	1	1	0x10	table version (0x10)	version	public/envytools/nvbios/power.c:246	yes		
+BIT P + 0x14	header	0x1	1	1	0x04	header size	bytes	public/envytools/nvbios/power.c:249	yes		
+BIT P + 0x14	header	0x2	1	1	0x03	entry size	bytes	public/envytools/nvbios/power.c:250	yes		
+BIT P + 0x14	header	0x3	1	1	0x04	entry count	count	public/envytools/nvbios/power.c:251	yes		
+BIT P + 0x14	entry	0x0	1	4	0x01, 0x00	class_id (ENVY_BIOS_THERM_DEVICE_GPU = GPU)	class code	public/envytools/nvbios/power.c:265	yes		entry0 = 0x01 (GPU), others 0x00
+BIT P + 0x14	entry	0x1	1	4	0x00	I2C device index	index	public/envytools/nvbios/power.c:266	unknown		
+BIT P + 0x14	entry	0x2	1	4	0x00	flags	bitmask	public/envytools/nvbios/power.c:267	unknown		
+BIT P + 0x20	header	0x0	1	1	0x20	table version (0x20)	version	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/vmap.c:38	yes	yes	
+BIT P + 0x20	header	0x1	1	1	0x0d	header size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/vmap.c:42	yes	yes	
+BIT P + 0x20	header	0x2	1	1	0x22	entry size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/vmap.c:44	yes	yes	
+BIT P + 0x20	header	0x3	1	1	0x5a	entry count	count	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/vmap.c:43	yes	yes	
+BIT P + 0x20	header	0x7	1	1	0x01	max0_id (highest-voltage/boost map entry)	entry index	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/vmap.c:69	yes	no	"CONFLICT: nvdriver A BIT P + 0x20 header 0x7 calls this ""byte7 (speedo block byte 16)"" (raw 0x01). Nouveau uses it as max0_id (clk/base.c:128)"
+BIT P + 0x20	header	0x8	1	1	0x00	max1_id	entry index	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/vmap.c:70	yes	no	"CONFLICT: nvdriver A BIT P + 0x20 header 0x8 calls this ""byte8 (speedo block byte 18)"" (raw 0x00). Nouveau uses it as max1_id (clk/base.c:131)"
+BIT P + 0x20	header	0xc	1	1	0x02	max2_id (present when entry size >= 0xc)	entry index	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/vmap.c:72	yes	no	"CONFLICT: nvdriver A BIT P + 0x20 header 0xc calls this ""byte12 (speedo block byte 17, present at header>=13)"" (0x02). Nouveau uses it as max2_id (clk/base.c:134)"
+BIT P + 0x20	entry	0x0	1	90	0x00, 0x01, 0x03	mode (0 = speedo polynomial, 1 = speedo+temperature polynomial, 2 = min, 3 = (min+max)/2)	mode code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/vmap.c:108	yes	yes	nvkm_volt_map() selects the formula; mode3 = (min+max)/2, mode2 = min
+BIT P + 0x20	entry	0x1	1	90	0xff, 0x03, 0x0b, 0x0d, 0x0f, 0x11	link to next voltage-map entry (0xff = end)	entry index	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/vmap.c:109	yes	yes	nvkm_volt_map adds the linked entry result to this entry (volt/base.c:147)
+BIT P + 0x20	entry	0x2	4	90	0x00115b5c, 0x0011d56e, 0x0012e1fc, 0x00000000, 0x000e6686, 0x000927c0	minimum voltage	uV	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/vmap.c:110	yes	other wording	22-bit signed in nvdriver; clamps result in nvkm_volt_map (volt/base.c:145)
+BIT P + 0x20	entry	0x6	4	90	0x0013d620, 0x0012b128, 0x00000000, 0x000f5aaa, 0x0016e360, 0x000e04de	maximum voltage	uV	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/vmap.c:111	yes	other wording	22-bit signed in nvdriver; clamps result in nvkm_volt_map (volt/base.c:145)
+BIT P + 0x20	entry	0x0a	4	90	0x03ab5607, 0x0152de00, 0x0177aa33, 0x00000000, 0x00ba13c0, 0x0000080a	polynomial coefficient arg[0]	i32 coefficient	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/vmap.c:112	yes	yes	mode0: arg0/10 + arg1*speedo/10 + arg2*speedo^2/100000; mode1: ((arg0 + arg1*speedo + arg3*speedo*temp + arg4*speedo^2 + arg5*temp^2)*15625)>>18 + (arg2*temp*15625)>>10 (volt/base.c:118..132)
+BIT P + 0x20	entry	0x0e	4	90	0xffff2917, 0x00000000, 0xfffffa3c, 0xfffff64b, 0xfffff6c5, 0xfffff9c6	polynomial coefficient arg[1]	i32 coefficient	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/vmap.c:113	yes	yes	mode0: arg0/10 + arg1*speedo/10 + arg2*speedo^2/100000; mode1: ((arg0 + arg1*speedo + arg3*speedo*temp + arg4*speedo^2 + arg5*temp^2)*15625)>>18 + (arg2*temp*15625)>>10 (volt/base.c:118..132)
+BIT P + 0x20	entry	0x12	4	90	0x00024ceb, 0xffffff9f, 0xffffff64, 0x00000000, 0xffffffdd, 0xffffffd4	polynomial coefficient arg[2]	i32 coefficient	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/vmap.c:114	yes	yes	mode0: arg0/10 + arg1*speedo/10 + arg2*speedo^2/100000; mode1: ((arg0 + arg1*speedo + arg3*speedo*temp + arg4*speedo^2 + arg5*temp^2)*15625)>>18 + (arg2*temp*15625)>>10 (volt/base.c:118..132)
+BIT P + 0x20	entry	0x16	4	90	0x00000000	polynomial coefficient arg[3]	i32 coefficient	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/vmap.c:115	yes	yes	mode0: arg0/10 + arg1*speedo/10 + arg2*speedo^2/100000; mode1: ((arg0 + arg1*speedo + arg3*speedo*temp + arg4*speedo^2 + arg5*temp^2)*15625)>>18 + (arg2*temp*15625)>>10 (volt/base.c:118..132)
+BIT P + 0x20	entry	0x1a	4	90	0x00000000	polynomial coefficient arg[4]	i32 coefficient	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/vmap.c:116	yes	yes	mode0: arg0/10 + arg1*speedo/10 + arg2*speedo^2/100000; mode1: ((arg0 + arg1*speedo + arg3*speedo*temp + arg4*speedo^2 + arg5*temp^2)*15625)>>18 + (arg2*temp*15625)>>10 (volt/base.c:118..132)
+BIT P + 0x20	entry	0x1e	4	90	0x00000000	polynomial coefficient arg[5]	i32 coefficient	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/vmap.c:117	yes	yes	mode0: arg0/10 + arg1*speedo/10 + arg2*speedo^2/100000; mode1: ((arg0 + arg1*speedo + arg3*speedo*temp + arg4*speedo^2 + arg5*temp^2)*15625)>>18 + (arg2*temp*15625)>>10 (volt/base.c:118..132)
+BIT P + 0x28	header	0x0	1	1	0x20	table version (0x20)	version	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/iccsense.c:44	yes	yes	
+BIT P + 0x28	header	0x1	1	1	0x08	header size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/iccsense.c:48	yes	yes	
+BIT P + 0x28	header	0x2	1	1	0x15	entry size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/iccsense.c:49	yes	yes	
+BIT P + 0x28	header	0x3	1	1	0x07	entry count	count	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/iccsense.c:50	yes	yes	
+BIT P + 0x28	entry	0x0	1	7	0x02, 0x00	rail mode	mode code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/iccsense.c:98	yes	other wording	entry0=0x02; mode 1 -> rail created (iccsense/base.c:247)
+BIT P + 0x28	entry	0x1	1	7	0x05, 0x00	extdev_id (I2C sensor index)	index	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/iccsense.c:99	yes	other wording	entry0=0x05; selects INA209/INA219/INA3221 and resistor count (iccsense.c:104..118)
+BIT P + 0x28	entry	0x5	1	7	20, 0	shunt resistor 0 (INA219/209) or shunt 0 (INA3221)	mOhm	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/iccsense.c:121	yes	no	entry0=20 mOhm; nvbios_iccsense_parse: res_start=0x5 for v0.20; used by nvkm_iccsense_poll_lane to convert shunt voltage to current; nvdriver A calls +0x5 a 16-bit INA3221 shunt. CONFLICT
+BIT P + 0x28	entry	0x6	1	7	0x00	shunt resistor 0 enabled flag (bit 6 clear = enabled)	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/iccsense.c:122	yes		entry0=0x00 (enabled)
+BIT P + 0x28	entry	0x7	1	7	0x00	shunt resistor 1 (INA3221) / shunt byte (INA209)	mOhm	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/iccsense.c:121	unknown	yes	entry0=0x00
+BIT P + 0x28	entry	0x9	1	7	0x30, 0x00	shunt resistor 2 (INA3221) / shunt byte (INA209)	mOhm	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/iccsense.c:121	unknown	other wording	entry0=0x30 (48)
+BIT P + 0x28	entry	0xb	2	7	0x0100, 0x0000	INA2x9/INA3221 config word	register value	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/iccsense.c:124	yes	other wording	entry0=0x0100; written to I2C register 0x00 (iccsense/base.c:105)
+BIT P + 0x2c	header	0x0	1	1	0x20	table version (0x20)	version	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/power_budget.c:43	yes	yes	
+BIT P + 0x2c	header	0x1	1	1	0x1f	header size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/power_budget.c:47	yes	yes	
+BIT P + 0x2c	header	0x2	1	1	0x23	entry size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/power_budget.c:48	yes	yes	
+BIT P + 0x2c	header	0x3	1	1	0x0f	entry count	count	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/power_budget.c:49	yes	yes	
+BIT P + 0x2c	header	0x9	1	1	0x02	cap_entry (nvidia-smi power cap entry index)	entry index	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/power_budget.c:74	yes	yes	value 2; entry2 has min/avg/max = 30000/38500/38500 mW (GTX 750 Ti TGP)
+BIT P + 0x2c	entry	0x2	4	15	30000, 70000, 0	minimum board power	mW	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/power_budget.c:115	yes	yes	engraving: 30000 mW on entry2
+BIT P + 0x2c	entry	0x6	4	15	38500, 70000, 0	average board power	mW	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/power_budget.c:116	yes	yes	38500 mW on entry2 = 38.5 W GTX 750 Ti
+BIT P + 0x2c	entry	0xa	4	15	38500, 70000, 0	maximum/peak board power	mW	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/power_budget.c:117	yes	yes	38500 mW on entry2
+BIT P + 0x30	header	0x0	1	1	0x11	table version (0x11)	version	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/boost.c:40	yes	yes	
+BIT P + 0x30	header	0x1	1	1	0x06	header size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/boost.c:43	yes	yes	
+BIT P + 0x30	header	0x2	1	1	0x06	entry size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/boost.c:45	yes	yes	6 bytes
+BIT P + 0x30	header	0x3	1	1	0x06	sub-entry size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/boost.c:47	yes	yes	6 bytes
+BIT P + 0x30	header	0x4	1	1	0x09	sub-entry count	count	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/boost.c:46	yes	yes	9
+BIT P + 0x30	header	0x5	1	1	0x04	entry count	count	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/boost.c:44	yes	yes	4
+BIT P + 0x30	entry	0x0[8:5]	2	4	7, 15, 0	P-state (bits 8:5 of word0)	P-state code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/boost.c:81	yes	other wording	values 7 (P8), 15 (P0), 0, 0
+BIT P + 0x30	entry	0x2	2	4	270, 0	minimum clock	MHz (envytools); 2x MHz (x1000 = kHz) per nvdriver	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/boost.c:82	no	no	CONFLICT: envytools power.c:541 prints this value directly as MHz; nvdriver A multiplies by 500 to get kHz (270 -> 135000 kHz = 135 MHz). Board rows 270,270,0,0
+BIT P + 0x30	entry	0x4	2	4	810, 2613, 0	maximum clock	MHz (envytools); 2x MHz (x1000 = kHz) per nvdriver	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/boost.c:83	no	no	CONFLICT: envytools prints MHz directly; nvdriver A x500 gives kHz (2613 -> 1306.5 MHz, plausible boost for GTX 750 Ti)
+BIT P + 0x30	sub entry	0x0	1	36	0x04, 0x01, 0x10, 0xe0	domain selector	domain code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/boost.c:120	yes	yes	0x10 = skip sub-entry; 0x04, 0x01 active
+BIT P + 0x30	sub entry	0x1	1	36	0x5a, 0x5c, 0x00, 0x01, 0x02	percentage of domain max	percent	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/boost.c:121	yes	other wording	90, 92 percent
+BIT P + 0x30	sub entry	0x2	2	36	810, 0, 270, 1080	minimum clock	MHz (envytools); 2x MHz (x1000 = kHz) per nvdriver	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/boost.c:122	no	no	CONFLICT: unit differs from nvdriver A
+BIT P + 0x30	sub entry	0x4	2	36	810, 0, 2613	maximum clock	MHz (envytools); 2x MHz (x1000 = kHz) per nvdriver	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/boost.c:123	no	no	CONFLICT: unit differs from nvdriver A
+BIT P + 0x34	header	0x0	1	1	0x10	table version (0x10)	version	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/cstep.c:40	yes	yes	
+BIT P + 0x34	header	0x1	1	1	0x07	header size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/cstep.c:43	yes	yes	
+BIT P + 0x34	header	0x2	1	1	0x08	index entry size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/cstep.c:45	yes	yes	8 bytes
+BIT P + 0x34	header	0x3	1	1	0x04	index entry count	count	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/cstep.c:44	yes	yes	4
+BIT P + 0x34	header	0x4	1	1	0x05	step entry size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/cstep.c:47	yes	yes	5 bytes
+BIT P + 0x34	header	0x5	1	1	0x41	step entry count	count	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/cstep.c:46	yes	yes	65
+BIT P + 0x34	index	0x0[8:5]	2	4	7, 15, 0	P-state (bits 8:5 of word0)	P-state code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/cstep.c:78	yes	other wording	7 (P8), 15 (P0), 0, 0
+BIT P + 0x34	index	0x3	1	4	0x00, 0x3f	first/last step index	entry index	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/cstep.c:79	yes	yes	index1 covers steps 1..63
+BIT P + 0x34	step entry	0x0	2	65	810, 540, 628, 648, 784, 1098	step clock frequency	MHz (envytools); 2x MHz (x1000 = kHz) per nvdriver	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/cstep.c:116	no	no	CONFLICT: envytools power.c:635 prints MHz directly; nvdriver A x1000 gives kHz (2587 -> 1293.5 MHz, plausible). Board step63=2587
+BIT P + 0x34	step entry	0x4	1	65	0x12, 0x13, 0x14, 0x15, 0x16, 0x17	voltage map index	entry index	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/cstep.c:119	yes	yes	0x12..0x4c indexes into BIT P + 0x20 voltage map (nvkm_volt_map_min at clk/base.c:241)
+BIT P + 0x38	header	0x0	1	1	0x10	table version (0x10)	version	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/vpstate.c:51	yes	yes	
+BIT P + 0x38	header	0x1	1	1	0x17	header size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/vpstate.c:54	yes	yes	0x17
+BIT P + 0x38	header	0x2	1	1	0x05	base entry size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/vpstate.c:55	yes	yes	5
+BIT P + 0x38	header	0x3	1	1	0x02	clock sub-entry size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/vpstate.c:56	yes	yes	2
+BIT P + 0x38	header	0x4	1	1	0x01	clock sub-entry count	count	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/vpstate.c:57	yes	yes	1
+BIT P + 0x38	header	0x5	1	1	0x1e	entry count	count	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/vpstate.c:58	yes	yes	30 rows
+BIT P + 0x38	header	0xf	1	1	0x02	base_id (rated TDP clock row index)	row index	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/vpstate.c:60	yes	other wording	0x02; envytools power.c:917 calls this rated_tdp_entry (also 0x02)
+BIT P + 0x38	header	0x10	1	1	0x00	boost_id (boost clock row index)	row index	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/vpstate.c:62	yes	yes	0x00; envytools calls this boost_entry
+BIT P + 0x38	header	0x11	1	1	0x01	tdp_id (turbo boost row index)	row index	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/vpstate.c:66	yes	other wording	0x01; envytools power.c:913 calls this turbo_boost_entry
+BIT P + 0x38	entry	0x0	1	30	0x0f, 0xff	P-state	P-state code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/vpstate.c:85	yes	yes	0x0f for rows 0..2; 0xff elsewhere
+BIT P + 0x38	entry	0x5	2	30	2169, 2039, 0	clock	MHz (value*500 = kHz)	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/vpstate.c:86	yes	yes	row0=2169 (1084.5 MHz), row1/2=2039 (1019.5 MHz); envytools power.c:990 clock*4 would be 8676 MHz (CONFLICT)
+BIT P + 0x38	entry	0x1	2	30	0	reqPower (envytools base_clock v0x10 interpretation)	10*mW	public/envytools/nvbios/power.c:976	no		CONFLICT: envytools reads +1 as reqPower*10 mW and +3 as reqSlowdownPower*10 mW, while vpstate.c/nvdriver read +0 as pstate and +5 as clock
+BIT P + 0x38	entry	0x3	2	30	0	reqSlowdownPower (envytools base_clock v0x10)	10*mW	public/envytools/nvbios/power.c:977	no		CONFLICT with vpstate.c interpretation
+BIT P + 0x58	header	0x0	1	1	0x10	table version (0x10)	version	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/fan.c:39	yes		
+BIT P + 0x58	header	0x1	1	1	0x04	header size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/fan.c:42	yes		
+BIT P + 0x58	header	0x2	1	1	0x1a	entry size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/fan.c:43	yes		26 bytes
+BIT P + 0x58	header	0x3	1	1	0x01	entry count	count	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/fan.c:44	yes		
+BIT P + 0x58	entry	0x0	1	1	1	fan type (0 toggle, 1/2 PWM)	type code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/fan.c:72	yes		1 -> PWM; used by nvkm_fanpwm_create (therm/fanpwm.c:93..97)
+BIT P + 0x58	entry	0x2	1	1	30	minimum duty	percent	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/fan.c:87	yes		30%; clamps target fan speed in therm/fan.c:45
+BIT P + 0x58	entry	0x3	1	1	75	maximum duty	percent	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/fan.c:88	yes		75%; clamps target fan speed in therm/fan.c:46
+BIT P + 0x58	entry	0xb[23:0]	4	1	135000	PWM divisor / frequency	Hz	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/fan.c:90	yes		135000; nvkm_fanpwm_set: divs = pwm_clock / pwm_freq, duty = ((divs*percent)+99)/100
+BIT P + 0x58	entry	0xe	2	1	0x0000	unk0e (envytools comment: looks like the fan bump delay)	raw	public/envytools/nvbios/power.c:1491	unknown		"envytools: ""looks like the fan bump delay"""
+BIT P + 0x58	entry	0x10	2	1	0x0000	unk10 (envytools comment: looks like the fan slow down delay)	raw	public/envytools/nvbios/power.c:1492	unknown		"envytools: ""looks like the fan slow down delay"""
+BIT P + 0x58	entry	0x14	2	1	0x1388	unboost delay	ms	public/envytools/nvbios/power.c:1493	unknown		5000 ms
+BIT P + 0x58	entry	0x17	1	1	0x4b	boosted duty (threshold = 96 C)	percent	public/envytools/nvbios/power.c:1494	unknown		75%
+BIT P + 0x5c	header	0x0	1	1	0x10	table version (0x10)	version	public/envytools/nvbios/power.c:1540	yes		
+BIT P + 0x5c	header	0x1	1	1	0x04	header size	bytes	public/envytools/nvbios/power.c:1543	yes		
+BIT P + 0x5c	header	0x2	1	1	0x21	entry size	bytes	public/envytools/nvbios/power.c:1544	yes		
+BIT P + 0x5c	header	0x3	1	1	0x01	entry count	count	public/envytools/nvbios/power.c:1545	yes		
+BIT P + 0x5c	entry	0x11	1	1	0x01	duty0 (fan curve point 0)	percent	public/envytools/nvbios/power.c:1559	yes		fan curve: 3 temperature/duty/RPM control points
+BIT P + 0x5c	entry	0x15	2	1	1440	temp0	degrees C (value/32)	public/envytools/nvbios/power.c:1560	yes		
+BIT P + 0x5c	entry	0x17	2	1	1100	speed0	RPM	public/envytools/nvbios/power.c:1561	yes		
+BIT P + 0x5c	entry	0x12	1	1	0x30	duty1	percent	public/envytools/nvbios/power.c:1563	yes		
+BIT P + 0x5c	entry	0x19	2	1	2592	temp1	degrees C (value/32)	public/envytools/nvbios/power.c:1564	yes		
+BIT P + 0x5c	entry	0x1b	2	1	1627	speed1	RPM	public/envytools/nvbios/power.c:1565	yes		
+BIT P + 0x5c	entry	0x13	1	1	0x4b	duty2	percent	public/envytools/nvbios/power.c:1567	yes		
+BIT P + 0x5c	entry	0x1d	2	1	2880	temp2	degrees C (value/32)	public/envytools/nvbios/power.c:1568	yes		
+BIT P + 0x5c	entry	0x1f	2	1	4200	speed2	RPM	public/envytools/nvbios/power.c:1569	yes		
+BIT P + 0x50	header	0x0	1	1	0x10	table version (0x10)	version	public/envytools/nvbios/power.c:1341	yes		
+BIT P + 0x50	header	0x1	1	1	0x06	header size	bytes	public/envytools/nvbios/power.c:1344	yes		
+BIT P + 0x50	header	0x2	1	1	0x1c	entry size	bytes	public/envytools/nvbios/power.c:1345	yes		28 bytes
+BIT P + 0x50	header	0x3	1	1	0x04	entry count	count	public/envytools/nvbios/power.c:1346	yes		
+BIT P + 0x50	entry	0x0	1	4	1, 0	mode (1 = active thermal policy)	mode code	public/envytools/nvbios/power.c:1360	yes		entries 0,1 = 1; entries 2,3 = 0 (unused)
+BIT P + 0x50	entry	0x2	2	4	2560, 3040, 0	t0	degrees C (value/32)	public/envytools/nvbios/power.c:1361	yes		entry0 80 C, entry1 60 C
+BIT P + 0x50	entry	0x4	2	4	1920, 3040, 0	t1	degrees C (value/32)	public/envytools/nvbios/power.c:1362	yes		
+BIT P + 0x50	entry	0x6	2	4	3040, 0	t2	degrees C (value/32)	public/envytools/nvbios/power.c:1363	yes		
+BIT P + 0x50	entry	0x8	2	4	0x0064, 0x0000	interval_us	ms (printed as ms by envytools)	public/envytools/nvbios/power.c:1364	yes		18 ms on entry0
+BIT P + 0x50	entry	0x12	2	4	32, 0	down_off (downclock offset)	degrees C (value/32)	public/envytools/nvbios/power.c:1366	yes		
+BIT P + 0x50	entry	0x14	2	4	65534, 0	up_off (upclock offset)	degrees C (value/32)	public/envytools/nvbios/power.c:1367	yes		
+BIT P + 0x3c	header	0x0	1	1	0x10	table version (0x10)	version	public/envytools/nvbios/power.c:1086	yes		POWER TOPOLOGY; entry bytes have no sourced meaning in public sources
+BIT P + 0x3c	header	0x1	1	1	0x06	header size	bytes	public/envytools/nvbios/power.c:1090	yes	yes	POWER TOPOLOGY
+BIT P + 0x3c	header	0x2	1	1	0x12	entry size	bytes	public/envytools/nvbios/power.c:1091	yes	yes	POWER TOPOLOGY
+BIT P + 0x3c	header	0x3	1	1	0x0f	entry count	count	public/envytools/nvbios/power.c:1092	yes	yes	POWER TOPOLOGY
+BIT P + 0x40	header	0x0	1	1	0x10	table version (0x10)	version	public/envytools/nvbios/power.c:1141	yes		POWER LEAKAGE; entry bytes have no sourced meaning in public sources
+BIT P + 0x40	header	0x1	1	1	0x05	header size	bytes	public/envytools/nvbios/power.c:1144	yes	yes	POWER LEAKAGE
+BIT P + 0x40	header	0x2	1	1	0x15	entry size	bytes	public/envytools/nvbios/power.c:1145	yes	yes	POWER LEAKAGE
+BIT P + 0x40	header	0x3	1	1	0x20	entry count	count	public/envytools/nvbios/power.c:1146	yes	yes	POWER LEAKAGE
+BIT P + 0x44	header	0x0	1	1	0x10	table version (0x10)	version	public/envytools/nvbios/power.c:1195	yes	other wording	PERF TEST SPEC; entry bytes have no sourced meaning in public sources
+BIT P + 0x44	header	0x1	1	1	0x0e	header size	bytes	public/envytools/nvbios/power.c:1198	yes	yes	PERF TEST SPEC
+BIT P + 0x48	header	0x0	1	1	0x10	table version (0x10)	version	public/envytools/nvbios/power.c:1233	yes		THERMAL CHANNEL; entry bytes have no sourced meaning in public sources
+BIT P + 0x48	header	0x1	1	1	0x09	header size	bytes	public/envytools/nvbios/power.c:1236	yes		THERMAL CHANNEL
+BIT P + 0x48	header	0x2	1	1	0x05	entry size	bytes	public/envytools/nvbios/power.c:1237	yes		THERMAL CHANNEL
+BIT P + 0x48	header	0x3	1	1	0x08	entry count	count	public/envytools/nvbios/power.c:1238	yes		THERMAL CHANNEL
+BIT P + 0x4c	header	0x0	1	1	0x10	table version (0x10)	version	public/envytools/nvbios/power.c:1287	yes		THERMAL ADJUSTMENT; entry bytes have no sourced meaning in public sources
+BIT P + 0x4c	header	0x1	1	1	0x04	header size	bytes	public/envytools/nvbios/power.c:1290	yes		THERMAL ADJUSTMENT
+BIT P + 0x4c	header	0x2	1	1	0x05	entry size	bytes	public/envytools/nvbios/power.c:1291	yes		THERMAL ADJUSTMENT
+BIT P + 0x4c	header	0x3	1	1	0x02	entry count	count	public/envytools/nvbios/power.c:1292	yes		THERMAL ADJUSTMENT
+BIT P + 0x54	header	0x0	1	1	0x10	table version (0x10)	version	public/envytools/nvbios/power.c:1414	yes		PSTATE MEMORY CLK FREQ; entry bytes have no sourced meaning in public sources
+BIT P + 0x54	header	0x1	1	1	0x06	header size	bytes	public/envytools/nvbios/power.c:1417	yes		PSTATE MEMORY CLK FREQ
+BIT P + 0x54	header	0x2	1	1	0x02	entry size	bytes	public/envytools/nvbios/power.c:1418	yes		PSTATE MEMORY CLK FREQ
+BIT P + 0x54	header	0x3	1	1	0x02	entry count	count	public/envytools/nvbios/power.c:1419	yes		PSTATE MEMORY CLK FREQ
+BIT P + 0x60	header	0x0	1	1	0x10	table version (0x10)	version	public/envytools/nvbios/power.c:1612	yes		DI/DT; entry bytes have no sourced meaning in public sources
+BIT P + 0x60	header	0x1	1	1	0x04	header size	bytes	public/envytools/nvbios/power.c:1616	yes		DI/DT
+BIT P + 0x60	header	0x2	1	1	0x05	entry size	bytes	public/envytools/nvbios/power.c:1617	yes		DI/DT
+BIT P + 0x60	header	0x3	1	1	0x05	entry count	count	public/envytools/nvbios/power.c:1618	yes		DI/DT
+BIT P + 0x64	header	0x0	1	1	0x10	table version (0x10)	version	public/envytools/nvbios/power.c:1667	yes		FAN TEST; entry bytes have no sourced meaning in public sources
+BIT P + 0x64	header	0x1	1	1	0x04	header size	bytes	public/envytools/nvbios/power.c:1670	yes		FAN TEST
+BIT P + 0x64	header	0x2	1	1	0x05	entry size	bytes	public/envytools/nvbios/power.c:1671	yes		FAN TEST
+BIT P + 0x64	header	0x3	1	1	0x01	entry count	count	public/envytools/nvbios/power.c:1672	yes		FAN TEST
+BIT M + 0x03	header	0x0	1	1	0x10	table version (0x10)	version	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/M0203.c:38	yes		
+BIT M + 0x03	header	0x1	1	1	0x07	header size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/M0203.c:41	yes		
+BIT M + 0x03	header	0x2	1	1	0x07	entry size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/M0203.c:42	yes		
+BIT M + 0x03	header	0x3	1	1	0x10	entry count	count	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/M0203.c:43	yes		16 entries
+BIT M + 0x03	header	0x4	1	1	0x00	M0203T type (0x00 = RAMCFG)	type code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/M0203.c:62	yes		0x00 = M0203T_TYPE_RAMCFG (h:5)
+BIT M + 0x03	header	0x5	2	1	0x5020	M0203T pointer	ROM offset	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/M0203.c:63	yes		0x2050
+BIT M + 0x03	entry	0x0[3:0]	1	16	3, 15	memory type (0x3 = GDDR5, 0xf = skip)	type code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/M0203.c:92	yes		M0203E_TYPE_GDDR5 = 0x3 (h:18); board entries 0..7 have type 3, 8..15 have type f (skip)
+BIT M + 0x03	entry	0x0[7:4]	1	16	0, 1, 2, 3, 4, 5	strap number matched against hardware strap	strap code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/M0203.c:93	yes		0,1,2,3,4,5,6,7,8..15; nvbios_M0203Em matches info->strap == ramcfg
+BIT M + 0x03	entry	0x1[3:0]	1	16	0, 1, 2, 3, 4, 5	group (memory configuration index)	group index	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/M0203.c:94	yes		used by nvbios_ramcfg_index (ramcfg.c:70) to pick the strap configuration
+BIT M + 0x05	header	0x0	1	1	0x10	table version (0x10)	version	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/M0205.c:39	yes		
+BIT M + 0x05	header	0x1	1	1	0x08	header size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/M0205.c:42	yes		
+BIT M + 0x05	header	0x2	1	1	0x01	entry size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/M0205.c:43	yes		
+BIT M + 0x05	header	0x3	1	1	0x01	sub-entry size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/M0205.c:44	yes		
+BIT M + 0x05	header	0x4	1	1	0x10	sub-entry count	count	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/M0205.c:45	yes		
+BIT M + 0x05	header	0x5	1	1	0x07	entry count	count	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/M0205.c:46	yes		
+BIT M + 0x05	header	0x6	2	1	2000	freq (memory training frequency)	MHz	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/M0205.c:66	yes		2000 MHz
+BIT M + 0x05	entry	0x0[3:0]	1	1	0	entry type (low nibble)	type code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/M0205.c:99	yes		
+BIT M + 0x05	sub entry	0x0	1	1	0x01	training data byte	raw	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/M0205.c:129	unknown		M0205S.data
+BIT M + 0x09	header	0x0	1	1	0x10	table version (0x10)	version	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/M0209.c:39	yes		
+BIT M + 0x09	header	0x1	1	1	0x05	header size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/M0209.c:42	yes		
+BIT M + 0x09	header	0x2	1	1	0x04	entry size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/M0209.c:43	yes		
+BIT M + 0x09	header	0x3	1	1	0x60	sub-entry size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/M0209.c:44	yes		0x60 = 96 bytes
+BIT M + 0x09	header	0x4	1	1	0x08	entry count	count	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/M0209.c:46	yes		8
+BIT M + 0x09	entry	0x0[6]	1	8	0x01	bit 6 flag (v00_40)	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/M0209.c:81	unknown		
+BIT M + 0x09	entry	0x0[5:0]	1	8	4, 32	bits per pattern element	bits	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/M0209.c:82	yes		0x08; M0209Sp uses mask=(1<<bits)-1
+BIT M + 0x09	entry	0x1	1	8	95, 48, 12	modulo (elements per packed byte position)	count	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/M0209.c:83	yes		0x08; off = (i % modulo)*bits/8
+BIT M + 0x09	entry	0x2[6]	1	8	0x00	bit 6 flag (v02_40)	bit	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/M0209.c:84	unknown		
+BIT M + 0x09	entry	0x2[2:0]	1	8	0x02, 0x01	3-bit field (v02_07)	3-bit code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/M0209.c:85	unknown		
+BIT M + 0x09	entry	0x3	1	8	0x07, 0x03, 0x04, 0x05	v03 field	raw	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/M0209.c:86	unknown		
+BIT M + 0x0d	header	0x0	1	1	0x10	table version (0x10)	version	public/envytools/nvbios/mem.c:358	yes		UNK0D; entry bytes have no sourced meaning
+BIT M + 0x0d	header	0x1	1	1	0x04	header size	bytes	public/envytools/nvbios/mem.c:361	yes		
+BIT M + 0x0d	header	0x2	1	1	0x02	entry size	bytes	public/envytools/nvbios/mem.c:362	yes		
+BIT M + 0x0d	header	0x3	1	1	0x02	entry count	count	public/envytools/nvbios/mem.c:363	yes		
+BIT C + 0x08	header	0x0	1	1	0x40	table version (0x40)	version	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/pll.c:92	yes		
+BIT C + 0x08	header	0x1	1	1	0x05	header size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/pll.c:93	yes		5 bytes; 0x40 branch expects a 16-bit subtable pointer here (0x1005), out of ROM -> CONFLICT
+BIT C + 0x08	header	0x2	1	1	0x10	entry size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/pll.c:94	yes		16 bytes
+BIT C + 0x08	header	0x3	1	1	0x0b	entry count	count	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/pll.c:95	yes		11 entries
+BIT C + 0x08	header	0x9	2	1	4976	refclk/1000 (pll.c 0x40 branch, relative to entry 0)	kHz	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/pll.c:353	no		CONFLICT: pll.c 0x40 expects version/header layout of a different PLL table; 0x9 from first entry gives 810000 Hz, and its subtable pointer at +1 gives 0x1005 (out of ROM)
+BIT p PMU	header	0x0	1	1	0xb1	"table version (pmu.c: ""maybe?""; envytools expects 0x01)"	version	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/pmu.c:39	no		CONFLICT: target 0x146a0 starts 0xb1 0x5c 0xee 0xa0; neither pmu.c v2 descriptor nor p.c FALCON UCODE v0x01 matches (likely compressed PMU image)
+BIT p PMU	header	0x1	1	1	0x5c	header size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/pmu.c:40	no		same mismatch
+BIT p PMU	header	0x2	1	1	0xee	entry size	bytes	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/pmu.c:41	no		same mismatch
+BIT p PMU	header	0x3	1	1	0xa0	entry count	count	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/pmu.c:42	no		same mismatch
+BIT p PMU	entry	0x0	1	1	0xc4	application_id (PRE_OS / DEVINIT)	id code	public/envytools/nvbios/p.c:170	no		CONFLICT: not a FALCON UCODE table at this offset
+BIT p PMU	entry	0x1	1	1	0x94	target_id (PMU)	id code	public/envytools/nvbios/p.c:171	no		CONFLICT: not a FALCON UCODE table at this offset
+BIT p PMU	entry	0x2	4	1	0x58234f3a	desc_ptr	ROM offset	public/envytools/nvbios/p.c:172	no		CONFLICT: not a FALCON UCODE table at this offset
+BIT p PMU	entry	0x0	1	1	0xc4	PMU entry type	type code	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/pmu.c:68	no		CONFLICT: pmu.c descriptor entry at +0; target 0x146a0 is not this layout
+BIT p PMU	entry	0x2	4	1	0x58234f3a	PMU descriptor data pointer	ROM offset	public/linux-src/drivers/gpu/drm/nouveau/nvkm/subdev/bios/pmu.c:69	no		CONFLICT: pmu.c descriptor entry at +2
+BIT P + 0x38	header	0x0[7:0]	1	1	0x10	Virtual P-state Table Version (0x10)	version	public/nvidia/virtual-P-state-table.txt:27	yes	yes	document v1.0 layout (header 20 bytes; board header 0x17=23); matches board 0x10
+BIT P + 0x38	header	0x1[7:0]	1	1	0x17	Size of Virtual P-state Table Header in bytes (document: 20)	bytes	public/nvidia/virtual-P-state-table.txt:30	no	other wording	document v1.0 layout (header 20 bytes; board header 0x17=23); CONFLICT: document says 20, board has 0x17=23
+BIT P + 0x38	header	0x2[7:0]	1	1	0x05	Size of Virtual P-state Table Entry in bytes, not including domain frequencies (document: 5)	bytes	public/nvidia/virtual-P-state-table.txt:33	yes	other wording	document v1.0 layout (header 20 bytes; board header 0x17=23); matches board 5
+BIT P + 0x38	header	0x3[7:0]	1	1	0x02	Size of each Virtual P-state Domain Frequency Entry in bytes (document: 2)	bytes	public/nvidia/virtual-P-state-table.txt:36	yes	other wording	document v1.0 layout (header 20 bytes; board header 0x17=23); matches board 2
+BIT P + 0x38	header	0x4[7:0]	1	1	0x01	Number of Virtual P-state Domain Frequencies allocated	count	public/nvidia/virtual-P-state-table.txt:39	yes	no	document v1.0 layout (header 20 bytes; board header 0x17=23)
+BIT P + 0x38	header	0x5[7:0]	1	1	0x1e	Number of Virtual P-state Table Entries	count	public/nvidia/virtual-P-state-table.txt:42	yes	no	"CONFLICT: nvdriver A BIT P + 0x38 header 0x5 calls this ""row count (30)""; document calls it entry count. document v1.0 layout (header 20 bytes; board header 0x17=23)"
+BIT P + 0x38	header	0x6..0x10	11	1	0x0002ffffffffffffffffff	reserved (document)	reserved	public/nvidia/virtual-P-state-table.txt:43	unknown		document v1.0 layout (header 20 bytes; board header 0x17=23); 88 bits; nvdriver A names +0xf base_id (0x02) and +0x10 boost_id (0x00)
+BIT P + 0x38	header	0x11[7:0]	1	1	0x01	Index of Rated TDP vP-state (Base Clock)	row index	public/nvidia/virtual-P-state-table.txt:45	yes	other wording	document v1.0 layout (header 20 bytes; board header 0x17=23); value 0x01; nvdriver A calls +0x11 tdp_id, nouveau vpstate.c:66 reads tdp_id here
+BIT P + 0x38	header	0x12..0x16	5	1	0xffff00ffff	reserved (document)	reserved	public/nvidia/virtual-P-state-table.txt:48	unknown		document v1.0 layout (header 20 bytes; board header 0x17=23); 40 bits
+BIT P + 0x38	entry	0x0[7:0]	1	30	0x0f, 0xff	P-state associated with this vP-state; 0xff = SKIP ENTRY	P-state code	public/nvidia/virtual-P-state-table.txt:54	yes	no	"CONFLICT: nvdriver A BIT P + 0x38 entry 0x0 calls this ""P-state byte; must be 1..=0x0f for a valid row""; document says 0xff = skip. document v1.0 layout (header 20 bytes; board header 0x17=23)"
+BIT P + 0x38	entry	0x1..0x4	4	30	0x00000000	reserved (document)	reserved	public/nvidia/virtual-P-state-table.txt:55	unknown		document v1.0 layout (header 20 bytes; board header 0x17=23); 32 bits
+BIT P + 0x38	sub entry	0x0[15:0]	2	30	2169, 2039, 0	Domain Frequency in MHz; 0 = no limit for domain	MHz	public/nvidia/virtual-P-state-table.txt:62	no	other wording	CONFLICT: document gives MHz directly (2169 MHz), nvdriver A multiplies by 500 to get kHz (1084.5 MHz); board row0=2169. document v1.0 layout (header 20 bytes; board header 0x17=23); non-zero belongs to GPC clock domain (doc:63)
+BIT P + 0x04	header	0x6..0x19	20	1	0xec00a20000030000754d00000000000000004000	reserved (document)	reserved	public/nvidia/MemoryClockTable.txt:27	unknown		other layout (document assumes header 26, base 20, strap 26; board has 21, 19, 11); 160 bits
+BIT P + 0x04	entry	0x0[15:14]	2	4	0x0000	reserved (document)	reserved	public/nvidia/MemoryClockTable.txt:34	unknown		other layout (document assumes header 26, base 20, strap 26; board has 21, 19, 11)
+BIT P + 0x04	entry	0x2[15:14]	2	4	0x0000	reserved (document)	reserved	public/nvidia/MemoryClockTable.txt:38	unknown		other layout (document assumes header 26, base 20, strap 26; board has 21, 19, 11)
+BIT P + 0x04	entry	0x4..0x8	5	4	0x4d0000d8ec, 0x4d0000db02, 0x410000dd18	reserved (document)	reserved	public/nvidia/MemoryClockTable.txt:40	unknown		other layout (document assumes header 26, base 20, strap 26; board has 21, 19, 11); 40 bits
+BIT P + 0x04	entry	0x9[8:0]	4	4	0x00000005, 0x00000027, 0x00000050	Read Setting0 (Read/Write Config0)	raw	public/nvidia/MemoryClockTable.txt:44	unknown		other layout (document assumes header 26, base 20, strap 26; board has 21, 19, 11)
+BIT P + 0x04	entry	0x9[17:9]	4	4	0x00000001, 0x00000027, 0x00000050	Write Settings0 (Read/Write Config0)	raw	public/nvidia/MemoryClockTable.txt:45	unknown		other layout (document assumes header 26, base 20, strap 26; board has 21, 19, 11)
+BIT P + 0x04	entry	0xa[19:18]	4	4	0x00000000, 0x00000001	reserved (document)	reserved	public/nvidia/MemoryClockTable.txt:46	unknown		other layout (document assumes header 26, base 20, strap 26; board has 21, 19, 11)
+BIT P + 0x04	entry	0xa[24:20]	4	4	0x00000007, 0x0000000f	ReadSettings1 (Read/Write Config0)	raw	public/nvidia/MemoryClockTable.txt:47	unknown		other layout (document assumes header 26, base 20, strap 26; board has 21, 19, 11)
+BIT P + 0x04	entry	0xb[31:25]	4	4	0x00000001, 0x00000002	reserved (document)	reserved	public/nvidia/MemoryClockTable.txt:48	unknown		other layout (document assumes header 26, base 20, strap 26; board has 21, 19, 11)
+BIT P + 0x04	entry	0xd[3:0]	4	4	0x00000004, 0x00000002	Read Settings0 (Read/Write Config1)	raw	public/nvidia/MemoryClockTable.txt:51	unknown		other layout (document assumes header 26, base 20, strap 26; board has 21, 19, 11)
+BIT P + 0x04	entry	0xd[7:4]	4	4	0x00000004, 0x0000000f	Write Settings0 (Read/Write Config1)	raw	public/nvidia/MemoryClockTable.txt:52	unknown		other layout (document assumes header 26, base 20, strap 26; board has 21, 19, 11)
+BIT P + 0x04	entry	0xd[11:8]	4	4	0x00000000, 0x00000008	Read Settings1 (Read/Write Config1)	raw	public/nvidia/MemoryClockTable.txt:53	unknown		other layout (document assumes header 26, base 20, strap 26; board has 21, 19, 11)
+BIT P + 0x04	entry	0xd[15:12]	4	4	0x00000000, 0x00000008	Write Settings1 (Read/Write Config1)	raw	public/nvidia/MemoryClockTable.txt:54	unknown		other layout (document assumes header 26, base 20, strap 26; board has 21, 19, 11)
+BIT P + 0x04	entry	0xe[19:16]	4	4	0x0000000f	Read Settings2 (Read/Write Config1)	raw	public/nvidia/MemoryClockTable.txt:55	unknown		other layout (document assumes header 26, base 20, strap 26; board has 21, 19, 11)
+BIT P + 0x04	entry	0xe[23:20]	4	4	0x00000004, 0x0000000f	Write Settings2 (Read/Write Config1)	raw	public/nvidia/MemoryClockTable.txt:56	unknown		other layout (document assumes header 26, base 20, strap 26; board has 21, 19, 11)
+BIT P + 0x04	entry	0xe[31:24]	4	4	0x00000000	Timing Settings0 (Read/Write Config1)	raw	public/nvidia/MemoryClockTable.txt:57	unknown		other layout (document assumes header 26, base 20, strap 26; board has 21, 19, 11)
+BIT P + 0x04	entry	0x11..0x13	3	4	0x003203, 0x043203, 0x033207, 0x00280b	reserved (document)	reserved	public/nvidia/MemoryClockTable.txt:58	unknown		other layout (document assumes header 26, base 20, strap 26; board has 21, 19, 11); 24 bits
+BIT P + 0x04	sub entry	0x0[7:0]	1	64	0x00, 0x04, 0xff, 0x70, 0x53, 0x03	MemTweak Index	index	public/nvidia/MemoryClockTable.txt:64	unknown		other layout (document assumes header 26, base 20, strap 26; board has 21, 19, 11)
+BIT P + 0x04	sub entry	0x1[6:0]	1	64	0x24, 0x74, 0x00, 0x02, 0x06, 0x7f	reserved (document)	reserved	public/nvidia/MemoryClockTable.txt:67	unknown		other layout (document assumes header 26, base 20, strap 26; board has 21, 19, 11)
+BIT P + 0x04	sub entry	0x1[7]	1	64	0x00, 0x01	Alignment Mode (0 phase detector, 1 pin)	mode bit	public/nvidia/MemoryClockTable.txt:68	unknown		other layout (document assumes header 26, base 20, strap 26; board has 21, 19, 11); board values 0/1: enum meaning 0 = phase detector, 1 = pin
+BIT P + 0x04	sub entry	0x2..0x7	6	64	0x1100040650c8, 0x010004065098, 0x810004065098, 0x000000000000, 0x010000000000, 0x0000d8ec021c	reserved (document)	reserved	public/nvidia/MemoryClockTable.txt:71	unknown		other layout (document assumes header 26, base 20, strap 26; board has 21, 19, 11); 48 bits
+BIT P + 0x04	sub entry	0x8[6:0]	1	64	0x00, 0x4d, 0x04, 0x7f, 0x09, 0x1d	reserved (document)	reserved	public/nvidia/MemoryClockTable.txt:75	unknown		other layout (document assumes header 26, base 20, strap 26; board has 21, 19, 11)
+BIT P + 0x04	sub entry	0x8[7]	1	64	0x00, 0x01	MRS7 GDDR5 (0 disable, 1 enable)	enable bit	public/nvidia/MemoryClockTable.txt:76	unknown		other layout (document assumes header 26, base 20, strap 26; board has 21, 19, 11)
+BIT P + 0x04	sub entry	0x9	1	64	0x01, 0x05, 0x74, 0x00, 0x02, 0x04	reserved (document)	reserved	public/nvidia/MemoryClockTable.txt:79	unknown		other layout (document assumes header 26, base 20, strap 26; board has 21, 19, 11)
+BIT P + 0x04	sub entry	0xa[5:0]	1	64	0x00, 0x02, 0x30, 0x38, 0x3e, 0x32	reserved (document)	reserved	public/nvidia/MemoryClockTable.txt:83	unknown		other layout (document assumes header 26, base 20, strap 26; board has 21, 19, 11)
+BIT P + 0x04	sub entry	0xa[6]	1	64	0x00, 0x01	GDDR5x Internal VrefC (0 disable/70%, 1 enable/50%)	enable bit	public/nvidia/MemoryClockTable.txt:84	unknown		other layout (document assumes header 26, base 20, strap 26; board has 21, 19, 11)
+BIT P + 0x04	sub entry	0xa[7]	1	64	0x00, 0x01	reserved (document)	reserved	public/nvidia/MemoryClockTable.txt:87	unknown		other layout (document assumes header 26, base 20, strap 26; board has 21, 19, 11)
+BIT P + 0x04	sub entry	0xb..0x19	15	64	0x50c824000001001100040650c82400, 0x509874000001001100040650c82400, 0x50c824000001000100040650987400, 0x509874040001001100040650c82400, 0x50c824000001008100040650987404, 0x000000ff0001001100040650c82400	reserved (document)	reserved	public/nvidia/MemoryClockTable.txt:88	unknown		other layout (document assumes header 26, base 20, strap 26; board has 21, 19, 11); 120 bits (extends past board 11-byte strap entry)

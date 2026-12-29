@@ -1,0 +1,327 @@
+# Judgements on differences of RM control replies, stock 580.178.04 against nvdriver. See `nvx-ctldiff report --help`.
+# One row for each control and chip. verdict: REAL (nvdriver is wrong), STATE (missing kernel/board state), ARTEFACT (of
+# the offline world), FIXED (by a change of ours, merged or not), OWNED (someone works on it). stock and nvdriver are the
+# digests of the replies when judged (`-`: none recorded).
+# PRESUMED: a negative by a rule or pattern (its guess is the first word of the reason); nobody followed the production
+# path of that control, so it is not evidence of absence and stays in every report. STATE and ARTEFACT are for controls that
+# someone followed one by one. To upgrade a PRESUMED row, follow the path, then change it.
+# Filled on 2026-12-23 against nvdriver b82df4d8.
+control	chip	verdict	evidence	judged_by	source	reason	stock	nvdriver
+0x00800285	gm107	STATE	[D][E]	2026-12-23	-	OBJDISP presence decides	460d0df3bf6e	38917b2184e7
+0x00801109	gm107	STATE	[D][E]	2026-12-23	-	needs loaded GR static info	38917b2184e7	5b8cf9dfd6ab
+0x00801109	gp102	STATE	[D][E]	2026-12-23	-	needs loaded GR static info	38917b2184e7	ee0aa21246df
+0x00809910	gm107	STATE	[D][E]	2026-12-23	-	byte follows Perf fields	e694bd8a4bc3	75ecdf24bbd2
+0x20800123	gm107	REAL	[D][E]	2026-12-23	-	engine count is per chip (GM107 8, GP102 12, GV100 16); nvdriver writes 16	7983699a2ead	efdd37ada23b
+0x20800123	gp102	REAL	[D][E]	2026-12-23	-	engine count is per chip (GM107 8, GP102 12, GV100 16); nvdriver writes 16	1f5133b143dd	efdd37ada23b
+0x2080014d	gm107	STATE	[D][E]	2026-12-23	-	engine object presence decides	ad179dcdaa01	44c383d2c90e
+0x2080015f	gm107	REAL	[E]	2026-12-23	-	stock 0x56 on GM107 (scrubber status), nvdriver answers OK; per-chip rule and binding not established	18908e767eaf	bedf19e80d77
+0x20800160	gm107	FIXED	[D][E]	2026-12-23	-	stock refuses VPR caps on GM107..GM204; fixed in our change	18908e767eaf	eed5b7fccd9c
+0x20800160	gm108	FIXED	[D]	2026-12-23	-	stock refuses VPR caps on GM107..GM204; fixed in our change	-	-
+0x20800160	gm200	FIXED	[D]	2026-12-23	-	stock refuses VPR caps on GM107..GM204; fixed in our change	-	-
+0x20800160	gm204	FIXED	[D]	2026-12-23	-	stock refuses VPR caps on GM107..GM204; fixed in our change	-	-
+0x20800160	gm206	STATE	[D]	2026-12-23	-	GM206 is NOT refused: stock binds the functions that answer VPR caps, from VPR state	-	-
+0x2080016b	gm107	FIXED	[D][E]	2026-12-23	-	stock refuses VPR info on GM107..GM204; fixed in our change	18908e767eaf	7e1789b14772
+0x2080016b	gm108	FIXED	[D]	2026-12-23	-	stock refuses VPR info on GM107..GM204; fixed in our change	-	-
+0x2080016b	gm200	FIXED	[D]	2026-12-23	-	stock refuses VPR info on GM107..GM204; fixed in our change	-	-
+0x2080016b	gm204	FIXED	[D]	2026-12-23	-	stock refuses VPR info on GM107..GM204; fixed in our change	-	-
+0x2080016b	gm206	STATE	[D]	2026-12-23	-	GM206 is NOT refused: stock binds the functions that answer VPR info, from VPR state	-	-
+0x20800188	gm107	STATE	[D][E]	2026-12-23	-	GM107 page size depends on VRAM, which the host node lacks; nvdriver has the branch and a test	9cd4755c303e	59d1ee42941f
+0x208001ab	gm107	FIXED	[D][E]	2026-12-23	-	stock refuses reset status on GM107..GM206; fixed in our change	8456213f2a6e	e694bd8a4bc3
+0x208001ab	gm108	FIXED	[D]	2026-12-23	-	stock refuses reset status on GM107..GM206; fixed in our change	-	-
+0x208001ab	gm200	FIXED	[D]	2026-12-23	-	stock refuses reset status on GM107..GM206; fixed in our change	-	-
+0x208001ab	gm204	FIXED	[D]	2026-12-23	-	stock refuses reset status on GM107..GM206; fixed in our change	-	-
+0x208001ab	gm206	FIXED	[D]	2026-12-23	-	stock refuses reset status on GM107..GM206; fixed in our change	-	-
+0x20800601	gm107	STATE	[D][E]	2026-12-23	-	I2C port, bus and DDC decide	d0404f1f86d2	66469766fee6
+0x20800601	gp102	STATE	[D][E]	2026-12-23	-	I2C port, bus and DDC decide	38917b2184e7	66469766fee6
+0x20800602	gm107	STATE	[D][E]	2026-12-23	-	I2C port, bus and DDC decide	d0404f1f86d2	66469766fee6
+0x20800602	gp102	STATE	[D][E]	2026-12-23	-	I2C port, bus and DDC decide	d0404f1f86d2	66469766fee6
+0x20800603	gm107	STATE	[D][E]	2026-12-23	-	I2C port, bus and DDC decide	d0404f1f86d2	66469766fee6
+0x20800603	gp102	STATE	[D][E]	2026-12-23	-	I2C port, bus and DDC decide	66149d864fef	66469766fee6
+0x20800604	gm107	STATE	[D][E]	2026-12-23	-	I2C port, bus and DDC decide	d0404f1f86d2	66469766fee6
+0x20800604	gp102	STATE	[D][E]	2026-12-23	-	I2C port, bus and DDC decide	66149d864fef	66469766fee6
+0x20800610	gm107	STATE	[D][E]	2026-12-23	-	I2C port, bus and DDC decide	d0404f1f86d2	73ddf8fc59d4
+0x20800610	gp102	STATE	[D][E]	2026-12-23	-	I2C port, bus and DDC decide	3a45c189b6a8	73ddf8fc59d4
+0x20800807	gm107	STATE	[D][E]	2026-12-23	-	VBIOS content; the host node has no VBIOS	98de83cb48b3	612cf02a01ae
+0x20800807	gp102	STATE	[D][E]	2026-12-23	-	VBIOS content; the host node has no VBIOS	2b66ffa45516	612cf02a01ae
+0x20800808	gm107	STATE	[D][E]	2026-12-23	-	VBIOS content; the host node has no VBIOS	cd95a7eed822	c340e0a4964b
+0x20800808	gp102	STATE	[D][E]	2026-12-23	-	VBIOS content; the host node has no VBIOS	e61a9bb921a1	c340e0a4964b
+0x2080080b	gm107	STATE	[D][E]	2026-12-23	-	VBIOS content; the host node has no VBIOS	1966c1f8cc42	64b6c57ccf9f
+0x2080080b	gp102	STATE	[D][E]	2026-12-23	-	VBIOS content; the host node has no VBIOS	71cc3566278b	64b6c57ccf9f
+0x2080120a	gm107	STATE	[D][E]	2026-12-23	-	map is checked against the active GPC/TPC counts	d0404f1f86d2	4b957af8447b
+0x20801227	gm107	STATE	[D][E]	2026-12-23	-	needs loaded GR static info	38917b2184e7	5b8cf9dfd6ab
+0x20801227	gp102	STATE	[D][E]	2026-12-23	-	needs loaded GR static info	38917b2184e7	ee0aa21246df
+0x20801342	gm107	REAL	[D][E]	2026-12-23	-	FB flags word +0x28 differs (0x20000, GV100 0x10000); medium confidence, may follow memory configuration	2b25480f1b1c	e850a75c6c15
+0x20801805	gm107	STATE	[D][E]	2026-12-23	-	BIF, Perf and PCIe link state decide	90a5e6f9064b	44c383d2c90e
+0x20801805	gp102	STATE	[D][E]	2026-12-23	-	BIF, Perf and PCIe link state decide	90a5e6f9064b	44c383d2c90e
+0x20801830	gm107	FIXED	[D][E]	2026-12-23	-	stock answers OK with a zero mask, nvdriver 0x56; fixed in our change	1f2ef21d18f4	18908e767eaf
+0x20801830	gp102	FIXED	[D][O]	2026-12-23	-	stock answers OK with a zero mask, nvdriver 0x56; fixed in our change	1f2ef21d18f4	18908e767eaf
+0x2080206f	gm107	STATE	[D][E]	2026-12-23	-	Perf state and VBIOS decide	8031f4102f3d	44c383d2c90e
+0x20802605	gm107	STATE	[E]	2026-12-23	-	words 0-1 are stock's live rail state; the rest agreed with stock when nvdriver had the VBIOS	d4c626b40a1e	c233d285b6f9
+0x20802606	gp102	STATE	[D][E]	2026-12-23	-	OBJVOLT fields decide; the GP102 world leaves them incomplete	76e8bb6f7ebb	ff998d1033a1
+0x20802607	gp102	STATE	[D][E]	2026-12-23	-	OBJVOLT fields decide; the GP102 world leaves them incomplete	76e8bb6f7ebb	ff998d1033a1
+0x20802608	gp102	STATE	[D][E]	2026-12-23	-	OBJVOLT fields decide; the GP102 world leaves them incomplete	76e8bb6f7ebb	ff998d1033a1
+0x20802620	gp102	STATE	[D][E]	2026-12-23	-	OBJVOLT fields decide; the GP102 world leaves them incomplete	18908e767eaf	84930a61aeac
+0x2080300e	gm107	FIXED	[D][E]	2026-12-23	-	stock returns 0x56 without an Nvlink object; fixed in our open NVLink change	18908e767eaf	0c70531f58d1
+0x2080300e	gp102	FIXED	[D][E]	2026-12-23	-	stock returns 0x56 without an Nvlink object; fixed in our open NVLink change	18908e767eaf	0c70531f58d1
+0x20803010	gm107	FIXED	[D][E]	2026-12-23	-	stock returns 0x56 without an Nvlink object; fixed in our open NVLink change	18908e767eaf	b5da245df81c
+0x20803010	gp102	FIXED	[D][E]	2026-12-23	-	stock returns 0x56 without an Nvlink object; fixed in our open NVLink change	18908e767eaf	b5da245df81c
+0x20803011	gm107	FIXED	[D][E]	2026-12-23	-	stock returns 0x56 without an Nvlink object; fixed in our open NVLink change	18908e767eaf	abc3986c72d2
+0x20803011	gp102	FIXED	[D][E]	2026-12-23	-	stock returns 0x56 without an Nvlink object; fixed in our open NVLink change	18908e767eaf	abc3986c72d2
+0x20803014	gm107	FIXED	[D][E]	2026-12-23	-	stock returns 0x56 without an Nvlink object; fixed in our open NVLink change	18908e767eaf	337d4ebbe964
+0x20803014	gp102	FIXED	[D][E]	2026-12-23	-	stock returns 0x56 without an Nvlink object; fixed in our open NVLink change	18908e767eaf	337d4ebbe964
+0x20803015	gm107	FIXED	[D][E]	2026-12-23	-	stock returns 0x56 without an Nvlink object; fixed in our open NVLink change	18908e767eaf	5cad41a367c1
+0x20803015	gp102	FIXED	[D][E]	2026-12-23	-	stock returns 0x56 without an Nvlink object; fixed in our open NVLink change	18908e767eaf	5cad41a367c1
+0x2080303f	gm107	FIXED	[D][E]	2026-12-23	-	stock returns 0x56 without an Nvlink object; fixed in our open NVLink change	18908e767eaf	90c61ab01b40
+0x2080303f	gp102	FIXED	[D][E]	2026-12-23	-	stock returns 0x56 without an Nvlink object; fixed in our open NVLink change	18908e767eaf	90c61ab01b40
+0x20803044	gm107	FIXED	[D][E]	2026-12-23	-	stock returns 0x56 without an Nvlink object; fixed in our open NVLink change	18908e767eaf	c712d08ec813
+0x20803044	gp102	FIXED	[D][E]	2026-12-23	-	stock returns 0x56 without an Nvlink object; fixed in our open NVLink change	18908e767eaf	c712d08ec813
+0x20803087	gm107	FIXED	[D][E]	2026-12-23	-	stock returns 0x56 without an Nvlink object; fixed in our open NVLink change	8456213f2a6e	e694bd8a4bc3
+0x20803087	gp102	FIXED	[D][E]	2026-12-23	-	stock returns 0x56 without an Nvlink object; fixed in our open NVLink change	8456213f2a6e	e694bd8a4bc3
+0x20803088	gm107	FIXED	[D][E]	2026-12-23	-	stock returns 0x56 without an Nvlink object; fixed in our open NVLink change	18908e767eaf	cd256b5592ce
+0x20803088	gp102	FIXED	[D][E]	2026-12-23	-	stock returns 0x56 without an Nvlink object; fixed in our open NVLink change	18908e767eaf	cd256b5592ce
+0x2080308b	gm107	FIXED	[D][E]	2026-12-23	-	stock returns 0x56 without an Nvlink object; fixed in our open NVLink change	8456213f2a6e	e694bd8a4bc3
+0x2080308b	gp102	FIXED	[D][E]	2026-12-23	-	stock returns 0x56 without an Nvlink object; fixed in our open NVLink change	8456213f2a6e	e694bd8a4bc3
+0x20803405	gm107	REAL	[D][E]	2026-12-23	-	ECC injection bits are chip constants (0 on GM107; unit 1 is 0 on all pre-Volta); no caller found	0c70531f58d1	c39d63e51e0c
+0x20803405	gp102	REAL	[D][E]	2026-12-23	-	ECC injection bits are chip constants (0 on GM107; unit 1 is 0 on all pre-Volta); no caller found	87b1e4f07c53	c39d63e51e0c
+0x20808501	gm107	STATE	[D][E]	2026-12-23	-	thermal/fan objects and board hardware decide; thermal work #1997/#2006	13818d8bc098	18908e767eaf
+0x2080852f	gm107	STATE	[D][E]	2026-12-23	-	thermal/fan objects and board hardware decide; thermal work #1997/#2006	6fdcb3bb4f8a	18908e767eaf
+0x20808530	gm107	STATE	[D][E]	2026-12-23	-	thermal/fan objects and board hardware decide; thermal work #1997/#2006	adc9c5cb5fbd	18908e767eaf
+0x20808532	gm107	STATE	[D][E]	2026-12-23	-	thermal/fan objects and board hardware decide; thermal work #1997/#2006	ebf8cde6aa75	9e5f188d8173
+0x20808533	gm107	STATE	[D][E]	2026-12-23	-	thermal/fan objects and board hardware decide; thermal work #1997/#2006	061bdec9969f	18908e767eaf
+0x20808534	gm107	STATE	[D][E]	2026-12-23	-	thermal/fan objects and board hardware decide; thermal work #1997/#2006	7d21ebab2170	18908e767eaf
+0x20808536	gm107	ARTEFACT	[E]	2026-12-23	-	seen with the 10de:1391 image: the world's Therm object is not fully initialised	-	-
+0x2080900f	gm107	STATE	[D][E]	2026-12-23	-	ClockManager/Pmu state; clock domains are PR #2249's scope	d0404f1f86d2	18908e767eaf
+0x2080900f	gp102	STATE	[D][E]	2026-12-23	-	ClockManager/Pmu state; clock domains are PR #2249's scope	d0404f1f86d2	18908e767eaf
+0x20809011	gm107	STATE	[D][E]	2026-12-23	-	ClockManager/Pmu state; clock domains are PR #2249's scope	d55000ba9ff4	18908e767eaf
+0x20809011	gp102	STATE	[D][E]	2026-12-23	-	ClockManager/Pmu state; clock domains are PR #2249's scope	d55000ba9ff4	18908e767eaf
+0x20809018	gm107	STATE	[D][E]	2026-12-23	-	ClockManager/Pmu state; clock domains are PR #2249's scope	18908e767eaf	44c383d2c90e
+0x20809063	gm107	STATE	[D][E]	2026-12-23	-	ClockManager/Pmu state; clock domains are PR #2249's scope	311be2e06af9	a3c9395beb57
+0x20809063	gp102	STATE	[D][E]	2026-12-23	-	ClockManager/Pmu state; clock domains are PR #2249's scope	311be2e06af9	a3c9395beb57
+0x20809064	gm107	STATE	[D][E]	2026-12-23	-	ClockManager/Pmu state; clock domains are PR #2249's scope	f49191bdf4cf	5908e858df4f
+0x20809064	gp102	STATE	[D][E]	2026-12-23	-	ClockManager/Pmu state; clock domains are PR #2249's scope	f49191bdf4cf	5908e858df4f
+0x208090a0	gp102	STATE	[D][E]	2026-12-23	-	ClockManager/Pmu state; clock domains are PR #2249's scope	36e671ad5c7f	1fbc15739967
+0x208090a1	gp102	STATE	[D][E]	2026-12-23	-	ClockManager/Pmu state; clock domains are PR #2249's scope	6dffe0952fd0	18908e767eaf
+0x208090a2	gp102	STATE	[D][E]	2026-12-23	-	ClockManager/Pmu state; clock domains are PR #2249's scope	0c426d185df1	76b6e8b40764
+0x208090b0	gp102	STATE	[D][E]	2026-12-23	-	ClockManager/Pmu state; clock domains are PR #2249's scope	8f4e40b08599	5bfff6e3a8ba
+0x208090b1	gp102	STATE	[D][E]	2026-12-23	-	ClockManager/Pmu state; clock domains are PR #2249's scope	6dffe0952fd0	18908e767eaf
+0x208090b2	gp102	STATE	[D][E]	2026-12-23	-	ClockManager/Pmu state; clock domains are PR #2249's scope	a8a02f8ba4b9	fd02a46048e4
+0x2080a00c	gm107	STATE	[D][E]	2026-12-23	-	Perf object fields filled at init	d5bac59478f5	d0404f1f86d2
+0x2080a00e	gm107	STATE	[D][E]	2026-12-23	-	Perf state filled by Perf init	90c61ab01b40	18908e767eaf
+0x2080a00f	gm107	STATE	[D][E]	2026-12-23	-	Perf state filled by Perf init	5163183bd3cc	18908e767eaf
+0x2080a010	gm107	STATE	[D][E]	2026-12-23	-	Perf object fields filled at init	460d0df3bf6e	d0404f1f86d2
+0x2080a015	gm107	STATE	[D][E]	2026-12-23	-	Perf state filled by Perf init	b1f9fec7dee1	18908e767eaf
+0x2080a027	gm107	STATE	[D][E]	2026-12-23	-	Perf object fields filled at init	d0404f1f86d2	18908e767eaf
+0x2080a02e	gm107	STATE	[D][E]	2026-12-23	-	Perf object fields filled at init	b27fed27f36a	3987ea921519
+0x2080a033	gm107	STATE	[D][E]	2026-12-23	-	OBJVOLT state and a clock reading	b7dc776c14df	1f2ef21d18f4
+0x2080a033	gp102	STATE	[D][E]	2026-12-23	-	OBJVOLT state and a clock reading	18908e767eaf	1f2ef21d18f4
+0x2080a034	gm107	ARTEFACT	[D][E]	2026-12-23	-	VBIOS PERF TEST SPEC record; the kernel path parses it, the host node has no VBIOS	32d6b56356b7	c233d285b6f9
+0x2080a03c	gm107	STATE	[D][E]	2026-12-23	-	Perf object fields filled at init	557c96659888	18908e767eaf
+0x2080a053	gm107	STATE	[D][E]	2026-12-23	-	Perf object fields filled at init	90c61ab01b40	18908e767eaf
+0x2080a063	gm107	STATE	[D][E]	2026-12-23	-	Perf object fields filled at init	b2d6dfaa8068	693d26dd39d0
+0x2080a06c	gm107	STATE	[D][E]	2026-12-23	-	Perf object fields filled at init	7090ec6ea178	e694bd8a4bc3
+0x2080a06d	gm107	STATE	[D][E]	2026-12-23	-	Perf state filled by Perf init	b1220438f282	18908e767eaf
+0x2080a08c	gm107	STATE	[D][E]	2026-12-23	-	Perf state filled by Perf init	3b5dbb586e2f	18908e767eaf
+0x2080a08d	gm107	STATE	[D][E]	2026-12-23	-	Perf state filled by Perf init	90c61ab01b40	18908e767eaf
+0x2080a08e	gm107	STATE	[D][E]	2026-12-23	-	Perf state filled by Perf init	e694bd8a4bc3	8456213f2a6e
+0x2080a091	gm107	STATE	[D][E]	2026-12-23	-	Perf state filled by Perf init	127e5da642ad	18908e767eaf
+0x2080a09f	gm107	STATE	[D][E]	2026-12-23	-	Perf object fields filled at init	d0404f1f86d2	18908e767eaf
+0x2080a0a0	gm107	STATE	[D][E]	2026-12-23	-	Perf state filled by Perf init	2d8a62c23262	693d26dd39d0
+0x2080a0a4	gm107	OWNED	[E]	2026-12-23	-	P-state tables are GV100-shaped on Maxwell/Pascal; known, #1957	015aa8ad2528	f918d2f5b7c4
+0x2080a0a4	gp102	OWNED	[E]	2026-12-23	-	P-state tables are GV100-shaped on Maxwell/Pascal; known, #1957	38917b2184e7	f918d2f5b7c4
+0x2080a0a6	gm107	OWNED	[E]	2026-12-23	-	P-state tables are GV100-shaped on Maxwell/Pascal; known, #1957	d7b62c12cf47	1207cde54892
+0x2080a0a6	gp102	OWNED	[E]	2026-12-23	-	P-state tables are GV100-shaped on Maxwell/Pascal; known, #1957	38917b2184e7	1207cde54892
+0x2080a0a7	gm107	OWNED	[E]	2026-12-23	-	P-state tables are GV100-shaped on Maxwell/Pascal; known, #1957	da4f2ff34107	c2fb9b34cde3
+0x2080a0a7	gp102	OWNED	[E]	2026-12-23	-	P-state tables are GV100-shaped on Maxwell/Pascal; known, #1957	5eebbe47ce5e	c2fb9b34cde3
+0x2080a0a8	gm107	OWNED	[E]	2026-12-23	-	P-state tables are GV100-shaped on Maxwell/Pascal; known, #1957	c6c5ce724ce1	4ccf223ae7a3
+0x2080a0a8	gp102	OWNED	[E]	2026-12-23	-	P-state tables are GV100-shaped on Maxwell/Pascal; known, #1957	38917b2184e7	4ccf223ae7a3
+0x2080a0bc	gp102	STATE	[D][E]	2026-12-23	-	Perf object fields filled at init	e694bd8a4bc3	8456213f2a6e
+0x2080a0be	gm107	STATE	[D][E]	2026-12-23	-	Perf object fields filled at init	d290b09ead4f	bf2f1c9162c8
+0x2080a0bf	gm107	STATE	[D][E]	2026-12-23	-	Perf object fields filled at init	6b0019d0abb2	bf2f1c9162c8
+0x2080a30c	gm107	ARTEFACT	[D][E]	2026-12-23	-	the only GM107 OK came with an INVENTED read	693d26dd39d0	18908e767eaf
+0x2080a616	gm107	STATE	[D][E]	2026-12-23	-	Pmgr configuration data	4dd5af2ca980	a4b346c7b65e
+0x2080a616	gp102	STATE	[D][E]	2026-12-23	-	Pmgr configuration data	00bf34669e87	a4b346c7b65e
+0x2080a618	gm107	OWNED	[D][E]	2026-12-23	-	GM107 VBIOS uses Power Policy 2.x, nvdriver parses 3.x only; a build is running (TGP index 0xff: stock refuses)	3d5ff75b2bdb	e9be785f2d99
+0x2080a61a	gm107	OWNED	[D][E]	2026-12-23	-	GM107 VBIOS uses Power Policy 2.x, nvdriver parses 3.x only; a build is running (TGP index 0xff: stock refuses)	9855080ef88f	ecbc89abce5f
+0x2080a61d	gm107	OWNED	[D][E]	2026-12-23	-	GM107 VBIOS uses Power Policy 2.x, nvdriver parses 3.x only; a build is running (TGP index 0xff: stock refuses)	49f3472af3a5	3e2f3b76094d
+0x2080a61f	gm107	OWNED	[D][E]	2026-12-23	-	GM107 VBIOS uses Power Policy 2.x, nvdriver parses 3.x only; a build is running (TGP index 0xff: stock refuses)	2064511873fe	3db8ffb2c6c5
+0x2080a629	gm107	STATE	[D][E]	2026-12-23	-	PMGR rail table filled at PMGR init	60bff4f1521c	18908e767eaf
+0x2080a629	gp102	STATE	[D][E]	2026-12-23	-	PMGR rail table filled at PMGR init	60bff4f1521c	18908e767eaf
+0x2080a62b	gm107	STATE	[D][E]	2026-12-23	-	PMGR rail table filled at PMGR init	27d0ca941354	18908e767eaf
+0x2080a62b	gp102	STATE	[D][E]	2026-12-23	-	PMGR rail table filled at PMGR init	27d0ca941354	18908e767eaf
+0x2080b407	gm107	STATE	[D][E]	2026-12-23	-	InfoROM content decides	d0404f1f86d2	5b81ed50580d
+0x2080b407	gp102	STATE	[D][E]	2026-12-23	-	InfoROM content decides	d0404f1f86d2	5b81ed50580d
+0x2080c531	gm107	STATE	[D][E]	2026-12-23	-	Fan object state; fan work #1997/#2006	38917b2184e7	18908e767eaf
+0x2080c535	gm107	STATE	[D][E]	2026-12-23	-	Fan object state; fan work #1997/#2006	38917b2184e7	18908e767eaf
+0x2080c601	gm107	REAL	[D][E]	2026-12-23	-	stock returns 0x56 without an Nvlink object, before any decode; not one of the ten ids of our NVLink change	18908e767eaf	bda68d944f56
+0x2080c601	gp102	REAL	[D][E]	2026-12-23	-	stock returns 0x56 without an Nvlink object, before any decode; not one of the ten ids of our NVLink change	18908e767eaf	bda68d944f56
+0x2080c701	gm107	REAL	[D][E]	2026-12-23	-	stock returns 0x56 without an Nvlink object, before any decode; not one of the ten ids of our NVLink change	18908e767eaf	bda68d944f56
+0x2080c701	gp102	REAL	[D][E]	2026-12-23	-	stock returns 0x56 without an Nvlink object, before any decode; not one of the ten ids of our NVLink change	18908e767eaf	bda68d944f56
+0x2080d0a3	gp102	STATE	[D][E]	2026-12-23	-	ClockManager/Pmu state; clock domains are PR #2249's scope	38917b2184e7	18908e767eaf
+0x2080d0b3	gp102	STATE	[D][E]	2026-12-23	-	ClockManager/Pmu state; clock domains are PR #2249's scope	38917b2184e7	18908e767eaf
+0x2080e019	gm107	STATE	[D][E]	2026-12-23	-	Perf object fields filled at init	e49e69e8a6ca	18908e767eaf
+0x2080e073	gm107	STATE	[D][E]	2026-12-23	-	Perf object fields filled at init	17b4cd8afd13	18908e767eaf
+0x2080e0af	gm107	STATE	[D][E]	2026-12-23	-	perf state; nvdriver gates on GV100 on purpose (merged PR #1445)	72a637012d3b	18908e767eaf
+0x2080e0af	gp102	STATE	[D][E]	2026-12-23	-	perf state; nvdriver gates on GV100 on purpose (merged PR #1445)	38917b2184e7	18908e767eaf
+0x2080e0d6	gm107	STATE	[D][E]	2026-12-23	-	Perf object fields filled at init	4a9812cbbc18	f99c99666804
+0x00800201	gm107	PRESUMED	[I]	2026-12-23	-	STATE? class-list v1 is answered from class_stage(); the display fuse is read at attach in production	19127aef38b0	18908e767eaf
+0x00800201	gp102	PRESUMED	[I]	2026-12-23	-	STATE? class-list v1 is answered from class_stage(); the display fuse is read at attach in production	0b82b3b8e216	18908e767eaf
+0x00800281	gm107	PRESUMED	[I]	2026-12-23	-	STATE? vidlink order comes from the SLI/vidlink manager list; the host node has no vidlink objects	10ba378e0f1e	798b0091a683
+0x00800281	gp102	PRESUMED	[I]	2026-12-23	-	STATE? vidlink order comes from the SLI/vidlink manager list; the host node has no vidlink objects	10ba378e0f1e	798b0091a683
+0x0080028c	gm107	PRESUMED	[I]	2026-12-23	-	STATE? sparse-texture compute mode is GPU state; the host node has no engine state	3f48d3c7e444	18908e767eaf
+0x0080028d	gm107	PRESUMED	[I]	2026-12-23	-	STATE? sparse-texture compute mode is GPU state; the host node has no engine state	460d0df3bf6e	18908e767eaf
+0x00800292	gm107	PRESUMED	[I]	2026-12-23	-	STATE? class list v2 needs class_stage() (the display fuse read at attach)	8d039cac12e4	18908e767eaf
+0x00800292	gp102	PRESUMED	[I]	2026-12-23	-	STATE? class list v2 needs class_stage() (the display fuse read at attach)	c10b3bd75695	18908e767eaf
+0x00801108	gm107	PRESUMED	[I]	2026-12-23	-	STATE? stock OBJECT_NOT_FOUND offline; object presence decides	51b6c73a4782	18908e767eaf
+0x00801108	gp102	PRESUMED	[I]	2026-12-23	-	STATE? stock OBJECT_NOT_FOUND offline; object presence decides	51b6c73a4782	18908e767eaf
+0x0080170d	gm107	PRESUMED	[I]	2026-12-23	-	ARTEFACT? stock INVALID_POINTER on the patterned buffer; the stock world maps no channel list	394d12159f09	8e3562e2997d
+0x0080170d	gp102	PRESUMED	[I]	2026-12-23	-	ARTEFACT? stock INVALID_POINTER on the patterned buffer; the stock world maps no channel list	394d12159f09	8e3562e2997d
+0x00801801	gm107	PRESUMED	[I]	2026-12-23	-	STATE? stock 0x7e from an uninitialised object	8d29d511a070	18908e767eaf
+0x00801801	gp102	PRESUMED	[I]	2026-12-23	-	STATE? stock 0x7e from an uninitialised object	8d29d511a070	18908e767eaf
+0x00801806	gm107	PRESUMED	[I]	2026-12-23	-	STATE? VA-space caps need a constructed VA space	62e3281bcc83	38917b2184e7
+0x00801806	gp102	PRESUMED	[I]	2026-12-23	-	STATE? VA-space caps need a constructed VA space	dc3320ed9aa0	38917b2184e7
+0x00801b02	gm107	REAL	[D][E]	2026-12-23	-	hardcoded 0x56; stock forwards to the Device HAL and answered OK offline on every chip	ddf96dfc27ed	18908e767eaf
+0x00801b02	gp102	REAL	[D][E]	2026-12-23	-	hardcoded 0x56; stock forwards to the Device HAL and answered OK offline on every chip	ddf96dfc27ed	18908e767eaf
+0x00801c02	gm107	PRESUMED	[I]	2026-12-23	-	ARTEFACT? stock reads a PRI fault word (0xbadf1201) into +0x4; our 0x16 is the fuse value	f7b82df95ad1	2e8d60f2447f
+0x00801c02	gp102	PRESUMED	[I]	2026-12-23	-	ARTEFACT? stock reads a PRI fault word (0xbadf1201) into +0x4; our 0x16 is the fuse value	9b63f21ac2b3	2e8d60f2447f
+0x20800102	gm107	REAL	[D][E]	2026-12-23	-	index 1 (ECID_LO32) is refused; stock answers it from the ECID	1511d7e6d659	d0404f1f86d2
+0x20800102	gp102	REAL	[D][E]	2026-12-23	-	index 1 (ECID_LO32) is refused; stock answers it from the ECID	a5a50fddb404	d0404f1f86d2
+0x20800110	gm107	PRESUMED	[I]	2026-12-23	-	ARTEFACT? the stock world has no GPU name; our string comes from the board	18908e767eaf	2a994d13f340
+0x20800110	gp102	PRESUMED	[I]	2026-12-23	-	ARTEFACT? the stock world has no GPU name; our string comes from the board	38917b2184e7	25da07ccb239
+0x20800111	gm107	PRESUMED	[I]	2026-12-23	-	ARTEFACT? the stock world has no short name; our string comes from the board	18908e767eaf	d4b8694c0de1
+0x20800111	gp102	PRESUMED	[I]	2026-12-23	-	ARTEFACT? the stock world has no short name; our string comes from the board	38917b2184e7	bc2ee981afa5
+0x20800112	gm107	PRESUMED	[I]	2026-12-23	-	STATE? stock answers through gpuSetPower; power-management state decides	438addfb4f38	c06230abffc5
+0x20800112	gp102	PRESUMED	[I]	2026-12-23	-	STATE? stock answers through gpuSetPower; power-management state decides	438addfb4f38	c06230abffc5
+0x20800122	gm107	PRESUMED	[I]	2026-12-23	-	STATE? both refuse (stock 0x3a, ours 0x56); object presence decides	675cad5bcf64	18908e767eaf
+0x20800122	gp102	PRESUMED	[I]	2026-12-23	-	STATE? both refuse (stock 0x3a, ours 0x56); object presence decides	675cad5bcf64	18908e767eaf
+0x20800133	gm107	PRESUMED	[I]	2026-12-23	-	STATE? ECC configuration comes from the ECC state read at attach	18908e767eaf	693d26dd39d0
+0x20800133	gp102	PRESUMED	[I]	2026-12-23	-	STATE? ECC configuration comes from the ECC state read at attach	18908e767eaf	693d26dd39d0
+0x20800137	gm107	PRESUMED	[I]	2026-12-23	-	STATE? gr_fs fuse masks are not read in the host node	1f2ef21d18f4	47c0803bd6ea
+0x20800137	gp102	PRESUMED	[I]	2026-12-23	-	STATE? gr_fs fuse masks are not read in the host node	1f2ef21d18f4	47c0803bd6ea
+0x20800138	gm107	PRESUMED	[I]	2026-12-23	-	STATE? gr_fs fuse masks are not read in the host node	0c70531f58d1	ac85e6643edc
+0x20800138	gp102	PRESUMED	[I]	2026-12-23	-	STATE? gr_fs fuse masks are not read in the host node	0c70531f58d1	ac85e6643edc
+0x2080014a	gm107	PRESUMED	[I]	2026-12-23	-	ARTEFACT? stock 0x31 offline; we answer from constructor state	b08de113f442	1c6deeea77e9
+0x2080014a	gp102	PRESUMED	[I]	2026-12-23	-	ARTEFACT? stock 0x31 offline; we answer from constructor state	b08de113f442	943a95fd4e75
+0x2080014b	gm107	PRESUMED	[I]	2026-12-23	-	STATE? InfoROM object version; the host node has no InfoROM	18908e767eaf	51b6c73a4782
+0x2080014b	gp102	PRESUMED	[I]	2026-12-23	-	STATE? InfoROM object version; the host node has no InfoROM	18908e767eaf	51b6c73a4782
+0x20800157	gm107	PRESUMED	[I]	2026-12-23	-	ARTEFACT? zero-size parameter: the stock harness passes no buffer, ours a non-null one	8456213f2a6e	2c2fa9dc493a
+0x20800157	gp102	PRESUMED	[I]	2026-12-23	-	ARTEFACT? zero-size parameter: the stock harness passes no buffer, ours a non-null one	8456213f2a6e	2c2fa9dc493a
+0x20800170	gm107	PRESUMED	[I]	2026-12-23	-	STATE? engine_stage() needs the copy-engine registers read at attach	d57c49058bfd	18908e767eaf
+0x20800170	gp102	PRESUMED	[I]	2026-12-23	-	STATE? engine_stage() needs the copy-engine registers read at attach	7fc7f9746908	18908e767eaf
+0x20800195	gm107	PRESUMED	[D]	2026-12-23	-	unchanged: could not follow to a value (stored worlds fail the PMU initialiser; stock 0x31); nvdriver gpu.rs:13204 hard-codes version 1 policy 0 while stock _nv057789rm writes policy from gpu+0xcbd object field	b08de113f442	4a4e6fa4e681
+0x20800195	gp102	PRESUMED	[I]	2026-12-23	-	STATE? PMU/compute-policy state decides	b08de113f442	4a4e6fa4e681
+0x2080019f	gm107	PRESUMED	[I]	2026-12-23	-	STATE? object presence decides (stock INVALID_STATE)	38917b2184e7	18908e767eaf
+0x2080019f	gp102	PRESUMED	[I]	2026-12-23	-	STATE? object presence decides (stock INVALID_STATE)	38917b2184e7	18908e767eaf
+0x208001a3	gm107	PRESUMED	[I]	2026-12-23	-	STATE? fabric probe state decides	e30ad0a7db06	84930a61aeac
+0x208001a3	gp102	PRESUMED	[I]	2026-12-23	-	STATE? fabric probe state decides	e30ad0a7db06	84930a61aeac
+0x208001a4	gm107	PRESUMED	[I]	2026-12-23	-	STATE? chip identity words; the stock world has a zero PCI id	062d8236954a	3abd746956af
+0x208001a4	gp102	PRESUMED	[I]	2026-12-23	-	STATE? chip identity words; the stock world has a zero PCI id	7ec1c5222f28	335160a15de7
+0x208001b2	gm107	PRESUMED	[I]	2026-12-23	-	STATE? gpu_initialized (attach) decides	1f2ef21d18f4	0c4e8804bf1e
+0x208001b2	gp102	PRESUMED	[I]	2026-12-23	-	STATE? gpu_initialized (attach) decides	1f2ef21d18f4	0c4e8804bf1e
+0x20800309	gm107	PRESUMED	[I]	2026-12-23	-	STATE? object presence decides	51b6c73a4782	18908e767eaf
+0x20800309	gp102	PRESUMED	[I]	2026-12-23	-	STATE? object presence decides	51b6c73a4782	18908e767eaf
+0x20800403	gm107	REAL	[O][D][E]	2026-12-23	-	OK with time 0; stock returns the GPU timer; a graphics client calls it [O]	d31390095061	693d26dd39d0
+0x20800403	gp102	REAL	[O][D][E]	2026-12-23	-	OK with time 0; stock returns the GPU timer; a graphics client calls it [O]	5513d6fa06ef	693d26dd39d0
+0x20800513	gm107	PRESUMED	[I]	2026-12-23	-	STATE? thermal/perf state decides	38917b2184e7	18908e767eaf
+0x20800513	gp102	PRESUMED	[I]	2026-12-23	-	STATE? thermal/perf state decides	38917b2184e7	18908e767eaf
+0x2080110b	gm107	PRESUMED	[I]	2026-12-23	-	STATE? channel state decides	cf2fb1026d1a	7ffb5c58427e
+0x2080110b	gp102	PRESUMED	[I]	2026-12-23	-	STATE? channel state decides	cf2fb1026d1a	7ffb5c58427e
+0x2080110e	gm107	PRESUMED	[I]	2026-12-23	-	STATE? Perf/engine state decides	24e2063ebc1a	55cb039f15df
+0x2080110e	gp102	PRESUMED	[I]	2026-12-23	-	STATE? Perf/engine state decides	24e2063ebc1a	55cb039f15df
+0x2080111a	gm107	PRESUMED	[I]	2026-12-23	-	STATE? channel state decides	cf2fb1026d1a	7ffb5c58427e
+0x2080111a	gp102	PRESUMED	[I]	2026-12-23	-	STATE? channel state decides	cf2fb1026d1a	7ffb5c58427e
+0x20801120	gm107	PRESUMED	[I]	2026-12-23	-	STATE? FIFO scheduler state decides	e3cd3feb97ed	55cb039f15df
+0x20801120	gp102	PRESUMED	[I]	2026-12-23	-	STATE? FIFO scheduler state decides	e3cd3feb97ed	55cb039f15df
+0x20801201	gm107	PRESUMED	[I]	2026-12-23	-	STATE? GR static info decides	394d12159f09	1c49a2310621
+0x20801201	gp102	PRESUMED	[I]	2026-12-23	-	STATE? GR static info decides	394d12159f09	1c49a2310621
+0x20801207	gm107	PRESUMED	[I]	2026-12-23	-	STATE? object presence decides	51b6c73a4782	18908e767eaf
+0x20801207	gp102	PRESUMED	[I]	2026-12-23	-	STATE? object presence decides	51b6c73a4782	18908e767eaf
+0x20801210	gm107	PRESUMED	[I]	2026-12-23	-	STATE? preemption mode state decides; stock refuses offline	18908e767eaf	3a9b42c60d9c
+0x20801210	gp102	PRESUMED	[I]	2026-12-23	-	STATE? preemption mode state decides; stock refuses offline	51b6c73a4782	3a9b42c60d9c
+0x2080121b	gm107	PRESUMED	[I]	2026-12-23	-	STATE? GR static info decides	38917b2184e7	002446995af0
+0x2080121b	gp102	PRESUMED	[I]	2026-12-23	-	STATE? GR static info decides	38917b2184e7	002446995af0
+0x2080122a	gm107	PRESUMED	[I]	2026-12-23	-	STATE? gr_fs fuse masks are not read in the host node	1866bd2ae347	7911b183ded7
+0x2080122a	gp102	PRESUMED	[I]	2026-12-23	-	STATE? gr_fs fuse masks are not read in the host node	1866bd2ae347	7911b183ded7
+0x2080122b	gm107	PRESUMED	[I]	2026-12-23	-	STATE? gr_fs fuse masks are not read in the host node	1866bd2ae347	4c8e1baf4a0b
+0x2080122b	gp102	PRESUMED	[I]	2026-12-23	-	STATE? gr_fs fuse masks are not read in the host node	1866bd2ae347	4c8e1baf4a0b
+0x20801231	gm107	PRESUMED	[I]	2026-12-23	-	STATE? object presence decides	51b6c73a4782	18908e767eaf
+0x20801231	gp102	PRESUMED	[I]	2026-12-23	-	STATE? object presence decides	51b6c73a4782	18908e767eaf
+0x20801234	gm107	PRESUMED	[I]	2026-12-23	-	STATE? GR static info (zcull) decides	38917b2184e7	ac85e6643edc
+0x20801234	gp102	PRESUMED	[I]	2026-12-23	-	STATE? GR static info (zcull) decides	38917b2184e7	ac85e6643edc
+0x20801303	gm107	PRESUMED	[I]	2026-12-23	-	STATE? bars and VRAM size decide	00dfc24105bc	18908e767eaf
+0x20801303	gp102	PRESUMED	[I]	2026-12-23	-	STATE? bars and VRAM size decide	e77952a5264e	18908e767eaf
+0x2080130c	gm107	PRESUMED	[I]	2026-12-23	-	ARTEFACT? stock 0 at +0xc comes from an INVENTED read	34f3c19e71a3	2127b0af1682
+0x2080130c	gp102	PRESUMED	[I]	2026-12-23	-	ARTEFACT? stock 0 at +0xc comes from an INVENTED read	34f3c19e71a3	2127b0af1682
+0x20801322	gm107	PRESUMED	[I]	2026-12-23	-	STATE? FB offlined pages decide	18908e767eaf	13dba04bb718
+0x20801322	gp102	PRESUMED	[I]	2026-12-23	-	STATE? FB offlined pages decide	18908e767eaf	13dba04bb718
+0x20801328	gm107	PRESUMED	[I]	2026-12-23	-	STATE? FB topology decides	1f4f0604f875	63411f4440e3
+0x20801328	gp102	PRESUMED	[I]	2026-12-23	-	STATE? FB topology decides	01b74017d393	63411f4440e3
+0x20801801	gm107	PRESUMED	[I]	2026-12-23	-	ARTEFACT? PCI identity words; the stock world has a zero device id	eed5b7fccd9c	4aec449d3668
+0x20801801	gp102	PRESUMED	[I]	2026-12-23	-	ARTEFACT? PCI identity words; the stock world has a zero device id	eed5b7fccd9c	508b073568d3
+0x20801803	gm107	PRESUMED	[I]	2026-12-23	-	STATE? gpu.bars is set by the PCI probe in production	61171c50c258	18908e767eaf
+0x20801803	gp102	PRESUMED	[I]	2026-12-23	-	STATE? gpu.bars is set by the PCI probe in production	dffdca44654d	18908e767eaf
+0x20801804	gm107	REAL	[D][E]	2026-12-23	-	stock sets the link width through OBJBIF; ours OK for zero, 0x56 for a width	ff837dbab81a	9577b87e5772
+0x20801804	gp102	REAL	[D][E]	2026-12-23	-	stock sets the link width through OBJBIF; ours OK for zero, 0x56 for a width	44c383d2c90e	9577b87e5772
+0x20801813	gm107	REAL	[E]	2026-12-23	-	production answers OK with zeroed counters; stock reads PEX registers; stock values here are INVENTED	b95ee7ddd68e	a4726699a464
+0x20801813	gp102	REAL	[E]	2026-12-23	-	production answers OK with zeroed counters; stock reads PEX registers; stock values here are INVENTED	b95ee7ddd68e	a4726699a464
+0x20801814	gm107	REAL	[D][E]	2026-12-23	-	hardcoded 0x56; stock clears PEX counters through the BIF HAL when OBJBIF exists	460d0df3bf6e	18908e767eaf
+0x20801814	gp102	REAL	[D][E]	2026-12-23	-	hardcoded 0x56; stock clears PEX counters through the BIF HAL when OBJBIF exists	460d0df3bf6e	18908e767eaf
+0x20801816	gm107	REAL	[D][E]	2026-12-23	-	hardcoded 0x56; stock reads five PEX registers; fixed in our change	7851167d6848	18908e767eaf
+0x20801816	gp102	REAL	[D][E]	2026-12-23	-	hardcoded 0x56; stock reads five PEX registers; fixed in our change	7851167d6848	18908e767eaf
+0x20801820	gm107	REAL	[D][E]	2026-12-23	-	hardcoded 0x56; stock clears PEX util counters through the BIF HAL when OBJBIF exists	460d0df3bf6e	18908e767eaf
+0x20801820	gp102	REAL	[D][E]	2026-12-23	-	hardcoded 0x56; stock clears PEX util counters through the BIF HAL when OBJBIF exists	460d0df3bf6e	18908e767eaf
+0x20801823	gm107	REAL	[D][E]	2026-12-23	-	bus-info index 1 (INTLINE) is refused; stock answers it	984902fc607a	d0404f1f86d2
+0x20801823	gp102	REAL	[D][E]	2026-12-23	-	bus-info index 1 (INTLINE) is refused; stock answers it	984902fc607a	d0404f1f86d2
+0x20801831	gm107	REAL	[D][E]	2026-12-23	-	hardcoded 0x40; stock forwards to the Subdevice HAL and answered OK offline	150c55470729	38917b2184e7
+0x20801831	gp102	REAL	[D][E]	2026-12-23	-	hardcoded 0x40; stock forwards to the Subdevice HAL and answered OK offline	150c55470729	38917b2184e7
+0x2080200a	gm107	PRESUMED	[I]	2026-12-23	-	ARTEFACT? stock refuses the patterned buffer offline; we answer	318e7dea33a6	90c61ab01b40
+0x2080200a	gp102	PRESUMED	[I]	2026-12-23	-	ARTEFACT? stock refuses the patterned buffer offline; we answer	318e7dea33a6	90c61ab01b40
+0x2080200b	gm107	REAL	[D][E]	2026-12-23	-	hardcoded 0x56; stock forwards to the Subdevice HAL and answered OK offline	937a3156992a	18908e767eaf
+0x2080200b	gp102	REAL	[D][E]	2026-12-23	-	hardcoded 0x56; stock forwards to the Subdevice HAL and answered OK offline	d0404f1f86d2	18908e767eaf
+0x2080205a	gm107	PRESUMED	[I]	2026-12-23	-	STATE? Perf power state; clocks are PR #2249 scope	1f2ef21d18f4	66e05ed184e6
+0x20802068	gm107	PRESUMED	[I]	2026-12-23	-	STATE? P-state from live clocks	3b5dbb586e2f	66e05ed184e6
+0x20802068	gp102	PRESUMED	[I]	2026-12-23	-	STATE? P-state from live clocks	18908e767eaf	66e05ed184e6
+0x20802087	gm107	PRESUMED	[I]	2026-12-23	-	STATE? Perf sample state	baf1a85fad7b	a98223bb9efa
+0x20802087	gp102	PRESUMED	[I]	2026-12-23	-	STATE? Perf sample state	44c383d2c90e	a98223bb9efa
+0x20802096	gm107	PRESUMED	[I]	2026-12-23	-	STATE? both refuse (stock INVALID_ARGUMENT, ours 0x56)	d0404f1f86d2	18908e767eaf
+0x20802096	gp102	PRESUMED	[I]	2026-12-23	-	STATE? both refuse (stock INVALID_ARGUMENT, ours 0x56)	d0404f1f86d2	18908e767eaf
+0x20802205	gm107	PRESUMED	[I]	2026-12-23	-	STATE? watchdog configuration decides	1f2ef21d18f4	66e05ed184e6
+0x20802205	gp102	PRESUMED	[I]	2026-12-23	-	STATE? watchdog configuration decides	1f2ef21d18f4	66e05ed184e6
+0x20802207	gm107	PRESUMED	[I]	2026-12-23	-	ARTEFACT? zero-size parameter pointer differs between the two harnesses	612b41bd2715	2c2fa9dc493a
+0x20802207	gp102	PRESUMED	[I]	2026-12-23	-	ARTEFACT? zero-size parameter pointer differs between the two harnesses	612b41bd2715	2c2fa9dc493a
+0x2080220a	gm107	PRESUMED	[I]	2026-12-23	-	ARTEFACT? zero-size parameter pointer differs between the two harnesses	612b41bd2715	2c2fa9dc493a
+0x2080220a	gp102	PRESUMED	[I]	2026-12-23	-	ARTEFACT? zero-size parameter pointer differs between the two harnesses	612b41bd2715	2c2fa9dc493a
+0x2080220c	gm107	PRESUMED	[I]	2026-12-23	-	ARTEFACT? zero-size parameter pointer differs between the two harnesses	612b41bd2715	2c2fa9dc493a
+0x2080220c	gp102	PRESUMED	[I]	2026-12-23	-	ARTEFACT? zero-size parameter pointer differs between the two harnesses	612b41bd2715	2c2fa9dc493a
+0x20802210	gm107	PRESUMED	[I]	2026-12-23	-	ARTEFACT? zero-size parameter pointer differs between the two harnesses	612b41bd2715	2c2fa9dc493a
+0x20802210	gp102	PRESUMED	[I]	2026-12-23	-	ARTEFACT? zero-size parameter pointer differs between the two harnesses	612b41bd2715	2c2fa9dc493a
+0x20802213	gm107	REAL	[D][E]	2026-12-23	-	hardcoded 0x40; stock fills the error struct from KernelRc	5a14c406e054	38917b2184e7
+0x20802213	gp102	REAL	[D][E]	2026-12-23	-	hardcoded 0x40; stock fills the error struct from KernelRc	5a14c406e054	38917b2184e7
+0x20802401	gm107	PRESUMED	[I]	2026-12-23	-	STATE? NvDebugDump state decides	074bd07a4033	b0615897f77f
+0x20802401	gp102	PRESUMED	[I]	2026-12-23	-	STATE? NvDebugDump state decides	7667b5ed2861	b0615897f77f
+0x20802605	gp102	OWNED	[D][E]	2026-12-23	-	FrcJules works on it	18908e767eaf	c233d285b6f9
+0x20802a0a	gm107	PRESUMED	[I]	2026-12-23	-	STATE? CE mapping state decides	ad633fe72130	b0defdf0f81b
+0x20802a0a	gp102	PRESUMED	[I]	2026-12-23	-	STATE? CE mapping state decides	193b531d190d	f738d2d9fca3
+0x20803004	gm107	PRESUMED	[I]	2026-12-23	-	STATE? NVLink state decides	5c14ab3ddc09	d9a658f223ae
+0x20803004	gp102	PRESUMED	[I]	2026-12-23	-	STATE? NVLink state decides	5c14ab3ddc09	d9a658f223ae
+0x20803083	gm107	PRESUMED	[I]	2026-12-23	-	STATE? NVLink platform state decides	0eb008576dc7	2fa33c9d1197
+0x20803083	gp102	PRESUMED	[I]	2026-12-23	-	STATE? NVLink platform state decides	0eb008576dc7	2fa33c9d1197
+0x20803125	gm107	PRESUMED	[I]	2026-12-23	-	STATE? object presence decides	51b6c73a4782	18908e767eaf
+0x20803125	gp102	PRESUMED	[I]	2026-12-23	-	STATE? object presence decides	51b6c73a4782	18908e767eaf
+0x20803404	gm107	PRESUMED	[I]	2026-12-23	-	STATE? ECC state read at attach decides	b27fed27f36a	b9a27cadc0c4
+0x20803404	gp102	PRESUMED	[I]	2026-12-23	-	STATE? ECC state read at attach decides	b27fed27f36a	b9a27cadc0c4
+0x20803801	gm107	PRESUMED	[I]	2026-12-23	-	STATE? gr_fs fuse masks are not read in the host node	fbda93f1c8f5	77cdf9480f32
+0x20803801	gp102	PRESUMED	[I]	2026-12-23	-	STATE? gr_fs fuse masks are not read in the host node	b9a5130c628b	77cdf9480f32
+0x2080852b	gm107	REAL	[D][E]	2026-12-23	-	stock _nv016271rm validates the channel against Therm+0x730c and calls the channel object (GM107 channel 0 -> OK + 0xff at +0); nvdriver ctrl_ext4.rs:532 never returns OK (0x40 for input 0, 0x1f otherwise); GV100 [E] input 0 -> 0x6f	357301fffea7	e807471498af
+0x2080852e	gm107	REAL	[D][E]	2026-12-23	-	stock _nv057638rm returns the Fan object 528-byte cooler record (Fan+0xea8 callback, +0x1130 fields, _nv017920rm); nvdriver nvml_ctrl.rs:1740 writes only objMask/coolerMask/type; GM107 [E] fills 0x0=0xff,0x10=1,0x18=0x10002,... (GV100 [E] all zero)	368507c52554	fc2df459a52b
+0x20808545	gm107	PRESUMED	[I]	2026-12-23	-	ARTEFACT? stock data comes from INVENTED reads	a591cdca539b	c9212556dca2
+0x20808545	gp102	PRESUMED	[I]	2026-12-23	-	ARTEFACT? stock data comes from INVENTED reads	a591cdca539b	c9212556dca2
+0x2080880a	gm107	STATE	[D][E]	2026-12-23	-	reply is the OBJVBIOS+0xfdc VBIOS-acquisition history filled by _nv059933rm at init; nvdriver keeps no snapshot (ctrl_ext.rs:732 zeroes); GM107 [E] source=3 + eight 0x34 records, GV100 [E] zero with no VBIOS image	45e01b7d1850	2d46cd82bb03
+0x2080880a	gp102	PRESUMED	[I]	2026-12-23	-	STATE? board/engine state decides	45e01b7d1850	2d46cd82bb03
+0x20809001	gm107	OWNED	[D][E]	2026-12-23	-	clocks; sithglan works on them	1ed4027b2b94	4a16d20b8d6b
+0x20809001	gp102	OWNED	[D][E]	2026-12-23	-	clocks; sithglan works on them	73cc06aa7e25	4a16d20b8d6b
+0x20809025	gp102	OWNED	[D][E]	2026-12-23	-	clocks; sithglan works on them	82d63ecdbe1f	71c70f7c47d7
+0x00000134	gm107	REAL	[D][E]	2026-12-23	-	published source client_resource.c:4474: lists each attached GPU as PCI bus number + external power status (0 = connected); nvdriver ctrl_ext7.rs:1433 returns count 0; small fix possible, callers being checked	-	-
+0x00000139	gm107	REAL	[D][E]	2026-12-23	-	published source client_resource.c:1356 and system.c:201: time in us when RM was constructed, so never 0; nvdriver ctrl_ext7.rs:1436 returns 0; small fix possible, callers being checked	-	-
+0x2080220e	gm107	REAL	[D][E]	2026-12-23	-	published ctrl2080rc.h:231 GET_RC_RECOVERY: 1 = enabled (stock [E] 1 on both worlds); nvdriver ctrl_ext6.rs:733 returns 0 = disabled; small fix possible, callers being checked	-	-
+0x2080a090	gm107	REAL	[D][E]	2026-12-23	-	stock _nv058401rm enumerates Perf+0x1b58 (count 183, full reply identical on GM107 and GV100 [E]); nvdriver ctrl_ext2.rs:492 zeroes 4 bytes with OK	-	-
+0x2080a702	gm107	REAL	[D][E]	2026-12-23	-	stock _nv058608rm builds the LPWR capability word from GPU/Perf/GCX/Lpwr fields (0x880 [E] on both chips); nvdriver ctrl_ext4.rs:752 zeroes 4 bytes	-	-

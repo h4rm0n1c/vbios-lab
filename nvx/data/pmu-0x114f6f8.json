@@ -1,0 +1,123 @@
+{
+ "about": "Fixed addresses of the GV100 PMU image 0x114f6f8 of stock 580.178.04. IMEM and DMEM addresses. Read from the code [D]; each function is the pair of the one in pmu-0x114f698.json (same instructions, or the differences were read).",
+ "chip": "GV100",
+ "chips": [
+  "GV100"
+ ],
+ "image": "0x114f6f8",
+ "sha256": "6c58617a8a38cd431f60aed52317f95950d07fdbe52e919314731ecae6921950",
+ "arguments": ["0x202fbf00", 0, 0, 0, 0, 0, 0, "0x04000000", 0, "0x20207a00", 0, 0],
+ "arguments_about": "the block that stock writes to DMEM ffd0 before it starts the PMU: the public V100-SXM2 trace (upstream reports/original-mmiotrace-b3-first), time 217506.073067. Word 0 is the PMU clock in Hz: the firmware divides it by 1000000 and sets the period of its timer interrupt (port 0x20, in clock cycles) to it / 33333. Word 7: address of the queue surface, word 9: DMA index 1 in bits 29-31 and the size of the surface in bytes, word 10: flags (names: nvdriver, pmu_ls_start.rs)",
+ "queue_dispatcher": "0x5553",
+ "queue_send": "0x9a",
+ "queue_handles": "0x1278",
+ "queue_read_index": "0x1224",
+ "io_head": "0x800",
+ "io_tail": "0x820",
+ "io_message_head": "0x4c8",
+ "io_timer": ["0x2c", "0x30"],
+ "heap": "0x500",
+ "live": {
+  "about": "for nvx_live.py: the start of the command task up to its loop; what it does for the queue interrupt; the end of a request (free the element, tail, message); the function that sends a message (runs there, a stub elsewhere); D[argument_at] is the block that the host writes; argument_at is the address that stock writes to the port 10a1c0 before it starts the PMU in the public V100-SXM2 trace (W 100ffd0)",
+  "command_task": ["0x5822", "0x579d"],
+  "command_task_stubs": {
+   "0xe63": [1, "number of the running task: 1 for the command task, as its creation at 0x3913 has it ($r13)"],
+   "0x29e04": [0, "check of the VBIOS image at the start (0x2e194, needs an instruction without known meaning at 0x2de5d): not run, bytes 0x28 to 0x3b of the first message are zero"]
+  },
+  "interrupt": "0x54e5",
+  "end_of_request": "0x25d1",
+  "memcpy": "0xacc",
+  "message_send": "0x2548",
+  "argument_at": "0xffd0",
+  "argument_bytes": "0x30"
+ },
+ "slot_first": "0x200",
+ "slot_size": "0x800",
+ "dma": "0xb18",
+ "i2c": "0x19cb4",
+ "heap_pages": "0x321e",
+ "stubs": {
+  "0x11": [null, "yield to another task"],
+  "0x1192": [0, "attach or detach code and data pages"],
+  "0x120d": [0, "detach pages"],
+  "0x24f5": [null, "bclr $flags ie0 and return: the end of 0x24f1, the firmware takes no interrupts from here on (only the detach calls it)"],
+  "0x10fd": [0, "attach pages"],
+  "0x25dd": [0, "attach pages of one function"],
+  "0x12a": [null, "enter critical section"],
+  "0x124": [null, "leave critical section"],
+  "0x9e5": [null, "enter critical section"],
+  "0x9f8": [null, "leave critical section"],
+  "0x74": [0, "RTOS queue or semaphore"],
+  "0x8e": [0, "RTOS semaphore give"],
+  "0xce": [0, "RTOS semaphore take"],
+  "0x2ba5a": [0, "read/write lock"],
+  "0x2ba89": [0, "read/write lock"],
+  "0x2548": [0, "send the message to the host"],
+  "0x33b9": [null, "task priority"],
+  "0x33db": [null, "task priority"]
+ },
+ "units": {
+  "0x02": {
+   "dispatcher": "0xdf58",
+   "task_number": 6
+  },
+  "0x04": {
+   "dispatcher": "0x27e11",
+   "task_number": 10
+  },
+  "0x0a": {
+   "dispatcher": "0x2a103",
+   "task_number": 14
+  },
+  "0x0d": {
+   "dispatcher": "0x227ec",
+   "task": ["0x23409", "0x2345e"],
+   "task_number": 16
+  },
+  "0x0e": {
+   "dispatcher": "0x24308",
+   "task": ["0x23409", "0x2345e"],
+   "task_number": 16
+  },
+  "0x11": {
+   "dispatcher": "0x276a5",
+   "task_number": 10
+  },
+  "0x12": {
+   "dispatcher": "0x7692",
+   "task": ["0x7caa", "0x7cf1"],
+   "task_number": 12
+  },
+  "0x13": {
+   "dispatcher": "0x23034",
+   "task": ["0x23409", "0x2345e"],
+   "task_number": 16
+  },
+  "0x14": {
+   "dispatcher": "0x7838",
+   "task": ["0x7caa", "0x7cf1"],
+   "task_number": 12
+  },
+  "0x18": {
+   "dispatcher": "0x16289",
+   "task": ["0x1661e", "0x1666d"],
+   "task_number": 9
+  }
+ },
+ "task_number": "0xe63",
+ "task_events": {
+  "about": "what a task does with an event that another task (or the queue interrupt) puts in its queue: number of its handle in queue_handles, first byte of the item (0 and 1 are requests), then the function and the unit whose task it is. Read from the loops of the tasks",
+  "6": {"0x12": ["0x195c9", "0x18", "power task: voltage changed"]},
+  "9": {"0x10": ["0x7ec6", "0x14", "thermal task: work that its interrupt left"], "0x12": ["0x7f20", "0x14", "thermal task: detach"]}
+ },
+ "boot": {
+  "about": "main of the PMU image up to the first task: the call at 0x3816 makes the idle task, whose memory is the last of the start, then it starts the scheduler",
+  "entry": "0x360c",
+  "until": "0x5392",
+  "argument_bytes": "0x100",
+  "stubs": {
+   "0x4819": [0, "turns on the paging of DMEM and the period of the timer interrupt"],
+   "0x14a5": [1, "load data pages"]
+  }
+ }
+}

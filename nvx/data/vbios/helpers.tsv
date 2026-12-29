@@ -1,0 +1,13 @@
+function	does	evidence
+_nv000070rm	reads a VBIOS range into a buffer	0x63bcb20: called by the unpackers with offset and size; all its reads are VBIOS bytes
+_nv000068rm	reads VBIOS bytes and unpacks them by a format string	0x63bcd00: tail of _nv060179rm; stores one word for each field of the format
+_nv000069rm	reads a VBIOS range and checks its end	0x63bc820: compares offset + size with the image size before _nv000070rm
+_nv060179rm	finds OBJVBIOS and unpacks one record	0x63c9990: two owner searches, then a jump to _nv000068rm
+_nv060166rm	reads one VBIOS byte	0x63c9a20: _nv060179rm with a one-byte format, returns the byte
+_nv026924rm	copies from a linked image with the pointer rule	0x61e8f20: compares the offset with the size of image 0
+_nv058832rm	finds the NBSI block	0x61e8e30: compares with the NBSI signature
+_nv038617rm	lists the entries of an NBSI block	0x61e8070: compares with the NBSI signature, then loops over words
+_nv049082rm	casts an object to a class	0x6c72fd0: compares class ids in the class list, returns object - offset
+_nv049086rm	finds the owner of a class	0x6c73040: goes up the parents and calls _nv049082rm
+_nv005245rm	casts an object to a class	0x6c731b0: loads the class id and jumps to _nv049082rm
+_nv015314rm	passes its second argument on	0x6c67130: mov rdi, rsi and a jump

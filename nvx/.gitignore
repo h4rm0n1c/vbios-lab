@@ -1,0 +1,4 @@
+deps/
+__pycache__/
+*.so
+model/model.sqlite

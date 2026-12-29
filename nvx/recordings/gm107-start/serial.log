@@ -1,0 +1,5 @@
+[    0.135863] pci 0000:01:00.0: BAR 0 [mem 0xfd000000-0xfdffffff]
+[    0.137470] pci 0000:01:00.0: BAR 1 [mem 0xd0000000-0xdfffffff 64bit pref]
+[    0.139346] pci 0000:01:00.0: BAR 3 [mem 0xe0000000-0xe1ffffff 64bit pref]
+[    0.141458] pci 0000:01:00.0: BAR 5 [io  0xc000-0xc07f]
+[    2.071055] nvidia 0000:01:00.0: vgaarb: VGA decodes changed: olddecodes=io+mem,decodes=none:owns=io+mem

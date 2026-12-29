@@ -1,0 +1,11 @@
+#!/bin/bash
+# nvx-v100 [--other-rom] COMMAND ...: nvx-exec in the world of the Tesla V100-SXM2 whose start is recorded in the nvdriver repository.
+# The VBIOS of that card is incomplete in the trace, so some start code fails. --other-rom takes the VBIOS of a V100-PCIE-32GB instead
+# (README.md, "Setup"): all start code runs, and what comes from a VBIOS table is that other card's.
+# The --assume values are registers that the trace lacks, set by hand.
+here=$(dirname "$(readlink -f "$0")"); in=${NVX_V100:-${NVX_DEPS:-$here/deps}/v100}; rom=$in/v100-b3.rom; more=()
+if [ "$1" = --other-rom ]; then shift; rom=$in/OTHER-CARD.rom; more=(--assume d640=0x4000); fi
+[ -n "$1" ] || { sed -n '2,5s/^# //p' "$0"; exit 2; }
+command=$1; shift
+for a in 502608=0x40007 50a608=0x40007 512608=0x40007 51a608=0x40006 522608=0x40007 52a608=0x40006 10a0a4=0x200; do more+=(--assume $a); done
+exec "$here/nvx-exec" "$command" "$@" --trace "$in/v100-b3.mmiotrace" --rom "$rom" --patience 128 "${more[@]}"

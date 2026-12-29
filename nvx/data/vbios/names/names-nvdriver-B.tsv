@@ -1,0 +1,813 @@
+table	part	offset	width	entries	values_on_board	meaning	unit_scale	evidence	value_plausible	note
+DCB	version	0x5480	1	1	64	DCB header version	none	gpu/rom_dcb.rs:61-141	yes	
+DCB	header_len	0x5481	1	1	27	DCB header length in bytes	none	gpu/rom_dcb.rs:61-141;gpu/display_outputs.rs:499-516	yes	
+DCB	entry_count	0x5482	1	1	16	DCB device entry count	none	gpu/rom_dcb.rs:61-141;gpu/display_outputs.rs:645-690	yes	
+DCB	entry_size	0x5483	1	1	8	DCB device entry size in bytes	none	gpu/rom_dcb.rs:61-141;gpu/display_outputs.rs:645-690	yes	
+DCB	i2c_ccb_ptr	0x5484	2	1	21787	offset of I2C/CCB port table (u16)	none	gpu/rom_dcb.rs:61-141;gpu/display_outputs.rs:565-591	yes	
+DCB	signature	0x5486	4	1	1323089355	DCB signature (0x4edcbdcb)	none	gpu/rom_dcb.rs:61-141;gpu/display_outputs.rs:109	yes	
+DCB	gpio_ptr	0x548a	2	1	20227	offset of GPIO table (u16)	none	gpu/rom_dcb.rs:61-141;gpu/gv100_pmu_tables.rs:786-812	yes	
+DCB	u16_0c	0x548c	2	1	0	DCB header u16 at +0x0c (parsed by parse_header)	none	gpu/rom_dcb.rs:61-141	yes	
+DCB	u16_0e	0x548e	2	1	0	DCB header u16 at +0x0e (parsed by parse_header)	none	gpu/rom_dcb.rs:61-141	yes	
+DCB	ptr_55f3	0x5490	2	1	22003	DCB header u16 pointer at +0x10	none	gpu/rom_dcb.rs:61-141	yes	
+DCB	i2c_devices_ptr	0x5492	2	1	22016	offset of I2C devices table (u16)	none	gpu/rom_dcb.rs:61-141;rmapi/nvml_ctrl.rs:9452-9461	yes	
+DCB	connector_ptr	0x5494	2	1	22065	offset of connector table (u16)	none	gpu/rom_dcb.rs:61-141;gpu/display_outputs.rs:645-690	yes	
+DCB	flags	0x5496	1	1	1	DCB header flags byte at +0x16	none	gpu/rom_dcb.rs:61-141	yes	
+DCB	u16_17	0x5497	2	1	0	DCB header u16 at +0x17 (parsed when header >= 25)	none	gpu/rom_dcb.rs:61-141	yes	
+DCB	ptr_5676	0x5499	2	1	22134	DCB header u16 pointer at +0x19 (parsed by parse_header)	none	gpu/rom_dcb.rs:61-141	yes	
+DCB device entry	dev_type	0x549b	4	16	16781058	device type (dev_type)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 0 raw_path=0x01000f02 raw_caps=0x00020030
+DCB device entry	i2c_port	0x549b	4	16	0	I2C/DDC port index (i2c_port)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 0 raw_path=0x01000f02 raw_caps=0x00020030
+DCB device entry	head_mask	0x549b	4	16	15	head mask (head_mask)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 0 raw_path=0x01000f02 raw_caps=0x00020030
+DCB device entry	connector_index	0x549b	4	16	0	connector table index (connector_index)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 0 raw_path=0x01000f02 raw_caps=0x00020030
+DCB device entry	bus	0x549b	4	16	0	bus number (bus)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 0 raw_path=0x01000f02 raw_caps=0x00020030
+DCB device entry	location	0x549b	4	16	0	location (location)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 0 raw_path=0x01000f02 raw_caps=0x00020030
+DCB device entry	boot_device	0x549b	4	16	0	boot device flag (boot_device)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 0 raw_path=0x01000f02 raw_caps=0x00020030
+DCB device entry	or_mask	0x549b	4	16	1	output resource mask (or_mask)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 0 raw_path=0x01000f02 raw_caps=0x00020030
+DCB device entry	sor_link_mask	0x549b	4	16	3	SOR link mask (sor_link_mask)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 0 raw_path=0x01000f02 raw_caps=0x00020030
+DCB device entry	dev_type	0x54a3	4	16	33558272	device type (dev_type)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 1 raw_path=0x02000f00 raw_caps=0x00000000
+DCB device entry	i2c_port	0x54a3	4	16	0	I2C/DDC port index (i2c_port)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 1 raw_path=0x02000f00 raw_caps=0x00000000
+DCB device entry	head_mask	0x54a3	4	16	15	head mask (head_mask)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 1 raw_path=0x02000f00 raw_caps=0x00000000
+DCB device entry	connector_index	0x54a3	4	16	0	connector table index (connector_index)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 1 raw_path=0x02000f00 raw_caps=0x00000000
+DCB device entry	bus	0x54a3	4	16	0	bus number (bus)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 1 raw_path=0x02000f00 raw_caps=0x00000000
+DCB device entry	location	0x54a3	4	16	0	location (location)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 1 raw_path=0x02000f00 raw_caps=0x00000000
+DCB device entry	boot_device	0x54a3	4	16	0	boot device flag (boot_device)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 1 raw_path=0x02000f00 raw_caps=0x00000000
+DCB device entry	or_mask	0x54a3	4	16	2	output resource mask (or_mask)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 1 raw_path=0x02000f00 raw_caps=0x00000000
+DCB device entry	sor_link_mask	0x54a3	4	16	0	SOR link mask (sor_link_mask)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 1 raw_path=0x02000f00 raw_caps=0x00000000
+DCB device entry	dev_type	0x54ab	4	16	134291330	device type (dev_type)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 2 raw_path=0x08011f82 raw_caps=0x00020010
+DCB device entry	i2c_port	0x54ab	4	16	8	I2C/DDC port index (i2c_port)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 2 raw_path=0x08011f82 raw_caps=0x00020010
+DCB device entry	head_mask	0x54ab	4	16	15	head mask (head_mask)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 2 raw_path=0x08011f82 raw_caps=0x00020010
+DCB device entry	connector_index	0x54ab	4	16	1	connector table index (connector_index)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 2 raw_path=0x08011f82 raw_caps=0x00020010
+DCB device entry	bus	0x54ab	4	16	1	bus number (bus)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 2 raw_path=0x08011f82 raw_caps=0x00020010
+DCB device entry	location	0x54ab	4	16	0	location (location)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 2 raw_path=0x08011f82 raw_caps=0x00020010
+DCB device entry	boot_device	0x54ab	4	16	0	boot device flag (boot_device)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 2 raw_path=0x08011f82 raw_caps=0x00020010
+DCB device entry	or_mask	0x54ab	4	16	8	output resource mask (or_mask)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 2 raw_path=0x08011f82 raw_caps=0x00020010
+DCB device entry	sor_link_mask	0x54ab	4	16	1	SOR link mask (sor_link_mask)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 2 raw_path=0x08011f82 raw_caps=0x00020010
+DCB device entry	dev_type	0x54b3	4	16	42086310	device type (dev_type)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 3 raw_path=0x02822fa6 raw_caps=0x04420010
+DCB device entry	i2c_port	0x54b3	4	16	10	I2C/DDC port index (i2c_port)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 3 raw_path=0x02822fa6 raw_caps=0x04420010
+DCB device entry	head_mask	0x54b3	4	16	15	head mask (head_mask)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 3 raw_path=0x02822fa6 raw_caps=0x04420010
+DCB device entry	connector_index	0x54b3	4	16	2	connector table index (connector_index)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 3 raw_path=0x02822fa6 raw_caps=0x04420010
+DCB device entry	bus	0x54b3	4	16	2	bus number (bus)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 3 raw_path=0x02822fa6 raw_caps=0x04420010
+DCB device entry	location	0x54b3	4	16	0	location (location)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 3 raw_path=0x02822fa6 raw_caps=0x04420010
+DCB device entry	boot_device	0x54b3	4	16	0	boot device flag (boot_device)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 3 raw_path=0x02822fa6 raw_caps=0x04420010
+DCB device entry	or_mask	0x54b3	4	16	2	output resource mask (or_mask)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 3 raw_path=0x02822fa6 raw_caps=0x04420010
+DCB device entry	sor_link_mask	0x54b3	4	16	1	SOR link mask (sor_link_mask)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 3 raw_path=0x02822fa6 raw_caps=0x04420010
+DCB device entry	dev_type	0x54bb	4	16	33697634	device type (dev_type)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 4 raw_path=0x02022f62 raw_caps=0x00020010
+DCB device entry	i2c_port	0x54bb	4	16	6	I2C/DDC port index (i2c_port)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 4 raw_path=0x02022f62 raw_caps=0x00020010
+DCB device entry	head_mask	0x54bb	4	16	15	head mask (head_mask)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 4 raw_path=0x02022f62 raw_caps=0x00020010
+DCB device entry	connector_index	0x54bb	4	16	2	connector table index (connector_index)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 4 raw_path=0x02022f62 raw_caps=0x00020010
+DCB device entry	bus	0x54bb	4	16	2	bus number (bus)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 4 raw_path=0x02022f62 raw_caps=0x00020010
+DCB device entry	location	0x54bb	4	16	0	location (location)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 4 raw_path=0x02022f62 raw_caps=0x00020010
+DCB device entry	boot_device	0x54bb	4	16	0	boot device flag (boot_device)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 4 raw_path=0x02022f62 raw_caps=0x00020010
+DCB device entry	or_mask	0x54bb	4	16	2	output resource mask (or_mask)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 4 raw_path=0x02022f62 raw_caps=0x00020010
+DCB device entry	sor_link_mask	0x54bb	4	16	1	SOR link mask (sor_link_mask)	none	gpu/rom_dcb.rs:216-250;gpu/display_outputs.rs:645-690	yes	entry 4 raw_path=0x02022f62 raw_caps=0x00020010
+DCB I2C/CCB	version	0x551b	1	1	64	CCB table version	none	gpu/rom_dcb.rs:318-378;gpu/display_outputs.rs:565-591	yes	
+DCB I2C/CCB	header_size	0x551c	1	1	5	CCB header size	none	gpu/rom_dcb.rs:318-378;gpu/display_outputs.rs:565-591	yes	
+DCB I2C/CCB	entry_size	0x551d	1	1	15	CCB entry size	none	gpu/rom_dcb.rs:318-378;gpu/display_outputs.rs:565-591	yes	map says 15; ROM/code use 4 -> conflict
+DCB I2C/CCB	entry_count	0x551e	1	1	4	CCB entry count	none	gpu/rom_dcb.rs:318-378;gpu/display_outputs.rs:565-591	yes	map says 4; header byte says 15
+DCB I2C/CCB	access_method	0x5520	4	15	5	CCB access method: 5=I2C, 6=DP_AUX, 0xff=unused	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 0 raw=0x05000080
+DCB I2C/CCB	port	0x5520	4	15	0	CCB I2C/aux port index	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 0
+DCB I2C/CCB	speed	0x5520	4	15	8	CCB bus speed code	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 0
+DCB I2C/CCB	access_method	0x5524	4	15	5	CCB access method: 5=I2C, 6=DP_AUX, 0xff=unused	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 1 raw=0x05000081
+DCB I2C/CCB	port	0x5524	4	15	1	CCB I2C/aux port index	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 1
+DCB I2C/CCB	speed	0x5524	4	15	8	CCB bus speed code	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 1
+DCB I2C/CCB	access_method	0x5528	4	15	5	CCB access method: 5=I2C, 6=DP_AUX, 0xff=unused	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 2 raw=0x05000082
+DCB I2C/CCB	port	0x5528	4	15	2	CCB I2C/aux port index	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 2
+DCB I2C/CCB	speed	0x5528	4	15	8	CCB bus speed code	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 2
+DCB I2C/CCB	access_method	0x552c	4	15	255	CCB access method: 5=I2C, 6=DP_AUX, 0xff=unused	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 3 raw=0xff000000
+DCB I2C/CCB	port	0x552c	4	15	0	CCB I2C/aux port index	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 3
+DCB I2C/CCB	speed	0x552c	4	15	0	CCB bus speed code	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 3
+DCB I2C/CCB	access_method	0x5530	4	15	255	CCB access method: 5=I2C, 6=DP_AUX, 0xff=unused	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 4 raw=0xff000000
+DCB I2C/CCB	port	0x5530	4	15	0	CCB I2C/aux port index	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 4
+DCB I2C/CCB	speed	0x5530	4	15	0	CCB bus speed code	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 4
+DCB I2C/CCB	access_method	0x5534	4	15	5	CCB access method: 5=I2C, 6=DP_AUX, 0xff=unused	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 5 raw=0x05000015
+DCB I2C/CCB	port	0x5534	4	15	5	CCB I2C/aux port index	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 5
+DCB I2C/CCB	speed	0x5534	4	15	1	CCB bus speed code	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 5
+DCB I2C/CCB	access_method	0x5538	4	15	5	CCB access method: 5=I2C, 6=DP_AUX, 0xff=unused	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 6 raw=0x05000186
+DCB I2C/CCB	port	0x5538	4	15	6	CCB I2C/aux port index	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 6
+DCB I2C/CCB	speed	0x5538	4	15	8	CCB bus speed code	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 6
+DCB I2C/CCB	access_method	0x553c	4	15	5	CCB access method: 5=I2C, 6=DP_AUX, 0xff=unused	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 7 raw=0x05000387
+DCB I2C/CCB	port	0x553c	4	15	7	CCB I2C/aux port index	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 7
+DCB I2C/CCB	speed	0x553c	4	15	8	CCB bus speed code	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 7
+DCB I2C/CCB	access_method	0x5540	4	15	5	CCB access method: 5=I2C, 6=DP_AUX, 0xff=unused	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 8 raw=0x05000588
+DCB I2C/CCB	port	0x5540	4	15	8	CCB I2C/aux port index	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 8
+DCB I2C/CCB	speed	0x5540	4	15	8	CCB bus speed code	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 8
+DCB I2C/CCB	access_method	0x5544	4	15	5	CCB access method: 5=I2C, 6=DP_AUX, 0xff=unused	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 9 raw=0x05000789
+DCB I2C/CCB	port	0x5544	4	15	9	CCB I2C/aux port index	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 9
+DCB I2C/CCB	speed	0x5544	4	15	8	CCB bus speed code	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 9
+DCB I2C/CCB	access_method	0x5548	4	15	6	CCB access method: 5=I2C, 6=DP_AUX, 0xff=unused	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 10 raw=0x06000d00
+DCB I2C/CCB	port	0x5548	4	15	0	CCB I2C/aux port index	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 10
+DCB I2C/CCB	speed	0x5548	4	15	0	CCB bus speed code	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 10
+DCB I2C/CCB	access_method	0x554c	4	15	6	CCB access method: 5=I2C, 6=DP_AUX, 0xff=unused	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 11 raw=0x06000f01
+DCB I2C/CCB	port	0x554c	4	15	1	CCB I2C/aux port index	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 11
+DCB I2C/CCB	speed	0x554c	4	15	0	CCB bus speed code	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 11
+DCB I2C/CCB	access_method	0x5550	4	15	6	CCB access method: 5=I2C, 6=DP_AUX, 0xff=unused	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 12 raw=0x06001102
+DCB I2C/CCB	port	0x5550	4	15	2	CCB I2C/aux port index	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 12
+DCB I2C/CCB	speed	0x5550	4	15	0	CCB bus speed code	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 12
+DCB I2C/CCB	access_method	0x5554	4	15	6	CCB access method: 5=I2C, 6=DP_AUX, 0xff=unused	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 13 raw=0x06001303
+DCB I2C/CCB	port	0x5554	4	15	3	CCB I2C/aux port index	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 13
+DCB I2C/CCB	speed	0x5554	4	15	0	CCB bus speed code	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 13
+DCB I2C/CCB	access_method	0x5558	4	15	255	CCB access method: 5=I2C, 6=DP_AUX, 0xff=unused	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 14 raw=0xff000000
+DCB I2C/CCB	port	0x5558	4	15	0	CCB I2C/aux port index	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 14
+DCB I2C/CCB	speed	0x5558	4	15	0	CCB bus speed code	none	gpu/rom_dcb.rs:346-356;gpu/display_outputs.rs:565-591	yes	entry 14
+DCB GPIO	version	0x4f03	1	1	65	GPIO table version	none	gpu/rom_dcb.rs:444-515;gpu/dcb_gpio.rs:1-120;gpu/display_outputs.rs:595-641	yes	
+DCB GPIO	header_size	0x4f04	1	1	6	GPIO header size	none	gpu/rom_dcb.rs:444-515;gpu/display_outputs.rs:595-641	yes	
+DCB GPIO	entry_count	0x4f05	1	1	32	GPIO entry count	none	gpu/rom_dcb.rs:444-515;gpu/display_outputs.rs:595-641	yes	map says 5; ROM byte says 32
+DCB GPIO	entry_size	0x4f06	1	1	5	GPIO entry size	none	gpu/rom_dcb.rs:444-515;gpu/display_outputs.rs:595-641	yes	map says 32; ROM byte says 5
+DCB GPIO	pin	0x4f09	5	32	0	GPIO pin number	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 0
+DCB GPIO	skip	0x4f09	5	32	0	GPIO entry skip flag	none	gpu/rom_dcb.rs:489-515	yes	entry 0
+DCB GPIO	init_state	0x4f09	5	32	0	GPIO initial state	none	gpu/rom_dcb.rs:489-515	yes	entry 0
+DCB GPIO	function	0x4f09	5	32	129	GPIO function (HPD 0x07/0x08/0x51/0x52/0x5e/0x5f/0x60 mapped HOTPLUG_A..G)	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 0
+DCB GPIO	mode	0x4f09	5	32	93	GPIO mode	none	gpu/rom_dcb.rs:489-515	yes	entry 0
+DCB GPIO	output_hw_enum	0x4f09	5	32	0	output hardware enum flag	none	gpu/rom_dcb.rs:489-515	yes	entry 0
+DCB GPIO	pwm	0x4f09	5	32	1	GPIO PWM flag	none	gpu/rom_dcb.rs:489-515	yes	entry 0
+DCB GPIO	input_hw_enum	0x4f09	5	32	15	input hardware enum	none	gpu/rom_dcb.rs:489-515	yes	entry 0
+DCB GPIO	off_data	0x4f09	5	32	0	off data level	none	gpu/rom_dcb.rs:489-515	yes	entry 0
+DCB GPIO	off_enable	0x4f09	5	32	0	off enable	none	gpu/rom_dcb.rs:489-515	yes	entry 0
+DCB GPIO	on_data	0x4f09	5	32	1	on data level	none	gpu/rom_dcb.rs:489-515	yes	entry 0
+DCB GPIO	on_enable	0x4f09	5	32	0	on enable	none	gpu/rom_dcb.rs:489-515	yes	entry 0
+DCB GPIO	pin	0x4f0e	5	32	1	GPIO pin number	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 1
+DCB GPIO	skip	0x4f0e	5	32	0	GPIO entry skip flag	none	gpu/rom_dcb.rs:489-515	yes	entry 1
+DCB GPIO	init_state	0x4f0e	5	32	1	GPIO initial state	none	gpu/rom_dcb.rs:489-515	yes	entry 1
+DCB GPIO	function	0x4f0e	5	32	255	GPIO function (HPD 0x07/0x08/0x51/0x52/0x5e/0x5f/0x60 mapped HOTPLUG_A..G)	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 1
+DCB GPIO	mode	0x4f0e	5	32	0	GPIO mode	none	gpu/rom_dcb.rs:489-515	yes	entry 1
+DCB GPIO	output_hw_enum	0x4f0e	5	32	0	output hardware enum flag	none	gpu/rom_dcb.rs:489-515	yes	entry 1
+DCB GPIO	pwm	0x4f0e	5	32	0	GPIO PWM flag	none	gpu/rom_dcb.rs:489-515	yes	entry 1
+DCB GPIO	input_hw_enum	0x4f0e	5	32	15	input hardware enum	none	gpu/rom_dcb.rs:489-515	yes	entry 1
+DCB GPIO	off_data	0x4f0e	5	32	0	off data level	none	gpu/rom_dcb.rs:489-515	yes	entry 1
+DCB GPIO	off_enable	0x4f0e	5	32	0	off enable	none	gpu/rom_dcb.rs:489-515	yes	entry 1
+DCB GPIO	on_data	0x4f0e	5	32	1	on data level	none	gpu/rom_dcb.rs:489-515	yes	entry 1
+DCB GPIO	on_enable	0x4f0e	5	32	0	on enable	none	gpu/rom_dcb.rs:489-515	yes	entry 1
+DCB GPIO	pin	0x4f13	5	32	2	GPIO pin number	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 2
+DCB GPIO	skip	0x4f13	5	32	0	GPIO entry skip flag	none	gpu/rom_dcb.rs:489-515	yes	entry 2
+DCB GPIO	init_state	0x4f13	5	32	0	GPIO initial state	none	gpu/rom_dcb.rs:489-515	yes	entry 2
+DCB GPIO	function	0x4f13	5	32	255	GPIO function (HPD 0x07/0x08/0x51/0x52/0x5e/0x5f/0x60 mapped HOTPLUG_A..G)	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 2
+DCB GPIO	mode	0x4f13	5	32	0	GPIO mode	none	gpu/rom_dcb.rs:489-515	yes	entry 2
+DCB GPIO	output_hw_enum	0x4f13	5	32	0	output hardware enum flag	none	gpu/rom_dcb.rs:489-515	yes	entry 2
+DCB GPIO	pwm	0x4f13	5	32	0	GPIO PWM flag	none	gpu/rom_dcb.rs:489-515	yes	entry 2
+DCB GPIO	input_hw_enum	0x4f13	5	32	15	input hardware enum	none	gpu/rom_dcb.rs:489-515	yes	entry 2
+DCB GPIO	off_data	0x4f13	5	32	0	off data level	none	gpu/rom_dcb.rs:489-515	yes	entry 2
+DCB GPIO	off_enable	0x4f13	5	32	1	off enable	none	gpu/rom_dcb.rs:489-515	yes	entry 2
+DCB GPIO	on_data	0x4f13	5	32	1	on data level	none	gpu/rom_dcb.rs:489-515	yes	entry 2
+DCB GPIO	on_enable	0x4f13	5	32	1	on enable	none	gpu/rom_dcb.rs:489-515	yes	entry 2
+DCB GPIO	pin	0x4f18	5	32	3	GPIO pin number	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 3
+DCB GPIO	skip	0x4f18	5	32	0	GPIO entry skip flag	none	gpu/rom_dcb.rs:489-515	yes	entry 3
+DCB GPIO	init_state	0x4f18	5	32	0	GPIO initial state	none	gpu/rom_dcb.rs:489-515	yes	entry 3
+DCB GPIO	function	0x4f18	5	32	255	GPIO function (HPD 0x07/0x08/0x51/0x52/0x5e/0x5f/0x60 mapped HOTPLUG_A..G)	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 3
+DCB GPIO	mode	0x4f18	5	32	0	GPIO mode	none	gpu/rom_dcb.rs:489-515	yes	entry 3
+DCB GPIO	output_hw_enum	0x4f18	5	32	0	output hardware enum flag	none	gpu/rom_dcb.rs:489-515	yes	entry 3
+DCB GPIO	pwm	0x4f18	5	32	0	GPIO PWM flag	none	gpu/rom_dcb.rs:489-515	yes	entry 3
+DCB GPIO	input_hw_enum	0x4f18	5	32	15	input hardware enum	none	gpu/rom_dcb.rs:489-515	yes	entry 3
+DCB GPIO	off_data	0x4f18	5	32	0	off data level	none	gpu/rom_dcb.rs:489-515	yes	entry 3
+DCB GPIO	off_enable	0x4f18	5	32	0	off enable	none	gpu/rom_dcb.rs:489-515	yes	entry 3
+DCB GPIO	on_data	0x4f18	5	32	1	on data level	none	gpu/rom_dcb.rs:489-515	yes	entry 3
+DCB GPIO	on_enable	0x4f18	5	32	0	on enable	none	gpu/rom_dcb.rs:489-515	yes	entry 3
+DCB GPIO	pin	0x4f1d	5	32	4	GPIO pin number	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 4
+DCB GPIO	skip	0x4f1d	5	32	0	GPIO entry skip flag	none	gpu/rom_dcb.rs:489-515	yes	entry 4
+DCB GPIO	init_state	0x4f1d	5	32	0	GPIO initial state	none	gpu/rom_dcb.rs:489-515	yes	entry 4
+DCB GPIO	function	0x4f1d	5	32	255	GPIO function (HPD 0x07/0x08/0x51/0x52/0x5e/0x5f/0x60 mapped HOTPLUG_A..G)	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 4
+DCB GPIO	mode	0x4f1d	5	32	0	GPIO mode	none	gpu/rom_dcb.rs:489-515	yes	entry 4
+DCB GPIO	output_hw_enum	0x4f1d	5	32	0	output hardware enum flag	none	gpu/rom_dcb.rs:489-515	yes	entry 4
+DCB GPIO	pwm	0x4f1d	5	32	0	GPIO PWM flag	none	gpu/rom_dcb.rs:489-515	yes	entry 4
+DCB GPIO	input_hw_enum	0x4f1d	5	32	15	input hardware enum	none	gpu/rom_dcb.rs:489-515	yes	entry 4
+DCB GPIO	off_data	0x4f1d	5	32	0	off data level	none	gpu/rom_dcb.rs:489-515	yes	entry 4
+DCB GPIO	off_enable	0x4f1d	5	32	1	off enable	none	gpu/rom_dcb.rs:489-515	yes	entry 4
+DCB GPIO	on_data	0x4f1d	5	32	1	on data level	none	gpu/rom_dcb.rs:489-515	yes	entry 4
+DCB GPIO	on_enable	0x4f1d	5	32	1	on enable	none	gpu/rom_dcb.rs:489-515	yes	entry 4
+DCB GPIO	pin	0x4f22	5	32	5	GPIO pin number	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 5
+DCB GPIO	skip	0x4f22	5	32	0	GPIO entry skip flag	none	gpu/rom_dcb.rs:489-515	yes	entry 5
+DCB GPIO	init_state	0x4f22	5	32	0	GPIO initial state	none	gpu/rom_dcb.rs:489-515	yes	entry 5
+DCB GPIO	function	0x4f22	5	32	255	GPIO function (HPD 0x07/0x08/0x51/0x52/0x5e/0x5f/0x60 mapped HOTPLUG_A..G)	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 5
+DCB GPIO	mode	0x4f22	5	32	0	GPIO mode	none	gpu/rom_dcb.rs:489-515	yes	entry 5
+DCB GPIO	output_hw_enum	0x4f22	5	32	0	output hardware enum flag	none	gpu/rom_dcb.rs:489-515	yes	entry 5
+DCB GPIO	pwm	0x4f22	5	32	0	GPIO PWM flag	none	gpu/rom_dcb.rs:489-515	yes	entry 5
+DCB GPIO	input_hw_enum	0x4f22	5	32	15	input hardware enum	none	gpu/rom_dcb.rs:489-515	yes	entry 5
+DCB GPIO	off_data	0x4f22	5	32	0	off data level	none	gpu/rom_dcb.rs:489-515	yes	entry 5
+DCB GPIO	off_enable	0x4f22	5	32	0	off enable	none	gpu/rom_dcb.rs:489-515	yes	entry 5
+DCB GPIO	on_data	0x4f22	5	32	1	on data level	none	gpu/rom_dcb.rs:489-515	yes	entry 5
+DCB GPIO	on_enable	0x4f22	5	32	0	on enable	none	gpu/rom_dcb.rs:489-515	yes	entry 5
+DCB GPIO	pin	0x4f27	5	32	6	GPIO pin number	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 6
+DCB GPIO	skip	0x4f27	5	32	0	GPIO entry skip flag	none	gpu/rom_dcb.rs:489-515	yes	entry 6
+DCB GPIO	init_state	0x4f27	5	32	0	GPIO initial state	none	gpu/rom_dcb.rs:489-515	yes	entry 6
+DCB GPIO	function	0x4f27	5	32	255	GPIO function (HPD 0x07/0x08/0x51/0x52/0x5e/0x5f/0x60 mapped HOTPLUG_A..G)	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 6
+DCB GPIO	mode	0x4f27	5	32	0	GPIO mode	none	gpu/rom_dcb.rs:489-515	yes	entry 6
+DCB GPIO	output_hw_enum	0x4f27	5	32	0	output hardware enum flag	none	gpu/rom_dcb.rs:489-515	yes	entry 6
+DCB GPIO	pwm	0x4f27	5	32	0	GPIO PWM flag	none	gpu/rom_dcb.rs:489-515	yes	entry 6
+DCB GPIO	input_hw_enum	0x4f27	5	32	15	input hardware enum	none	gpu/rom_dcb.rs:489-515	yes	entry 6
+DCB GPIO	off_data	0x4f27	5	32	0	off data level	none	gpu/rom_dcb.rs:489-515	yes	entry 6
+DCB GPIO	off_enable	0x4f27	5	32	0	off enable	none	gpu/rom_dcb.rs:489-515	yes	entry 6
+DCB GPIO	on_data	0x4f27	5	32	1	on data level	none	gpu/rom_dcb.rs:489-515	yes	entry 6
+DCB GPIO	on_enable	0x4f27	5	32	0	on enable	none	gpu/rom_dcb.rs:489-515	yes	entry 6
+DCB GPIO	pin	0x4f2c	5	32	7	GPIO pin number	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 7
+DCB GPIO	skip	0x4f2c	5	32	0	GPIO entry skip flag	none	gpu/rom_dcb.rs:489-515	yes	entry 7
+DCB GPIO	init_state	0x4f2c	5	32	0	GPIO initial state	none	gpu/rom_dcb.rs:489-515	yes	entry 7
+DCB GPIO	function	0x4f2c	5	32	255	GPIO function (HPD 0x07/0x08/0x51/0x52/0x5e/0x5f/0x60 mapped HOTPLUG_A..G)	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 7
+DCB GPIO	mode	0x4f2c	5	32	0	GPIO mode	none	gpu/rom_dcb.rs:489-515	yes	entry 7
+DCB GPIO	output_hw_enum	0x4f2c	5	32	0	output hardware enum flag	none	gpu/rom_dcb.rs:489-515	yes	entry 7
+DCB GPIO	pwm	0x4f2c	5	32	0	GPIO PWM flag	none	gpu/rom_dcb.rs:489-515	yes	entry 7
+DCB GPIO	input_hw_enum	0x4f2c	5	32	15	input hardware enum	none	gpu/rom_dcb.rs:489-515	yes	entry 7
+DCB GPIO	off_data	0x4f2c	5	32	0	off data level	none	gpu/rom_dcb.rs:489-515	yes	entry 7
+DCB GPIO	off_enable	0x4f2c	5	32	1	off enable	none	gpu/rom_dcb.rs:489-515	yes	entry 7
+DCB GPIO	on_data	0x4f2c	5	32	1	on data level	none	gpu/rom_dcb.rs:489-515	yes	entry 7
+DCB GPIO	on_enable	0x4f2c	5	32	1	on enable	none	gpu/rom_dcb.rs:489-515	yes	entry 7
+DCB GPIO	pin	0x4f31	5	32	8	GPIO pin number	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 8
+DCB GPIO	skip	0x4f31	5	32	0	GPIO entry skip flag	none	gpu/rom_dcb.rs:489-515	yes	entry 8
+DCB GPIO	init_state	0x4f31	5	32	0	GPIO initial state	none	gpu/rom_dcb.rs:489-515	yes	entry 8
+DCB GPIO	function	0x4f31	5	32	255	GPIO function (HPD 0x07/0x08/0x51/0x52/0x5e/0x5f/0x60 mapped HOTPLUG_A..G)	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 8
+DCB GPIO	mode	0x4f31	5	32	88	GPIO mode	none	gpu/rom_dcb.rs:489-515	yes	entry 8
+DCB GPIO	output_hw_enum	0x4f31	5	32	0	output hardware enum flag	none	gpu/rom_dcb.rs:489-515	yes	entry 8
+DCB GPIO	pwm	0x4f31	5	32	0	GPIO PWM flag	none	gpu/rom_dcb.rs:489-515	yes	entry 8
+DCB GPIO	input_hw_enum	0x4f31	5	32	15	input hardware enum	none	gpu/rom_dcb.rs:489-515	yes	entry 8
+DCB GPIO	off_data	0x4f31	5	32	1	off data level	none	gpu/rom_dcb.rs:489-515	yes	entry 8
+DCB GPIO	off_enable	0x4f31	5	32	0	off enable	none	gpu/rom_dcb.rs:489-515	yes	entry 8
+DCB GPIO	on_data	0x4f31	5	32	0	on data level	none	gpu/rom_dcb.rs:489-515	yes	entry 8
+DCB GPIO	on_enable	0x4f31	5	32	0	on enable	none	gpu/rom_dcb.rs:489-515	yes	entry 8
+DCB GPIO	pin	0x4f36	5	32	9	GPIO pin number	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 9
+DCB GPIO	skip	0x4f36	5	32	0	GPIO entry skip flag	none	gpu/rom_dcb.rs:489-515	yes	entry 9
+DCB GPIO	init_state	0x4f36	5	32	1	GPIO initial state	none	gpu/rom_dcb.rs:489-515	yes	entry 9
+DCB GPIO	function	0x4f36	5	32	255	GPIO function (HPD 0x07/0x08/0x51/0x52/0x5e/0x5f/0x60 mapped HOTPLUG_A..G)	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 9
+DCB GPIO	mode	0x4f36	5	32	0	GPIO mode	none	gpu/rom_dcb.rs:489-515	yes	entry 9
+DCB GPIO	output_hw_enum	0x4f36	5	32	0	output hardware enum flag	none	gpu/rom_dcb.rs:489-515	yes	entry 9
+DCB GPIO	pwm	0x4f36	5	32	0	GPIO PWM flag	none	gpu/rom_dcb.rs:489-515	yes	entry 9
+DCB GPIO	input_hw_enum	0x4f36	5	32	15	input hardware enum	none	gpu/rom_dcb.rs:489-515	yes	entry 9
+DCB GPIO	off_data	0x4f36	5	32	0	off data level	none	gpu/rom_dcb.rs:489-515	yes	entry 9
+DCB GPIO	off_enable	0x4f36	5	32	0	off enable	none	gpu/rom_dcb.rs:489-515	yes	entry 9
+DCB GPIO	on_data	0x4f36	5	32	1	on data level	none	gpu/rom_dcb.rs:489-515	yes	entry 9
+DCB GPIO	on_enable	0x4f36	5	32	0	on enable	none	gpu/rom_dcb.rs:489-515	yes	entry 9
+DCB GPIO	pin	0x4f3b	5	32	10	GPIO pin number	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 10
+DCB GPIO	skip	0x4f3b	5	32	0	GPIO entry skip flag	none	gpu/rom_dcb.rs:489-515	yes	entry 10
+DCB GPIO	init_state	0x4f3b	5	32	1	GPIO initial state	none	gpu/rom_dcb.rs:489-515	yes	entry 10
+DCB GPIO	function	0x4f3b	5	32	255	GPIO function (HPD 0x07/0x08/0x51/0x52/0x5e/0x5f/0x60 mapped HOTPLUG_A..G)	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 10
+DCB GPIO	mode	0x4f3b	5	32	0	GPIO mode	none	gpu/rom_dcb.rs:489-515	yes	entry 10
+DCB GPIO	output_hw_enum	0x4f3b	5	32	0	output hardware enum flag	none	gpu/rom_dcb.rs:489-515	yes	entry 10
+DCB GPIO	pwm	0x4f3b	5	32	0	GPIO PWM flag	none	gpu/rom_dcb.rs:489-515	yes	entry 10
+DCB GPIO	input_hw_enum	0x4f3b	5	32	15	input hardware enum	none	gpu/rom_dcb.rs:489-515	yes	entry 10
+DCB GPIO	off_data	0x4f3b	5	32	1	off data level	none	gpu/rom_dcb.rs:489-515	yes	entry 10
+DCB GPIO	off_enable	0x4f3b	5	32	0	off enable	none	gpu/rom_dcb.rs:489-515	yes	entry 10
+DCB GPIO	on_data	0x4f3b	5	32	0	on data level	none	gpu/rom_dcb.rs:489-515	yes	entry 10
+DCB GPIO	on_enable	0x4f3b	5	32	0	on enable	none	gpu/rom_dcb.rs:489-515	yes	entry 10
+DCB GPIO	pin	0x4f40	5	32	11	GPIO pin number	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 11
+DCB GPIO	skip	0x4f40	5	32	0	GPIO entry skip flag	none	gpu/rom_dcb.rs:489-515	yes	entry 11
+DCB GPIO	init_state	0x4f40	5	32	0	GPIO initial state	none	gpu/rom_dcb.rs:489-515	yes	entry 11
+DCB GPIO	function	0x4f40	5	32	255	GPIO function (HPD 0x07/0x08/0x51/0x52/0x5e/0x5f/0x60 mapped HOTPLUG_A..G)	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 11
+DCB GPIO	mode	0x4f40	5	32	0	GPIO mode	none	gpu/rom_dcb.rs:489-515	yes	entry 11
+DCB GPIO	output_hw_enum	0x4f40	5	32	0	output hardware enum flag	none	gpu/rom_dcb.rs:489-515	yes	entry 11
+DCB GPIO	pwm	0x4f40	5	32	0	GPIO PWM flag	none	gpu/rom_dcb.rs:489-515	yes	entry 11
+DCB GPIO	input_hw_enum	0x4f40	5	32	15	input hardware enum	none	gpu/rom_dcb.rs:489-515	yes	entry 11
+DCB GPIO	off_data	0x4f40	5	32	0	off data level	none	gpu/rom_dcb.rs:489-515	yes	entry 11
+DCB GPIO	off_enable	0x4f40	5	32	0	off enable	none	gpu/rom_dcb.rs:489-515	yes	entry 11
+DCB GPIO	on_data	0x4f40	5	32	1	on data level	none	gpu/rom_dcb.rs:489-515	yes	entry 11
+DCB GPIO	on_enable	0x4f40	5	32	0	on enable	none	gpu/rom_dcb.rs:489-515	yes	entry 11
+DCB GPIO	pin	0x4f45	5	32	12	GPIO pin number	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 12
+DCB GPIO	skip	0x4f45	5	32	0	GPIO entry skip flag	none	gpu/rom_dcb.rs:489-515	yes	entry 12
+DCB GPIO	init_state	0x4f45	5	32	0	GPIO initial state	none	gpu/rom_dcb.rs:489-515	yes	entry 12
+DCB GPIO	function	0x4f45	5	32	255	GPIO function (HPD 0x07/0x08/0x51/0x52/0x5e/0x5f/0x60 mapped HOTPLUG_A..G)	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 12
+DCB GPIO	mode	0x4f45	5	32	0	GPIO mode	none	gpu/rom_dcb.rs:489-515	yes	entry 12
+DCB GPIO	output_hw_enum	0x4f45	5	32	0	output hardware enum flag	none	gpu/rom_dcb.rs:489-515	yes	entry 12
+DCB GPIO	pwm	0x4f45	5	32	0	GPIO PWM flag	none	gpu/rom_dcb.rs:489-515	yes	entry 12
+DCB GPIO	input_hw_enum	0x4f45	5	32	15	input hardware enum	none	gpu/rom_dcb.rs:489-515	yes	entry 12
+DCB GPIO	off_data	0x4f45	5	32	1	off data level	none	gpu/rom_dcb.rs:489-515	yes	entry 12
+DCB GPIO	off_enable	0x4f45	5	32	1	off enable	none	gpu/rom_dcb.rs:489-515	yes	entry 12
+DCB GPIO	on_data	0x4f45	5	32	0	on data level	none	gpu/rom_dcb.rs:489-515	yes	entry 12
+DCB GPIO	on_enable	0x4f45	5	32	1	on enable	none	gpu/rom_dcb.rs:489-515	yes	entry 12
+DCB GPIO	pin	0x4f4a	5	32	13	GPIO pin number	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 13
+DCB GPIO	skip	0x4f4a	5	32	0	GPIO entry skip flag	none	gpu/rom_dcb.rs:489-515	yes	entry 13
+DCB GPIO	init_state	0x4f4a	5	32	0	GPIO initial state	none	gpu/rom_dcb.rs:489-515	yes	entry 13
+DCB GPIO	function	0x4f4a	5	32	255	GPIO function (HPD 0x07/0x08/0x51/0x52/0x5e/0x5f/0x60 mapped HOTPLUG_A..G)	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 13
+DCB GPIO	mode	0x4f4a	5	32	0	GPIO mode	none	gpu/rom_dcb.rs:489-515	yes	entry 13
+DCB GPIO	output_hw_enum	0x4f4a	5	32	0	output hardware enum flag	none	gpu/rom_dcb.rs:489-515	yes	entry 13
+DCB GPIO	pwm	0x4f4a	5	32	0	GPIO PWM flag	none	gpu/rom_dcb.rs:489-515	yes	entry 13
+DCB GPIO	input_hw_enum	0x4f4a	5	32	15	input hardware enum	none	gpu/rom_dcb.rs:489-515	yes	entry 13
+DCB GPIO	off_data	0x4f4a	5	32	1	off data level	none	gpu/rom_dcb.rs:489-515	yes	entry 13
+DCB GPIO	off_enable	0x4f4a	5	32	1	off enable	none	gpu/rom_dcb.rs:489-515	yes	entry 13
+DCB GPIO	on_data	0x4f4a	5	32	0	on data level	none	gpu/rom_dcb.rs:489-515	yes	entry 13
+DCB GPIO	on_enable	0x4f4a	5	32	0	on enable	none	gpu/rom_dcb.rs:489-515	yes	entry 13
+DCB GPIO	pin	0x4f4f	5	32	14	GPIO pin number	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 14
+DCB GPIO	skip	0x4f4f	5	32	0	GPIO entry skip flag	none	gpu/rom_dcb.rs:489-515	yes	entry 14
+DCB GPIO	init_state	0x4f4f	5	32	0	GPIO initial state	none	gpu/rom_dcb.rs:489-515	yes	entry 14
+DCB GPIO	function	0x4f4f	5	32	7	GPIO function (HPD 0x07/0x08/0x51/0x52/0x5e/0x5f/0x60 mapped HOTPLUG_A..G)	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 14
+DCB GPIO	mode	0x4f4f	5	32	0	GPIO mode	none	gpu/rom_dcb.rs:489-515	yes	entry 14
+DCB GPIO	output_hw_enum	0x4f4f	5	32	0	output hardware enum flag	none	gpu/rom_dcb.rs:489-515	yes	entry 14
+DCB GPIO	pwm	0x4f4f	5	32	0	GPIO PWM flag	none	gpu/rom_dcb.rs:489-515	yes	entry 14
+DCB GPIO	input_hw_enum	0x4f4f	5	32	15	input hardware enum	none	gpu/rom_dcb.rs:489-515	yes	entry 14
+DCB GPIO	off_data	0x4f4f	5	32	1	off data level	none	gpu/rom_dcb.rs:489-515	yes	entry 14
+DCB GPIO	off_enable	0x4f4f	5	32	1	off enable	none	gpu/rom_dcb.rs:489-515	yes	entry 14
+DCB GPIO	on_data	0x4f4f	5	32	0	on data level	none	gpu/rom_dcb.rs:489-515	yes	entry 14
+DCB GPIO	on_enable	0x4f4f	5	32	1	on enable	none	gpu/rom_dcb.rs:489-515	yes	entry 14
+DCB GPIO	pin	0x4f54	5	32	15	GPIO pin number	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 15
+DCB GPIO	skip	0x4f54	5	32	0	GPIO entry skip flag	none	gpu/rom_dcb.rs:489-515	yes	entry 15
+DCB GPIO	init_state	0x4f54	5	32	0	GPIO initial state	none	gpu/rom_dcb.rs:489-515	yes	entry 15
+DCB GPIO	function	0x4f54	5	32	8	GPIO function (HPD 0x07/0x08/0x51/0x52/0x5e/0x5f/0x60 mapped HOTPLUG_A..G)	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 15
+DCB GPIO	mode	0x4f54	5	32	0	GPIO mode	none	gpu/rom_dcb.rs:489-515	yes	entry 15
+DCB GPIO	output_hw_enum	0x4f54	5	32	0	output hardware enum flag	none	gpu/rom_dcb.rs:489-515	yes	entry 15
+DCB GPIO	pwm	0x4f54	5	32	0	GPIO PWM flag	none	gpu/rom_dcb.rs:489-515	yes	entry 15
+DCB GPIO	input_hw_enum	0x4f54	5	32	15	input hardware enum	none	gpu/rom_dcb.rs:489-515	yes	entry 15
+DCB GPIO	off_data	0x4f54	5	32	1	off data level	none	gpu/rom_dcb.rs:489-515	yes	entry 15
+DCB GPIO	off_enable	0x4f54	5	32	1	off enable	none	gpu/rom_dcb.rs:489-515	yes	entry 15
+DCB GPIO	on_data	0x4f54	5	32	0	on data level	none	gpu/rom_dcb.rs:489-515	yes	entry 15
+DCB GPIO	on_enable	0x4f54	5	32	1	on enable	none	gpu/rom_dcb.rs:489-515	yes	entry 15
+DCB GPIO	pin	0x4f59	5	32	16	GPIO pin number	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 16
+DCB GPIO	skip	0x4f59	5	32	0	GPIO entry skip flag	none	gpu/rom_dcb.rs:489-515	yes	entry 16
+DCB GPIO	init_state	0x4f59	5	32	0	GPIO initial state	none	gpu/rom_dcb.rs:489-515	yes	entry 16
+DCB GPIO	function	0x4f59	5	32	9	GPIO function (HPD 0x07/0x08/0x51/0x52/0x5e/0x5f/0x60 mapped HOTPLUG_A..G)	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 16
+DCB GPIO	mode	0x4f59	5	32	0	GPIO mode	none	gpu/rom_dcb.rs:489-515	yes	entry 16
+DCB GPIO	output_hw_enum	0x4f59	5	32	0	output hardware enum flag	none	gpu/rom_dcb.rs:489-515	yes	entry 16
+DCB GPIO	pwm	0x4f59	5	32	1	GPIO PWM flag	none	gpu/rom_dcb.rs:489-515	yes	entry 16
+DCB GPIO	input_hw_enum	0x4f59	5	32	15	input hardware enum	none	gpu/rom_dcb.rs:489-515	yes	entry 16
+DCB GPIO	off_data	0x4f59	5	32	0	off data level	none	gpu/rom_dcb.rs:489-515	yes	entry 16
+DCB GPIO	off_enable	0x4f59	5	32	1	off enable	none	gpu/rom_dcb.rs:489-515	yes	entry 16
+DCB GPIO	on_data	0x4f59	5	32	1	on data level	none	gpu/rom_dcb.rs:489-515	yes	entry 16
+DCB GPIO	on_enable	0x4f59	5	32	1	on enable	none	gpu/rom_dcb.rs:489-515	yes	entry 16
+DCB GPIO	pin	0x4f5e	5	32	17	GPIO pin number	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 17
+DCB GPIO	skip	0x4f5e	5	32	0	GPIO entry skip flag	none	gpu/rom_dcb.rs:489-515	yes	entry 17
+DCB GPIO	init_state	0x4f5e	5	32	0	GPIO initial state	none	gpu/rom_dcb.rs:489-515	yes	entry 17
+DCB GPIO	function	0x4f5e	5	32	255	GPIO function (HPD 0x07/0x08/0x51/0x52/0x5e/0x5f/0x60 mapped HOTPLUG_A..G)	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 17
+DCB GPIO	mode	0x4f5e	5	32	0	GPIO mode	none	gpu/rom_dcb.rs:489-515	yes	entry 17
+DCB GPIO	output_hw_enum	0x4f5e	5	32	0	output hardware enum flag	none	gpu/rom_dcb.rs:489-515	yes	entry 17
+DCB GPIO	pwm	0x4f5e	5	32	0	GPIO PWM flag	none	gpu/rom_dcb.rs:489-515	yes	entry 17
+DCB GPIO	input_hw_enum	0x4f5e	5	32	15	input hardware enum	none	gpu/rom_dcb.rs:489-515	yes	entry 17
+DCB GPIO	off_data	0x4f5e	5	32	0	off data level	none	gpu/rom_dcb.rs:489-515	yes	entry 17
+DCB GPIO	off_enable	0x4f5e	5	32	1	off enable	none	gpu/rom_dcb.rs:489-515	yes	entry 17
+DCB GPIO	on_data	0x4f5e	5	32	1	on data level	none	gpu/rom_dcb.rs:489-515	yes	entry 17
+DCB GPIO	on_enable	0x4f5e	5	32	1	on enable	none	gpu/rom_dcb.rs:489-515	yes	entry 17
+DCB GPIO	pin	0x4f63	5	32	18	GPIO pin number	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 18
+DCB GPIO	skip	0x4f63	5	32	0	GPIO entry skip flag	none	gpu/rom_dcb.rs:489-515	yes	entry 18
+DCB GPIO	init_state	0x4f63	5	32	0	GPIO initial state	none	gpu/rom_dcb.rs:489-515	yes	entry 18
+DCB GPIO	function	0x4f63	5	32	81	GPIO function (HPD 0x07/0x08/0x51/0x52/0x5e/0x5f/0x60 mapped HOTPLUG_A..G)	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 18
+DCB GPIO	mode	0x4f63	5	32	0	GPIO mode	none	gpu/rom_dcb.rs:489-515	yes	entry 18
+DCB GPIO	output_hw_enum	0x4f63	5	32	0	output hardware enum flag	none	gpu/rom_dcb.rs:489-515	yes	entry 18
+DCB GPIO	pwm	0x4f63	5	32	0	GPIO PWM flag	none	gpu/rom_dcb.rs:489-515	yes	entry 18
+DCB GPIO	input_hw_enum	0x4f63	5	32	15	input hardware enum	none	gpu/rom_dcb.rs:489-515	yes	entry 18
+DCB GPIO	off_data	0x4f63	5	32	1	off data level	none	gpu/rom_dcb.rs:489-515	yes	entry 18
+DCB GPIO	off_enable	0x4f63	5	32	1	off enable	none	gpu/rom_dcb.rs:489-515	yes	entry 18
+DCB GPIO	on_data	0x4f63	5	32	0	on data level	none	gpu/rom_dcb.rs:489-515	yes	entry 18
+DCB GPIO	on_enable	0x4f63	5	32	1	on enable	none	gpu/rom_dcb.rs:489-515	yes	entry 18
+DCB GPIO	pin	0x4f68	5	32	19	GPIO pin number	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 19
+DCB GPIO	skip	0x4f68	5	32	0	GPIO entry skip flag	none	gpu/rom_dcb.rs:489-515	yes	entry 19
+DCB GPIO	init_state	0x4f68	5	32	0	GPIO initial state	none	gpu/rom_dcb.rs:489-515	yes	entry 19
+DCB GPIO	function	0x4f68	5	32	255	GPIO function (HPD 0x07/0x08/0x51/0x52/0x5e/0x5f/0x60 mapped HOTPLUG_A..G)	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 19
+DCB GPIO	mode	0x4f68	5	32	0	GPIO mode	none	gpu/rom_dcb.rs:489-515	yes	entry 19
+DCB GPIO	output_hw_enum	0x4f68	5	32	0	output hardware enum flag	none	gpu/rom_dcb.rs:489-515	yes	entry 19
+DCB GPIO	pwm	0x4f68	5	32	0	GPIO PWM flag	none	gpu/rom_dcb.rs:489-515	yes	entry 19
+DCB GPIO	input_hw_enum	0x4f68	5	32	15	input hardware enum	none	gpu/rom_dcb.rs:489-515	yes	entry 19
+DCB GPIO	off_data	0x4f68	5	32	0	off data level	none	gpu/rom_dcb.rs:489-515	yes	entry 19
+DCB GPIO	off_enable	0x4f68	5	32	1	off enable	none	gpu/rom_dcb.rs:489-515	yes	entry 19
+DCB GPIO	on_data	0x4f68	5	32	1	on data level	none	gpu/rom_dcb.rs:489-515	yes	entry 19
+DCB GPIO	on_enable	0x4f68	5	32	1	on enable	none	gpu/rom_dcb.rs:489-515	yes	entry 19
+DCB GPIO	pin	0x4f6d	5	32	20	GPIO pin number	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 20
+DCB GPIO	skip	0x4f6d	5	32	0	GPIO entry skip flag	none	gpu/rom_dcb.rs:489-515	yes	entry 20
+DCB GPIO	init_state	0x4f6d	5	32	0	GPIO initial state	none	gpu/rom_dcb.rs:489-515	yes	entry 20
+DCB GPIO	function	0x4f6d	5	32	255	GPIO function (HPD 0x07/0x08/0x51/0x52/0x5e/0x5f/0x60 mapped HOTPLUG_A..G)	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 20
+DCB GPIO	mode	0x4f6d	5	32	0	GPIO mode	none	gpu/rom_dcb.rs:489-515	yes	entry 20
+DCB GPIO	output_hw_enum	0x4f6d	5	32	0	output hardware enum flag	none	gpu/rom_dcb.rs:489-515	yes	entry 20
+DCB GPIO	pwm	0x4f6d	5	32	0	GPIO PWM flag	none	gpu/rom_dcb.rs:489-515	yes	entry 20
+DCB GPIO	input_hw_enum	0x4f6d	5	32	15	input hardware enum	none	gpu/rom_dcb.rs:489-515	yes	entry 20
+DCB GPIO	off_data	0x4f6d	5	32	0	off data level	none	gpu/rom_dcb.rs:489-515	yes	entry 20
+DCB GPIO	off_enable	0x4f6d	5	32	1	off enable	none	gpu/rom_dcb.rs:489-515	yes	entry 20
+DCB GPIO	on_data	0x4f6d	5	32	1	on data level	none	gpu/rom_dcb.rs:489-515	yes	entry 20
+DCB GPIO	on_enable	0x4f6d	5	32	1	on enable	none	gpu/rom_dcb.rs:489-515	yes	entry 20
+DCB GPIO	pin	0x4f72	5	32	21	GPIO pin number	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 21
+DCB GPIO	skip	0x4f72	5	32	0	GPIO entry skip flag	none	gpu/rom_dcb.rs:489-515	yes	entry 21
+DCB GPIO	init_state	0x4f72	5	32	0	GPIO initial state	none	gpu/rom_dcb.rs:489-515	yes	entry 21
+DCB GPIO	function	0x4f72	5	32	255	GPIO function (HPD 0x07/0x08/0x51/0x52/0x5e/0x5f/0x60 mapped HOTPLUG_A..G)	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 21
+DCB GPIO	mode	0x4f72	5	32	0	GPIO mode	none	gpu/rom_dcb.rs:489-515	yes	entry 21
+DCB GPIO	output_hw_enum	0x4f72	5	32	0	output hardware enum flag	none	gpu/rom_dcb.rs:489-515	yes	entry 21
+DCB GPIO	pwm	0x4f72	5	32	0	GPIO PWM flag	none	gpu/rom_dcb.rs:489-515	yes	entry 21
+DCB GPIO	input_hw_enum	0x4f72	5	32	15	input hardware enum	none	gpu/rom_dcb.rs:489-515	yes	entry 21
+DCB GPIO	off_data	0x4f72	5	32	0	off data level	none	gpu/rom_dcb.rs:489-515	yes	entry 21
+DCB GPIO	off_enable	0x4f72	5	32	1	off enable	none	gpu/rom_dcb.rs:489-515	yes	entry 21
+DCB GPIO	on_data	0x4f72	5	32	1	on data level	none	gpu/rom_dcb.rs:489-515	yes	entry 21
+DCB GPIO	on_enable	0x4f72	5	32	1	on enable	none	gpu/rom_dcb.rs:489-515	yes	entry 21
+DCB GPIO	pin	0x4f77	5	32	22	GPIO pin number	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 22
+DCB GPIO	skip	0x4f77	5	32	0	GPIO entry skip flag	none	gpu/rom_dcb.rs:489-515	yes	entry 22
+DCB GPIO	init_state	0x4f77	5	32	0	GPIO initial state	none	gpu/rom_dcb.rs:489-515	yes	entry 22
+DCB GPIO	function	0x4f77	5	32	255	GPIO function (HPD 0x07/0x08/0x51/0x52/0x5e/0x5f/0x60 mapped HOTPLUG_A..G)	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 22
+DCB GPIO	mode	0x4f77	5	32	0	GPIO mode	none	gpu/rom_dcb.rs:489-515	yes	entry 22
+DCB GPIO	output_hw_enum	0x4f77	5	32	0	output hardware enum flag	none	gpu/rom_dcb.rs:489-515	yes	entry 22
+DCB GPIO	pwm	0x4f77	5	32	0	GPIO PWM flag	none	gpu/rom_dcb.rs:489-515	yes	entry 22
+DCB GPIO	input_hw_enum	0x4f77	5	32	15	input hardware enum	none	gpu/rom_dcb.rs:489-515	yes	entry 22
+DCB GPIO	off_data	0x4f77	5	32	0	off data level	none	gpu/rom_dcb.rs:489-515	yes	entry 22
+DCB GPIO	off_enable	0x4f77	5	32	1	off enable	none	gpu/rom_dcb.rs:489-515	yes	entry 22
+DCB GPIO	on_data	0x4f77	5	32	1	on data level	none	gpu/rom_dcb.rs:489-515	yes	entry 22
+DCB GPIO	on_enable	0x4f77	5	32	1	on enable	none	gpu/rom_dcb.rs:489-515	yes	entry 22
+DCB GPIO	pin	0x4f7c	5	32	23	GPIO pin number	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 23
+DCB GPIO	skip	0x4f7c	5	32	0	GPIO entry skip flag	none	gpu/rom_dcb.rs:489-515	yes	entry 23
+DCB GPIO	init_state	0x4f7c	5	32	0	GPIO initial state	none	gpu/rom_dcb.rs:489-515	yes	entry 23
+DCB GPIO	function	0x4f7c	5	32	255	GPIO function (HPD 0x07/0x08/0x51/0x52/0x5e/0x5f/0x60 mapped HOTPLUG_A..G)	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 23
+DCB GPIO	mode	0x4f7c	5	32	0	GPIO mode	none	gpu/rom_dcb.rs:489-515	yes	entry 23
+DCB GPIO	output_hw_enum	0x4f7c	5	32	0	output hardware enum flag	none	gpu/rom_dcb.rs:489-515	yes	entry 23
+DCB GPIO	pwm	0x4f7c	5	32	0	GPIO PWM flag	none	gpu/rom_dcb.rs:489-515	yes	entry 23
+DCB GPIO	input_hw_enum	0x4f7c	5	32	15	input hardware enum	none	gpu/rom_dcb.rs:489-515	yes	entry 23
+DCB GPIO	off_data	0x4f7c	5	32	0	off data level	none	gpu/rom_dcb.rs:489-515	yes	entry 23
+DCB GPIO	off_enable	0x4f7c	5	32	1	off enable	none	gpu/rom_dcb.rs:489-515	yes	entry 23
+DCB GPIO	on_data	0x4f7c	5	32	1	on data level	none	gpu/rom_dcb.rs:489-515	yes	entry 23
+DCB GPIO	on_enable	0x4f7c	5	32	1	on enable	none	gpu/rom_dcb.rs:489-515	yes	entry 23
+DCB GPIO	pin	0x4f81	5	32	24	GPIO pin number	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 24
+DCB GPIO	skip	0x4f81	5	32	0	GPIO entry skip flag	none	gpu/rom_dcb.rs:489-515	yes	entry 24
+DCB GPIO	init_state	0x4f81	5	32	0	GPIO initial state	none	gpu/rom_dcb.rs:489-515	yes	entry 24
+DCB GPIO	function	0x4f81	5	32	255	GPIO function (HPD 0x07/0x08/0x51/0x52/0x5e/0x5f/0x60 mapped HOTPLUG_A..G)	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 24
+DCB GPIO	mode	0x4f81	5	32	0	GPIO mode	none	gpu/rom_dcb.rs:489-515	yes	entry 24
+DCB GPIO	output_hw_enum	0x4f81	5	32	0	output hardware enum flag	none	gpu/rom_dcb.rs:489-515	yes	entry 24
+DCB GPIO	pwm	0x4f81	5	32	0	GPIO PWM flag	none	gpu/rom_dcb.rs:489-515	yes	entry 24
+DCB GPIO	input_hw_enum	0x4f81	5	32	15	input hardware enum	none	gpu/rom_dcb.rs:489-515	yes	entry 24
+DCB GPIO	off_data	0x4f81	5	32	0	off data level	none	gpu/rom_dcb.rs:489-515	yes	entry 24
+DCB GPIO	off_enable	0x4f81	5	32	1	off enable	none	gpu/rom_dcb.rs:489-515	yes	entry 24
+DCB GPIO	on_data	0x4f81	5	32	1	on data level	none	gpu/rom_dcb.rs:489-515	yes	entry 24
+DCB GPIO	on_enable	0x4f81	5	32	1	on enable	none	gpu/rom_dcb.rs:489-515	yes	entry 24
+DCB GPIO	pin	0x4f86	5	32	0	GPIO pin number	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 25
+DCB GPIO	skip	0x4f86	5	32	0	GPIO entry skip flag	none	gpu/rom_dcb.rs:489-515	yes	entry 25
+DCB GPIO	init_state	0x4f86	5	32	0	GPIO initial state	none	gpu/rom_dcb.rs:489-515	yes	entry 25
+DCB GPIO	function	0x4f86	5	32	255	GPIO function (HPD 0x07/0x08/0x51/0x52/0x5e/0x5f/0x60 mapped HOTPLUG_A..G)	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 25
+DCB GPIO	mode	0x4f86	5	32	0	GPIO mode	none	gpu/rom_dcb.rs:489-515	yes	entry 25
+DCB GPIO	output_hw_enum	0x4f86	5	32	0	output hardware enum flag	none	gpu/rom_dcb.rs:489-515	yes	entry 25
+DCB GPIO	pwm	0x4f86	5	32	0	GPIO PWM flag	none	gpu/rom_dcb.rs:489-515	yes	entry 25
+DCB GPIO	input_hw_enum	0x4f86	5	32	15	input hardware enum	none	gpu/rom_dcb.rs:489-515	yes	entry 25
+DCB GPIO	off_data	0x4f86	5	32	0	off data level	none	gpu/rom_dcb.rs:489-515	yes	entry 25
+DCB GPIO	off_enable	0x4f86	5	32	0	off enable	none	gpu/rom_dcb.rs:489-515	yes	entry 25
+DCB GPIO	on_data	0x4f86	5	32	0	on data level	none	gpu/rom_dcb.rs:489-515	yes	entry 25
+DCB GPIO	on_enable	0x4f86	5	32	0	on enable	none	gpu/rom_dcb.rs:489-515	yes	entry 25
+DCB GPIO	pin	0x4f8b	5	32	0	GPIO pin number	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 26
+DCB GPIO	skip	0x4f8b	5	32	0	GPIO entry skip flag	none	gpu/rom_dcb.rs:489-515	yes	entry 26
+DCB GPIO	init_state	0x4f8b	5	32	0	GPIO initial state	none	gpu/rom_dcb.rs:489-515	yes	entry 26
+DCB GPIO	function	0x4f8b	5	32	255	GPIO function (HPD 0x07/0x08/0x51/0x52/0x5e/0x5f/0x60 mapped HOTPLUG_A..G)	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 26
+DCB GPIO	mode	0x4f8b	5	32	0	GPIO mode	none	gpu/rom_dcb.rs:489-515	yes	entry 26
+DCB GPIO	output_hw_enum	0x4f8b	5	32	0	output hardware enum flag	none	gpu/rom_dcb.rs:489-515	yes	entry 26
+DCB GPIO	pwm	0x4f8b	5	32	0	GPIO PWM flag	none	gpu/rom_dcb.rs:489-515	yes	entry 26
+DCB GPIO	input_hw_enum	0x4f8b	5	32	15	input hardware enum	none	gpu/rom_dcb.rs:489-515	yes	entry 26
+DCB GPIO	off_data	0x4f8b	5	32	0	off data level	none	gpu/rom_dcb.rs:489-515	yes	entry 26
+DCB GPIO	off_enable	0x4f8b	5	32	0	off enable	none	gpu/rom_dcb.rs:489-515	yes	entry 26
+DCB GPIO	on_data	0x4f8b	5	32	0	on data level	none	gpu/rom_dcb.rs:489-515	yes	entry 26
+DCB GPIO	on_enable	0x4f8b	5	32	0	on enable	none	gpu/rom_dcb.rs:489-515	yes	entry 26
+DCB GPIO	pin	0x4f90	5	32	0	GPIO pin number	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 27
+DCB GPIO	skip	0x4f90	5	32	0	GPIO entry skip flag	none	gpu/rom_dcb.rs:489-515	yes	entry 27
+DCB GPIO	init_state	0x4f90	5	32	0	GPIO initial state	none	gpu/rom_dcb.rs:489-515	yes	entry 27
+DCB GPIO	function	0x4f90	5	32	255	GPIO function (HPD 0x07/0x08/0x51/0x52/0x5e/0x5f/0x60 mapped HOTPLUG_A..G)	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 27
+DCB GPIO	mode	0x4f90	5	32	0	GPIO mode	none	gpu/rom_dcb.rs:489-515	yes	entry 27
+DCB GPIO	output_hw_enum	0x4f90	5	32	0	output hardware enum flag	none	gpu/rom_dcb.rs:489-515	yes	entry 27
+DCB GPIO	pwm	0x4f90	5	32	0	GPIO PWM flag	none	gpu/rom_dcb.rs:489-515	yes	entry 27
+DCB GPIO	input_hw_enum	0x4f90	5	32	15	input hardware enum	none	gpu/rom_dcb.rs:489-515	yes	entry 27
+DCB GPIO	off_data	0x4f90	5	32	0	off data level	none	gpu/rom_dcb.rs:489-515	yes	entry 27
+DCB GPIO	off_enable	0x4f90	5	32	0	off enable	none	gpu/rom_dcb.rs:489-515	yes	entry 27
+DCB GPIO	on_data	0x4f90	5	32	0	on data level	none	gpu/rom_dcb.rs:489-515	yes	entry 27
+DCB GPIO	on_enable	0x4f90	5	32	0	on enable	none	gpu/rom_dcb.rs:489-515	yes	entry 27
+DCB GPIO	pin	0x4f95	5	32	0	GPIO pin number	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 28
+DCB GPIO	skip	0x4f95	5	32	0	GPIO entry skip flag	none	gpu/rom_dcb.rs:489-515	yes	entry 28
+DCB GPIO	init_state	0x4f95	5	32	0	GPIO initial state	none	gpu/rom_dcb.rs:489-515	yes	entry 28
+DCB GPIO	function	0x4f95	5	32	255	GPIO function (HPD 0x07/0x08/0x51/0x52/0x5e/0x5f/0x60 mapped HOTPLUG_A..G)	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 28
+DCB GPIO	mode	0x4f95	5	32	0	GPIO mode	none	gpu/rom_dcb.rs:489-515	yes	entry 28
+DCB GPIO	output_hw_enum	0x4f95	5	32	0	output hardware enum flag	none	gpu/rom_dcb.rs:489-515	yes	entry 28
+DCB GPIO	pwm	0x4f95	5	32	0	GPIO PWM flag	none	gpu/rom_dcb.rs:489-515	yes	entry 28
+DCB GPIO	input_hw_enum	0x4f95	5	32	15	input hardware enum	none	gpu/rom_dcb.rs:489-515	yes	entry 28
+DCB GPIO	off_data	0x4f95	5	32	0	off data level	none	gpu/rom_dcb.rs:489-515	yes	entry 28
+DCB GPIO	off_enable	0x4f95	5	32	0	off enable	none	gpu/rom_dcb.rs:489-515	yes	entry 28
+DCB GPIO	on_data	0x4f95	5	32	0	on data level	none	gpu/rom_dcb.rs:489-515	yes	entry 28
+DCB GPIO	on_enable	0x4f95	5	32	0	on enable	none	gpu/rom_dcb.rs:489-515	yes	entry 28
+DCB GPIO	pin	0x4f9a	5	32	0	GPIO pin number	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 29
+DCB GPIO	skip	0x4f9a	5	32	0	GPIO entry skip flag	none	gpu/rom_dcb.rs:489-515	yes	entry 29
+DCB GPIO	init_state	0x4f9a	5	32	0	GPIO initial state	none	gpu/rom_dcb.rs:489-515	yes	entry 29
+DCB GPIO	function	0x4f9a	5	32	255	GPIO function (HPD 0x07/0x08/0x51/0x52/0x5e/0x5f/0x60 mapped HOTPLUG_A..G)	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 29
+DCB GPIO	mode	0x4f9a	5	32	0	GPIO mode	none	gpu/rom_dcb.rs:489-515	yes	entry 29
+DCB GPIO	output_hw_enum	0x4f9a	5	32	0	output hardware enum flag	none	gpu/rom_dcb.rs:489-515	yes	entry 29
+DCB GPIO	pwm	0x4f9a	5	32	0	GPIO PWM flag	none	gpu/rom_dcb.rs:489-515	yes	entry 29
+DCB GPIO	input_hw_enum	0x4f9a	5	32	15	input hardware enum	none	gpu/rom_dcb.rs:489-515	yes	entry 29
+DCB GPIO	off_data	0x4f9a	5	32	0	off data level	none	gpu/rom_dcb.rs:489-515	yes	entry 29
+DCB GPIO	off_enable	0x4f9a	5	32	0	off enable	none	gpu/rom_dcb.rs:489-515	yes	entry 29
+DCB GPIO	on_data	0x4f9a	5	32	0	on data level	none	gpu/rom_dcb.rs:489-515	yes	entry 29
+DCB GPIO	on_enable	0x4f9a	5	32	0	on enable	none	gpu/rom_dcb.rs:489-515	yes	entry 29
+DCB GPIO	pin	0x4f9f	5	32	0	GPIO pin number	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 30
+DCB GPIO	skip	0x4f9f	5	32	0	GPIO entry skip flag	none	gpu/rom_dcb.rs:489-515	yes	entry 30
+DCB GPIO	init_state	0x4f9f	5	32	0	GPIO initial state	none	gpu/rom_dcb.rs:489-515	yes	entry 30
+DCB GPIO	function	0x4f9f	5	32	255	GPIO function (HPD 0x07/0x08/0x51/0x52/0x5e/0x5f/0x60 mapped HOTPLUG_A..G)	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 30
+DCB GPIO	mode	0x4f9f	5	32	0	GPIO mode	none	gpu/rom_dcb.rs:489-515	yes	entry 30
+DCB GPIO	output_hw_enum	0x4f9f	5	32	0	output hardware enum flag	none	gpu/rom_dcb.rs:489-515	yes	entry 30
+DCB GPIO	pwm	0x4f9f	5	32	0	GPIO PWM flag	none	gpu/rom_dcb.rs:489-515	yes	entry 30
+DCB GPIO	input_hw_enum	0x4f9f	5	32	15	input hardware enum	none	gpu/rom_dcb.rs:489-515	yes	entry 30
+DCB GPIO	off_data	0x4f9f	5	32	0	off data level	none	gpu/rom_dcb.rs:489-515	yes	entry 30
+DCB GPIO	off_enable	0x4f9f	5	32	0	off enable	none	gpu/rom_dcb.rs:489-515	yes	entry 30
+DCB GPIO	on_data	0x4f9f	5	32	0	on data level	none	gpu/rom_dcb.rs:489-515	yes	entry 30
+DCB GPIO	on_enable	0x4f9f	5	32	0	on enable	none	gpu/rom_dcb.rs:489-515	yes	entry 30
+DCB GPIO	pin	0x4fa4	5	32	31	GPIO pin number	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 31
+DCB GPIO	skip	0x4fa4	5	32	0	GPIO entry skip flag	none	gpu/rom_dcb.rs:489-515	yes	entry 31
+DCB GPIO	init_state	0x4fa4	5	32	0	GPIO initial state	none	gpu/rom_dcb.rs:489-515	yes	entry 31
+DCB GPIO	function	0x4fa4	5	32	68	GPIO function (HPD 0x07/0x08/0x51/0x52/0x5e/0x5f/0x60 mapped HOTPLUG_A..G)	none	gpu/rom_dcb.rs:489-515;gpu/dcb_gpio.rs:1-120	yes	entry 31
+DCB GPIO	mode	0x4fa4	5	32	65	GPIO mode	none	gpu/rom_dcb.rs:489-515	yes	entry 31
+DCB GPIO	output_hw_enum	0x4fa4	5	32	0	output hardware enum flag	none	gpu/rom_dcb.rs:489-515	yes	entry 31
+DCB GPIO	pwm	0x4fa4	5	32	0	GPIO PWM flag	none	gpu/rom_dcb.rs:489-515	yes	entry 31
+DCB GPIO	input_hw_enum	0x4fa4	5	32	1	input hardware enum	none	gpu/rom_dcb.rs:489-515	yes	entry 31
+DCB GPIO	off_data	0x4fa4	5	32	0	off data level	none	gpu/rom_dcb.rs:489-515	yes	entry 31
+DCB GPIO	off_enable	0x4fa4	5	32	1	off enable	none	gpu/rom_dcb.rs:489-515	yes	entry 31
+DCB GPIO	on_data	0x4fa4	5	32	1	on data level	none	gpu/rom_dcb.rs:489-515	yes	entry 31
+DCB GPIO	on_enable	0x4fa4	5	32	1	on enable	none	gpu/rom_dcb.rs:489-515	yes	entry 31
+DCB I2C devices	version	0x5600	1	1	64	I2C devices table version	none	gpu/gv100_pmu_tables.rs:802-806;rmapi/nvml_ctrl.rs:9452-9461	yes	
+DCB I2C devices	header_size	0x5601	1	1	5	I2C devices header size	none	gpu/gv100_pmu_tables.rs:802-806	yes	
+DCB I2C devices	entry_count	0x5602	1	1	11	I2C devices entry count	none	gpu/gv100_pmu_tables.rs:802-806	yes	
+DCB I2C devices	entry_size	0x5603	1	1	4	I2C devices entry size	none	gpu/gv100_pmu_tables.rs:802-806	yes	
+DCB I2C devices	device_type	0x5605	4	11	255	I2C device type (0x4e=INA3221, 0xff=unused)	none	gpu/gv100_pmu_tables.rs:802-806;rmapi/nvml_ctrl.rs:9452-9461,9710-9725	yes	entry 0 raw=ff000000
+DCB I2C devices	i2c_address	0x5605	4	11	0	I2C address byte (>>1 for 7-bit address)	none	gpu/gv100_pmu_tables.rs:802-806;rmapi/nvml_ctrl.rs:9452-9461	yes	entry 0
+DCB I2C devices	port_select	0x5605	4	11	0	port select flags (bit 0x10 selects secondary I2C port)	none	rmapi/nvml_ctrl.rs:9710-9725	yes	entry 0
+DCB I2C devices	flags	0x5605	4	11	0	I2C device entry byte 3	none	gpu/gv100_pmu_tables.rs:802-806	yes	entry 0
+DCB I2C devices	device_type	0x5609	4	11	255	I2C device type (0x4e=INA3221, 0xff=unused)	none	gpu/gv100_pmu_tables.rs:802-806;rmapi/nvml_ctrl.rs:9452-9461,9710-9725	yes	entry 1 raw=ff000000
+DCB I2C devices	i2c_address	0x5609	4	11	0	I2C address byte (>>1 for 7-bit address)	none	gpu/gv100_pmu_tables.rs:802-806;rmapi/nvml_ctrl.rs:9452-9461	yes	entry 1
+DCB I2C devices	port_select	0x5609	4	11	0	port select flags (bit 0x10 selects secondary I2C port)	none	rmapi/nvml_ctrl.rs:9710-9725	yes	entry 1
+DCB I2C devices	flags	0x5609	4	11	0	I2C device entry byte 3	none	gpu/gv100_pmu_tables.rs:802-806	yes	entry 1
+DCB I2C devices	device_type	0x560d	4	11	255	I2C device type (0x4e=INA3221, 0xff=unused)	none	gpu/gv100_pmu_tables.rs:802-806;rmapi/nvml_ctrl.rs:9452-9461,9710-9725	yes	entry 2 raw=ff000000
+DCB I2C devices	i2c_address	0x560d	4	11	0	I2C address byte (>>1 for 7-bit address)	none	gpu/gv100_pmu_tables.rs:802-806;rmapi/nvml_ctrl.rs:9452-9461	yes	entry 2
+DCB I2C devices	port_select	0x560d	4	11	0	port select flags (bit 0x10 selects secondary I2C port)	none	rmapi/nvml_ctrl.rs:9710-9725	yes	entry 2
+DCB I2C devices	flags	0x560d	4	11	0	I2C device entry byte 3	none	gpu/gv100_pmu_tables.rs:802-806	yes	entry 2
+DCB I2C devices	device_type	0x5611	4	11	255	I2C device type (0x4e=INA3221, 0xff=unused)	none	gpu/gv100_pmu_tables.rs:802-806;rmapi/nvml_ctrl.rs:9452-9461,9710-9725	yes	entry 3 raw=ff000000
+DCB I2C devices	i2c_address	0x5611	4	11	0	I2C address byte (>>1 for 7-bit address)	none	gpu/gv100_pmu_tables.rs:802-806;rmapi/nvml_ctrl.rs:9452-9461	yes	entry 3
+DCB I2C devices	port_select	0x5611	4	11	0	port select flags (bit 0x10 selects secondary I2C port)	none	rmapi/nvml_ctrl.rs:9710-9725	yes	entry 3
+DCB I2C devices	flags	0x5611	4	11	0	I2C device entry byte 3	none	gpu/gv100_pmu_tables.rs:802-806	yes	entry 3
+DCB I2C devices	device_type	0x5615	4	11	255	I2C device type (0x4e=INA3221, 0xff=unused)	none	gpu/gv100_pmu_tables.rs:802-806;rmapi/nvml_ctrl.rs:9452-9461,9710-9725	yes	entry 4 raw=ff000000
+DCB I2C devices	i2c_address	0x5615	4	11	0	I2C address byte (>>1 for 7-bit address)	none	gpu/gv100_pmu_tables.rs:802-806;rmapi/nvml_ctrl.rs:9452-9461	yes	entry 4
+DCB I2C devices	port_select	0x5615	4	11	0	port select flags (bit 0x10 selects secondary I2C port)	none	rmapi/nvml_ctrl.rs:9710-9725	yes	entry 4
+DCB I2C devices	flags	0x5615	4	11	0	I2C device entry byte 3	none	gpu/gv100_pmu_tables.rs:802-806	yes	entry 4
+DCB I2C devices	device_type	0x5619	4	11	255	I2C device type (0x4e=INA3221, 0xff=unused)	none	gpu/gv100_pmu_tables.rs:802-806;rmapi/nvml_ctrl.rs:9452-9461,9710-9725	yes	entry 5 raw=ff000000
+DCB I2C devices	i2c_address	0x5619	4	11	0	I2C address byte (>>1 for 7-bit address)	none	gpu/gv100_pmu_tables.rs:802-806;rmapi/nvml_ctrl.rs:9452-9461	yes	entry 5
+DCB I2C devices	port_select	0x5619	4	11	0	port select flags (bit 0x10 selects secondary I2C port)	none	rmapi/nvml_ctrl.rs:9710-9725	yes	entry 5
+DCB I2C devices	flags	0x5619	4	11	0	I2C device entry byte 3	none	gpu/gv100_pmu_tables.rs:802-806	yes	entry 5
+DCB I2C devices	device_type	0x561d	4	11	255	I2C device type (0x4e=INA3221, 0xff=unused)	none	gpu/gv100_pmu_tables.rs:802-806;rmapi/nvml_ctrl.rs:9452-9461,9710-9725	yes	entry 6 raw=ff000000
+DCB I2C devices	i2c_address	0x561d	4	11	0	I2C address byte (>>1 for 7-bit address)	none	gpu/gv100_pmu_tables.rs:802-806;rmapi/nvml_ctrl.rs:9452-9461	yes	entry 6
+DCB I2C devices	port_select	0x561d	4	11	0	port select flags (bit 0x10 selects secondary I2C port)	none	rmapi/nvml_ctrl.rs:9710-9725	yes	entry 6
+DCB I2C devices	flags	0x561d	4	11	0	I2C device entry byte 3	none	gpu/gv100_pmu_tables.rs:802-806	yes	entry 6
+DCB I2C devices	device_type	0x5621	4	11	255	I2C device type (0x4e=INA3221, 0xff=unused)	none	gpu/gv100_pmu_tables.rs:802-806;rmapi/nvml_ctrl.rs:9452-9461,9710-9725	yes	entry 7 raw=ff000000
+DCB I2C devices	i2c_address	0x5621	4	11	0	I2C address byte (>>1 for 7-bit address)	none	gpu/gv100_pmu_tables.rs:802-806;rmapi/nvml_ctrl.rs:9452-9461	yes	entry 7
+DCB I2C devices	port_select	0x5621	4	11	0	port select flags (bit 0x10 selects secondary I2C port)	none	rmapi/nvml_ctrl.rs:9710-9725	yes	entry 7
+DCB I2C devices	flags	0x5621	4	11	0	I2C device entry byte 3	none	gpu/gv100_pmu_tables.rs:802-806	yes	entry 7
+DCB I2C devices	device_type	0x5625	4	11	255	I2C device type (0x4e=INA3221, 0xff=unused)	none	gpu/gv100_pmu_tables.rs:802-806;rmapi/nvml_ctrl.rs:9452-9461,9710-9725	yes	entry 8 raw=ff000000
+DCB I2C devices	i2c_address	0x5625	4	11	0	I2C address byte (>>1 for 7-bit address)	none	gpu/gv100_pmu_tables.rs:802-806;rmapi/nvml_ctrl.rs:9452-9461	yes	entry 8
+DCB I2C devices	port_select	0x5625	4	11	0	port select flags (bit 0x10 selects secondary I2C port)	none	rmapi/nvml_ctrl.rs:9710-9725	yes	entry 8
+DCB I2C devices	flags	0x5625	4	11	0	I2C device entry byte 3	none	gpu/gv100_pmu_tables.rs:802-806	yes	entry 8
+DCB I2C devices	device_type	0x5629	4	11	255	I2C device type (0x4e=INA3221, 0xff=unused)	none	gpu/gv100_pmu_tables.rs:802-806;rmapi/nvml_ctrl.rs:9452-9461,9710-9725	yes	entry 9 raw=ff000000
+DCB I2C devices	i2c_address	0x5629	4	11	0	I2C address byte (>>1 for 7-bit address)	none	gpu/gv100_pmu_tables.rs:802-806;rmapi/nvml_ctrl.rs:9452-9461	yes	entry 9
+DCB I2C devices	port_select	0x5629	4	11	0	port select flags (bit 0x10 selects secondary I2C port)	none	rmapi/nvml_ctrl.rs:9710-9725	yes	entry 9
+DCB I2C devices	flags	0x5629	4	11	0	I2C device entry byte 3	none	gpu/gv100_pmu_tables.rs:802-806	yes	entry 9
+DCB I2C devices	device_type	0x562d	4	11	255	I2C device type (0x4e=INA3221, 0xff=unused)	none	gpu/gv100_pmu_tables.rs:802-806;rmapi/nvml_ctrl.rs:9452-9461,9710-9725	yes	entry 10 raw=ff000000
+DCB I2C devices	i2c_address	0x562d	4	11	0	I2C address byte (>>1 for 7-bit address)	none	gpu/gv100_pmu_tables.rs:802-806;rmapi/nvml_ctrl.rs:9452-9461	yes	entry 10
+DCB I2C devices	port_select	0x562d	4	11	0	port select flags (bit 0x10 selects secondary I2C port)	none	rmapi/nvml_ctrl.rs:9710-9725	yes	entry 10
+DCB I2C devices	flags	0x562d	4	11	0	I2C device entry byte 3	none	gpu/gv100_pmu_tables.rs:802-806	yes	entry 10
+DCB Connector	version	0x5631	1	1	64	connector table version	none	gpu/rom_dcb.rs:254-276;gpu/display_outputs.rs:645-690	yes	
+DCB Connector	header_size	0x5632	1	1	5	connector header size	none	gpu/rom_dcb.rs:254-276	yes	
+DCB Connector	entry_count	0x5633	1	1	16	connector entry count	none	gpu/rom_dcb.rs:254-276	yes	
+DCB Connector	entry_size	0x5634	1	1	4	connector entry size	none	gpu/rom_dcb.rs:254-276	yes	
+DCB Connector	connector_type	0x5636	4	16	48	connector type	none	gpu/rom_dcb.rs:264-276	yes	entry 0 raw=0x00001030
+DCB Connector	location	0x5636	4	16	0	connector location	none	gpu/rom_dcb.rs:264-276	yes	entry 0
+DCB Connector	hotplug_mask	0x5636	4	16	1	hot-plug line mask bits	none	gpu/rom_dcb.rs:264-276	yes	entry 0
+DCB Connector	dp2tmds_dongle	0x5636	4	16	0	DP-to-TMDS dongle bits	none	gpu/rom_dcb.rs:264-276	yes	entry 0
+DCB Connector	lcd_id	0x5636	4	16	0	LCD ID	none	gpu/rom_dcb.rs:264-276	yes	entry 0
+DCB Connector	connector_type	0x563a	4	16	97	connector type	none	gpu/rom_dcb.rs:264-276	yes	entry 1 raw=0x00010161
+DCB Connector	location	0x563a	4	16	1	connector location	none	gpu/rom_dcb.rs:264-276	yes	entry 1
+DCB Connector	hotplug_mask	0x563a	4	16	0	hot-plug line mask bits	none	gpu/rom_dcb.rs:264-276	yes	entry 1
+DCB Connector	dp2tmds_dongle	0x563a	4	16	0	DP-to-TMDS dongle bits	none	gpu/rom_dcb.rs:264-276	yes	entry 1
+DCB Connector	lcd_id	0x563a	4	16	0	LCD ID	none	gpu/rom_dcb.rs:264-276	yes	entry 1
+DCB Connector	connector_type	0x563e	4	16	70	connector type	none	gpu/rom_dcb.rs:264-276	yes	entry 2 raw=0x00002246
+DCB Connector	location	0x563e	4	16	2	connector location	none	gpu/rom_dcb.rs:264-276	yes	entry 2
+DCB Connector	hotplug_mask	0x563e	4	16	2	hot-plug line mask bits	none	gpu/rom_dcb.rs:264-276	yes	entry 2
+DCB Connector	dp2tmds_dongle	0x563e	4	16	0	DP-to-TMDS dongle bits	none	gpu/rom_dcb.rs:264-276	yes	entry 2
+DCB Connector	lcd_id	0x563e	4	16	0	LCD ID	none	gpu/rom_dcb.rs:264-276	yes	entry 2
+DCB Connector	connector_type	0x5642	4	16	255	connector type	none	gpu/rom_dcb.rs:264-276	yes	entry 3 raw=0x000000ff
+DCB Connector	location	0x5642	4	16	0	connector location	none	gpu/rom_dcb.rs:264-276	yes	entry 3
+DCB Connector	hotplug_mask	0x5642	4	16	0	hot-plug line mask bits	none	gpu/rom_dcb.rs:264-276	yes	entry 3
+DCB Connector	dp2tmds_dongle	0x5642	4	16	0	DP-to-TMDS dongle bits	none	gpu/rom_dcb.rs:264-276	yes	entry 3
+DCB Connector	lcd_id	0x5642	4	16	0	LCD ID	none	gpu/rom_dcb.rs:264-276	yes	entry 3
+DCB Connector	connector_type	0x5646	4	16	255	connector type	none	gpu/rom_dcb.rs:264-276	yes	entry 4 raw=0x000000ff
+DCB Connector	location	0x5646	4	16	0	connector location	none	gpu/rom_dcb.rs:264-276	yes	entry 4
+DCB Connector	hotplug_mask	0x5646	4	16	0	hot-plug line mask bits	none	gpu/rom_dcb.rs:264-276	yes	entry 4
+DCB Connector	dp2tmds_dongle	0x5646	4	16	0	DP-to-TMDS dongle bits	none	gpu/rom_dcb.rs:264-276	yes	entry 4
+DCB Connector	lcd_id	0x5646	4	16	0	LCD ID	none	gpu/rom_dcb.rs:264-276	yes	entry 4
+DCB Connector	connector_type	0x564a	4	16	255	connector type	none	gpu/rom_dcb.rs:264-276	yes	entry 5 raw=0x000000ff
+DCB Connector	location	0x564a	4	16	0	connector location	none	gpu/rom_dcb.rs:264-276	yes	entry 5
+DCB Connector	hotplug_mask	0x564a	4	16	0	hot-plug line mask bits	none	gpu/rom_dcb.rs:264-276	yes	entry 5
+DCB Connector	dp2tmds_dongle	0x564a	4	16	0	DP-to-TMDS dongle bits	none	gpu/rom_dcb.rs:264-276	yes	entry 5
+DCB Connector	lcd_id	0x564a	4	16	0	LCD ID	none	gpu/rom_dcb.rs:264-276	yes	entry 5
+DCB Connector	connector_type	0x564e	4	16	255	connector type	none	gpu/rom_dcb.rs:264-276	yes	entry 6 raw=0x000000ff
+DCB Connector	location	0x564e	4	16	0	connector location	none	gpu/rom_dcb.rs:264-276	yes	entry 6
+DCB Connector	hotplug_mask	0x564e	4	16	0	hot-plug line mask bits	none	gpu/rom_dcb.rs:264-276	yes	entry 6
+DCB Connector	dp2tmds_dongle	0x564e	4	16	0	DP-to-TMDS dongle bits	none	gpu/rom_dcb.rs:264-276	yes	entry 6
+DCB Connector	lcd_id	0x564e	4	16	0	LCD ID	none	gpu/rom_dcb.rs:264-276	yes	entry 6
+DCB Connector	connector_type	0x5652	4	16	255	connector type	none	gpu/rom_dcb.rs:264-276	yes	entry 7 raw=0x000000ff
+DCB Connector	location	0x5652	4	16	0	connector location	none	gpu/rom_dcb.rs:264-276	yes	entry 7
+DCB Connector	hotplug_mask	0x5652	4	16	0	hot-plug line mask bits	none	gpu/rom_dcb.rs:264-276	yes	entry 7
+DCB Connector	dp2tmds_dongle	0x5652	4	16	0	DP-to-TMDS dongle bits	none	gpu/rom_dcb.rs:264-276	yes	entry 7
+DCB Connector	lcd_id	0x5652	4	16	0	LCD ID	none	gpu/rom_dcb.rs:264-276	yes	entry 7
+DCB Connector	connector_type	0x5656	4	16	255	connector type	none	gpu/rom_dcb.rs:264-276	yes	entry 8 raw=0x000000ff
+DCB Connector	location	0x5656	4	16	0	connector location	none	gpu/rom_dcb.rs:264-276	yes	entry 8
+DCB Connector	hotplug_mask	0x5656	4	16	0	hot-plug line mask bits	none	gpu/rom_dcb.rs:264-276	yes	entry 8
+DCB Connector	dp2tmds_dongle	0x5656	4	16	0	DP-to-TMDS dongle bits	none	gpu/rom_dcb.rs:264-276	yes	entry 8
+DCB Connector	lcd_id	0x5656	4	16	0	LCD ID	none	gpu/rom_dcb.rs:264-276	yes	entry 8
+DCB Connector	connector_type	0x565a	4	16	255	connector type	none	gpu/rom_dcb.rs:264-276	yes	entry 9 raw=0x000000ff
+DCB Connector	location	0x565a	4	16	0	connector location	none	gpu/rom_dcb.rs:264-276	yes	entry 9
+DCB Connector	hotplug_mask	0x565a	4	16	0	hot-plug line mask bits	none	gpu/rom_dcb.rs:264-276	yes	entry 9
+DCB Connector	dp2tmds_dongle	0x565a	4	16	0	DP-to-TMDS dongle bits	none	gpu/rom_dcb.rs:264-276	yes	entry 9
+DCB Connector	lcd_id	0x565a	4	16	0	LCD ID	none	gpu/rom_dcb.rs:264-276	yes	entry 9
+DCB Connector	connector_type	0x565e	4	16	255	connector type	none	gpu/rom_dcb.rs:264-276	yes	entry 10 raw=0x000000ff
+DCB Connector	location	0x565e	4	16	0	connector location	none	gpu/rom_dcb.rs:264-276	yes	entry 10
+DCB Connector	hotplug_mask	0x565e	4	16	0	hot-plug line mask bits	none	gpu/rom_dcb.rs:264-276	yes	entry 10
+DCB Connector	dp2tmds_dongle	0x565e	4	16	0	DP-to-TMDS dongle bits	none	gpu/rom_dcb.rs:264-276	yes	entry 10
+DCB Connector	lcd_id	0x565e	4	16	0	LCD ID	none	gpu/rom_dcb.rs:264-276	yes	entry 10
+DCB Connector	connector_type	0x5662	4	16	255	connector type	none	gpu/rom_dcb.rs:264-276	yes	entry 11 raw=0x000000ff
+DCB Connector	location	0x5662	4	16	0	connector location	none	gpu/rom_dcb.rs:264-276	yes	entry 11
+DCB Connector	hotplug_mask	0x5662	4	16	0	hot-plug line mask bits	none	gpu/rom_dcb.rs:264-276	yes	entry 11
+DCB Connector	dp2tmds_dongle	0x5662	4	16	0	DP-to-TMDS dongle bits	none	gpu/rom_dcb.rs:264-276	yes	entry 11
+DCB Connector	lcd_id	0x5662	4	16	0	LCD ID	none	gpu/rom_dcb.rs:264-276	yes	entry 11
+DCB Connector	connector_type	0x5666	4	16	255	connector type	none	gpu/rom_dcb.rs:264-276	yes	entry 12 raw=0x000000ff
+DCB Connector	location	0x5666	4	16	0	connector location	none	gpu/rom_dcb.rs:264-276	yes	entry 12
+DCB Connector	hotplug_mask	0x5666	4	16	0	hot-plug line mask bits	none	gpu/rom_dcb.rs:264-276	yes	entry 12
+DCB Connector	dp2tmds_dongle	0x5666	4	16	0	DP-to-TMDS dongle bits	none	gpu/rom_dcb.rs:264-276	yes	entry 12
+DCB Connector	lcd_id	0x5666	4	16	0	LCD ID	none	gpu/rom_dcb.rs:264-276	yes	entry 12
+DCB Connector	connector_type	0x566a	4	16	255	connector type	none	gpu/rom_dcb.rs:264-276	yes	entry 13 raw=0x000000ff
+DCB Connector	location	0x566a	4	16	0	connector location	none	gpu/rom_dcb.rs:264-276	yes	entry 13
+DCB Connector	hotplug_mask	0x566a	4	16	0	hot-plug line mask bits	none	gpu/rom_dcb.rs:264-276	yes	entry 13
+DCB Connector	dp2tmds_dongle	0x566a	4	16	0	DP-to-TMDS dongle bits	none	gpu/rom_dcb.rs:264-276	yes	entry 13
+DCB Connector	lcd_id	0x566a	4	16	0	LCD ID	none	gpu/rom_dcb.rs:264-276	yes	entry 13
+DCB Connector	connector_type	0x566e	4	16	255	connector type	none	gpu/rom_dcb.rs:264-276	yes	entry 14 raw=0x000000ff
+DCB Connector	location	0x566e	4	16	0	connector location	none	gpu/rom_dcb.rs:264-276	yes	entry 14
+DCB Connector	hotplug_mask	0x566e	4	16	0	hot-plug line mask bits	none	gpu/rom_dcb.rs:264-276	yes	entry 14
+DCB Connector	dp2tmds_dongle	0x566e	4	16	0	DP-to-TMDS dongle bits	none	gpu/rom_dcb.rs:264-276	yes	entry 14
+DCB Connector	lcd_id	0x566e	4	16	0	LCD ID	none	gpu/rom_dcb.rs:264-276	yes	entry 14
+DCB Connector	connector_type	0x5672	4	16	255	connector type	none	gpu/rom_dcb.rs:264-276	yes	entry 15 raw=0x000000ff
+DCB Connector	location	0x5672	4	16	0	connector location	none	gpu/rom_dcb.rs:264-276	yes	entry 15
+DCB Connector	hotplug_mask	0x5672	4	16	0	hot-plug line mask bits	none	gpu/rom_dcb.rs:264-276	yes	entry 15
+DCB Connector	dp2tmds_dongle	0x5672	4	16	0	DP-to-TMDS dongle bits	none	gpu/rom_dcb.rs:264-276	yes	entry 15
+DCB Connector	lcd_id	0x5672	4	16	0	LCD ID	none	gpu/rom_dcb.rs:264-276	yes	entry 15
+BIT B	data_version	0x25a	1	1	0	token data version	none	gpu/rom_bit.rs:297-315	yes	
+BIT B	bios_version	0x25a	4	1	2181509632	BIOS version dword (bytes 0-3)	none	gpu/rom_bit.rs:297-315;rmapi/nvml_ctrl.rs:237-260	yes	0x82073200 -> 82.07.32.00
+BIT B	oem_version	0x25e	1	1	80	OEM version byte	none	gpu/rom_bit.rs:297-315;rmapi/nvml_ctrl.rs:237-260	yes	
+BIT B	bios_checksum	0x25f	1	1	0	BIOS checksum byte	none	gpu/rom_bit.rs:297-315	yes	
+BIT B	int15_callbacks_post	0x260	2	1	0	INT15 callback offset post	none	gpu/rom_bit.rs:297-315;rmapi/nvml_ctrl.rs:203-235	yes	
+BIT B	int15_callbacks_system	0x262	2	1	0	INT15 callback offset system	none	gpu/rom_bit.rs:297-315;rmapi/nvml_ctrl.rs:203-235	yes	
+BIT B	frame_count	0x264	2	1	1960	frame count (bytes 10-11 in version 2)	none	gpu/rom_bit.rs:297-315	yes	
+BIT C	pll_register_table_ptr	0x27b	4	1	0	clock token v1 word 0: PLL register table pointer	none	gpu/rom_bit.rs:337-365,583-592	yes	
+BIT C	clock_script_ptr	0x27f	4	1	0	clock token v1 word 4: clock script pointer	none	gpu/rom_bit.rs:337-365,583-592	yes	
+BIT C	pll_info_ptr	0x283	2	1	20793	clock token v1 bytes 8-9: PLL info table pointer	none	gpu/rom_bit.rs:337-365,583-592,1399-1409	yes	points to 0x5139
+BIT C	fifo_table_ptr	0x289	2	1	37181	clock token v1 bytes 14-15: FIFO table pointer	none	gpu/rom_bit.rs:337-365,583-592,1405-1406	yes	points to 0x913d
+BIT C+0x08 PLL table	version	0x5139	1	1	64	PLL info table version byte	none	gpu/rom_bit.rs:1405-1409	yes	version 0x40 does not match gp100_clock_tables::table_v10 requirement 0x10; no 0x40-layout reader found
+BIT C+0x08 PLL table	header_size	0x513a	1	1	5	PLL info header size	none	gpu/rom_bit.rs:1405-1409	yes	version 0x40 does not match gp100_clock_tables::table_v10 requirement 0x10; no 0x40-layout reader found
+BIT C+0x08 PLL table	entry_size	0x513b	1	1	16	PLL info entry size	none	gpu/rom_bit.rs:1405-1409	yes	version 0x40 does not match gp100_clock_tables::table_v10 requirement 0x10; no 0x40-layout reader found
+BIT C+0x08 PLL table	entry_count	0x513c	1	1	11	PLL info entry count	none	gpu/rom_bit.rs:1405-1409	yes	version 0x40 does not match gp100_clock_tables::table_v10 requirement 0x10; no 0x40-layout reader found
+BIT C+0x0e FIFO table	version	0x913d	1	1	16	FIFO table version byte	none	gpu/rom_bit.rs:591,1405-1406;gpu/gp100_vbios_tables.rs:125-140	unknown	no FIFO table content reader found in repo
+BIT C+0x0e FIFO table	header_size	0x913e	1	1	11	FIFO header size	none	gpu/rom_bit.rs:591,1405-1406;gpu/gp100_vbios_tables.rs:125-140	unknown	no FIFO table content reader found in repo
+BIT C+0x0e FIFO table	entry_size	0x913f	1	1	7	FIFO entry stride	none	gpu/rom_bit.rs:591,1405-1406;gpu/gp100_vbios_tables.rs:125-140	unknown	no FIFO table content reader found in repo
+BIT C+0x0e FIFO table	entry_count	0x9140	1	1	3	FIFO entry count	none	gpu/rom_bit.rs:591,1405-1406;gpu/gp100_vbios_tables.rs:125-140	unknown	no FIFO table content reader found in repo
+BIT V	vfield_field_table_ptr	0x346	2	1	20762	BIT V v1 word 0: VFIELD field table pointer	none	gpu/gp100_vbios_tables.rs:107-140;gpu/gp100_perf_tables.rs:213-260	yes	
+BIT V	vfield_register_table_ptr	0x348	2	1	20694	BIT V v1 word 2: VFIELD register table pointer	none	gpu/gp100_vbios_tables.rs:107-140;gpu/gp100_perf_tables.rs:213-260	yes	
+BIT V+0x00	VFIELD field table version	0x511a	1	1	16	VFIELD table version (0x10)	none	gpu/gp100_perf_tables.rs:213-260;gpu/gp100_vbios_tables.rs:107-140	yes	
+BIT V+0x00	VFIELD field table stride	0x511b	1	1	3	VFIELD record size (3 fields / 13 registers)	none	gpu/gp100_perf_tables.rs:213-260	yes	
+BIT V+0x00	VFIELD field table count	0x511c	1	1	7	VFIELD record count	none	gpu/gp100_perf_tables.rs:213-260	yes	
+BIT V+0x02	VFIELD register table version	0x50d6	1	1	16	VFIELD table version (0x10)	none	gpu/gp100_perf_tables.rs:213-260;gpu/gp100_vbios_tables.rs:107-140	yes	
+BIT V+0x02	VFIELD register table stride	0x50d7	1	1	13	VFIELD record size (3 fields / 13 registers)	none	gpu/gp100_perf_tables.rs:213-260	yes	
+BIT V+0x02	VFIELD register table count	0x50d8	1	1	5	VFIELD record count	none	gpu/gp100_perf_tables.rs:213-260	yes	
+BIT I	condition_table_ptr	0x298	2	1	19426	condition table pointer (u16 at token data +6)	none	gpu/gp106_mclk.rs:1947-1961	yes	0x4be2; gp100_vbios_devinit.rs:328-360 requires I v1 size>=0x1c
+BIT P+0x10 thermal	version	0x8c5a	1	1	36	thermal table version (>=0x20)	none	gpu/thermal_vbios_table.rs:56-80	yes	
+BIT P+0x10 thermal	header_size	0x8c5b	1	1	4	thermal table header size (>=4)	none	gpu/thermal_vbios_table.rs:56-80	yes	
+BIT P+0x10 thermal	record_size	0x8c5c	1	1	3	thermal record size (3)	none	gpu/thermal_vbios_table.rs:56-80	yes	
+BIT P+0x10 thermal	record_count	0x8c5d	1	1	14	thermal record count	none	gpu/thermal_vbios_table.rs:56-80	yes	value 14
+BIT P+0x10 thermal	record_id	0x8c5e	3	14	1	thermal record id (0xfe ends list)	none	gpu/thermal_vbios_table.rs:56-80	yes	record 0
+BIT P+0x10 thermal	record_value	0x8c5f	3	14	224	thermal record 16-bit value	none	gpu/thermal_vbios_table.rs:56-80	yes	record 0 id=0x01
+BIT P+0x10 thermal	record_id	0x8c61	3	14	73	thermal record id (0xfe ends list)	none	gpu/thermal_vbios_table.rs:56-80	yes	record 1
+BIT P+0x10 thermal	record_value	0x8c62	3	14	0	thermal record 16-bit value	none	gpu/thermal_vbios_table.rs:56-80	yes	record 1 id=0x49
+BIT P+0x10 thermal	record_id	0x8c64	3	14	1	thermal record id (0xfe ends list)	none	gpu/thermal_vbios_table.rs:56-80	yes	record 2
+BIT P+0x10 thermal	record_value	0x8c65	3	14	0	thermal record 16-bit value	none	gpu/thermal_vbios_table.rs:56-80	yes	record 2 id=0x01
+BIT P+0x10 thermal	record_id	0x8c67	3	14	73	thermal record id (0xfe ends list)	none	gpu/thermal_vbios_table.rs:56-80	yes	record 3
+BIT P+0x10 thermal	record_value	0x8c68	3	14	18	thermal record 16-bit value	none	gpu/thermal_vbios_table.rs:56-80	yes	record 3 id=0x49
+BIT P+0x10 thermal	record_id	0x8c6a	3	14	0	thermal record id (0xfe ends list)	none	gpu/thermal_vbios_table.rs:56-80	yes	record 4
+BIT P+0x10 thermal	record_value	0x8c6b	3	14	0	thermal record 16-bit value	none	gpu/thermal_vbios_table.rs:56-80	yes	record 4 id=0x00
+BIT P+0x10 thermal	record_id	0x8c6d	3	14	71	thermal record id (0xfe ends list)	none	gpu/thermal_vbios_table.rs:56-80	yes	record 5
+BIT P+0x10 thermal	record_value	0x8c6e	3	14	260	thermal record 16-bit value	none	gpu/thermal_vbios_table.rs:56-80	yes	record 5 id=0x47
+BIT P+0x10 thermal	record_id	0x8c70	3	14	255	thermal record id (0xfe ends list)	none	gpu/thermal_vbios_table.rs:56-80	yes	record 6
+BIT P+0x10 thermal	record_value	0x8c71	3	14	0	thermal record 16-bit value	none	gpu/thermal_vbios_table.rs:56-80	yes	record 6 id=0xff
+BIT P+0x10 thermal	record_id	0x8c73	3	14	255	thermal record id (0xfe ends list)	none	gpu/thermal_vbios_table.rs:56-80	yes	record 7
+BIT P+0x10 thermal	record_value	0x8c74	3	14	0	thermal record 16-bit value	none	gpu/thermal_vbios_table.rs:56-80	yes	record 7 id=0xff
+BIT P+0x10 thermal	record_id	0x8c76	3	14	255	thermal record id (0xfe ends list)	none	gpu/thermal_vbios_table.rs:56-80	yes	record 8
+BIT P+0x10 thermal	record_value	0x8c77	3	14	0	thermal record 16-bit value	none	gpu/thermal_vbios_table.rs:56-80	yes	record 8 id=0xff
+BIT P+0x10 thermal	record_id	0x8c79	3	14	255	thermal record id (0xfe ends list)	none	gpu/thermal_vbios_table.rs:56-80	yes	record 9
+BIT P+0x10 thermal	record_value	0x8c7a	3	14	0	thermal record 16-bit value	none	gpu/thermal_vbios_table.rs:56-80	yes	record 9 id=0xff
+BIT P+0x10 thermal	record_id	0x8c7c	3	14	255	thermal record id (0xfe ends list)	none	gpu/thermal_vbios_table.rs:56-80	yes	record 10
+BIT P+0x10 thermal	record_value	0x8c7d	3	14	0	thermal record 16-bit value	none	gpu/thermal_vbios_table.rs:56-80	yes	record 10 id=0xff
+BIT P+0x10 thermal	record_id	0x8c7f	3	14	255	thermal record id (0xfe ends list)	none	gpu/thermal_vbios_table.rs:56-80	yes	record 11
+BIT P+0x10 thermal	record_value	0x8c80	3	14	0	thermal record 16-bit value	none	gpu/thermal_vbios_table.rs:56-80	yes	record 11 id=0xff
+BIT P+0x10 thermal	record_id	0x8c82	3	14	255	thermal record id (0xfe ends list)	none	gpu/thermal_vbios_table.rs:56-80	yes	record 12
+BIT P+0x10 thermal	record_value	0x8c83	3	14	0	thermal record 16-bit value	none	gpu/thermal_vbios_table.rs:56-80	yes	record 12 id=0xff
+BIT P+0x10 thermal	record_id	0x8c85	3	14	255	thermal record id (0xfe ends list)	none	gpu/thermal_vbios_table.rs:56-80	yes	record 13
+BIT P+0x10 thermal	record_value	0x8c86	3	14	0	thermal record 16-bit value	none	gpu/thermal_vbios_table.rs:56-80	yes	record 13 id=0xff
+BIT P+0x14	thermal device version	0x8cfe	1	1	16	table version	none	gpu/gv100_pmu_tables.rs:747-765;rmapi/nvml_ctrl.rs:4104-4200	yes	header 10 04 03 04
+BIT P+0x14	thermal device header_size	0x8cff	1	1	4	header size	none	gpu/gv100_pmu_tables.rs:747-765;rmapi/nvml_ctrl.rs:4104-4200	yes	
+BIT P+0x14	thermal device entry_size	0x8d00	1	1	3	entry stride/size	none	gpu/gv100_pmu_tables.rs:747-765;rmapi/nvml_ctrl.rs:4104-4200	yes	
+BIT P+0x14	thermal device entry_count	0x8d01	1	1	4	entry count	none	gpu/gv100_pmu_tables.rs:747-765;rmapi/nvml_ctrl.rs:4104-4200	yes	
+BIT P+0x14	dev_type	0x8d02	3	4	1	thermal device class byte (map_vbios_thermal_device_v10_class)	none	gpu/gv100_pmu_tables.rs:747-765,1115-1160;rmapi/nvml_ctrl.rs:4140-4200	yes	row 0
+BIT P+0x14	param0	0x8d03	3	4	0	thermal device parameter/selector	none	gpu/gv100_pmu_tables.rs:747-765,1115-1160	yes	row 0
+BIT P+0x14	dev_type	0x8d05	3	4	0	thermal device class byte (map_vbios_thermal_device_v10_class)	none	gpu/gv100_pmu_tables.rs:747-765,1115-1160;rmapi/nvml_ctrl.rs:4140-4200	yes	row 1
+BIT P+0x14	param0	0x8d06	3	4	0	thermal device parameter/selector	none	gpu/gv100_pmu_tables.rs:747-765,1115-1160	yes	row 1
+BIT P+0x14	dev_type	0x8d08	3	4	0	thermal device class byte (map_vbios_thermal_device_v10_class)	none	gpu/gv100_pmu_tables.rs:747-765,1115-1160;rmapi/nvml_ctrl.rs:4140-4200	yes	row 2
+BIT P+0x14	param0	0x8d09	3	4	0	thermal device parameter/selector	none	gpu/gv100_pmu_tables.rs:747-765,1115-1160	yes	row 2
+BIT P+0x14	dev_type	0x8d0b	3	4	0	thermal device class byte (map_vbios_thermal_device_v10_class)	none	gpu/gv100_pmu_tables.rs:747-765,1115-1160;rmapi/nvml_ctrl.rs:4140-4200	yes	row 3
+BIT P+0x14	param0	0x8d0c	3	4	0	thermal device parameter/selector	none	gpu/gv100_pmu_tables.rs:747-765,1115-1160	yes	row 3
+BIT P+0x48	thermal channel version	0x8d0e	1	1	16	table version	none	gpu/gv100_pmu_tables.rs:293-303;rmapi/nvml_ctrl.rs:4405-4500	yes	header 10 09 05 08
+BIT P+0x48	thermal channel header_size	0x8d0f	1	1	9	header size	none	gpu/gv100_pmu_tables.rs:293-303;rmapi/nvml_ctrl.rs:4405-4500	yes	
+BIT P+0x48	thermal channel entry_size	0x8d10	1	1	5	entry stride/size	none	gpu/gv100_pmu_tables.rs:293-303;rmapi/nvml_ctrl.rs:4405-4500	yes	
+BIT P+0x48	thermal channel entry_count	0x8d11	1	1	8	entry count	none	gpu/gv100_pmu_tables.rs:293-303;rmapi/nvml_ctrl.rs:4405-4500	yes	
+BIT P+0x48	pri_ch_idx_gpu_average	0x8d12	1	8	0	gpu_average primary channel index (header byte 4)	none	gpu/gv100_pmu_tables.rs:293-303;gpu/gp100_perf_tables.rs:497-553;rmapi/nvml_ctrl.rs:4455-4470	yes	
+BIT P+0x48	pri_ch_idx_gpu_max	0x8d13	1	8	1	gpu_max primary channel index (header byte 5)	none	gpu/gv100_pmu_tables.rs:293-303;gpu/gp100_perf_tables.rs:497-553;rmapi/nvml_ctrl.rs:4455-4470	yes	
+BIT P+0x48	pri_ch_idx_board	0x8d14	1	8	255	board primary channel index (header byte 6)	none	gpu/gv100_pmu_tables.rs:293-303;gpu/gp100_perf_tables.rs:497-553;rmapi/nvml_ctrl.rs:4455-4470	yes	
+BIT P+0x48	pri_ch_idx_memory	0x8d15	1	8	255	memory primary channel index (header byte 7)	none	gpu/gv100_pmu_tables.rs:293-303;gpu/gp100_perf_tables.rs:497-553;rmapi/nvml_ctrl.rs:4455-4470	yes	
+BIT P+0x48	pri_ch_idx_power_supply	0x8d16	1	8	255	power_supply primary channel index (header byte 8)	none	gpu/gv100_pmu_tables.rs:293-303;gpu/gp100_perf_tables.rs:497-553;rmapi/nvml_ctrl.rs:4455-4470	yes	
+BIT P+0x48	class_id	0x8d17	5	8	1	thermal channel class (1=DEVICE)	none	gpu/gv100_pmu_tables.rs:293-303;gpu/gp100_perf_tables.rs:518-553;rmapi/nvml_ctrl.rs:4470-4490	yes	
+BIT P+0x48	device_slot	0x8d17	5	8	0	thermal device row index	none	same	yes	entry 0
+BIT P+0x48	provider_idx	0x8d17	5	8	0	thermal device provider index	none	same	yes	entry 0
+BIT P+0x48	rel_loc	0x8d17	5	8	0	relative location	none	rmapi/nvml_ctrl.rs:4470-4490	yes	entry 0
+BIT P+0x48	tgt_gpu	0x8d17	5	8	0	target GPU bit	none	rmapi/nvml_ctrl.rs:4470-4490	yes	entry 0
+BIT P+0x48	flags	0x8d17	5	8	193	channel flags	none	gpu/gv100_pmu_tables.rs:293-303	yes	entry 0
+BIT P+0x48	class_id	0x8d1c	5	8	1	thermal channel class (1=DEVICE)	none	gpu/gv100_pmu_tables.rs:293-303;gpu/gp100_perf_tables.rs:518-553;rmapi/nvml_ctrl.rs:4470-4490	yes	
+BIT P+0x48	device_slot	0x8d1c	5	8	0	thermal device row index	none	same	yes	entry 1
+BIT P+0x48	provider_idx	0x8d1c	5	8	0	thermal device provider index	none	same	yes	entry 1
+BIT P+0x48	rel_loc	0x8d1c	5	8	1	relative location	none	rmapi/nvml_ctrl.rs:4470-4490	yes	entry 1
+BIT P+0x48	tgt_gpu	0x8d1c	5	8	0	target GPU bit	none	rmapi/nvml_ctrl.rs:4470-4490	yes	entry 1
+BIT P+0x48	flags	0x8d1c	5	8	1	channel flags	none	gpu/gv100_pmu_tables.rs:293-303	yes	entry 1
+BIT P+0x48	class_id	0x8d21	5	8	0	thermal channel class (1=DEVICE)	none	gpu/gv100_pmu_tables.rs:293-303;gpu/gp100_perf_tables.rs:518-553;rmapi/nvml_ctrl.rs:4470-4490	yes	
+BIT P+0x48	device_slot	0x8d21	5	8	0	thermal device row index	none	same	yes	entry 2
+BIT P+0x48	provider_idx	0x8d21	5	8	0	thermal device provider index	none	same	yes	entry 2
+BIT P+0x48	rel_loc	0x8d21	5	8	0	relative location	none	rmapi/nvml_ctrl.rs:4470-4490	yes	entry 2
+BIT P+0x48	tgt_gpu	0x8d21	5	8	0	target GPU bit	none	rmapi/nvml_ctrl.rs:4470-4490	yes	entry 2
+BIT P+0x48	flags	0x8d21	5	8	0	channel flags	none	gpu/gv100_pmu_tables.rs:293-303	yes	entry 2
+BIT P+0x48	class_id	0x8d26	5	8	0	thermal channel class (1=DEVICE)	none	gpu/gv100_pmu_tables.rs:293-303;gpu/gp100_perf_tables.rs:518-553;rmapi/nvml_ctrl.rs:4470-4490	yes	
+BIT P+0x48	device_slot	0x8d26	5	8	0	thermal device row index	none	same	yes	entry 3
+BIT P+0x48	provider_idx	0x8d26	5	8	1	thermal device provider index	none	same	yes	entry 3
+BIT P+0x48	rel_loc	0x8d26	5	8	0	relative location	none	rmapi/nvml_ctrl.rs:4470-4490	yes	entry 3
+BIT P+0x48	tgt_gpu	0x8d26	5	8	0	target GPU bit	none	rmapi/nvml_ctrl.rs:4470-4490	yes	entry 3
+BIT P+0x48	flags	0x8d26	5	8	0	channel flags	none	gpu/gv100_pmu_tables.rs:293-303	yes	entry 3
+BIT P+0x48	class_id	0x8d2b	5	8	0	thermal channel class (1=DEVICE)	none	gpu/gv100_pmu_tables.rs:293-303;gpu/gp100_perf_tables.rs:518-553;rmapi/nvml_ctrl.rs:4470-4490	yes	
+BIT P+0x48	device_slot	0x8d2b	5	8	0	thermal device row index	none	same	yes	entry 4
+BIT P+0x48	provider_idx	0x8d2b	5	8	0	thermal device provider index	none	same	yes	entry 4
+BIT P+0x48	rel_loc	0x8d2b	5	8	0	relative location	none	rmapi/nvml_ctrl.rs:4470-4490	yes	entry 4
+BIT P+0x48	tgt_gpu	0x8d2b	5	8	0	target GPU bit	none	rmapi/nvml_ctrl.rs:4470-4490	yes	entry 4
+BIT P+0x48	flags	0x8d2b	5	8	0	channel flags	none	gpu/gv100_pmu_tables.rs:293-303	yes	entry 4
+BIT P+0x48	class_id	0x8d30	5	8	0	thermal channel class (1=DEVICE)	none	gpu/gv100_pmu_tables.rs:293-303;gpu/gp100_perf_tables.rs:518-553;rmapi/nvml_ctrl.rs:4470-4490	yes	
+BIT P+0x48	device_slot	0x8d30	5	8	0	thermal device row index	none	same	yes	entry 5
+BIT P+0x48	provider_idx	0x8d30	5	8	0	thermal device provider index	none	same	yes	entry 5
+BIT P+0x48	rel_loc	0x8d30	5	8	0	relative location	none	rmapi/nvml_ctrl.rs:4470-4490	yes	entry 5
+BIT P+0x48	tgt_gpu	0x8d30	5	8	0	target GPU bit	none	rmapi/nvml_ctrl.rs:4470-4490	yes	entry 5
+BIT P+0x48	flags	0x8d30	5	8	0	channel flags	none	gpu/gv100_pmu_tables.rs:293-303	yes	entry 5
+BIT P+0x48	class_id	0x8d35	5	8	0	thermal channel class (1=DEVICE)	none	gpu/gv100_pmu_tables.rs:293-303;gpu/gp100_perf_tables.rs:518-553;rmapi/nvml_ctrl.rs:4470-4490	yes	
+BIT P+0x48	device_slot	0x8d35	5	8	0	thermal device row index	none	same	yes	entry 6
+BIT P+0x48	provider_idx	0x8d35	5	8	0	thermal device provider index	none	same	yes	entry 6
+BIT P+0x48	rel_loc	0x8d35	5	8	0	relative location	none	rmapi/nvml_ctrl.rs:4470-4490	yes	entry 6
+BIT P+0x48	tgt_gpu	0x8d35	5	8	0	target GPU bit	none	rmapi/nvml_ctrl.rs:4470-4490	yes	entry 6
+BIT P+0x48	flags	0x8d35	5	8	0	channel flags	none	gpu/gv100_pmu_tables.rs:293-303	yes	entry 6
+BIT P+0x48	class_id	0x8d3a	5	8	0	thermal channel class (1=DEVICE)	none	gpu/gv100_pmu_tables.rs:293-303;gpu/gp100_perf_tables.rs:518-553;rmapi/nvml_ctrl.rs:4470-4490	yes	
+BIT P+0x48	device_slot	0x8d3a	5	8	0	thermal device row index	none	same	yes	entry 7
+BIT P+0x48	provider_idx	0x8d3a	5	8	0	thermal device provider index	none	same	yes	entry 7
+BIT P+0x48	rel_loc	0x8d3a	5	8	0	relative location	none	rmapi/nvml_ctrl.rs:4470-4490	yes	entry 7
+BIT P+0x48	tgt_gpu	0x8d3a	5	8	0	target GPU bit	none	rmapi/nvml_ctrl.rs:4470-4490	yes	entry 7
+BIT P+0x48	flags	0x8d3a	5	8	0	channel flags	none	gpu/gv100_pmu_tables.rs:293-303	yes	entry 7
+BIT P+0x4c	thermal adjustment version	0x8d3f	1	1	16	table version	none	gpu/gv100_pmu_tables.rs:1322-1335;rmapi/nvml_ctrl.rs:4412-4500	yes	header 10 04 05 02
+BIT P+0x4c	thermal adjustment header_size	0x8d40	1	1	4	header size	none	gpu/gv100_pmu_tables.rs:1322-1335;rmapi/nvml_ctrl.rs:4412-4500	yes	
+BIT P+0x4c	thermal adjustment entry_size	0x8d41	1	1	5	entry stride/size	none	gpu/gv100_pmu_tables.rs:1322-1335;rmapi/nvml_ctrl.rs:4412-4500	yes	
+BIT P+0x4c	thermal adjustment entry_count	0x8d42	1	1	2	entry count	none	gpu/gv100_pmu_tables.rs:1322-1335;rmapi/nvml_ctrl.rs:4412-4500	yes	
+BIT P+0x4c	slot	0x8d43	5	2	1	thermal channel slot matching adjustment	none	gpu/gv100_pmu_tables.rs:1322-1335	yes	row 0
+BIT P+0x4c	scaling	0x8d44	5	2	256	signed FXP8.8 channel scaling	FXP8.8	gpu/gv100_pmu_tables.rs:1322-1335;rmapi/nvml_ctrl.rs:4260-4280	yes	row 0
+BIT P+0x4c	offset_sw	0x8d46	5	2	2304	signed software temperature offset	raw i16	gpu/gv100_pmu_tables.rs:1322-1335;rmapi/nvml_ctrl.rs:4260-4280	yes	row 0
+BIT P+0x4c	slot	0x8d48	5	2	0	thermal channel slot matching adjustment	none	gpu/gv100_pmu_tables.rs:1322-1335	yes	row 1
+BIT P+0x4c	scaling	0x8d49	5	2	256	signed FXP8.8 channel scaling	FXP8.8	gpu/gv100_pmu_tables.rs:1322-1335;rmapi/nvml_ctrl.rs:4260-4280	yes	row 1
+BIT P+0x4c	offset_sw	0x8d4b	5	2	0	signed software temperature offset	raw i16	gpu/gv100_pmu_tables.rs:1322-1335;rmapi/nvml_ctrl.rs:4260-4280	yes	row 1
+BIT P+0x58	fan cooler version	0x8d4d	1	1	16	table version	none	gpu/gv100_pmu_tables.rs:479-560,601;rmapi/nvml_ctrl.rs:8953	yes	header 10 04 1a 01
+BIT P+0x58	fan cooler header_size	0x8d4e	1	1	4	header size	none	gpu/gv100_pmu_tables.rs:479-560,601;rmapi/nvml_ctrl.rs:8953	yes	
+BIT P+0x58	fan cooler entry_size	0x8d4f	1	1	26	entry stride/size	none	gpu/gv100_pmu_tables.rs:479-560,601;rmapi/nvml_ctrl.rs:8953	yes	
+BIT P+0x58	fan cooler entry_count	0x8d50	1	1	1	entry count	none	gpu/gv100_pmu_tables.rs:479-560,601;rmapi/nvml_ctrl.rs:8953	yes	
+BIT P+0x58	fan_type	0x8d51	1	1	1	fan cooler row type (1 or 2; writer requires 2)	none	gpu/gv100_pmu_tables.rs:479-490,601	yes	row len 26
+BIT P+0x58	fan_row2	0x8d53	1	1	30	fan cooler row byte 2	none	gpu/gv100_pmu_tables.rs:519-560	yes	row len 26
+BIT P+0x58	fan_duty_bounds	0x8d54	1	1	75	duty bounds (<=100)	none	gpu/gv100_pmu_tables.rs:519-560	yes	row len 26
+BIT P+0x58	fan_tach_gpio_func	0x8d55	1	1	255	tach GPIO function	none	gpu/gv100_pmu_tables.rs:519-560	yes	row len 26
+BIT P+0x58	fan_tach_rate	0x8d56	1	1	2	tach rate (nonzero)	none	gpu/gv100_pmu_tables.rs:519-560	yes	row len 26
+BIT P+0x58	fan_pwm_scale_slope	0x8d57	2	1	4096	u16 PWM scale slope (0x1000)	none	gpu/gv100_pmu_tables.rs:519-560	yes	row len 26
+BIT P+0x58	fan_pwm_offset	0x8d59	2	1	0	u16 PWM offset	none	gpu/gv100_pmu_tables.rs:519-560	yes	row len 26
+BIT P+0x58	fan_pwm_gpio_func	0x8d5b	1	1	9	PWM source GPIO function	none	gpu/gv100_pmu_tables.rs:519-560	yes	row len 26
+BIT P+0x58	fan_pwm_freq	0x8d5d	4	1	527	u32 PWM frequency (bytes +10..+13 >> 8)	none	gpu/gv100_pmu_tables.rs:519-560	yes	row len 26
+BIT P+0x58	fan_rpm_min	0x8d5f	2	1	0	u16 minimum RPM	none	gpu/gv100_pmu_tables.rs:519-560	yes	row len 26
+BIT P+0x58	fan_rpm_max	0x8d61	2	1	0	u16 maximum RPM	none	gpu/gv100_pmu_tables.rs:519-560	yes	row len 26
+BIT P+0x58	fan_tach_gain	0x8d63	2	1	2949	u16 tach gain	none	gpu/gv100_pmu_tables.rs:519-560	yes	row len 26
+BIT P+0x58	fan_hold_ms	0x8d65	2	1	5000	u16 hold time ms	none	gpu/gv100_pmu_tables.rs:519-560	yes	row len 26
+BIT P+0x58	fan_row22	0x8d67	1	1	0	fan cooler row byte 22	none	gpu/gv100_pmu_tables.rs:519-560	yes	row len 26
+BIT P+0x58	fan_max_fan_duty	0x8d68	1	1	75	maximum fan duty	none	gpu/gv100_pmu_tables.rs:519-560	yes	row len 26
+BIT P+0x5c	fan policy version	0x8d6b	1	1	16	table version	none	gpu/gv100_pmu_tables.rs:318-445,1072-1110	yes	header 10 04 21 01
+BIT P+0x5c	fan policy header_size	0x8d6c	1	1	4	header size	none	gpu/gv100_pmu_tables.rs:318-445,1072-1110	yes	
+BIT P+0x5c	fan policy entry_size	0x8d6d	1	1	33	entry stride/size	none	gpu/gv100_pmu_tables.rs:318-445,1072-1110	yes	
+BIT P+0x5c	fan policy entry_count	0x8d6e	1	1	1	entry count	none	gpu/gv100_pmu_tables.rs:318-445,1072-1110	yes	
+BIT P+0x5c	policy_type	0x8d6f	1	1	1	policy row type (1)	none	gpu/gv100_pmu_tables.rs:1072-1110	yes	row len 33
+BIT P+0x5c	policy_flags	0x8d70	1	1	0	policy flags (bit0 clear=use_pwm)	none	gpu/gv100_pmu_tables.rs:1072-1110	yes	row len 33
+BIT P+0x5c	policy_cooler_slot	0x8d71	1	1	0	fan cooler slot index	none	gpu/gv100_pmu_tables.rs:1072-1110	yes	row len 33
+BIT P+0x5c	policy_sampling_period_ms	0x8d72	2	1	200	u16 sampling period ms	none	gpu/gv100_pmu_tables.rs:1072-1110	yes	row len 33
+BIT P+0x5c	policy_row5	0x8d74	2	1	66	u16 field encoded to wire 0x10	none	gpu/gv100_pmu_tables.rs:390-445	yes	row len 33
+BIT P+0x5c	policy_row7	0x8d76	2	1	65470	u16 field encoded to wire 0x14	none	gpu/gv100_pmu_tables.rs:390-445	yes	row len 33
+BIT P+0x5c	policy_row9	0x8d78	2	1	11043	u16 field encoded to wire 0x18	none	gpu/gv100_pmu_tables.rs:390-445	yes	row len 33
+BIT P+0x5c	policy_row11	0x8d7a	1	1	10	byte field encoded to wire 0x1c	none	gpu/gv100_pmu_tables.rs:390-445	yes	row len 33
+BIT P+0x5c	policy_row12	0x8d7b	1	1	1	byte field encoded to wire 0x1d	none	gpu/gv100_pmu_tables.rs:390-445	yes	row len 33
+BIT P+0x5c	policy_row13	0x8d7c	2	1	512	u16 field encoded to wire 0x24 (<<3)	none	gpu/gv100_pmu_tables.rs:390-445	yes	row len 33
+BIT P+0x5c	policy_row15	0x8d7e	2	1	128	u16 field encoded to wire 0x20 (<<3)	none	gpu/gv100_pmu_tables.rs:390-445	yes	row len 33
+BIT P+0x5c	policy_row17_pwm	0x8d80	1	1	30	curve point 0 pwm percent	none	gpu/gv100_pmu_tables.rs:390-445	yes	row len 33
+BIT P+0x5c	policy_row21_temp_q5	0x8d84	2	1	1440	curve point 0 temperature Q5	none	gpu/gv100_pmu_tables.rs:390-445	yes	row len 33
+BIT P+0x5c	policy_row23_rpm	0x8d86	2	1	1100	curve point 0 RPM	none	gpu/gv100_pmu_tables.rs:390-445	yes	row len 33
+BIT P+0x64	P slot 0x64 version	0x8d90	1	1	16	table version	none	no reader found: grep gv100/gp100/pmu_clk/nvml found no P-slot 0x64 parser	yes	header 10 04 05 01
+BIT P+0x64	P slot 0x64 header_size	0x8d91	1	1	4	header size	none	no reader found: grep gv100/gp100/pmu_clk/nvml found no P-slot 0x64 parser	yes	
+BIT P+0x64	P slot 0x64 entry_size	0x8d92	1	1	5	entry stride/size	none	no reader found: grep gv100/gp100/pmu_clk/nvml found no P-slot 0x64 parser	yes	
+BIT P+0x64	P slot 0x64 entry_count	0x8d93	1	1	1	entry count	none	no reader found: grep gv100/gp100/pmu_clk/nvml found no P-slot 0x64 parser	yes	
+BIT i	chip_sku	0x398	4	1	808464436	chip SKU ASCII 4CC (info+0x30)	ASCII	rmapi/nvml_ctrl.rs:412-438	yes	4000
+BIT i	boost_info_34	0x39c	4	1	808529970	boost caps info dword at +0x34	none	rmapi/nvml_ctrl.rs:474-560	unknown	32303130
+BIT i	boost_info_38	0x3a0	4	1	808792112	boost caps info dword at +0x38	none	rmapi/nvml_ctrl.rs:474-560	unknown	30303530
