@@ -165,6 +165,18 @@ class Commands(Folder):
             err, _d = self.call("stock_run", function="0x20800156", **bad)
             self.assertTrue(err)
 
+    def test_a_value_that_can_be_read_two_ways_is_refused_before_a_run(self):
+        for name in ("change", "assume"):
+            for bad in ("600", " 10", "99999999", "zz", "", "0x100000000", None, True, 1.5):
+                err, text = self.call("stock_run", function="0x20800156", **{name: {"0xe208": bad}})
+                self.assertTrue(err, (name, bad))
+            err, text = self.call("stock_run", function="0x20800156", **{name: {"0xe208": "600"}})
+            self.assertIn("0x600", str(text))
+            self.assertIn("0x258", str(text))
+        self.assertEqual(self.seen, [])                       # nothing was started
+        self.call("stock_run", function="x", assume={"e208": "0x600", "21c04": "9", "2140": 600})
+        self.assertEqual(self.seen[0][1][0][-6:], ["--assume", "e208=0x600", "--assume", "21c04=0x9", "--assume", "2140=0x258"])
+
     def test_silent_success_is_not_a_negative_answer(self):
         self.program = "import sys; print('72 images', file=sys.stderr)"
         _err, d = self.call("research_job", action="start", kind="firmware_census")

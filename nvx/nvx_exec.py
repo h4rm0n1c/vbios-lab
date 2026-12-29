@@ -2242,6 +2242,8 @@ def pairs(values):
             raise Missing(f"{v!r}: write REG=VALUE, REG in hexadecimal and VALUE as 0x.. or one digit") from None
         if value > 9 and right.strip().lower()[:2] not in ("0x", "0b", "0o"):  # it looked like hexadecimal beside REG and was read as decimal
             raise Missing(f"{v!r}: is the value hexadecimal? Write {left}=0x{right.strip()} or {left}={value:#x}")
+        if value > 0xffffffff:
+            raise Missing(f"{v!r}: the value has more than 32 bits")
         out[register] = value & 0xffffffff
     return out
 

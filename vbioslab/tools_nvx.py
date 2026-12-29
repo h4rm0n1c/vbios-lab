@@ -185,9 +185,25 @@ def _limit(limit):
 OFFLINE = "Stock code executed offline [E], never an observation of hardware. The first run on a chip builds its world and takes minutes."
 
 
+def _registers(name, values):
+    """{register: value} for nvx-exec. The register is hexadecimal. A value in a string needs 0x above 9, as in nvx-exec: beside a hexadecimal
+    register "600" can mean 0x600 or 600. A JSON number is what it says."""
+    for register, value in (values or {}).items():
+        try:
+            reg, number = int(str(register), 16), value if type(value) is int else int(value, 0)
+        except (TypeError, ValueError):
+            raise ValueError('%s: write {"0xREGISTER": "0xVALUE"}, not %r: %r' % (name, register, value)) from None
+        if type(value) is not int and number > 9 and value.strip().lower()[:2] not in ("0x", "0b", "0o"):
+            raise ValueError('%s %s: is the value hexadecimal? Write "0x%s" or "%#x"' % (name, register, value.strip(), number))
+        if not 0 <= number <= 0xffffffff:
+            raise ValueError("%s %s: %r is not a 32-bit value" % (name, register, value))
+        yield "%x=%#x" % (reg, number)
+
+
 def t_stock_run(function, args=(), chip="GM107", mode="run", before=(), change=None, stage=None, rom=None, assume=None, limit=200):
     if rom and (chip != "GM107" or not os.path.isfile(rom)):
         raise ValueError("rom is for chip GM107" if chip != "GM107" else "rom: no such file")
+    changed, assumed = list(_registers("change", change)), list(_registers("assume", assume))  # before a world is built
     lack = _missing(*(["gm107/vbios.rom"] if chip == "GM107" else ["v100"]))
     if lack:
         return lack
@@ -200,16 +216,16 @@ def t_stock_run(function, args=(), chip="GM107", mode="run", before=(), change=N
     command += [_word("args", a) for a in args]
     for x in before:
         command += ["--before", _word("before", x)]
-    for register, value in (change or {}).items():
-        command += ["--perturb", "%x=%s" % (int(str(register), 16), hex(int(str(value), 0)))]
+    for pair in changed:
+        command += ["--perturb", pair]
     if change:
         command.append("--diff")
     if stage:
         command += ["--stage", stage]
     if rom:
         command += ["--rom", os.path.abspath(rom)]
-    for register, value in (assume or {}).items():
-        command += ["--assume", "%x=%s" % (int(str(register), 16), hex(int(str(value), 0)))]
+    for pair in assumed:
+        command += ["--assume", pair]
     out = _reply("stock_run", [command], limit=_limit(limit))
     if out["state"] == "failed" and any("is not a function of the stock object" in e for e in out["errors"]):
         out = {"evidence_status": "not_found", "scope": "the functions of the stock object 580.178.04", "errors": out["errors"]}
@@ -310,7 +326,8 @@ TOOLS = {
         "Run one function or RM control (0x2080....) of stock 580.178.04 offline, in a world made from a recorded trace: its return value, "
         "BAR0 reads and writes in order, and the object fields it wrote. mode=vector: a register-value vector for a test. change: run without "
         "and with other register values and show the difference. rom: a VBIOS file of another GM107 card, on the registers of the recorded card; the "
-        "reply is labelled MIXED. assume: values for registers that the trace does not have. Needs nvx/setup.sh.",
+        "reply is labelled MIXED. assume: values for registers that the trace does not have. change and assume "
+        "are {\"0x2140\": \"0x1\"}. Needs nvx/setup.sh.",
         {"function": S, "args": {"type": "array", "items": S}, "chip": {"type": "string", "enum": list(CHIPS)},
          "mode": {"type": "string", "enum": ["run", "vector"]}, "before": {"type": "array", "items": S}, "change": {"type": "object"},
          "stage": {"type": "string", "enum": ["attach", "preinit", "init", "load"]}, "rom": S, "assume": {"type": "object"},

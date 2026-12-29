@@ -7,7 +7,8 @@ All changes are in `nvx/nvx-exec` and in the MCP tool `stock_run`, which uses it
 - **A refusal after a failed start.** When some of the driver's initialisers failed, a control could answer "not supported" only for that reason.
   The reply now says `NOT EVIDENCE OF A REFUSAL`, with the objects that failed and those that the driver deleted during its start.
 - **`--assume REG=VALUE`, `--perturb`, `--set`.** REG is hexadecimal and VALUE was decimal without `0x`, so `e208=600` became 0x258.
-  A value above 9 without `0x` is now an error that shows both ways to write it.
+  A value above 9 without `0x` is now an error that shows both ways to write it. The MCP tool `stock_run` had the same fault in `change`; it now
+  refuses such a value (`change` and `assume`) before a run starts.
 - **Memory that the driver never wrote.** The model fills new memory with 0xcccccccc, and the reply showed it like a value.
   It now reads `NEVER WRITTEN`.
 - **Long replies.** After 24 words the reply was cut with `...`. It now says how many words are missing, and `--max` shows more.
