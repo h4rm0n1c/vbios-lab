@@ -68,5 +68,5 @@ size.
   byte, but for other chips the use of a field was not checked. The DI/DT registers are given for GM107 and GM108 only.
 - The names rated / min / max of the thermal limits, "power" for leakage type 3, the meaning of fan policy flags bit 0,
   and the name of the noise-aware PLL table are inferences. The evidence texts say so.
-- `dp_info` decodes versions 0x40 to 0x42. 89 images have 0x20, 0x21 or 0x30.
+- `dp_info` decodes versions 0x40 to 0x42. 89 images have 0x20, 0x21 or 0x30, which stock 580 does not read.
 - `virtual_straps` and `pstate_memory_clock` need the strap value of the board. The file does not hold it.

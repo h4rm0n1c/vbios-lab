@@ -274,7 +274,7 @@ def dp_info(b, base, exp, D):
     v, hs, es, n = h
     hdr = {"header_size": hs, "entry_size": es, "entry_count": n}
     if not 0x40 <= v <= 0x42:
-        return unsupported([key], "version 0x%02x (this decoder: 0x40 to 0x42)" % v, version=v, header=hdr, rel=a - base)
+        return unsupported([key], "version 0x%02x (stock 0x40 to 0x42)" % v, version=v, header=hdr, rel=a - base)
     if hs < 9 or es < 2 or not _end(b, a, max(hs, 9)):
         return section("refused", [key], version=v, header=hdr, rel=a - base, reason="header < 9 or entry < 2 bytes, or past the file")
     sets, rs, per = b[a + 5], b[a + 6], b[a + 7]

@@ -83,7 +83,8 @@ CITES = {
     "vstrap": ("stock-derived", "read", "_nv000354rm: 3-byte headers (version, entry size, count); field '1b1w': id, bits 4:0 / 9:5 low / "
                "high bit, 15:10 register entry; register '1b3d' read by _nv000919rm: bits 7:5 kind, 4:3 width. Field 0 "
                "returns 13500000, 14318180 or 27000000; _nv000237rm translates field 5 to the memory strap"),
-    "dp-info": ("stock-derived", "read", "_nv049179rm: '9b', other paths below 0x41 and below 0x42, no check of the version (this decoder takes 0x40 to 0x42 only); output entries '1w' -> '1d1b6w2b'; levels behind them, "
+    "dp-info": ("stock-derived", "read", "_nv049179rm: '9b', called only by _nv021843rm, which takes versions 0x40..0x42 only; output entries "
+                "'1w' -> '1d1b6w2b'; levels behind them, "
                 "row = byte 7 x output byte 17 + index, '4b' or for 0x42 '3b'"),
     "dp-public": ("public layout", "n/a", "names: nouveau nvkm/subdev/bios/dp.c (type, mask, flags, scripts, link compare, pc / dc / pe / tx_pu)"),
     "bit-P-names": ("public layout", "n/a", "names that envytools nvbios prints for BIT 'P' version 2 pointers"),

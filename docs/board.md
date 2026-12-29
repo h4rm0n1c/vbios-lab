@@ -220,7 +220,7 @@ Opcode-length disagreements with envytools and nouveau (stock followed):
 | `didt` | P+0x60 | `_nv000194rm`, `_nv033628rm` | 0x10: five control words and five data words. Stock writes one control word and then **all** five data words for each of five units (SM, TEX 0..3): `writes`, in this order, on GM107 / GM108. Bytes 2 and 3 count words, so the table is header + 4 x (byte 2 + byte 3) bytes. 0x20: entries of a type and two dwords |
 | `noise_aware_pll` | C+0x0e (version 1, 16-byte token) | `_nv000300rm`, `_nv013085rm` | 0x10: clock domain and two frequencies in MHz; stock uses an entry only for GPC2CLK (domain 0 on GM107); 0x20: domain and two dwords. The table name is an inference |
 | `virtual_straps` | V+0, V+2, V+4 (dwords in version 2) | `_nv000354rm`, `_nv000919rm` | each strap field: register, low and high bit; each register: kind, width, index register. Field 0 = crystal, field 5 = memory strap. The value itself is on the board, not in the file |
-| `dp_info` | d+0 | `_nv049179rm` | 0x40..0x42 (stock does not check the version; 0x20, 0x21 and 0x30 are not decoded here): output type, mask, scripts, link compare pointer, level set; level rows (post cursor, drive current, pre-emphasis, TX pull-up). Names from nouveau |
+| `dp_info` | d+0 | `_nv049179rm` | 0x40..0x42 (the only versions that stock takes: `_nv021843rm`): output type, mask, scripts, link compare pointer, level set; level rows (post cursor, drive current, pre-emphasis, TX pull-up). Names from nouveau |
 
 The voltage device table (P+0x0c, 0x50) also gives `settle_us`: stock waits this time after it changes the voltage
 (word +0x1b; byte 5 x 64 with a header below 0x1d bytes).
