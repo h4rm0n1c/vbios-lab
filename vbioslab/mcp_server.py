@@ -279,12 +279,56 @@ def _pointers(p):
                 walk(v, f"{path}[{i}]")
     walk(p["bit"].get("decoded"), "bit")
     walk(p.get("display"), "display")
+    # 'P' dwords without a decoder are table pointers too (public layout). Without them an address in such a table got
+    # the name of the next lower table that has a decoder.
+    for off, v in (((p["bit"].get("decoded") or {}).get("P") or {}).get("public_pointers") or {}).items():
+        if v and container.resolve(v, exp) + base < (p["identity"].get("size") or 0):
+            img, name = container.resolve(v, exp), corpuslib.NAMES.get(off)
+            out[f"bit.P.public_pointers.{off}" + (f" ({name})" if name else "")] = {"stored": _hex(v), "image": _hex(img), "file": _hex(img + base)}
+    return out
+
+
+def _declared_size(h):
+    """The bytes that a decoded table header declares (header and entries), or None. Data behind the entries that the
+    header does not count is not in it, so this is a lower bound."""
+    def many(part):
+        size, n = h.get(part + "_size"), h.get(part + "_count")
+        return size * n if isinstance(size, int) and isinstance(n, int) else 0
+    if not isinstance(h.get("header_size"), int):
+        return None
+    if "channel_entry_size" in h:
+        return h["header_size"] + h["channel_entry_size"] * h["channel_count"] + h["relationship_entry_size"] * h["relationship_count"]
+    unit = next((h[k] for k in ("entry_size", "base_entry_size", "row_size", "record_size") if isinstance(h.get(k), int)), None)
+    n = next((h[k] for k in ("entry_count", "row_count", "declared") if isinstance(h.get(k), int)), None)
+    if unit is None or n is None:
+        return None
+    unit += sum(many(p) for p in ("strap_entry", "extended_entry", "sub_entry"))
+    if isinstance(h.get("clock_entry_size"), int) and isinstance(h.get("clock_count"), int):
+        unit += h["clock_entry_size"] * h["clock_count"]
+    return h["header_size"] + many("index") + n * unit
+
+
+def _extents(p):
+    """Decoded sections with a start and a declared size: [(image offset, size, section path)]."""
+    out = []
+
+    def walk(x, path):
+        if isinstance(x, dict):
+            size = _declared_size(x["header"]) if isinstance(x.get("header"), dict) else None
+            if isinstance(x.get("rel"), int) and size:
+                out.append((x["rel"], size, path))
+            for k, v in x.items():
+                walk(v, f"{path}.{k}".strip("."))
+        elif isinstance(x, list):
+            for i, v in enumerate(x):
+                walk(v, f"{path}[{i}]")
+    walk(p, "")
     return out
 
 
 def t_locate(image, offset, space="pointer"):
     """Translate one address between `pointer` (a value stored in the ROM), `image` (relative to the
-    first PCI image) and `file` coordinates, and name the decoded tables at or just below it."""
+    first PCI image) and `file` coordinates, and name the tables that start at it, hold it, or start just below it."""
     path = image_path(image)
     p = vprofile.build(path)
     c = p["containers"]
@@ -302,6 +346,8 @@ def t_locate(image, offset, space="pointer"):
     tables = sorted(((int(v["image"], 16), k) for k, v in _pointers(p).items()), reverse=True)
     at = [k for o, k in tables if o == img]
     below = next(((k, _hex(img - o)) for o, k in tables if o < img), None)
+    # The smallest decoded table that holds the address; a table that starts inside another one is the smaller.
+    held = min(((size, start, name) for start, size, name in _extents(p) if start <= img < start + size), default=None)
     images = [i for i in c.get("images", []) if i.get("rel") is not None and i["rel"] <= img < i["rel"] + (i.get("length") or 0)]
     return {"file_kind": c.get("file_kind"), "image_base": _hex(base),
             "expansion": {"image0_end": _hex(end0), "delta": _hex(delta),
@@ -310,7 +356,9 @@ def t_locate(image, offset, space="pointer"):
             "image_offset": _hex(img), "file_offset": _hex(img + base),
             "in_file": 0 <= img + base < (p["identity"].get("size") or 0),
             "pci_image": images[0] if images else None,
-            "tables_at": at, "nearest_table_below": {"name": below[0], "distance": below[1]} if below else None}
+            "tables_at": at,
+            "in_table": {"section": held[2], "offset": _hex(img - held[1]), "declared_size": held[0]} if held else None,
+            "nearest_table_below": {"name": below[0], "distance": below[1]} if below else None}
 
 
 def t_read(image, offset, length=64, space="image"):
@@ -1251,7 +1299,8 @@ TOOLS = {
     "nvrs_diff": (t_nvrs_diff, "Compare nvdriver Rust VBIOS transforms with vbios-lab decoders for one chip family of the corpus (chip is required over MCP; the refusal gives the full-corpus command line). Identity conflicts are excluded by default with a count; set include_identity_conflicts=true to include them.",
                   {"chip": S, "include_identity_conflicts": {"type": "boolean"}}, []),
     "vbios_locate": (t_locate, "Translate an address between space=pointer (value stored in the ROM), image and file coordinates, "
-                     "applying the IFR prefix and the expansion-ROM delta as stock does, and name the decoded table at or below it.",
+                     "applying the IFR prefix and the expansion-ROM delta as stock does, and name the table that starts at it (tables_at), "
+                     "the decoded table that holds it (in_table, only when its header declares the size) and the nearest table start below it.",
                      {"image": S, "offset": I, "space": {"type": "string", "enum": ["pointer", "image", "file"]}}, ["image", "offset"]),
     "vbios_read": (t_read, "Hex bytes (at most 256) at an address; space as in vbios_locate (default image).",
                    {"image": S, "offset": I, "length": {"type": "integer"},

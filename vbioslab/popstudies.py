@@ -591,7 +591,7 @@ def study3(C, out, figure=True):
         if c1: sets[(g, " ".join(f"{dtype(e)}@{hx((e.get('device') or {}).get('address_7bit'))}" for e in c1))] += 1
         for e in c1:
             rowsx.append(dict(image=C.image_id(r), gen=g, cls=c, name=C.name(r), device=r["device"], bios=C.ver(r), dev=dtype(e),
-                              fx=bool(e.get("shunt_fx8_8")), raw=" ".join("%#06x" % x for x in e["shunt_raw"])))
+                              fx=bool(e.get("shunt_fx8_8")), raw=" ".join("%#06x" % x for x in e.get("shunt_raw", []))))
     cols = ["image", "gen", "cls", "name", "device", "bios", "dev", "fx", "raw"]
     tsv(f"{out}/class1_entries.tsv", cols, [[x[k] for k in cols] for x in rowsx])
     trows = [[g, N[g]] + [topo[(g, k)] for k in TOPO] for g in G]

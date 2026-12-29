@@ -107,7 +107,7 @@ def summary(r):
     s["power_monitors"] = " ".join("%s@0x%02x/port%s" % (e["device"].get("type_name") or "type0x%02x" % e["device"]["type"],
                                    e["device"]["address_7bit"], e["device"].get("logical_port")) if isinstance(e.get("device"), dict)
                                    else "unresolved" for e in mon) or None
-    s["shunts_mohm"] = " ".join("/".join("%g" % x for x in e["shunt_mohm"]) for e in mon) or None
+    s["shunts_mohm"] = " ".join("/".join("%g" % x for x in e["shunt_mohm"]) for e in mon if "shunt_mohm" in e) or None
     vm2 = d.get("voltage_map", {})
     s["vfe_variables_equations"] = ("%d/%d" % (vm2["header"]["variable_count"], vm2["header"]["equation_count"])
                                     if vm2.get("version") == 0x30 and vm2.get("header") else None)

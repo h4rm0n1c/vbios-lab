@@ -243,7 +243,9 @@ def text(p):
     for i, e in enumerate(pss.get("entries", [])):
         if e.get("class"):
             dv = e.get("device")
-            L.append(f"  {i}: class {e['class']} I2C device {e['i2c_device_index']}, shunts {e['shunt_mohm']} mOhm"
+            L.append(f"  {i}: class {e['class']}"
+                     + (f" I2C device {e['i2c_device_index']}" if "i2c_device_index" in e else "")
+                     + (f", shunts {e['shunt_mohm']} mOhm" if "shunt_mohm" in e else "")
                      + (f"; {dv.get('type_name') or hex(dv['type'])} at 0x{dv['address_7bit']:02x}, port {dv.get('logical_port')}"
                         if isinstance(dv, dict) else f"; {dv}" if dv else ""))
     if "voltage_map_evaluation" in p:

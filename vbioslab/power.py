@@ -214,6 +214,7 @@ def vmap10(b, a):
 # ---------------------------------------------------------------- Power Sensors ('P'+0x28) and INA3221, pending #1419
 
 DEVICES = {0x4c: "INA219", 0x4d: "INA209", 0x4e: "INA3221"}
+SHUNTS = {0x4c: 1, 0x4e: 3}      # shunt words of a class 1 entry at +5; the config word follows them
 
 def i2c_device(b, base, index):
     """DCB I2C devices table (DCB+0x12) entry `index` with its port, as #1419 finds the INA3221; or a reason."""
@@ -262,16 +263,31 @@ def power_sensors(b, a, base=None):
         e = a + hs + i * es
         if not _end(b, e, es):
             status = "truncated"; break
-        fx = b[e + 2] & 1
-        sh = [u16(b, e + 5 + 2 * k) for k in range(3)]
-        row = {"class": b[e] & 0x0f, "class_raw": b[e], "i2c_device_index": b[e + 1], "shunt_fx8_8": bool(fx),
-               "shunt_raw": sh, "shunt_mohm": [x / 256 if fx else x for x in sh], "config": u16(b, e + 11),
-               "unknown": [[2, 1, b[e + 2] & 0xfe], [3, 1, b[e + 3]], [4, 1, b[e + 4]]] + [[k, 1, b[e + k]] for k in range(13, es)]}
-        if row["class"] == 1 and base is not None:
-            row["device"] = i2c_device(b, base, row["i2c_device_index"])
-        if row["class"] == 1 and any(m > 100 for m in row["shunt_mohm"]):
-            row["flag"] = "shunt above 100 mOhm (#1419 refuses)"
+        row = {"class": b[e] & 0x0f, "class_raw": b[e]}
+        named = {0}
+        if row["class"] == 0:
+            row["skipped_by_stock"] = True
+        elif row["class"] == 1:
+            row["i2c_device_index"], fx = b[e + 1], b[e + 2] & 1
+            named.add(1)
+            if base is not None:
+                row["device"] = i2c_device(b, base, b[e + 1])
+            dev = row.get("device")
+            channels = SHUNTS.get(dev.get("type")) if isinstance(dev, dict) else None
+            if channels:
+                sh = [u16(b, e + 5 + 2 * k) for k in range(channels)]
+                row.update(shunt_fx8_8=bool(fx), shunt_raw=sh, shunt_mohm=[x / 256 if fx else x for x in sh],
+                           config=u16(b, e + 5 + 2 * channels))
+                named |= set(range(5, 7 + 2 * channels))
+                if any(m > 100 for m in row["shunt_mohm"]):
+                    row["flag"] = "shunt above 100 mOhm (#1419 refuses)"
+            else:
+                row["note"] = "no shunts named: the I2C device is not an INA3221 or INA219, or it was not found"
+        elif row["class"] == 2:
+            row["sensor_type_index"] = b[e + 1] & 0x0f      # no I2C device and no shunt; the other fields are raw
+        row["unknown"] = [[k, 1, b[e + k] & 0xfe if k == 2 and "shunt_raw" in row else b[e + k]]
+                          for k in range(1, es) if k not in named]
         rows.append(row)
-    ev = ["psens", "psens-config"] + (["ina3221"] if any("device" in r for r in rows) else [])
+    ev = ["psens", "psens-class", "psens-config"] + (["ina3221"] if any("device" in r for r in rows) else [])
     return section(status, ev, version=v, header={"header_size": hs, "entry_size": es, "entry_count": n,
                    "unknown": [[k, 1, b[a + k]] for k in range(4, hs)]}, entries=rows)

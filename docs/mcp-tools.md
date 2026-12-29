@@ -151,8 +151,11 @@ evidence".
 ### `vbios_locate`
 Inputs: `image`, `offset`, `space` (`pointer`, `image` or `file`; default `pointer`). Returns the offset in
 all three coordinates (IFR prefix and expansion-ROM delta applied as stock does), whether it lies in the
-file, the PCI image holding it, the decoded table at it and the nearest table below it. Pointer values are
-adjusted only when strictly greater than the end of image 0.
+file, the PCI image holding it, the tables that start at it (`tables_at`), the decoded table that holds it
+(`in_table`: section, offset and the size that its header declares; `null` when no decoded header covers the address) and
+the nearest table start below it (`nearest_table_below`; the address can be past the end of that table). Tables of
+BIT 'P' without a decoder count too (`bit.P.public_pointers.0x60 (DI/DT)`). Pointer values are adjusted only when strictly
+greater than the end of image 0.
 
 ### `vbios_read`
 Inputs: `image`, `offset`, `length` (default 64, at most 256), `space` (default `image`). Returns the file and

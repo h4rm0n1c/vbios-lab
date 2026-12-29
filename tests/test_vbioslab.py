@@ -281,8 +281,9 @@ class BitTokens(Tmp):
 
     def test_clock_memory_display_tokens(self):
         c1 = bit.tok_C(1, struct.pack("<IIHHHH", 0, 0, 0x514e, 0, 0, 0x913d))
-        self.assertEqual((c1["fields"]["pll_info_ptr"], c1["fields"]["fifo_table_ptr"]), (0x514e, 0x913d))
-        self.assertNotIn("fifo_table_ptr", bit.tok_C(1, bytes(14))["fields"])
+        self.assertEqual((c1["fields"]["pll_info_ptr"], c1["fields"]["noise_aware_pll_table_ptr"]), (0x514e, 0x913d))
+        self.assertNotIn("fifo_table_ptr", c1["fields"])
+        self.assertNotIn("noise_aware_pll_table_ptr", bit.tok_C(1, bytes(14))["fields"])
         c2 = bit.tok_C(2, struct.pack("<7I", 0x100, 0x200, 0x300, 0x400, 5, 6, 7))
         self.assertEqual((c2["fields"]["pll_info_ptr"], c2["fields"]["clocks_table_ptr"]), (0x100, 0x300))
         self.assertEqual(bit.tok_C(2, bytes(23))["status"], "unsupported")
@@ -544,9 +545,10 @@ class MaxwellPowerTables(unittest.TestCase):
         self.assertEqual(perf.cstep(bytes([0x10, 7, 8, 2, 5, 200]) + bytes(20), 0)["status"], "truncated")
         self.assertEqual(perf.cstep(bytes([0x10, 7, 3, 2, 5, 1, 0]) + bytes(20), 0)["status"], "refused")
         ps = self.d["power_sensors"]["entries"]
-        self.assertEqual([(e["class"], e["i2c_device_index"]) for e in ps], [(2, 5), (0, 0)])
+        self.assertEqual([(e["class"], e.get("sensor_type_index"), e.get("skipped_by_stock")) for e in ps], [(2, 5, None), (0, None, True)])
         s = views.summary(self.r)
         self.assertEqual((s["vdt50_pwm_hz"], s["boost_p0_max_mhz"], s["cstep_entries"], s["power_sensor_classes"]), (1000000, 2400, 3, "2"))
+        self.assertIsNone(s["shunts_mohm"])
 
 class KeplerTables(unittest.TestCase):
     """Kepler-shaped image (synth --kepler): table shapes, VID GPIO levels, R470 evidence and notes."""

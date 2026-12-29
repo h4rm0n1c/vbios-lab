@@ -38,6 +38,12 @@ CITES = {
     "bios-version": ("stock-derived", "merged", "nvdriver master read_prom_bios_version: 'B' dword 0 and OEM byte "
                      "(test: 0x88008000, 0x01 = 88.00.80.00.01)"),
     "bit-C": ("stock-derived", "merged", "#1379, reports/bit-clock-token-rea/versions.md"),
+    "bit-C-napll": ("stock-derived", "read", "_nv037435rm stores the word at +14 of a 16-byte 'C' version 1 token at OBJVBIOS+0x370 "
+                    "(0x63d2427; format 2d4w). Its only getter _nv060051rm feeds _nv000300rm, which reads a clock domain (byte 0 & "
+                    "0x1f) and frequencies in MHz per entry, so it is a clock table and not the DAC/CRTC FIFO table that NVIDIA's "
+                    "public list puts at +14. The name noise-aware PLL table is inference: the public list has it next, and no "
+                    "other clock table is left. In the 1,211 images of the 0.9.7 index the pointer is set in 511 and always leads "
+                    "to version 0x10 or 0x20, header 11, entries of 7 or 9 bytes, 3 or 4 of them"),
     "pll-info": ("stock-derived", "read", "R580 _nv000280rm dispatch in _nv037435rm: version 0x40, 5-byte header, 0x10-byte entries; record format 4w6b1w"),
     "bit-M": ("stock-derived", "merged", "#1377, reports/bit-memory-display-tokens-rea/tokens.md"),
     "bit-U": ("public layout", "merged", "#1377: NVIDIA BIT document; stock's BIT parser has no case for 'U'"),
@@ -135,7 +141,12 @@ CITES = {
     "psens": ("stock-derived", "pending", "#1419 (_nv013039rm, entry 1b5d, comment 7656331912): version >= 0x20, header >= 4, "
               "entry >= 13, 1..32 entries; +0 & 0xf class (1 = I2C sensor), +1 DCB I2C device index, +2 bit 0 shunts in "
               "1/256 mOhm (else mOhm), +5 / +7 / +9 shunt per channel (0 = off)"),
-    "psens-config": ("public layout", "n/a", "envytools: u16 at +11 'config' of an INA3221 sensor entry"),
+    "psens-class": ("stock-derived", "read", "R580 _nv013043rm switches on entry byte 0 & 0xf (0x6408f06): 0 = skipped, 1 = I2C "
+                    "sensor (0x6409160), 2 = sensor type from byte +1 & 0xf (0x64093f8), 3 = own layout (0x6409280). Class 1 "
+                    "switches again on the I2C device type: INA3221 has three shunt words (0x64091f9), INA219 one (0x640a3b0). "
+                    "Shunt, config and device names hold for class 1 only"),
+    "psens-config": ("public layout", "n/a", "envytools: u16 at +11 'config' of an INA3221 sensor entry; nouveau "
+                     "nvkm/subdev/bios/iccsense.c: the config word follows the shunt words, so +7 for an INA219"),
     "ina3221": ("stock-derived", "pending", "#1419 (_nv060134rm): DCB+0x12 I2C devices table, entry +0 type (0x4e INA3221; "
                 "envytools 0x4c INA219, 0x4d INA209), +1 8-bit address, +2 bit 4 secondary port; DCB+0x04 port table "
                 "header +4 / +5 & 0xf primary / secondary logical port, entry decoded as a CCB entry"),

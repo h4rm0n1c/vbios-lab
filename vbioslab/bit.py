@@ -93,7 +93,10 @@ def tok_B(ver, d):
 def tok_C(ver, d):
     if ver == 1 and len(d) >= 14:
         raw = fields(d, expand("2d4w" if len(d) >= 16 else "2d3w"))
-        f, rest = split(raw, {0: "pll_register_table_ptr", 4: "clock_script_ptr", 8: "pll_info_ptr", 14: "fifo_table_ptr"})
+        # NVIDIA's public list gives the word at +14 to the DAC/CRTC FIFO table. The table there is not that one: see
+        # "bit-C-napll" in evidence.py.
+        f, rest = split(raw, {0: "pll_register_table_ptr", 4: "clock_script_ptr", 8: "pll_info_ptr", 14: "noise_aware_pll_table_ptr"})
+        return section("decoded", ["bit-C"] + (["bit-C-napll"] if len(d) >= 16 else []), version=ver, fields=f, unknown=rest)
     elif ver == 2 and len(d) >= 24:
         n = 12 if len(d) >= 48 else 11 if len(d) >= 44 else 8 if len(d) >= 32 else 7 if len(d) >= 28 else 6
         f, rest = split(fields(d, "d" * n), {0: "pll_info_ptr", 4: "vbe_mode_pclk_ptr", 8: "clocks_table_ptr",
