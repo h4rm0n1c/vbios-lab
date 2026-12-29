@@ -3,8 +3,12 @@ import lzma, os, struct, sys, tempfile, types, unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+_environ, _path = dict(os.environ), list(sys.path)
 sys.path.insert(0, str(ROOT / "nvx"))
-import nvx_exec as nx
+import nvx_exec as nx                                         # it sets VBIOSLAB_CONFIG and HOME for itself: not for the other tests
+os.environ.clear()
+os.environ.update(_environ)
+sys.path[:] = _path
 
 CARD = "PCIDEV 0a00 10de1380 0 fd000000 d000000c 0 e000000c 0 c001 0 1000000 10000000 0 2000000 0 80 0 nvidia\n"
 
