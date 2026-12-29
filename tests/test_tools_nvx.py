@@ -140,8 +140,8 @@ class Commands(Folder):
 
         def start(kind, commands, env=None, cwd=None):
             self.seen.append((kind, commands, env))
-            return real(kind, [[PY, "-c", "import time; print('ran'); time.sleep(%d)" % self.sleep]], env=env, cwd=cwd)
-        real, self.sleep = jobs.start, 0
+            return real(kind, [[PY, "-c", self.program]], env=env, cwd=cwd)
+        real, self.program = jobs.start, "print('ran')"
         p = mock.patch.object(jobs, "start", start)
         p.start()
         self.addCleanup(p.stop)
@@ -156,8 +156,22 @@ class Commands(Folder):
         self.assertEqual(env["NVX_DEPS"], self.deps)
         self.assertNotIn("VBIOSLAB_STOCK_OBJECT", env)
 
+    def test_silent_success_is_not_a_negative_answer(self):
+        self.program = "import sys; print('72 images', file=sys.stderr)"
+        _err, d = self.call("research_job", action="start", kind="firmware_census")
+        _err, d = self.call("research_job", action="status", job=d["job"]) if d["state"] == "running" else (_err, d)
+        self.assertEqual((d["evidence_status"], d["state"], d["messages"]), ("found", "done", ["72 images"]))
+
+    def test_unknown_function_is_not_a_failed_run(self):
+        self.program = "import sys; sys.exit('nvx-exec: x is not a function of the stock object (names look like _nv020176rm)')"
+        _err, d = self.call("stock_run", function="x")
+        self.assertEqual((d["evidence_status"], d.get("state")), ("not_found", None))
+        self.program = "import sys; sys.exit('nvx-exec: something else')"
+        _err, d = self.call("stock_run", function="x")
+        self.assertEqual((d["evidence_status"], d["state"], d["errors"]), ("not_available", "failed", ["nvx-exec: something else"]))
+
     def test_slow_run_becomes_a_job(self):
-        self.sleep = 60
+        self.program = "import time; time.sleep(60)"
         with mock.patch.object(nvx, "WAIT", 1), mock.patch.object(nvx._reply, "__defaults__", (None, 1, False, 200)):
             _err, d = self.call("stock_run", function="_nv028265rm")
         self.assertEqual((d["evidence_status"], d["state"]), ("partial", "running"))
@@ -167,7 +181,7 @@ class Commands(Folder):
         self.assertEqual((end["evidence_status"], end["state"]), ("not_available", "lost"))
 
     def test_one_long_job_at_a_time(self):
-        self.sleep = 60
+        self.program = "import time; time.sleep(60)"
         _err, a = self.call("research_job", action="start", kind="firmware_census")
         _err, b = self.call("research_job", action="start", kind="vbios_map")
         self.assertEqual((b["evidence_status"], b["job"]), ("not_available", a["job"]))

@@ -59,7 +59,9 @@ def _view(job, offset, limit, keep=True):
     if now == "running":
         out.update(evidence_status="partial", coverage="still running: ask research_job with action=status and this job")
     elif now == "done":
-        out["evidence_status"] = "found" if out["lines"] else "not_found"
+        out["evidence_status"] = "found"
+        if not out["lines"]:
+            out.update(note="the command ended well and printed no result line; its messages follow", messages=jobs.errors(job, 24))
     else:
         out.update(evidence_status="not_available", reason="the command failed" if now == "failed" else "the job was stopped, or the machine restarted", errors=jobs.errors(job, 24))
     if keep or now == "running" or out["next_offset"] is not None:
@@ -188,7 +190,10 @@ def t_stock_run(function, args=(), chip="GM107", mode="run", before=(), change=N
         command.append("--diff")
     if stage:
         command += ["--stage", stage]
-    return {**_reply("stock_run", [command], limit=_limit(limit)), "limits": OFFLINE}
+    out = _reply("stock_run", [command], limit=_limit(limit))
+    if out["state"] == "failed" and any("is not a function of the stock object" in e for e in out["errors"]):
+        out = {"evidence_status": "not_found", "scope": "the functions of the stock object 580.178.04", "errors": out["errors"]}
+    return {**out, "limits": OFFLINE}
 
 
 def t_pmu_handler(what, view="request", request=None, set_bytes=(), explore=False, limit=200):
@@ -238,7 +243,8 @@ def _commands(kind, tree, chip, ref, harness, firmware):
         step = [tool("nvx-vbios"), "--inputs", "{job}/inputs"]
         return [["mkdir", "{job}/inputs"], ["ln", "-s", *given, "{job}/inputs/"], [*step, "record", "--out", "{job}/inputs/recording"],
                 [*step, "follow", "--work", "{job}/result"], [*step, "map", "--work", "{job}/result"]]
-    return [[os.path.join(deps(), "venv/bin/python3"), "-B", tool("nvx_fwcensus.py"), "build"]]
+    census = [os.path.join(deps(), "venv/bin/python3"), "-B", tool("nvx_fwcensus.py")]
+    return [[*census, "build"], [*census, "list"]]
 
 
 def t_research_job(action, job=None, kind=None, tree=None, chip=None, ref=None, harness=None, firmware=None, offset=0, limit=200):
