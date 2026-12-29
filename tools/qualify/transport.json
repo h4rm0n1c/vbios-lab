@@ -107,6 +107,7 @@
   {"tool": "stock_field_writers", "args": {"offset": "0x3f4"}, "limit": 3, "rows_key": "writers", "page_param": "page", "full_limit": 1000},
   {"tool": "stock_gpu_children", "args": {"tags": ["GM107", "GV100"]}, "limit": 25, "rows_key": "rows", "full_limit": 1000},
   {"tool": "vbios_initregs_vs_trace", "args": {"image": "{gm107_image}", "chip": "GM107", "trace": "{trace}"}, "limit": 25, "rows_key": "rows", "total_key": "rows_total", "full_limit": 500},
-  {"tool": "fw_vbios_ucodes", "args": {"image": "{gm107_image}"}, "limit": 1, "rows_key": "images", "full_limit": 64}
+  {"tool": "fw_vbios_ucodes", "args": {"image": "{gm107_image}"}, "limit": 1, "rows_key": "images", "full_limit": 64},
+  {"tool": "research_job", "first": {"tool": "driver_model", "args": {"item": "reg:0x002140", "limit": 1}, "key": "job"}, "args": {"action": "status"}, "limit": 7, "rows_key": "output", "total_key": "lines", "full_limit": 500}
  ]
 }

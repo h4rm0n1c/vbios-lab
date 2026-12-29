@@ -626,6 +626,9 @@ def part_transport(a, rep, spec, names, sess):
             continue
         args = subst(p["args"], names)
         try:
+            if "first" in p:               # a call whose reply names what is paged (a job)
+                got = sess.call(p["first"]["tool"], subst(p["first"]["args"], names), 300).payload
+                args[p["first"]["key"]] = got[p["first"]["key"]]
             rows, pages, err = page_rows(sess, p["tool"], args, p["limit"], p["rows_key"], 300, page_param=pp,
                                          total_key=tk)
             ref = sess.call(p["tool"], _page_args(args, p["full_limit"], 0, pp), 600)

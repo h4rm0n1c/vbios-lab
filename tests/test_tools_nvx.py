@@ -238,6 +238,7 @@ class Lookups(Folder):
             self.assertFalse(err)
             self.assertEqual(d["evidence_status"], "not_found", d)
             self.assertIn("580.178.04" if name == "driver_model" else "GTX 750 Ti", d["scope"])
+            self.assertEqual(d["asked"], "no_such_item")
             self.assertNotIn("output", d)
 
     def test_part_of_a_name_gives_candidates(self):

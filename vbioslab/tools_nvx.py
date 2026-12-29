@@ -112,13 +112,13 @@ def model_folder():
     return folder
 
 
-def _lookup(kind, command, folder, scope, limit):
+def _lookup(kind, command, folder, scope, limit, asked):
     out = _reply(kind, [command], env=_env(NVX_MODEL=folder), limit=limit)
     text = " ".join(out.get("errors", []))
     if out["state"] == "failed" and re.search(r"more than one item|no item for|no ROM byte|not a byte of the ROM", text):
         several = "more than one item" in text
-        out = {"evidence_status": "partial", "coverage": "several items have this text: ask again with one id",
-               "candidates": [e.strip() for e in out["errors"] if e.startswith("  ")]} if several else {"evidence_status": "not_found", "scope": scope}
+        out = {"evidence_status": "partial", "asked": asked, "coverage": "several items have this text: ask again with one id",
+               "candidates": [e.strip() for e in out["errors"] if e.startswith("  ")]} if several else {"evidence_status": "not_found", "asked": asked, "scope": scope}
     elif out["state"] == "failed" and any("no chain found" in x for x in out["output"]):
         out.update(evidence_status="not_found", scope=scope + "; chains do not go through items that more than 200 others use")
         out.pop("reason", None)
@@ -147,7 +147,8 @@ def t_driver_model(item, view="show", to=None, depth=2, relations=None, chip=Non
         command += ["--chip", _word("chip", chip)]
     if proven:
         command.append("--proven")
-    return {**_lookup("driver_model", command, folder, "the model of stock 580.178.04, its firmware, registers, one GM107 VBIOS and nvdriver", _limit(limit)),
+    return {**_lookup("driver_model", command, folder, "the model of stock 580.178.04, its firmware, registers, one GM107 VBIOS and nvdriver", _limit(limit),
+                      [item, to] if to else item),
             "grades": GRADES}
 
 
@@ -156,7 +157,7 @@ def t_vbios_explain(what, limit=200):
     inputs = os.path.join(deps(), "vbios")
     command = [sys.executable, "-B", os.path.join(NVX, "nvx_vbios.py"), "--inputs", inputs if os.path.isdir(inputs) else folder,
                "explain", "--work", folder, _word("what", what)]
-    return {**_lookup("vbios_explain", command, folder, "the map of one GM107 VBIOS (EVGA GTX 750 Ti 3842-3751) and one start of the driver", _limit(limit)),
+    return {**_lookup("vbios_explain", command, folder, "the map of one GM107 VBIOS (EVGA GTX 750 Ti 3842-3751) and one start of the driver", _limit(limit), what),
             "grades": GRADES, "limits": "One board, one start: code that runs later (a clock change, a fault) was not recorded."}
 
 

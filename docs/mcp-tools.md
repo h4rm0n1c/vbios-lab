@@ -507,7 +507,7 @@ three reply `not_available` with the missing files and the command until `nvx/se
 Inputs: `item` (required), `view` (`show`, `effects`, `causes`, `path`), `to` (only with `path`), `depth` (1 to 6), `relations`, `chip`, `proven`, `limit`. The links
 of an item in the model of the stock driver, its firmware, the registers, one VBIOS and nvdriver. Each line has the relation, the other item, the grade and the evidence.
 Ids: `reg:0x002140`, `fn:stock:_nv028265rm`, `cmd:pmu:0x0d:0x00`; a part of a name works when only one item has it, else the reply is `partial` with `candidates`.
-`proven` leaves out inference. `path` can take minutes, and does not go through items that more than 200 others use. See [FORMAT.md](../nvx/model/FORMAT.md).
+`proven` leaves out inference. When nothing or more than one item fits, `asked` repeats the question. `path` can take minutes, and does not go through items that more than 200 others use. See [FORMAT.md](../nvx/model/FORMAT.md).
 
 ### `vbios_explain`
 Inputs: `what` (required: a ROM offset, `rom:0x..`, `reg:0x..`, a field id or a stock function), `limit`. The field that holds the byte, its meaning, the stock
