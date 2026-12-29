@@ -58,7 +58,7 @@
    "evidence": "objvbios-verify-2026-12-17.md",
    "expected": {
     "images": 1211,
-    "comparable_fields": 51171,
+    "comparable_fields": 58430,
     "disagreements": 0
    }
   },
