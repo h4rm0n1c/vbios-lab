@@ -346,7 +346,7 @@ def main(argv=None):
     top = argparse.ArgumentParser(prog="nvx-ctldiff", description=__doc__, epilog=LIMITS,
                                   formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = top.add_subparsers(dest="command", required=True)
-    run = sub.add_parser("run", help="produce both sides for a chip and for GV100 (about 5 minutes)", epilog=LIMITS,
+    run = sub.add_parser("run", help="produce both sides for a chip and for GV100 (9 minutes with the V100 VBIOS, else more than 30)", epilog=LIMITS,
                          formatter_class=argparse.RawDescriptionHelpFormatter)
     run.add_argument("chip", help=f"{', '.join(c for c in CHIPS if c != CONTROL_GROUP)}, or another with --trace --boot0 --pci")
     run.add_argument("--tree", required=True, help="nvdriver tree; it is copied, not written")

@@ -162,6 +162,27 @@ class Commands(Folder):
         _err, d = self.call("research_job", action="status", job=d["job"]) if d["state"] == "running" else (_err, d)
         self.assertEqual((d["evidence_status"], d["state"], d["messages"]), ("found", "done", ["72 images"]))
 
+    def test_differences_are_a_result_and_a_crash_is_not(self):
+        tree = os.path.join(self.tmp, "tree")
+        os.makedirs(os.path.join(tree, "src", "nvidia"))
+        for program, want in (("import sys; print('60 differ'); sys.exit(1)", ("done", "found")),
+                              ("print('60 differ'); 1 / 0", ("failed", "not_available")),
+                              ("import sys; sys.exit(1)", ("failed", "not_available")),
+                              ("import sys; print('60 differ'); sys.exit(2)", ("failed", "not_available"))):
+            self.program = program
+            for kind in ("compare_controls", "replay_requests"):
+                _err, d = self.call("research_job", action="start", kind=kind, tree=tree)
+                jobs.wait(d["job"], 20)
+                _err, d = self.call("research_job", action="status", job=d["job"])
+                self.assertEqual((d["state"], d["evidence_status"]), want, (program, kind))
+                self.assertEqual("note" in d, want[0] == "done")
+        self.program = "import sys; print('60 differ'); print('250 requests to run', file=sys.stderr); sys.exit(1)"
+        _err, d = self.call("research_job", action="start", kind="replay_requests", tree=tree)
+        jobs.wait(d["job"], 20)
+        self.assertEqual(self.call("research_job", action="status", job=d["job"])[1]["state"], "done")
+        _err, d = self.call("stock_run", function="_nv028265rm")       # here 1 always means that it did not work
+        self.assertEqual(d["state"], "failed")
+
     def test_unknown_function_is_not_a_failed_run(self):
         self.program = "import sys; sys.exit('nvx-exec: x is not a function of the stock object (names look like _nv020176rm)')"
         _err, d = self.call("stock_run", function="x")

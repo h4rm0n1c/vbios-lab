@@ -495,7 +495,7 @@ Every summary field is allowlisted. Detail pages are capped at 24 KiB measured a
 ## Research tools (`nvx/`)
 
 These run the commands of [nvx/](../nvx/README.md) and return the lines that they print. A reply has `output` (the lines), `lines` (how many there are),
-`next_offset`, `state` (`running`, `done`, `failed`, or `lost`: stopped, or the machine restarted) and `exit_code`. The lookups also give `grades`, the runs give `limits`: what the answer does not prove.
+`next_offset`, `state` (`running`, `done`, `failed`, or `lost`: stopped, or the machine restarted) and `exit_code`. A comparison that ran to its end and found differences is `done` with exit code 1 and a `note`. The lookups also give `grades`, the runs give `limits`: what the answer does not prove.
 
 **Jobs.** The server answers one call at a time, so no call waits longer than 45 seconds. A command that needs more goes on by itself, and the reply has
 `evidence_status: partial` and a `job`. Ask `research_job` with `action=status` and that id. The same happens when an answer has more lines than `limit`.
@@ -531,7 +531,7 @@ results stay in `~/.cache/vbios-lab/jobs` for 14 days (`folder` in the reply). T
 
 | `kind` | What it does | Inputs |
 |---|---|---|
-| `compare_controls` | runs the RM controls of an nvdriver tree and of the stock driver, and lists the different replies | `tree`, `chip` |
+| `compare_controls` | runs the RM controls of an nvdriver tree and of the stock driver, and lists the different replies (9 minutes with the V100 VBIOS of nvx/README.md, else more than 30) | `tree`, `chip` |
 | `replay_requests` | the same for requests that CUDA, Vulkan, OpenGL and nvidia-smi were recorded to send | `tree`, `chip`, `ref` (what got worse since) |
 | `compare_graphics` | compares the register writes of nvdriver's graphics setup with those of the stock driver | `tree`, `ref`, `harness`, `firmware` |
 | `vbios_map` | records the driver's start again and makes the VBIOS map from it (30 minutes, 1 GB) | none; needs the index of nvx/README.md |

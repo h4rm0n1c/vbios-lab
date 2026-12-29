@@ -23,7 +23,7 @@ You supply:
 |---|---|---|
 | `nv-kernel.o_binary` | from the driver package 580.178.04 for x86-64: `sh NVIDIA-Linux-x86_64-580.178.04.run -x`, then `kernel/nvidia/nv-kernel.o_binary` | `5269a23ffba19a17fe16f076463e7ad4151254659441d1711bee6c6221ff6f4b` |
 | GTX 750 Ti VBIOS | EVGA 3842-3751, 166,912 bytes. Only for the GM107 world of `nvx-exec` and what uses it, and for `nvx-vbios` | `6c9672475620452426d2bc538cc5a05cec39eb0e52b5e28bc0a7dd87d9ee1733` |
-| Tesla V100 VBIOS, optional | V100-PCIE-32GB, 88.00.48.00.02. `nvx-replay --chip GV100` needs it, and `nvx-ctldiff` is much faster with it. After the setup: `deps/venv/bin/python3 make_v100_inputs.py deps/v100 FILE` | `df2063e981f49d8a65920599b2fd51c47cbf64d16a2da5397c5b25443c217d2d` |
+| Tesla V100 VBIOS, optional | V100-PCIE-32GB, 88.00.48.00.02. `nvx-replay --chip GV100` needs it, and `nvx-ctldiff` takes 9 minutes with it, else more than 30 (each run also starts a V100). After the setup: `deps/venv/bin/python3 make_v100_inputs.py deps/v100 FILE` | `df2063e981f49d8a65920599b2fd51c47cbf64d16a2da5397c5b25443c217d2d` |
 | Tesla P40 trace, optional | the public trace v2 in nvdriver issue 530, as `deps/p40/trace.txt.gz`. It lacks some fuses; `nvx-exec --assume 21c04=1 --assume 21434=1` sets the two that the driver's start code needs | `93b2a9dcb365dcaf9ed91b310ed39d2eec70fbe25c57186946413b933fc9ed67` |
 | Tesla P40 VBIOS, optional | 86.02.23.00.01, as `deps/p40/vbios.rom` | `e0a79d1f36572f7737a3a638ef292a00bbbd9fb3239f051156426290ed7bad4f` |
 

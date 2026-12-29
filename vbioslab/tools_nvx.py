@@ -53,13 +53,26 @@ def _reply(kind, commands, env=None, wait=WAIT, keep=False, limit=200):
     return _view(job, 0, limit, keep)
 
 
-def _view(job, offset, limit, keep=True):
+def _state(job):
+    """(state, exit status, note). The comparisons end with 1 when they find something; a crash of Python ends with 1 too."""
     now, rc = jobs.state(job)
+    kind = job.split("-")[0]
+    if rc == 1 and kind in ("compare_controls", "replay_requests", "pmu_handler") and jobs.output(job, 0, 1)["lines"]:
+        errors = jobs.errors(job, 10 ** 6)
+        if not any("Traceback" in e for e in errors) and (kind == "replay_requests" or not errors):    # that one prints its progress there
+            return "done", rc, "exit status 1: it ran to its end and found differences, which are in the output"
+    return now, rc, None
+
+
+def _view(job, offset, limit, keep=True):
+    now, rc, note = _state(job)
     out = {"state": now, "exit_code": rc, **jobs.output(job, offset, limit)}
     if now == "running":
         out.update(evidence_status="partial", coverage="still running: ask research_job with action=status and this job")
     elif now == "done":
         out["evidence_status"] = "found"
+        if note:
+            out["note"] = note
         if not out["lines"]:
             out.update(note="the command ended well and printed no result line; its messages follow", messages=jobs.errors(job, 24))
     else:
@@ -250,7 +263,7 @@ def _commands(kind, tree, chip, ref, harness, firmware):
 
 def t_research_job(action, job=None, kind=None, tree=None, chip=None, ref=None, harness=None, firmware=None, offset=0, limit=200):
     if action == "list":
-        rows = [{"job": j, "state": jobs.state(j)[0], "commands": [" ".join(os.path.basename(a) if a.startswith("/") else a for a in c) for c in jobs.info(j)["commands"]]}
+        rows = [{"job": j, "state": _state(j)[0], "commands": [" ".join(os.path.basename(a) if a.startswith("/") else a for a in c) for c in jobs.info(j)["commands"]]}
                 for j in jobs.listing()]
         return {"jobs": rows, "folder": jobs.HOME}
     if action == "start":
