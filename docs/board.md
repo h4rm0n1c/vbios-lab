@@ -1,4 +1,4 @@
-# Board tables: GPIO, thermal, voltage policy, power topology and leakage, DCB 4.3, init scripts (from 0.5.0)
+# Board tables: GPIO, thermal, fan, DI/DT, voltage policy, power topology and leakage, straps, DCB 4.3, init scripts (from 0.5.0)
 
 Decoders added in 0.5.0 and their evidence. Every section carries evidence keys (`vbioslab/evidence.py`). The
 status `read` means that the stock 580.178.04 function was read (Ghidra, read-only) for this release. No nvdriver
@@ -49,8 +49,8 @@ returns each, with the expansion adjustment (`bit-P-board`).
 | Thermal Device 0x2X | `_nv013052rm` | header >= 10 (`"6b2w"`: byte 4, byte 5 flags bits 0..2, words 6, 8); entry >= 12 (`"2b1w2d"`): class 1, 2, 3, 4, 7 -> stock types 0x14..0x17, 0x1a. Positional only. |
 | Thermal Channel 0x1X | `_nv000263rm` | header >= 4; header < 9: stock reads no channel (refused); header bytes 4..8 raw; entries `"5b"`: class 1 only (others skipped), byte 1 thermal device index (cross-checked: `device_class`), byte 2 provider index, byte 3 low nibble (<= 4) / bit 4 / bits 5..6 / bit 7 (must be 0), byte 4. |
 | Thermal Channel 0x2X | `_nv000263rm` | header >= 9 (`"5b2w"`), entry >= 14 (`"2b3d"`), types 1..4; flag bit 0 = dword 6 used, bit 1 = dword 10 as two s16. |
-| Thermal Adjustment 0x1X | `_nv000261rm` | header >= 4; entries `"1b2w"`: channel index, two words (sign and unit not derived). |
-| Thermal Policy 0x10 | `_nv000267rm` -> `_nv013046rm` | header >= 6, fields by size (byte 4, 5, 6, word 7, byte 9, byte 10 bits 0..1); <= 16 entries; entry >= 0x18 (`"2b3w4d"`, `"5d"` from 0x1c, `"8d"` from 0x28). Class 1 used, 0 and 2 skipped, others fail. Dword 8: bits 28..30 policy type (1..4; 0, 5..7 fail), bit 31, bits 0..15, 16..19, 20..23. Bytes 12, 13 and five s16 at 14..22 (`_nv013096rm`); dword 24 bits 16, 17, 18..25, low 16; dwords 28..36. Units not derived. |
+| Thermal Adjustment 0x1X | `_nv000261rm` | header >= 4; entries `"1b2w"`: channel index, then `scale` (+1) and `offset_c` (+3), both signed 8.8. The scale is 1.0 in every image; degC for the offset is an inference from its values (0 to 17). |
+| Thermal Policy 0x10 | `_nv000267rm` -> `_nv013046rm` | header >= 6, fields by size (byte 4, 5, 6, word 7, byte 9, byte 10 bits 0..1); <= 16 entries; entry >= 0x18 (`"2b3w4d"`, `"5d"` from 0x1c, `"8d"` from 0x28). Class 1 used, 0 and 2 skipped, others fail. Dword 8: bits 28..30 policy type (1..4; 0, 5..7 fail), bit 31, bits 0..15, 16..19, 20..23. Bytes 12, 13 and five s16 at 14..22 (`_nv013096rm`); dword 24 bits 16, 17, 18..25, low 16; dwords 28..36. **Units**: every temperature is in 1/32 degC: `limit_rated_c` (+2), `limit_min_c` (+4), `limit_max_c` (+6), header word 7, the low words of dwords 28..36; `offsets_c` are the five s16, which stock adds to +2 (1000 degC = never reached); `sampling_ms` = bits 0..15 of dword 8. The names rated, min and max are an inference from the values. |
 | Thermal Policy 0x20 / 0x30 | `_nv013047rm` / `_nv013048rm` | located; unsupported (no corpus table). |
 | Thermal Monitor 0x1X | `_nv000265rm` | header >= 4, entry >= 2; `"2b"`: class (< 0xc: stock type class + 1; else skipped), byte 1. |
 
@@ -80,6 +80,8 @@ not checked), dwords at 2, 6, 10, 14 (18, 22; a 0x2X entry below 0x16 bytes does
 (x < 0x10 -> 0xf - x, 0x10, 0xff -> 0x81, else 0xff) from d14 / d18, d22 bit 0. Type 6: byte 0 and bits 8..11 of
 d2. Type 7 reads a third table (header byte 14 = entry size >= 9, byte 15 = count) after the relationships
 (`"1b2d"`). Relationship: types 1, 2, 3 (0x1X and 0x2X), 4, 6, 7 (0x2X).
+0x1X channels also have `fixed_voltage_uv` (+2; 0 = none), `current_slope` (+6, 4.12) and `current_offset_ma` (+10,
+signed). The last two names are those of nvgpu (current correction slope and offset).
 
 ## 5. Power Leakage (`power_leakage`, P+0x40)
 
@@ -88,6 +90,10 @@ Stock `_nv000253rm`. Header >= 5, byte 4 & 7 stored (use not traced), <= 32 entr
 13 are IEEE-754 floats** (stock converts them to unsigned 20.12 fixed point), dword 17; 2: the same fields raw;
 3, 7: d5, d9, halves of d13 (7: low byte of d17); 5, 8: words, d5..d17, halves of d21 (8: low half of d25); 6: d5.
 Types 4 and 9..15 fail the parse. 0x2X: entry >= 0x19 `"1b6d"`, types 1..3.
+
+**Type 3 is not leakage.** It is a power that stock scales (`_nv015562rm`): value (+9) x target clock (+15) / reference clock
+(+13) x (1 V / reference voltage (+5)) squared. `reference` gives these four numbers; the unit of the value is not known.
+Type 7 has the same four fields; its use was not read.
 
 ## 6. DCB 4.3 header (`display`, module `dcb43.py`)
 
@@ -202,6 +208,22 @@ Opcode-length disagreements with envytools and nouveau (stock followed):
 | 0x66..0x68, 0x6c | end of script | 1 byte, continue | 0x6c ends |
 | 0xb2, 0xb6 | rejected (error) | 22 / 6 (envytools, "TO CONFIRM") | not listed |
 
+## 8. Tables decoded from 0.9.8 (module `boardext.py`)
+
+| Section | Pointer | Stock reader | Decoded |
+|---|---|---|---|
+| `pstate_memory_clock` | P+0x54 | `_nv013090rm`, `_nv013033rm` | 0x10: per P-state the memory clock in MHz for each strap (bits 13:0). Only kind 3 is used by stock. The strap is read on the board, after translation by the BIT M strap table |
+| `fan_cooler` | P+0x58 | `_nv013029rm` | 0x10: duty limits, tach and PWM GPIO function, PWM Hz, RPM limits, hold time |
+| `fan_policy` | P+0x5c | `_nv013030rm` | 0x10: cooler, sampling time, three points of temperature (1/32 degC), duty and RPM, thermal channel |
+| `fan_test` | P+0x64 | `_nv000201rm`, `_nv013324rm` | 0x1X: cooler, duty |
+| `didt` | P+0x60 | `_nv000194rm`, `_nv033628rm` | 0x10: five control words and five data words. Stock writes one control word and then **all** five data words for each of five units (SM, TEX 0..3): `writes`, in this order, on GM107 / GM108. Bytes 2 and 3 count words, so the table is header + 4 x (byte 2 + byte 3) bytes. 0x20: entries of a type and two dwords |
+| `noise_aware_pll` | C+0x0e (version 1, 16-byte token) | `_nv000300rm`, `_nv013085rm` | 0x10: clock domain and two frequencies in MHz; 0x20: domain and two dwords. The table name is an inference |
+| `virtual_straps` | V+0, V+2, V+4 (dwords in version 2) | `_nv000354rm`, `_nv000919rm` | each strap field: register, low and high bit; each register: kind, width, index register. Field 0 = crystal, field 5 = memory strap. The value itself is on the board, not in the file |
+| `dp_info` | d+0 | `_nv049179rm` | 0x40..0x42: output type, mask, scripts, link compare pointer, level set; level rows (post cursor, drive current, pre-emphasis, TX pull-up). Names from nouveau |
+
+The voltage device table (P+0x0c, 0x50) also gives `settle_us`: stock waits this time after it changes the voltage
+(word +0x1b; byte 5 x 64 with a header below 0x1d bytes).
+
 ## Comparison with envytools nvbios
 
 Where envytools decodes the same structure (GPIO entries; Thermal Device entries; the init-script table and the
@@ -220,7 +242,9 @@ opcode sequence of every script it prints) the fields agree except in these clas
 
 - Thermal Device / Channel 0x2X are positional; Thermal Policy 0x20 / 0x30 are not decoded; no corpus image has
   them.
-- No physical units or type names are derived for any thermal, voltage-policy, topology or leakage field.
+- Units are given only for the fields named in sections 2, 4, 5 and 8. Voltage-policy fields have none.
+- Section 8 was read in the paths that stock takes for GM107, and the images of every generation decode with it. For chips other
+  than GM107 the use of a field was not checked. The DI/DT registers are given for GM107 / GM108 only.
 - DCB 4.3: header from stock; sub-tables behind its 32-bit pointers use the 4.x layouts unchecked.
 - Init scripts: the walker frames opcodes and does not execute/evaluate scripts; `initregs` adds
   static privileged-register operands and the referenced condition-table range. The boot-script segment

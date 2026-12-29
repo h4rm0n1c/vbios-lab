@@ -94,6 +94,15 @@ Read-only Ghidra disassembly of `_nv037435rm` shows the C v2 unpack branch and c
 
 Stock selects these C v2 unpack counts: 6d for 24–27 bytes, 7d for 28–31, 8d for 32–43, 11d for 44–47, and 12d for 48+ bytes. Each format uses the same store sequence, restricted to its unpacked dword count. The map now represents each field dword separately, including dword 1 as unstored (`objvbios_offset: null`).
 
-C v1 map rows were retained. Its distinct stores at 0x063d2405–0x063d2427 support the existing `2d3w` and `2d4w` layouts: field 0 to +0x39c, later fields to +0x36c/+0x370 as size selects. No v1 mapping change was needed.
+The C v1 rows of that date were wrong; see the next section.
 
 The older 52,897/52,897 corpus check compared map values against `bit.py` by field name and did not independently validate stock destinations. The revised regression verifies the C v2 stock destination layout in addition to 51,117 named field comparisons across 1,210 images.
+
+## BIT C v1 correction (0.9.8, 2026-12-29)
+
+The names of the C v1 rows came from counting the letters of the format, not from the offset in the token. In
+`_nv037435rm` (0x063d2405 to 0x063d2427) [D] a 16-byte token (`2d4w`) stores the word at +8 (PLL information) at
+OBJVBIOS+0x36c and the word at +14 at OBJVBIOS+0x370. Stock reads the words at +10 and +12 and the script pointer, but no
+proven field holds them: `objvbios_offset` is null [I]. The word at +14 is the noise-aware PLL table: its only getter
+`_nv060051rm` feeds `_nv000300rm`, which reads clock domains and MHz. Before 0.9.8 `vbios_objvbios` gave the PLL pointer at
++0x370 and called the word at +14 `fifo_table_ptr`.

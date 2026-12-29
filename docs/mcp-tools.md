@@ -141,7 +141,8 @@ chain, expansion-ROM delta, stock's `+0x1250` / `+0x124c` pair and whether it ag
 BIT tokens, every table pointer in stored, image and file coordinates, and the list of sections with their
 status (`absent` for a section that is null for this image, for example `pstate40_domains` on a P-state 5.0 image), and `census_names` (the profile sections that `vbios_census`/`vbios_select` know under another name, e.g.
 `memory_tables` is `memory` there). Every decoded table is a section, including `power_topology`,
-`voltage_policy`, `power_leakage`, `init_scripts`, `gpio`, `clock_programming`, `fll_table` (public-source layout, [clocks.md](clocks.md)) and the `thermal_*` tables. An unknown
+`voltage_policy`, `power_leakage`, `pstate_memory_clock`, `fan_cooler`, `fan_policy`, `fan_test`, `didt`, `noise_aware_pll`,
+`virtual_straps`, `dp_info`, `init_scripts`, `gpio`, `clock_programming`, `fll_table` (public-source layout, [clocks.md](clocks.md)) and the `thermal_*` tables. An unknown
 name in `sections` is an error listing the valid names. An image named by SHA-256 prefix adds `image_ref` (the
 index it was resolved through). The identity block carries `identity_conflict` (null, or the claimed family, the structural generation and
 the evidence; see [identity-conflict.md](identity-conflict.md)). Each decoded section carries evidence keys. Limit: sections for tables whose layout is not
@@ -154,7 +155,7 @@ all three coordinates (IFR prefix and expansion-ROM delta applied as stock does)
 file, the PCI image holding it, the tables that start at it (`tables_at`), the decoded table that holds it
 (`in_table`: section, offset and the size that its header declares; `null` when no decoded header covers the address) and
 the nearest table start below it (`nearest_table_below`; the address can be past the end of that table). Tables of
-BIT 'P' without a decoder count too (`bit.P.public_pointers.0x60 (DI/DT)`). Pointer values are adjusted only when strictly
+BIT 'P' without a decoder count too (`bit.P.public_pointers.0x24 (VENTURA)`). Pointer values are adjusted only when strictly
 greater than the end of image 0.
 
 ### `vbios_read`

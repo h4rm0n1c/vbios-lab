@@ -36,6 +36,7 @@ layer and their status are defined in `vbioslab/evidence.py`; a profile prints t
 | bit-locate, bit-token | stock-derived | merged | master `rom_bit::locate_validated`, `read_bit_token` |
 | bit-B, bios-version | stock-derived | merged | #1380, `reports/bit-biosdata-token-rea/versions.md`; `read_prom_bios_version` |
 | bit-C | stock-derived | merged | #1379, `reports/bit-clock-token-rea/versions.md` |
+| bit-C-napll | stock-derived; the table name is an inference | read | `_nv037435rm`, `_nv060051rm`, `_nv000300rm` |
 | bit-M | stock-derived | merged | #1377, `reports/bit-memory-display-tokens-rea/tokens.md` |
 | bit-U | public layout | merged | #1377 (NVIDIA BIT document; stock's BIT parser has no case for 'U') |
 | bit-P, bit-P-vmap | stock-derived | merged | #1369, #1374, `reports/bit-perf-token-rea/voltage-thermal-pointers.md` |
@@ -94,6 +95,10 @@ Keys added in 0.5.0 (the full source text is in `vbioslab/evidence.py`; the rule
 | mem-config | inference | n/a | docs/memory.md |
 | bit-P-board, therm-device, therm-device2, therm-channel, therm-channel2, therm-adjust, therm-policy, therm-monitor, vpol, ptopo, pleak, init-len | stock-derived | read | docs/board.md |
 | gpio, dcb43 | stock-derived | merged | docs/board.md |
+| therm-units, cstep-step, mhz-2x, vdt50-settle, psens-class | stock-derived (inferences named in the text) | read | docs/board.md, docs/release-0.9.8.md |
+| vmap20-header | public layout | n/a | nouveau bios/vmap.c |
+| bit-P-ext, bit-V, mclk-strap, fan-cooler, fan-policy, fan-test, didt, napll, vstrap, dp-info | stock-derived | read | docs/board.md section 8 |
+| bit-d, fan-public, dp-public | public layout | n/a | docs/board.md section 8 |
 | gpio-spec, gpio-names, gpio3x, therm-device-envy, init-I, init-len-public, init-names | public layout | n/a | docs/board.md |
 
 nvdriver references are to https://github.com/nvdriver/nvdriver (pull requests and paths in its tree).

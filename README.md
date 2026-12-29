@@ -5,8 +5,15 @@ and what the structures whose layout is established say about each board.
 It is a research instrument. It does not replace [envytools](https://github.com/envytools/envytools), which
 decodes far more; it uses envytools as one of its sources and as a reference.
 
-Version 0.9.7. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
+Version 0.9.8. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
 Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
+
+## 0.9.8
+
+Corrects wrong answers about the board: shunt resistors for power sensors that have none, two shunts too many for the INA219,
+the noise-aware PLL table that was called the FIFO table, and `vbios_locate` naming the wrong table. Decodes eight more tables
+(fan, DI/DT, memory clock per strap, virtual straps, DisplayPort) and gives units to thermal, power and clock values. What to
+rerun is in [docs/release-0.9.8.md](docs/release-0.9.8.md). Upgrading from 0.9.7 needs a corpus inventory rebuild.
 
 ## 0.9.7
 
@@ -735,6 +742,10 @@ give the full rules of the 0.5.0 rows.
 | BIT 'P' power pointers (dwords 10, 11) | 2 | #1414 | pending |
 | BIT 'P' PERF TEST SPEC pointer (dword 17) | 2 | #1415 | pending |
 | BIT 'P' board pointers (+0x14, +0x3c, +0x40, +0x48, +0x4c, +0x50, +0x70, +0x94) | 2 | stock `_nv037435rm`; NVIDIA BIT document names | read |
+| BIT 'P' +0x54, +0x58, +0x5c, +0x60, +0x64: memory clock per strap, fan cooler / policy, DI/DT, fan test | 0x10 (DI/DT also 0x20) | stock readers, docs/board.md section 8; names envytools, nouveau | read |
+| Noise-aware PLL table ('C' v1 +0x0e) | 0x10, 0x20 | stock `_nv000300rm`; the name is an inference | read |
+| Virtual straps (BIT 'V') | 1, 2 | stock `_nv000354rm`, `_nv000919rm` | read |
+| DisplayPort info (BIT 'd') | 0x40 to 0x42 | stock `_nv049179rm`; names nouveau | read |
 | BIT 'I' pointers, init-script table | 16-bit pointers | NVIDIA BIT document, `rom_nvswitch.h`, nouveau | public layout |
 | BIT 'i' version bytes, chip SKU | 2 | envytools; master `chip_sku_from_bit_i` | public layout |
 | P-state Table | 0x40: P0 = id 0x0f, domain 3 = memory clock | #1314 (GM10x); #1406 (GM20x) | merged; GM20x pending |
@@ -766,7 +777,7 @@ give the full rules of the 0.5.0 rows.
 | Voltage Rail ('P'+0x68) | 0x1X / 0x2X: split rail flag, boot uV; v1 VFE indices | #1313 (`_nv000915rm`) | pending |
 | VFE table ('P'+0x20) | 0x3X: header, variables (types 0..12), equations (types 0..7), value table; ranges, coefficients and criteria also as IEEE-754 singles | stock `_nv000273rm`, `_nv013056rm`, `_nv013100rm`; #530 / #332 names; corpus check of the singles | read; pending; inference |
 | Voltage map | 0x1X: min / max (& 0x1fffff), three coefficients | merged report `vbios-voltage-map-rea/parser.md`; envytools header | merged |
-| Power Sensors ('P'+0x28) | >= 0x20: class, I2C device index, shunts (mOhm or 1/256 mOhm), config word | #1419 (`_nv013039rm`); envytools for the config name | pending |
+| Power Sensors ('P'+0x28) | >= 0x20: class; class 1 only: I2C device index, shunts (INA3221 three, INA219 one; mOhm or 1/256 mOhm), config word | #1419 (`_nv013039rm`); envytools for the config name | pending |
 | External power monitor | DCB I2C devices table: type (0x4e INA3221), address, port select; port table logical port; CCB entry | #1419 (`_nv060134rm`) | pending |
 | Boost table ('P'+0x30) | 0x11: rows (level, domain index, min / max MHz), sub-entries | envytools; #1361 (GM107 level / domain word) | public layout; pending |
 | CSTEP table ('P'+0x34) | 0x10: index records (level, domain, entry range), entries (MHz, voltage-map entry) | envytools; #1361 | public layout; pending |
