@@ -1,10 +1,13 @@
-# nvx-tools
+# nvx: research tools of vbios-lab
 
 Tools to study NVIDIA's closed Linux driver **580.178.04** without a GPU. They run the driver's own code and its firmware offline, compare the result
 with [nvdriver](https://github.com/nvdriver/nvdriver), and hold what was learned in one model. Chips: GM107, GP102 to GP108 and GV100.
 
 **This is a working research tool, and it is still growing.** Issues, corrections and pull requests are welcome, most of all a result that you can show is wrong.
 One person maintains it in their spare time, so answers can take a while. Licence: MIT (`LICENSE`). It is for research and interoperability.
+
+The decoders in the folder above have stricter rules (see the [README](../README.md) of vbios-lab). Here a result has a grade, and the table "The tools" says what it cannot
+prove. An agent can use the tools over MCP: `driver_model`, `vbios_explain`, `stock_run`, `pmu_handler`, `research_job` ([docs/mcp-tools.md](../docs/mcp-tools.md)).
 
 No file of NVIDIA is here: no driver, no firmware, no VBIOS. You supply them, and `setup.sh` checks them. Nothing here opens a GPU, except the recorder in
 `capture/`, which only watches a program that you start.
@@ -24,9 +27,9 @@ You supply:
 | Tesla P40 trace, optional | the public trace v2 in nvdriver issue 530, as `deps/p40/trace.txt.gz`. It lacks some fuses; `nvx-exec --assume 21c04=1 --assume 21434=1` sets the two that the driver's start code needs | `93b2a9dcb365dcaf9ed91b310ed39d2eec70fbe25c57186946413b933fc9ed67` |
 | Tesla P40 VBIOS, optional | 86.02.23.00.01, as `deps/p40/vbios.rom` | `e0a79d1f36572f7737a3a638ef292a00bbbd9fb3239f051156426290ed7bad4f` |
 
-    ./setup.sh /path/to/nv-kernel.o_binary /path/to/gtx750ti.rom
+    cd nvx; ./setup.sh /path/to/nv-kernel.o_binary /path/to/gtx750ti.rom
 
-It puts everything in `deps/`: nvdriver at `0ec167a0a3c1`, [vbios-lab](https://github.com/h4rm0n1c/vbios-lab) v0.9.7, envytools at `f102b82381f3`,
+It puts everything in `deps/`: nvdriver at `0ec167a0a3c1`, envytools at `f102b82381f3`,
 NVIDIA's open kernel modules 580.178.04, and a Python environment with unicorn 2.1.4, capstone 5.0.6, pyelftools 0.32 and tree-sitter 0.25.2. `NVX_DEPS` names another folder.
 Results of runs are kept in `~/.cache/nvx`.
 
@@ -210,7 +213,7 @@ nvgpu, envytools, nvdriver and our reading of the driver. `setup.sh` unpacks our
     ./nvx-vbios check                      # the results fit together
     ./nvx-vbios check OTHER.rom            # does the map fit another GM107 image? (tested with 78 images)
 
-To make it again (needs "The index" and `gcc` with zlib; about 25 minutes and 2 GB):
+To make it again (needs "The index" and `gcc` with zlib; about 27 minutes and 1 GB):
 
     ./nvx-vbios record                     # the start of the driver in the emulator, with each memory access
     ./nvx-vbios follow --work NEW && ./nvx-vbios map --work NEW
@@ -229,9 +232,9 @@ clears with `xor reg,reg`, so a few links can be wrong. The table layouts are th
 `nvx-layers`, `nvx-meaning`, `nvx-vbios follow` and `map`, and the matching of controls in `nvx-match` need an index of the driver file. It is a disassembly, so it is not here. Build it (about 20 minutes on 8 cores):
 
     export VBIOSLAB_CONFIG=$PWD/deps/config.json; p=$PWD/deps/venv/bin/python3
-    (cd deps/vbios-lab && $p -m vbioslab callsites-prepare)
-    $p index/nv_receiver_index.py --vbios-lab deps/vbios-lab --ogkm deps/open-gpu-kernel-modules --out deps/nv-receivers.sqlite
-    $p index/nv_insn_index.py --vbios-lab deps/vbios-lab --receivers deps/nv-receivers.sqlite --out deps/nv-instructions.sqlite
+    (cd .. && $p -m vbioslab callsites-prepare)
+    $p index/nv_receiver_index.py --vbios-lab .. --ogkm deps/open-gpu-kernel-modules --out deps/nv-receivers.sqlite
+    $p index/nv_insn_index.py --vbios-lab .. --receivers deps/nv-receivers.sqlite --out deps/nv-instructions.sqlite
     ./nvx-layers
     ./nvx-meaning deps/nv-receivers.sqlite deps/nv-instructions.sqlite deps/layers/register-names.tsv deps/layers/checked.tsv meaning.tsv
 

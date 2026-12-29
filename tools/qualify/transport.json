@@ -2,9 +2,9 @@
  "about": "Transport contract for tools/qualify (part 3). Every tool the server advertises must have an entry under tools; every tool whose schema has limit+offset needs a paging entry; every tool whose format enum has tsv needs a tsv entry. {name} placeholders come from fixtures and the sandbox configuration.",
  "budgets": {
   "reply_bytes": 65536,
-  "tools_list_bytes": 65536,
+  "tools_list_bytes": 73728,
   "seconds": 60,
-  "why": "64 KiB per complete JSON-RPC reply: the same number as the server guard (owner-approved backstop), so one limit applies everywhere. tools/list carries 37 schemas and will grow with parameter descriptions, so it gets 64 KiB. 60 s per call: interactive use; the serial server blocks every other call meanwhile."
+  "why": "64 KiB per complete JSON-RPC reply: the same number as the server guard (owner-approved backstop), so one limit applies everywhere. tools/list is read once per session, not once per question: 0.10 has 45 tools and 68.8 KB, so it gets 72 KiB. 60 s per call: interactive use; the serial server blocks every other call meanwhile."
  },
  "fixtures": {
   "gm107_image": "fd7bf204b922789a",
@@ -58,10 +58,19 @@
   "stock_gpu_children": {"default": {}, "realistic": {"tags": ["GM107"]}},
   "stock_gpu_hal_slot": {"default": {"slot": "0x2e0"}, "realistic": {"slot": "0x2e0", "tags": ["GM107", "GV100"]}},
   "stock_nvoc_vtable_slot": {"default": {"class_id": "ClockManager", "slot": "0x0"}, "realistic": {"class_id": "ClockManager", "slot": "0x2e0"}},
-  "fw_program_census": {"default": {}, "realistic": {"view": "sites", "io_register": "0x040"}}
+  "fw_program_census": {"default": {}, "realistic": {"view": "sites", "io_register": "0x040"}},
+  "driver_model": {"default": {"item": "reg:0x002140"}, "realistic": {"item": "reg:0x020160", "view": "causes", "depth": 1, "proven": true}},
+  "vbios_explain": {"default": {"what": "0x9161"}, "realistic": {"what": "reg:0x419ed8"}},
+  "stock_run": {"default": {"function": "_nv028265rm"}, "realistic": {"function": "0x20800110", "args": ["buf"]}},
+  "pmu_handler": {"default": {"what": "0d/00"}, "realistic": {"what": "0d/00", "set_bytes": ["0x2.b8=5"]}},
+  "research_job": {"default": {"action": "list"}, "realistic": {"action": "start", "kind": "firmware_census"}}
  },
  "unknown_names": [
   {"tool": "no_such_tool", "args": {}, "name": "no_such_tool"},
+  {"tool": "driver_model", "args": {"item": "no_such_item"}, "name": "no_such_item"},
+  {"tool": "vbios_explain", "args": {"what": "no_such_item"}, "name": "no_such_item"},
+  {"tool": "research_job", "args": {"action": "status", "job": "no_such_job"}, "name": "no_such_job"},
+  {"tool": "research_job", "args": {"action": "start", "kind": "no_such_kind"}, "name": "no_such_kind"},
   {"tool": "vbios_profile", "args": {"image": "{gv100_image}", "sections": ["no_such_section"]}, "name": "no_such_section", "defect": "C10"},
   {"tool": "vbios_profile", "args": {"image": "no_such_image"}, "name": "no_such_image"},
   {"tool": "vbios_cite", "args": {"keys": ["no_such_key"]}, "name": "no_such_key", "defect": "C10"},

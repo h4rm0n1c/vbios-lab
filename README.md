@@ -5,8 +5,23 @@ and what the structures whose layout is established say about each board.
 It is a research instrument. It does not replace [envytools](https://github.com/envytools/envytools), which
 decodes far more; it uses envytools as one of its sources and as a reference.
 
-Version 0.9.8. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
+The folder [nvx/](nvx/README.md) goes one step further: what does NVIDIA's driver **do** with a value? It runs the driver's own code offline, and holds
+a map from the bytes of a GM107 VBIOS to the registers that they reach.
+
+Version 0.10.0. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
 Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
+
+## 0.10.0
+
+Takes in the project nvx-tools, with its history, as the folder [nvx/](nvx/README.md), and adds five MCP tools for it. Two of them answer without any file
+of NVIDIA: `driver_model` (what is connected with a function, a register, a PMU command) and `vbios_explain` (what stock does with a byte of a GM107 VBIOS).
+Three need `nvx/setup.sh`: `stock_run`, `pmu_handler` and `research_job`. The decoders are those of 0.9.8 and give the same answers.
+Details: [docs/release-0.10.0.md](docs/release-0.10.0.md). Upgrading from 0.9.8 needs a corpus inventory rebuild.
+
+| Part | What it is | What it needs |
+|---|---|---|
+| `vbioslab/` | the decoders and lookups; tested against all images of a corpus before each release | your images; for some tools NVIDIA's driver file |
+| `nvx/` | research tools that still grow, with lighter tests; each answer has a grade and says what it cannot prove | nothing for the two lookups; else `nvx/setup.sh` |
 
 ## 0.9.8
 
@@ -456,6 +471,9 @@ vbioslab/tools_firmware.py     firmware inspection MCP tools
 vbioslab/program_census.py     Falcon code-section census, reachable decoder, families and query API
 vbioslab/tools_program_census.py Falcon census MCP tool
 vbioslab/tools_nvoc.py         NVOC inspection MCP tools
+vbioslab/tools_nvx.py          MCP tools of the research tools in nvx/
+vbioslab/nvx_jobs.py           runs their commands as jobs that outlive a request
+nvx/                           the research tools, their data and recordings (nvx/README.md)
 ```
 
 There is nothing to install: run it from a checkout.
@@ -560,6 +578,15 @@ parts with the `reply_part` argument every tool takes (docs/mcp-tools.md, "Retri
 - `fw_list`, `fw_info`, `fw_disasm`, `fw_vbios_ucodes`, `fw_layout`: inspect stock 580.178.04 packed firmware, VBIOS BIT 'p' Falcon tables, and NVIDIA LS layout descriptors. VBIOS ucode tables are paginated; disassembly reads a source range of at most 512 bytes. See [docs/firmware.md](docs/firmware.md).
 - `fw_index`, `fw_xref`: a cached full-image Falcon index (call and branch graph, function starts, DMEM accesses, immediate loads, data words equal to function starts) and queries on it by address or DMEM range. Static; unresolved operands are kept, not guessed. See [docs/firmware.md](docs/firmware.md).
 - `fw_program_census`: deduplicates descriptor-delimited Falcon code across the configured VBIOS inventory, stock records and Linux firmware. It records provenance, reachable coverage, sites and similarity families; query filters find programs/sites by program ID, family, opcode form, I/O register or high-address part. See [docs/firmware.md](docs/firmware.md).
+
+From `nvx/` (research; read [nvx/README.md](nvx/README.md) for what each one cannot prove):
+
+- `driver_model`: what is known about a function, register, PMU command, RM control, object field or VBIOS field of stock 580.178.04: its links, each with a
+  grade and the place to check; also what it acts on, what acts on it, and the shortest chain between two items.
+- `vbios_explain`: a byte, field, register or stock function to what it means in a GM107 VBIOS: which functions use it and which registers its value reaches.
+- `stock_run`: one function or RM control of the stock driver, run offline: what it returns, reads and writes; also with other register values, or as a test vector.
+- `pmu_handler`: which request bytes a PMU command handler reads, or every path of one PMU function.
+- `research_job`: start, read, stop or list the long jobs: comparisons of an nvdriver tree with the stock driver, the VBIOS map, the firmware list.
 
 Every MCP tool is listed with its inputs and reply summary in [docs/mcp-tools.md](docs/mcp-tools.md); tool-specific pages describe evidence labels and limits.
 

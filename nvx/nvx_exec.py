@@ -568,6 +568,24 @@ def world_code(text):
     return seen
 
 
+def lab_modules(first):
+    """The files of vbios-lab that this module of it imports, and that they import: the only ones that a world depends on."""
+    import ast
+    todo, seen = [first], {}
+    while todo:
+        name = todo.pop()
+        path = VBIOSLAB / "vbioslab" / f"{name}.py"
+        if name in seen or not path.is_file():
+            continue
+        seen[name] = path
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.Import):
+                todo += [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                todo.append(node.module)
+    return [seen[n] for n in sorted(seen)]
+
+
 def cache_path(chip, stage, trace, rom, patience, assume=None, card=None):
     """The file of the world with these inputs, or None: the cache is off or an input is not a readable file."""
     folder = cache.folder(fw.HOME)
@@ -576,7 +594,7 @@ def cache_path(chip, stage, trace, rom, patience, assume=None, card=None):
     upstream_paths()
     import unicorn
     files = [stock_object(), Path(fw.__file__), Path(cache.__file__),
-             *sorted((UPSTREAM / "tools").glob("*.py")), *sorted((VBIOSLAB / "vbioslab").glob("*.py")),
+             *sorted((UPSTREAM / "tools").glob("*.py")), *lab_modules("registers"),
              VBIOSLAB / "vbioslab/nvoc_classes.json", UPSTREAM / "analysis/closed-driver-580/rmapi-userspace.json"]
     values = dict(chip=chip, stage=stage, patience=float(patience), unicorn=unicorn.__version__, code=sorted(world_code(Path(__file__).read_text()).items()), python=sys.version_info[:2])
     if trace:

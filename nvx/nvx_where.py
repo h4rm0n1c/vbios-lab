@@ -1,11 +1,11 @@
-"""Where the tools find their inputs: the folder `deps` beside this file, which setup.sh fills. NVX_DEPS names another folder;
+"""Where the tools find their inputs: the folder `deps` beside this file, which setup.sh fills, and vbios-lab, which is the folder above. NVX_DEPS names another folder;
 NVX_NVDRIVER, NVX_VBIOSLAB, NV_KERNEL_O_BINARY and NVX_V100 name one input each."""
 import os
 from pathlib import Path
 
 DEPS = Path(os.environ.get("NVX_DEPS") or Path(__file__).resolve().parent / "deps")
 NVDRIVER = Path(os.environ.get("NVX_NVDRIVER") or DEPS / "nvdriver")
-VBIOSLAB = Path(os.environ.get("NVX_VBIOSLAB") or DEPS / "vbios-lab")
+VBIOSLAB = Path(os.environ.get("NVX_VBIOSLAB") or Path(__file__).resolve().parent.parent)
 OGKM = DEPS / "open-gpu-kernel-modules"
 ENVYDIS = DEPS / "envytools/build/envydis/envydis"
 OBJECT = Path(os.environ.get("NV_KERNEL_O_BINARY") or DEPS / "nv-kernel.o_binary")

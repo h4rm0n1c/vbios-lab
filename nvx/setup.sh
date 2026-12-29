@@ -9,7 +9,6 @@ get() { # folder, URL, commit or tag
     [[ ! -e $1/.git ]] || return 0
     git init -q "$1"; git -C "$1" fetch -q --depth 1 "$2" "$3"; git -C "$1" checkout -q FETCH_HEAD; echo "$1: done"; }
 get nvdriver https://github.com/nvdriver/nvdriver 0ec167a0a3c1994945d9ed9160a5b19d26d23ac7 &
-get vbios-lab https://github.com/h4rm0n1c/vbios-lab v0.9.7 &
 get envytools https://github.com/envytools/envytools f102b82381f3f11cee113d16374c87091db039d9 &
 get open-gpu-kernel-modules https://github.com/NVIDIA/open-gpu-kernel-modules 580.178.04 &
 { [[ -x venv/bin/python3 ]] || { python3 -m venv venv; venv/bin/pip -q install unicorn==2.1.4 capstone==5.0.6 pyelftools==0.32 tree-sitter==0.25.2 tree-sitter-c==0.24.2 tree-sitter-rust==0.24.2; }; echo "venv: done"; } &

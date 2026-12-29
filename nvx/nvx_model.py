@@ -32,6 +32,7 @@ import nvx_where  # noqa: E402
 HOME = Path(os.environ.get("NVX_MODEL", nvx_where.DEPS / "model"))
 BUILT = Path(os.environ.get("NVX_MODEL", nvx_where.DEPS / "model-built"))
 GRADES = "DEOPI"
+RANK = {g: i for i, g in enumerate("DPEOTBXI")}   # T, B and X come with the VBIOS map (nvx-vbios)
 KINDS = {"fn", "img", "obj", "field", "dmem", "reg", "io", "bits", "vb", "irq", "ctrl", "cls", "mthd", "ioctl", "cmd", "msg", "slot", "icall", "rec"}
 RELS = {"calls", "may_call", "reads", "writes", "polls", "sends", "handles", "raises", "fills", "slot_of", "points_to", "part_of", "starts", "logs", "same_as", "recorded"}
 BACK = {"reads", "polls"}               # the value goes from dst to src
@@ -179,7 +180,7 @@ def find(db, text):
 
 def label(db, id):
     names = [(n, g) for n, g in db.execute("SELECT name, grade FROM node WHERE id=? AND name IS NOT NULL", (id,))]
-    names.sort(key=lambda ng: "DPEOI".index(ng[1]))
+    names.sort(key=lambda ng: RANK.get(ng[1], 9))
     return id + (f"  ({names[0][0]} [{names[0][1]}])" if names else "")
 
 
@@ -272,7 +273,7 @@ def joined(db):
     for src, rel, dst, grade, n in db.execute("SELECT src, rel, dst, grade, count(*) FROM link GROUP BY src, rel, dst, grade"):
         table[piece(src), rel, piece(dst)][grade] += n
     for (a, rel, b), grades in sorted(table.items()):
-        print(f"{a:<14} {rel:<10} {b:<14} {sum(grades.values()):>10,}  " + " ".join(f"{g}={grades[g]:,}" for g in GRADES if grades[g]))
+        print(f"{a:<14} {rel:<10} {b:<14} {sum(grades.values()):>10,}  " + " ".join(f"{g}={grades[g]:,}" for g in RANK if grades[g]))
 
 
 def main():

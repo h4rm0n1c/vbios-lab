@@ -66,13 +66,14 @@ schemas; `tests/test_docs.py` checks registered tool and input names against thi
 | Stock object (and nvdriver tools) | `stock_control`, `stock_address`, `stock_callsites`, `stock_field_writers`, `stock_register_refs`, `fw_index`, `fw_xref`, `fw_list`/`fw_info`/`fw_disasm` with `source=stock` |
 | nvdriver / envytools / swref / traces | `nv_register`, `vbios_initregs_vs_trace`, `evidence_lookup`, `nvrs_vbios`, `fw_disasm` |
 | nvgpu headers | `nvgpu_hw`, `nv_names_check` |
-| Nothing | `vbios_cite`, `stock_fields`, `stock_nvoc_class`, `stock_nvoc_vtable_slot`, `vbios_objvbios` without `image` |
+| `nvx/setup.sh` (the stock object; for GM107 also the GTX 750 Ti image) | `stock_run`, `pmu_handler`, `research_job` |
+| Nothing | `driver_model`, `vbios_explain`, `vbios_cite`, `stock_fields`, `stock_nvoc_class`, `stock_nvoc_vtable_slot`, `vbios_objvbios` without `image` |
 
 ## Retrieving large results
 
 A reply over the budget is refused, never cut. First ask for less: the error's `narrow` hint (filters such as
 `object`, `chip`, `slot`, `path`, `sections`) and the tool's own paging (`limit`/`offset` on `vbios_initregs`,
-`vbios_initregs_vs_trace`, `stock_gpu_children`, `evidence_lookup`, `fw_program_census`; `page` on
+`vbios_initregs_vs_trace`, `stock_gpu_children`, `evidence_lookup`, `fw_program_census`, `research_job`; `page` on
 `stock_field_writers`) are the primary routes, and the error message names them first. As the fallback for every
 tool and shape, the refused reply itself can be read whole, with nothing left out, in parts:
 
@@ -490,3 +491,50 @@ Inputs: `view`, `program_id`, `family`, `section`, `family`/`engine`/`chip`/`opc
 Every summary field is allowlisted. Detail pages are capped at 24 KiB measured as the serialized JSON-RPC response, including the escaped text content; `max_reply_bytes` does not raise this cap (each page says so in `budget_note`). A program is a distinct SHA-256 of Falcon IMEM code bytes alone, not a `fw_vbios_ucodes` payload (code with DMEM data as stored); the overview and the `programs`/`program` views carry `count_definitions`. `decode_failures` counts programs that could not be disassembled at all; undecodable instructions inside a decoded program appear as `??`/`???` opcode forms and `unnamed_sites`, counted by `totals.programs_with_unknown_opcode_forms`. A page may return fewer rows with `budget_shortened: true`; its `page.next_offset` advances by the number actually returned. If one row alone exceeds the cap it is returned as a clipped object with `_clipped`, `original_bytes`, `original_sha256`, `omitted_fields`, and a preview. Fetch full records with `python3 -m vbioslab program-census` or the `program_census` library API. The MCP binding caches one active corpus per server process, keyed by the selected sources, index path, stock chips, firmware root, environment configuration, and decoder stamp; matching pages reuse it instead of reparsing the disk cache or rebuilding the census. Filtered program lists and matching site lists are memoized for page traversal. Family and program sections are sliced before per-row projection.
 
 **Analysis limitation:** in this census version `io_accesses` counts only extracted sites. I/O reads (`iord`/`iords`) are not extracted, so an absent `io_register` match is not evidence that the Falcon does not read that register. Reachable-code coverage is low (median about 13%); an empty filtered result is not negative evidence, including for writes. The binding adds these limitations to I/O-filter replies, site replies, per-program I/O counts, and empty filtered results. This known extraction defect is not repaired by the MCP binding; the opcode histogram may show read instructions that have no corresponding `io_accesses` entry.
+
+## Research tools (`nvx/`)
+
+These run the commands of [nvx/](../nvx/README.md) and return the lines that they print. A reply has `output` (the lines), `lines` (how many there are),
+`next_offset`, `state` (`running`, `done`, `failed`, or `lost`: stopped, or the machine restarted) and `exit_code`. The lookups also give `grades`, the runs give `limits`: what the answer does not prove.
+
+**Jobs.** The server answers one call at a time, so no call waits longer than 45 seconds. A command that needs more goes on by itself, and the reply has
+`evidence_status: partial` and a `job`. Ask `research_job` with `action=status` and that id. The same happens when an answer has more lines than `limit`.
+
+**Without setup.** `driver_model` and `vbios_explain` need nothing: the first question unpacks the model (about 200 MB) into `~/.cache/vbios-lab/nvx`. The other
+three reply `not_available` with the missing files and the command until `nvx/setup.sh` ran. `NVX_DEPS` names another folder than `nvx/deps`.
+
+### `driver_model`
+Inputs: `item` (required), `view` (`show`, `effects`, `causes`, `path`), `to` (only with `path`), `depth` (1 to 6), `relations`, `chip`, `proven`, `limit`. The links
+of an item in the model of the stock driver, its firmware, the registers, one VBIOS and nvdriver. Each line has the relation, the other item, the grade and the evidence.
+Ids: `reg:0x002140`, `fn:stock:_nv028265rm`, `cmd:pmu:0x0d:0x00`; a part of a name works when only one item has it, else the reply is `partial` with `candidates`.
+`proven` leaves out inference. `path` can take minutes, and does not go through items that more than 200 others use. See [FORMAT.md](../nvx/model/FORMAT.md).
+
+### `vbios_explain`
+Inputs: `what` (required: a ROM offset, `rom:0x..`, `reg:0x..`, a field id or a stock function), `limit`. The field that holds the byte, its meaning, the stock
+functions that use it, and both directions: where the value comes from and which object fields and registers it reaches. The map is of one image (EVGA GTX 750 Ti
+3842-3751, 166,912 bytes) and one start of the driver. The offsets of another image differ: find the field with `vbios_locate` first, then ask by field id.
+
+### `stock_run`
+Inputs: `function` (required: `_nv......rm` or an RM control id), `args`, `chip` (`GM107`, `GV100`), `mode` (`run`, `vector`), `before`, `change`, `stage`, `limit`.
+Starts the stock driver offline in a world made from a recorded trace, calls the function and prints its return value, register reads and writes in order, the object
+fields that it wrote, and which reads had no recorded value. `change` (`{"0x2140": "0x1"}`) runs it twice and prints the difference. The first run on a chip builds
+the world (about 5 minutes, then kept in `~/.cache/nvx`); a second call in that time gets the id of the running job. All results are `[E]`.
+
+### `pmu_handler`
+Inputs: `what` (required), `view` (`request`, `facts`), `request`, `set_bytes`, `explore`, `limit`. `request`: the firmware's handler of UNIT/FUNCTION runs with the
+given request; the reply lists the request bytes that it read, compared, copied by DMA or wrote. `facts`: every path of one PMU function, checked against random runs;
+needs the firmware list (`research_job` with `kind=firmware_census`, once). All results are `[E]`.
+
+### `research_job`
+Inputs: `action` (required: `start`, `status`, `stop`, `list`), `job`, `kind`, `tree`, `chip`, `ref`, `harness`, `firmware`, `offset`, `limit`. One long job runs at a time; the
+results stay in `~/.cache/vbios-lab/jobs` for 14 days (`folder` in the reply). The kinds:
+
+| `kind` | What it does | Inputs |
+|---|---|---|
+| `compare_controls` | runs the RM controls of an nvdriver tree and of the stock driver, and lists the different replies | `tree`, `chip` |
+| `replay_requests` | the same for requests that CUDA, Vulkan, OpenGL and nvidia-smi were recorded to send | `tree`, `chip`, `ref` (what got worse since) |
+| `compare_graphics` | compares the register writes of nvdriver's graphics setup with those of the stock driver | `tree`, `ref`, `harness`, `firmware` |
+| `vbios_map` | records the driver's start again and makes the VBIOS map from it (30 minutes, 1 GB) | none; needs the index of nvx/README.md |
+| `firmware_census` | lists the firmware images of the driver file (3 minutes) | none |
+
+`tree` is a folder with nvdriver's source: its code is built and run, so give only a tree that you trust. A difference is a question, not a fault of nvdriver.

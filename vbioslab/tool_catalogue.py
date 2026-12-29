@@ -19,6 +19,7 @@ STOCK_TAGS = ("Chip tags, by name or 0x tag number; default all: GM107 GM108 GM2
               "GP106 GP107 GP108 GV100.")
 WHERE = ("Select conditions, each one string: field=value, 'field in A,B', has:SECTION, version:SECTION>=N "
          "(e.g. generation=Pascal, has:memory).")
+LINES = "Lines returned, 1 to 500 (default 200)."
 CONFLICTS = "Include images with an identity conflict (default false: they are excluded and counted)."
 
 
@@ -297,6 +298,50 @@ CATALOGUE = {
         index_path="Corpus index to use instead of the configured one.",
         chips="Stock chips to include (default GP104, GV100, TU102, TU116, GA100, GA102).",
         firmware_root="Firmware directory to use instead of the configured one.")},
+    "driver_model": {"effects": ("subprocess", "cache_write"), "effects_note": "the first question unpacks the model (200 MB) into the cache",
+                     "narrow": "lower limit, a smaller depth, or relations", "params": _p(
+        item="Id, or a part of an id or name that only one item has.",
+        view="show (default), effects, causes or path.",
+        to="With view=path: the other item.",
+        depth="With effects or causes: links to follow, 1 to 6 (default 2).",
+        relations="Keep these relations only, e.g. writes, reads, calls, uses.",
+        chip="Keep links that hold for this chip, e.g. GM107.",
+        proven="Leave out inference, grade I (default false).",
+        limit=LINES)},
+    "vbios_explain": {"effects": ("subprocess", "cache_write"), "effects_note": "unpacks the model as driver_model does",
+                      "narrow": "lower limit", "params": _p(
+        what="ROM offset, rom:0x.., reg:0x.., field id, or stock function (_nv000300rm).",
+        limit=LINES)},
+    "stock_run": {"effects": ("subprocess", "cache_write"), "effects_note": "runs stock code in Unicorn; keeps the built world in ~/.cache/nvx",
+                  "narrow": "lower limit", "params": _p(
+        function="Stock symbol or RM control id.",
+        args="gpu, a child object (Pmu, OBJCE.1), a number, buf, buf:SIZE, buf=1,0x20:8, NAME+0x68 or *NAME+0x68. Default: gpu and the object whose method it is. A control takes one buffer.",
+        chip="World: GM107 (default) or GV100.",
+        mode="run (default) or vector.",
+        before="Calls to make first in the same world, each 'SYMBOL ARG...'.",
+        change="{register: value}: other values for a run that is compared with the plain one.",
+        stage="How far stock's own start runs first: attach, preinit, init or load (default).",
+        limit=LINES)},
+    "pmu_handler": {"effects": ("subprocess", "cache_write"), "narrow": "lower limit", "params": _p(
+        what="view=request: UNIT/FUNCTION in hex (0d/00). view=facts: IMAGE:0xADDRESS (pmu.gp102.0x114f698:0x138).",
+        view="request (default) or facts.",
+        request="Request bytes in hex (default zeros).",
+        set_bytes="Request fields, each OFFSET.WIDTH=VALUE.",
+        explore="Also try the values around each constant that a request byte is compared with (default false).",
+        limit=LINES)},
+    "research_job": {"effects": ("subprocess", "cache_write", "build"),
+                     "effects_note": "builds and runs the code of the given tree; results in ~/.cache/vbios-lab/jobs for 14 days",
+                     "narrow": "lower limit", "params": _p(
+        action="start, status, stop or list.",
+        job="Job id, for status and stop; also of a job that another tool gave.",
+        kind="With start: what to do.",
+        tree="Absolute path of an nvdriver clone (compare_* and replay_requests). It is not written.",
+        chip="compare_controls: GM107 (default), GP102. replay_requests: also GV100.",
+        ref="compare_graphics: commit (default HEAD). replay_requests: commit to compare with.",
+        harness="compare_graphics: gm107-golden, gm107-645 or gp106.",
+        firmware="compare_graphics: firmware file for GM107 (nvx/README.md).",
+        offset="First line of the output (default 0); use next_offset.",
+        limit=LINES)},
 }
 
 # The tool's own paging inputs (row offset and page size), offered by reply_too_large before reply_part. A tool's
@@ -304,10 +349,10 @@ CATALOGUE = {
 PAGING = {"vbios_initregs": ("offset", "limit"), "vbios_initregs_vs_trace": ("offset", "limit"),
           "stock_gpu_children": ("offset", "limit"), "evidence_lookup": ("offset", "limit"),
           "fw_program_census": ("offset", "limit"), "stock_field_writers": ("page", "limit"),
-          "fw_vbios_ucodes": ("offset", "limit"), "nv_register": ("nvdriver_offset", "nvdriver_limit")}
+          "fw_vbios_ucodes": ("offset", "limit"), "research_job": ("offset", "limit"), "nv_register": ("nvdriver_offset", "nvdriver_limit")}
 
 BUDGET_PARAM = "max_reply_bytes"
-BUDGET_DESCRIPTION = "Reply byte limit (default %d, max %d); see reply_too_large errors."
+BUDGET_DESCRIPTION = "Reply byte limit (default %d, max %d)."
 # Server arguments on every tool, removed before the tool runs (mcp_server._call_tool); no tool may take them itself.
 # reply_part's schema is retrieval.SCHEMA (PART_SCHEMA at the end), so its description lives with the code serving it.
 PART_PARAM = "reply_part"

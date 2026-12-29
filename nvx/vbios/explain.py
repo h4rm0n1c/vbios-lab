@@ -9,11 +9,13 @@ from .layout import Map
 RANK = {g: i for i, g in enumerate("TDEOIP")}
 VALUE = ("affects", "decides", "sends")   # the value goes on; the other relations are about functions
 MOST, STEPS, LINES = 400, 4, 190
+SIZE = 166912   # of the image that the map is made of
 
 
 class Model:
     def __init__(self, work, inputs):
-        self.d, self.map = database(work / "model.sqlite"), Map(inputs.rom)
+        self.d = database(work / "model.sqlite")
+        self.map = Map(inputs.rom) if inputs.rom_path.is_file() else None   # without the image: no bytes, and no answer for a byte that stock never reads
 
     def node(self, i):
         rows = self.d.execute("select kind,name,grade,attrs from node where id=? order by importer like 'vbios%' desc", (i,)).fetchall()
@@ -38,12 +40,15 @@ class Model:
             if not i: raise Bad(f"{q}: no ROM byte, field, register or function has this name")
             return [i.split(":")[0]], [i], ""
         out, found, note = [], [], ""
-        if "rom" in kinds and n < len(self.map.rom.raw):
+        size = len(self.map.rom.raw) if self.map else SIZE
+        if "rom" in kinds and n < size:
             fields = [i for i, a in self.d.execute("select id,attrs from node where importer='vbios' and id like 'field:vb:%'") for a in [json.loads(a)] if any(s <= n < s + a["width"] for s in a["starts"])]
             c = self.d.execute("select class from vbios_class where rom=?", (n,)).fetchone()
-            table, part, offset = self.map.coordinate(n)
+            if self.map:
+                table, part, offset = self.map.coordinate(n); what = f"byte {n:#x} = {self.map.rom.raw[n]:#04x}: {table}, {part}, offset {offset:#x}"
+            else: what = f"byte {n:#x} (the image is not here, so its value and the names of unread bytes are missing)"
             out.append("rom"); found += sorted(fields, key=lambda i: (".b" in i, i))
-            note = f"byte {n:#x} = {self.map.rom.raw[n]:#04x}: {table}, {part}, offset {offset:#x}; " + (f"stock: {c[0]}" if c else "stock never reads it: never used")
+            note = what + "; " + (f"stock: {c[0]}" if c else "stock never reads it: never used")
         reg = f"reg:{n:#08x}"
         if "reg" in kinds and self.node(reg): out.append("reg"); found.append(reg)
         if not out: raise Bad(f"{q}: not a byte of the ROM and not a known register")
@@ -75,7 +80,7 @@ def label(m, i):
     n = m.node(i); a = n[3] if n else {}
     t = f"{i}" + (f" \"{n[1][:110]}\"" if n and n[1] else "")
     if i.startswith("field:vb:") and a.get("starts"):
-        s, w = a["starts"], a["width"]; shown = ", ".join(f"{x:#x}" + (f"={m.map.rom.word(x, w):#x}" if w <= 8 else "") for x in s[:4])
+        s, w = a["starts"], a["width"]; shown = ", ".join(f"{x:#x}" + (f"={m.map.rom.word(x, w):#x}" if w <= 8 and m.map else "") for x in s[:4])
         t += f"\n      {a['table']}, {w} byte(s) at {shown}" + (f" and {len(s) - 4} more" if len(s) > 4 else "")
     return t
 

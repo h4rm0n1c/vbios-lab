@@ -37,8 +37,7 @@ from collections import OrderedDict
 import reply
 
 PARAM = "reply_part"
-DESCRIPTION = ("Reads a refused reply in parts: {id, path} outlines, {id, path, offset[, limit]} pages; "
-               "the reply_too_large error gives the first request.")
+DESCRIPTION = "Part of a refused reply: the reply_too_large error gives the request."
 # Kept short: tools/list carries it once per tool. The shape is checked by check() and documented in docs/mcp-tools.md.
 SCHEMA = {"type": "object", "description": DESCRIPTION}
 STUB = "$part"
