@@ -91,8 +91,8 @@ class Locate(unittest.TestCase):
         p = next(t for t in d["bit"]["tokens"] if t["id"] == "P")
         # Free bytes behind the last table of 'P'.
         with open(cls.path, "wb") as f: f.write(b)
-        cls.didt = max(start + size for start, size, _ in mcp_server._extents(mcp_server.vprofile.build(cls.path)) if start < 0x8000) + 0x20
-        struct.pack_into("<I", b, d["prefix_bytes"] + p["rel"] + 0x60, cls.didt)
+        cls.other = max(start + size for start, size, _ in mcp_server._extents(mcp_server.vprofile.build(cls.path)) if start < 0x8000) + 0x20
+        struct.pack_into("<I", b, d["prefix_bytes"] + p["rel"] + 0x24, cls.other)
         with open(cls.path, "wb") as f: f.write(b)
         cls.sensors = d["decoded"]["power_sensors"]
 
@@ -100,11 +100,11 @@ class Locate(unittest.TestCase):
     def tearDownClass(cls): cls.tmp.cleanup()
 
     def test_a_table_without_a_decoder_is_named(self):
-        # 0.9.7 gave a byte of the DI/DT table the name of the next lower table that has a decoder.
-        r = mcp_server.t_locate(self.path, self.didt + 4, "image")
-        self.assertIn("0x60 (DI/DT)", r["nearest_table_below"]["name"]); self.assertEqual(r["nearest_table_below"]["distance"], "0x4")
+        # 0.9.7 gave a byte of such a table the name of the next lower table that has a decoder.
+        r = mcp_server.t_locate(self.path, self.other + 4, "image")
+        self.assertIn("0x24 (VENTURA)", r["nearest_table_below"]["name"]); self.assertEqual(r["nearest_table_below"]["distance"], "0x4")
         self.assertIsNone(r["in_table"])
-        self.assertTrue(any("0x60" in x for x in mcp_server.t_locate(self.path, self.didt, "image")["tables_at"]))
+        self.assertTrue(any("0x24" in x for x in mcp_server.t_locate(self.path, self.other, "image")["tables_at"]))
 
     def test_the_table_that_holds_an_address(self):
         h = self.sensors["header"]; size = h["header_size"] + h["entry_size"] * h["entry_count"]

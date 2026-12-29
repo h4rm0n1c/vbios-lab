@@ -1984,7 +1984,7 @@
     "payload_offset": 84,
     "width": 4,
     "objvbios_offset": "0x42c",
-    "vbioslab_name": null,
+    "vbioslab_name": "pstate_memory_clock_table_ptr",
     "consumers": [
       "_nv060085rm"
     ],
@@ -2000,7 +2000,7 @@
     "payload_offset": 88,
     "width": 4,
     "objvbios_offset": "0x430",
-    "vbioslab_name": null,
+    "vbioslab_name": "fan_cooler_table_ptr",
     "consumers": [],
     "expansion_adjusted": null,
     "evidence": "D"
@@ -2014,7 +2014,7 @@
     "payload_offset": 92,
     "width": 4,
     "objvbios_offset": "0x434",
-    "vbioslab_name": null,
+    "vbioslab_name": "fan_policy_table_ptr",
     "consumers": [],
     "expansion_adjusted": null,
     "evidence": "D"
@@ -2028,7 +2028,7 @@
     "payload_offset": 96,
     "width": 4,
     "objvbios_offset": "0x438",
-    "vbioslab_name": null,
+    "vbioslab_name": "didt_table_ptr",
     "consumers": [
       "_nv059988rm"
     ],
@@ -2044,7 +2044,7 @@
     "payload_offset": 100,
     "width": 4,
     "objvbios_offset": "0x43c",
-    "vbioslab_name": null,
+    "vbioslab_name": "fan_test_table_ptr",
     "consumers": [],
     "expansion_adjusted": null,
     "evidence": "D"
@@ -2912,7 +2912,7 @@
     "payload_offset": 0,
     "width": 2,
     "objvbios_offset": "0x308",
-    "vbioslab_name": null,
+    "vbioslab_name": "strap_field_table_ptr",
     "consumers": [
       "_nv060099rm"
     ],
@@ -2928,7 +2928,7 @@
     "payload_offset": 2,
     "width": 2,
     "objvbios_offset": "0x30c",
-    "vbioslab_name": null,
+    "vbioslab_name": "strap_register_table_ptr",
     "consumers": [
       "_nv060099rm"
     ],
@@ -2944,7 +2944,7 @@
     "payload_offset": 4,
     "width": 2,
     "objvbios_offset": "0x3a0",
-    "vbioslab_name": null,
+    "vbioslab_name": "strap_translation_table_ptr",
     "consumers": [
       "_nv060098rm"
     ],
@@ -2960,7 +2960,7 @@
     "payload_offset": 0,
     "width": 4,
     "objvbios_offset": "0x308",
-    "vbioslab_name": null,
+    "vbioslab_name": "strap_field_table_ptr",
     "consumers": [
       "_nv060099rm"
     ],
@@ -2976,7 +2976,7 @@
     "payload_offset": 4,
     "width": 4,
     "objvbios_offset": "0x30c",
-    "vbioslab_name": null,
+    "vbioslab_name": "strap_register_table_ptr",
     "consumers": [
       "_nv060099rm"
     ],
@@ -2992,7 +2992,7 @@
     "payload_offset": 8,
     "width": 4,
     "objvbios_offset": "0x3a0",
-    "vbioslab_name": null,
+    "vbioslab_name": "strap_translation_table_ptr",
     "consumers": [
       "_nv060098rm"
     ],

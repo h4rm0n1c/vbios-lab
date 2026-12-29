@@ -130,7 +130,11 @@ P_V2 = {0x00: ("perf_table_ptr", "bit-P"), 0x04: ("memory_clock_table_ptr", "bit
         0x14: ("thermal_device_table_ptr", "bit-P-board"), 0x3c: ("power_topology_table_ptr", "bit-P-board"),
         0x40: ("power_leakage_table_ptr", "bit-P-board"), 0x48: ("thermal_channel_table_ptr", "bit-P-board"),
         0x4c: ("thermal_adjustment_table_ptr", "bit-P-board"), 0x50: ("thermal_policy_table_ptr", "bit-P-board"),
-        0x70: ("voltage_policy_table_ptr", "bit-P-board"), 0x94: ("thermal_monitor_table_ptr", "bit-P-board")}
+        0x70: ("voltage_policy_table_ptr", "bit-P-board"), 0x94: ("thermal_monitor_table_ptr", "bit-P-board"),
+        # 0.9.8: names from envytools (bit-P-names), users in stock read
+        0x54: ("pstate_memory_clock_table_ptr", "bit-P-ext"), 0x58: ("fan_cooler_table_ptr", "bit-P-ext"),
+        0x5c: ("fan_policy_table_ptr", "bit-P-ext"), 0x60: ("didt_table_ptr", "bit-P-ext"),
+        0x64: ("fan_test_table_ptr", "bit-P-ext")}
 P_V1 = {0x00: ("perf_table_ptr", "bit-P"), 0x04: ("memory_clock_table_ptr", "bit-P"), 0x0c: ("thermal_table_ptr", "bit-P"),
         0x10: ("voltage_table_ptr", "bit-P")}
 
@@ -157,7 +161,20 @@ def tok_i(ver, d):
         f["chip_sku"] = sku.decode() if all(chr(c).isalnum() and c < 128 for c in sku) else None
     return section("decoded", ["bit-i"], version=ver, fields=f)
 
-DECODERS = {"B": tok_B, "C": tok_C, "M": tok_M, "U": tok_U, "P": tok_P, "i": tok_i}
+def tok_V(ver, d):
+    w = {1: "w", 2: "d"}.get(ver)
+    if w is None or len(d) < (6 if ver == 1 else 12):
+        return unsupported(["bit-V"], "data version %d with %d bytes" % (ver, len(d)), version=ver)
+    k = 2 if ver == 1 else 4
+    f, _ = split(fields(d, w * 3), {0: "strap_field_table_ptr", k: "strap_register_table_ptr", 2 * k: "strap_translation_table_ptr"})
+    return section("decoded", ["bit-V"], version=ver, fields=f)
+
+def tok_d(ver, d):
+    if ver != 1 or len(d) < 2:
+        return unsupported(["bit-d"], "data version %d with %d bytes" % (ver, len(d)), version=ver)
+    return section("decoded", ["bit-d"], version=ver, fields={"dp_info_table_ptr": u16(d, 0)})
+
+DECODERS = {"B": tok_B, "C": tok_C, "M": tok_M, "U": tok_U, "P": tok_P, "i": tok_i, "V": tok_V, "d": tok_d}
 
 def decode_tokens(b, base, bitdir):
     """{token id: section} for the first token of each decoded id."""

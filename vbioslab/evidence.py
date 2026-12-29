@@ -55,6 +55,35 @@ CITES = {
     "bit-P-public": ("public layout", "n/a", "NVIDIA BIT document, BIT_PERF_PTRS version 2: +0x30 P-State Clock Range "
                      "(envytools BOOST), +0x34 Voltage Frequency (CSTEP), +0x68 / +0x6c Voltage Rail / Device; the same "
                      "offsets in pending #1313 and #1361"),
+    "bit-P-ext": ("stock-derived", "read", "_nv037435rm: 'P' version 2 +0x54, +0x58, +0x5c, +0x60, +0x64 stored and read by one "
+                  "getter each (_nv060085rm for +0x54, _nv059988rm for +0x60, _nv059993rm for +0x64); names from envytools "
+                  "power.c (PSTATE MEMORY CLK FREQ, FAN, FAN_MGMT, DI/DT, FAN TEST)"),
+    "bit-V": ("stock-derived", "read", "_nv037435rm reads '3w' (version 1) or '3d' (version 2) into OBJVBIOS+0x308, +0x30c, +0x3a0; "
+              "names from the NVIDIA BIT document BIT_VIRTUAL_PTRS"),
+    "bit-d": ("public layout", "n/a", "NVIDIA BIT document BIT_DP_PTRS and nouveau nvkm/subdev/bios/dp.c: version 1, one 16-bit pointer"),
+    "mclk-strap": ("stock-derived", "read", "_nv013090rm: version 0x10, header >= 6, '6b'; _nv013033rm: entry = '1w' selector and "
+                   "kind (byte 1 & 0xf, only 3 used), then one word for each strap, & 0x3fff = MHz; the strap index is that of "
+                   "_nv000237rm (virtual strap field 5 through the BIT M translation table)"),
+    "fan-cooler": ("stock-derived", "read", "_nv013029rm: header >= 4, entry >= 0x16 '2b5d' / >= 0x1a '2b6d', types 1 and 2; bytes 2, 3 "
+                   "and 23 divided by 100; bytes 4 and 10 through the GPIO function table _nv059995rm, 0xff = none; "
+                   "+11 24 bits, +14, +16, +20 words; type 2 also +18 and byte 22"),
+    "fan-policy": ("stock-derived", "read", "_nv013030rm: header >= 4, entry >= 0x21 '3b1w7d' / 0x35 '3b1w12d' / 0x36 '3b1w12d1b', type 1; "
+                   "bytes 17..19 divided by 100; words at 21, 25, 29 multiplied by 8 (1/32 to 1/256 degC); bit 0 of byte 1 stored inverted"),
+    "fan-public": ("public layout", "n/a", "names: envytools power.c envy_bios_parse_power_fan / _fan_mgmt and nouveau bios/fan.c; tach and "
+                   "PWM function, RPM limits, hold time, cooler and channel index as in nvdriver master gv100_pmu_tables (GV100)"),
+    "fan-test": ("stock-derived", "read", "_nv000201rm: version 0x1X, header > 3, entry > 4 '1b1d', type 1; _nv013324rm: byte 1 index (0xff none), "
+                 "byte 2 at most 100, word 3 not 0 (unit not known)"),
+    "didt": ("stock-derived", "read", "_nv000194rm: below version 0x20 bytes 2 and 3 are at most 5, always '5d5d' at the header end; "
+             "0x20: entry 9 '1b2d', at most 32, type 0 left out. _nv033628rm (GM107) writes one control word and then all data "
+             "words for each of five units; the same 30 writes in this order with these values are in the start of our GTX 750 Ti"),
+    "napll": ("stock-derived", "read", "_nv000300rm / _nv013085rm: '7b1w2b', header >= 11; 0x10 entry >= 7 '1b2w2b': domain & 0x1f (0x10 = "
+              "none), words 1 and 3 multiplied by 1000 to kHz; 0x20 entry >= 9 '1b2d'; above 0x20 a third layout"),
+    "vstrap": ("stock-derived", "read", "_nv000354rm: 3-byte headers (version, entry size, count); field '1b1w': id, bits 4:0 / 9:5 low / "
+               "high bit, 15:10 register entry; register '1b3d' read by _nv000919rm: bits 7:5 kind, 4:3 width. Field 0 "
+               "returns 13500000, 14318180 or 27000000; _nv000237rm translates field 5 to the memory strap"),
+    "dp-info": ("stock-derived", "read", "_nv049179rm: versions 0x40..0x42, '9b'; output entries '1w' -> '1d1b6w2b'; levels behind them, "
+                "row = byte 7 x output byte 17 + index, '4b' or for 0x42 '3b'"),
+    "dp-public": ("public layout", "n/a", "names: nouveau nvkm/subdev/bios/dp.c (type, mask, flags, scripts, link compare, pc / dc / pe / tx_pu)"),
     "bit-P-names": ("public layout", "n/a", "names that envytools nvbios prints for BIT 'P' version 2 pointers"),
     "bit-i": ("public layout", "n/a", "envytools envy_bios_parse_bit_i; SKU at +0x30 as nvdriver master chip_sku_from_bit_i"),
     # tables

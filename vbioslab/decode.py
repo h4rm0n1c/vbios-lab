@@ -3,7 +3,7 @@ import os
 import bit, display, tables, perf, power, catalogue, clocks as clk
 import kepler as k470
 import memory
-import gpio, therm, pwrtables, initscript, dcb43
+import gpio, therm, pwrtables, boardext, initscript, dcb43
 from container import inforom, resolve, u16, u32
 from evidence import section
 
@@ -48,6 +48,12 @@ TABLES = (  # name, 'P' field, decoder (b, a, ctx), evidence of the pointer
     ("voltage_policy", "voltage_policy_table_ptr", lambda b, a, c: pwrtables.voltage_policy(b, a), "bit-P-board"),
     ("power_topology", "power_topology_table_ptr", lambda b, a, c: pwrtables.power_topology(b, a), "bit-P-board"),
     ("power_leakage", "power_leakage_table_ptr", lambda b, a, c: pwrtables.power_leakage(b, a), "bit-P-board"),
+    # 0.9.8
+    ("pstate_memory_clock", "pstate_memory_clock_table_ptr", lambda b, a, c: boardext.pstate_memory_clock(b, a), "bit-P-ext"),
+    ("fan_cooler", "fan_cooler_table_ptr", lambda b, a, c: boardext.fan_cooler(b, a), "bit-P-ext"),
+    ("fan_policy", "fan_policy_table_ptr", lambda b, a, c: boardext.fan_policy(b, a), "bit-P-ext"),
+    ("didt", "didt_table_ptr", lambda b, a, c: boardext.didt(b, a, catalogue.generation_of(c["family"])), "bit-P-ext"),
+    ("fan_test", "fan_test_table_ptr", lambda b, a, c: boardext.fan_test(b, a), "bit-P-ext"),
 )
 NOT_DECODED = {
     "Memory tables: unknown fields; the board's strap": "memory.py keeps fields without a public name raw; the "
@@ -150,6 +156,16 @@ def pll_table(b, base, exp, ptr):
         entries.append(row)
     return section("decoded",ev,version=version,rel=a-base,header={"header_size":hs,"entry_size":es,"entry_count":count,"raw_byte4":raw4},entries=entries)
 
+def noise_aware_pll(b, base, exp, toks):
+    C = toks.get("C")
+    ptr = C["fields"].get("noise_aware_pll_table_ptr") if C and C["status"] == "decoded" else None
+    if not ptr:
+        return section("absent", ["napll"], reason="no pointer in BIT 'C' version 1 +14")
+    a = base + resolve(ptr, exp)
+    out = boardext.noise_aware_pll(b, a)
+    out["rel"] = a - base
+    return out
+
 # Kepler: sections whose R470 reader matches the R580 reader the decoder follows (evidence.py r470-*), by section
 # and version; every other decoded Kepler section gets a note that its rule is R580's and unchecked against R470.
 R470 = {("voltage_map", 0x20): "r470-vmap20", ("thermal", None): "r470-thermal", ("perf_test_spec", None): "r470-pts",
@@ -191,6 +207,9 @@ def decode(b, base, exp, bitdir, family):
     out["clock_programming"] = clock_programming(b, base, exp, toks, out["clock_domains"])
     out["pll_info"] = pll_info(b, base, exp, toks)
     out["fll_table"] = fll_table(b, base, exp, bitdir)
+    out["noise_aware_pll"] = noise_aware_pll(b, base, exp, toks)
+    out["virtual_straps"] = boardext.virtual_straps(b, base, exp, toks.get("V"))
+    out["dp_info"] = boardext.dp_info(b, base, exp, toks.get("d"))
     ctx = {"family": family, "base": base, "clock_domains": out["clock_domains"], "out": out,
            "interpretation": os.environ.get("VBIOSLAB_PSTATE40_INTERPRETATION", "r580-178.04")}
     P = toks.get("P")

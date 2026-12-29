@@ -294,6 +294,8 @@ def _declared_size(h):
     def many(part):
         size, n = h.get(part + "_size"), h.get(part + "_count")
         return size * n if isinstance(size, int) and isinstance(n, int) else 0
+    if isinstance(h.get("declared_bytes"), int):
+        return h["declared_bytes"]
     if not isinstance(h.get("header_size"), int):
         return None
     if "channel_entry_size" in h:
@@ -305,7 +307,7 @@ def _declared_size(h):
     unit += sum(many(p) for p in ("strap_entry", "extended_entry", "sub_entry"))
     if isinstance(h.get("clock_entry_size"), int) and isinstance(h.get("clock_count"), int):
         unit += h["clock_entry_size"] * h["clock_count"]
-    return h["header_size"] + many("index") + n * unit
+    return h["header_size"] + many("index") + many("level_entry") + n * unit
 
 
 def _extents(p):
