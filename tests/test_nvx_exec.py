@@ -1,0 +1,130 @@
+"""The parts of nvx-exec that need neither Unicorn nor a file of NVIDIA."""
+import lzma, os, struct, sys, tempfile, types, unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "nvx"))
+import nvx_exec as nx
+
+CARD = "PCIDEV 0a00 10de1380 0 fd000000 d000000c 0 e000000c 0 c001 0 1000000 10000000 0 2000000 0 80 0 nvidia\n"
+
+
+def expansion_rom(device, before=0, bytes_=1024):
+    """A file with one expansion ROM of this device after `before` other bytes."""
+    rom = bytearray(bytes_)
+    rom[:3], rom[0x18:0x1a] = b"\x55\xaa" + bytes([bytes_ // 512]), struct.pack("<H", 0x40)
+    rom[0x40:0x4f] = b"PCIR" + struct.pack("<HH", 0x10de, device) + bytes(4) + b"\0\0\3"
+    return b"\xee" * before + bytes(rom)
+
+
+class Files(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+
+    def file(self, name, data):
+        path = Path(self.folder.name) / name
+        with (lzma.open(path, "wb") if name.endswith(".xz") else open(path, "wb")) as f:
+            f.write(data if isinstance(data, bytes) else data.encode())
+        return str(path)
+
+
+class Traces(Files):
+    ROWS = "r 0 117000a2\nw e208 600\nr e208 601\nr 300000 PROM\nr 9010 KEY\nr 0 117000a3\n"
+
+    def test_the_compact_form_reads_like_an_mmiotrace(self):
+        long = "".join(f"{k.upper()} 4 {n}.0 1 {0xfd000000 + int(a, 16):#x} {int(v, 16):#x} 0x0 0\n"
+                       for n, (k, a, v) in enumerate(w.split() for w in self.ROWS.splitlines()) if v not in ("PROM", "KEY"))
+        for name in ("t.txt", "t.txt.xz"):
+            card, first, _state, later = nx.read_mmiotrace(self.file(name, CARD + self.ROWS))
+            self.assertEqual((card, first), ((0x1380, 0xfd000000), {0: 0x117000a2}))  # e208 was written before it was read
+            self.assertEqual(later[0], [0x117000a2, 0x117000a3])
+            want = nx.read_mmiotrace(self.file("m.txt", CARD + long))
+            self.assertEqual((card, first, later), (want[0], want[1], want[3]))
+            self.assertEqual(list(nx.trace_accesses(self.file(name, CARD + self.ROWS))), list(nx.trace_accesses(self.file("m.txt", CARD + long))))
+
+    def test_the_shipped_recording_describes_its_card(self):
+        path = ROOT / "nvx/recordings/gm107-start/trace.txt.xz"
+        card = nx.mmiotrace_card(path)
+        self.assertEqual((card["bus"], card["slot"], card["device"]), (0x0a, 0, 0x1380))
+        self.assertEqual(card["bars"], [(0xfd000000, 0x1000000), (0xd0000000, 0x10000000), (0xe0000000, 0x2000000)])
+        self.assertEqual(nx.read_mmiotrace(path)[1][0], 0x117000a2)
+
+    def test_what_is_wrong_with_a_trace(self):
+        for text, reason in ((self.ROWS, "no PCIDEV line"), (CARD + "hello\n", "nor in the compact form")):
+            with self.assertRaisesRegex(nx.Missing, reason):
+                nx.read_mmiotrace(self.file("t.txt", text))
+        with self.assertRaisesRegex(nx.Missing, "compact form has no times"):
+            nx.read_mmiotrace(self.file("t.txt", CARD + self.ROWS), at=1.0)
+
+    def test_all_missing_pci_facts_come_at_once(self):
+        path = self.file("t.txt", "PCIDEV 0100 10de1380 10 f0000000 0 0 0 0 0 0 1000000 0 0 0 0 0 0 nvidia\nr 0 117000a2\n")
+        with self.assertRaises(nx.Missing) as error:
+            nx.pci_identity({0: 0x117000a2}, expansion_rom(0x13ba), nx.mmiotrace_card(path))
+        for part in ("PCI subsystem", "PCI class", "BAR1", "BAR3"):
+            self.assertIn(part, str(error.exception))
+
+
+class StoredWorlds(unittest.TestCase):
+    def test_a_message_does_not_make_the_stored_worlds_old(self):
+        text = Path(nx.__file__).read_text()
+        self.assertEqual(nx.world_code(text), nx.world_code(text.replace("building the world: ", "still at ")))
+        self.assertNotEqual(nx.world_code(text), nx.world_code(text.replace("0xe208] = 0xffffffff", "0xe208] = 0xfffffffe")))
+
+
+class Values(unittest.TestCase):
+    def test_a_value_that_looks_hexadecimal_is_not_read_as_decimal(self):
+        self.assertEqual(nx.pairs(["e208=0x600", "21c04=1", "10=0xffffffff"]), {0xe208: 0x600, 0x21c04: 1, 0x10: 0xffffffff})
+        for text in ("e208=600", "e208=10", "e208=6ff", "e208="):
+            with self.assertRaises(nx.Missing):
+                nx.pairs([text])
+
+
+class OtherRom(Files):
+    def world(self, rom, first, assumed=()):
+        world = nx.World.__new__(nx.World)
+        world.first, world.assumed, world.holds = dict(first), dict(assumed), {}
+        world.other_rom = world.describe_rom(rom)
+        world.swap_rom(rom)
+        return world
+
+    def test_the_recorded_prom_goes_and_e208_names_the_place(self):
+        rom = self.file("k.rom", expansion_rom(0x13ba, before=0x600))
+        world = self.world(rom, {0: 0x117000a2, 0x300000: 0xeb7baa55, 0x3ffffc: 1, 0x400000: 2})
+        self.assertEqual(world.first, {0: 0x117000a2, 0x400000: 2, 0xe208: 0x601})
+        self.assertEqual(world.holds[0xe208], 0xffffffff)
+        self.assertEqual(world.other_rom, "k.rom (10de:13ba)")
+        self.assertNotIn(0xe208, self.world(self.file("p.rom", expansion_rom(0x1380)), {}).first)
+        self.assertEqual(self.world(rom, {0xe208: 0x801}, {0xe208: 0x801}).first, {0xe208: 0x801})
+
+    def test_a_file_without_an_image_is_refused(self):
+        for path in (self.file("x.rom", b"nothing"), "/nowhere.rom"):
+            with self.assertRaises(nx.Missing):
+                nx.World.__new__(nx.World).describe_rom(path)
+
+
+class Replies(unittest.TestCase):
+    def test_memory_that_was_never_written_is_no_value(self):
+        text = nx.buffer_text([1, 0, 0xcccccccc], 24)
+        self.assertIn("[0x0]=0x1, [0x8]=NEVER WRITTEN", text)
+        self.assertNotIn("[0x8]=0xcccccccc", text)
+        self.assertNotIn("NEVER", nx.buffer_text([1, 0], 24))
+        self.assertEqual(nx.buffer_text([0, 0], 24), "all zero")
+
+    def test_a_cut_reply_says_how_much_is_missing(self):
+        self.assertIn("6 MORE WORDS ARE NOT ZERO", nx.buffer_text([7] * 30, 24))
+        self.assertNotIn("MORE", nx.buffer_text([7] * 24, 24))
+
+    def test_a_refusal_after_a_failed_start_is_marked(self):
+        world = types.SimpleNamespace(not_ran=["_nv059940rm gpu OBJVBIOS: limit"], failed_objects=lambda: {"OBJVBIOS": ["limit"]},
+                                      attached=("gpu", "OBJINFOROM"), objects={"gpu": 1})
+        text = nx.refusal_doubt(world, {"ok": True, "return": 0x56})
+        for part in ("NOT EVIDENCE OF A REFUSAL", "OBJVBIOS", "deleted during its start: OBJINFOROM"):
+            self.assertIn(part, text)
+        self.assertEqual(nx.refusal_doubt(world, {"ok": True, "return": 0}), "")
+        world.not_ran = []
+        self.assertEqual(nx.refusal_doubt(world, {"ok": True, "return": 0x56}), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

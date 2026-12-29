@@ -185,7 +185,9 @@ def _limit(limit):
 OFFLINE = "Stock code executed offline [E], never an observation of hardware. The first run on a chip builds its world and takes minutes."
 
 
-def t_stock_run(function, args=(), chip="GM107", mode="run", before=(), change=None, stage=None, limit=200):
+def t_stock_run(function, args=(), chip="GM107", mode="run", before=(), change=None, stage=None, rom=None, assume=None, limit=200):
+    if rom and (chip != "GM107" or not os.path.isfile(rom)):
+        raise ValueError("rom is for chip GM107" if chip != "GM107" else "rom: no such file")
     lack = _missing(*(["gm107/vbios.rom"] if chip == "GM107" else ["v100"]))
     if lack:
         return lack
@@ -204,6 +206,10 @@ def t_stock_run(function, args=(), chip="GM107", mode="run", before=(), change=N
         command.append("--diff")
     if stage:
         command += ["--stage", stage]
+    if rom:
+        command += ["--rom", os.path.abspath(rom)]
+    for register, value in (assume or {}).items():
+        command += ["--assume", "%x=%s" % (int(str(register), 16), hex(int(str(value), 0)))]
     out = _reply("stock_run", [command], limit=_limit(limit))
     if out["state"] == "failed" and any("is not a function of the stock object" in e for e in out["errors"]):
         out = {"evidence_status": "not_found", "scope": "the functions of the stock object 580.178.04", "errors": out["errors"]}
@@ -303,10 +309,12 @@ TOOLS = {
     "stock_run": (t_stock_run,
         "Run one function or RM control (0x2080....) of stock 580.178.04 offline, in a world made from a recorded trace: its return value, "
         "BAR0 reads and writes in order, and the object fields it wrote. mode=vector: a register-value vector for a test. change: run without "
-        "and with other register values and show the difference. Needs nvx/setup.sh.",
+        "and with other register values and show the difference. rom: a VBIOS file of another GM107 card, on the registers of the recorded card; the "
+        "reply is labelled MIXED. assume: values for registers that the trace does not have. Needs nvx/setup.sh.",
         {"function": S, "args": {"type": "array", "items": S}, "chip": {"type": "string", "enum": list(CHIPS)},
          "mode": {"type": "string", "enum": ["run", "vector"]}, "before": {"type": "array", "items": S}, "change": {"type": "object"},
-         "stage": {"type": "string", "enum": ["attach", "preinit", "init", "load"]}, "limit": {"type": "integer"}}, ["function"]),
+         "stage": {"type": "string", "enum": ["attach", "preinit", "init", "load"]}, "rom": S, "assume": {"type": "object"},
+         "limit": {"type": "integer"}}, ["function"]),
     "pmu_handler": (t_pmu_handler,
         "What the PMU firmware does with a command. view=request: which request bytes the handler of UNIT/FUNCTION reads, compares and sends to "
         "DMA. view=facts: every path of one function of an image, checked against random runs. Needs nvx/setup.sh.",

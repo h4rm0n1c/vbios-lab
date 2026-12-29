@@ -16,6 +16,8 @@ if hashlib.sha256(rom).hexdigest() != SHA:
 where.GM107.parent.mkdir(parents=True, exist_ok=True)
 with lzma.open(HERE / "recordings/gm107-start/trace.txt.xz", "rt") as f, open(where.GM107, "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", mtime=0, compresslevel=6) as o:
     for line in f:
+        if line.startswith("PCIDEV"):  # it describes the card for nvx-exec --trace; here serial.log does
+            continue
         kind, at, value = line.split()
         if value == "PROM":
             i = int(at, 16) - 0x300000

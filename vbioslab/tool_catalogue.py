@@ -321,6 +321,8 @@ CATALOGUE = {
         before="Calls to make first in the same world, each 'SYMBOL ARG...'.",
         change="{register: value}: other values for a run that is compared with the plain one.",
         stage="How far stock's own start runs first: attach, preinit, init or load (default).",
+        rom="VBIOS file of another GM107 card, on the registers of the recorded card. The reply is labelled MIXED.",
+        assume="{register: value} for registers that the trace does not have.",
         limit=LINES)},
     "pmu_handler": {"effects": ("subprocess", "cache_write"), "narrow": "lower limit", "params": _p(
         what="view=request: UNIT/FUNCTION in hex (0d/00). view=facts: IMAGE:0xADDRESS (pmu.gp102.0x114f698:0x138).",

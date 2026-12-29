@@ -156,6 +156,15 @@ class Commands(Folder):
         self.assertEqual(env["NVX_DEPS"], self.deps)
         self.assertNotIn("VBIOSLAB_STOCK_OBJECT", env)
 
+    def test_stock_run_with_another_rom(self):
+        _err, d = self.call("stock_run", function="0x20800156", rom=__file__, assume={"0x21c04": 1})
+        self.assertEqual(d["evidence_status"], "found")
+        _kind, (command,), _env = self.seen[0]
+        self.assertEqual(command[1:], ["run", "0x20800156", "--rom", os.path.abspath(__file__), "--assume", "21c04=0x1"])
+        for bad in ({"rom": "/nowhere.rom"}, {"rom": __file__, "chip": "GV100"}):
+            err, _d = self.call("stock_run", function="0x20800156", **bad)
+            self.assertTrue(err)
+
     def test_silent_success_is_not_a_negative_answer(self):
         self.program = "import sys; print('72 images', file=sys.stderr)"
         _err, d = self.call("research_job", action="start", kind="firmware_census")

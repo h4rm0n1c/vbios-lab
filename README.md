@@ -8,8 +8,14 @@ decodes far more; it uses envytools as one of its sources and as a reference.
 The folder [nvx/](nvx/README.md) goes one step further: what does NVIDIA's driver **do** with a value? It runs the driver's own code offline, and holds
 a map from the bytes of a GM107 VBIOS to the registers that they reach.
 
-Version 0.10.0. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
+Version 0.10.1. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
 Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
+
+## 0.10.1
+
+Corrects `nvx-exec`, the offline run of the driver's code. It could give a wrong "not supported" without a warning, and it read some values and
+some recordings wrongly or not at all. New: the VBIOS of another GM107 card on the recorded card (`--rom FILE`). The decoders did not change.
+Details and what to rerun: [docs/release-0.10.1.md](docs/release-0.10.1.md). Upgrading from 0.10.0 needs a corpus inventory rebuild.
 
 ## 0.10.0
 

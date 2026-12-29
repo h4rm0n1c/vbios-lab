@@ -515,10 +515,12 @@ functions that use it, and both directions: where the value comes from and which
 3842-3751, 166,912 bytes) and one start of the driver. The offsets of another image differ: find the field with `vbios_locate` first, then ask by field id.
 
 ### `stock_run`
-Inputs: `function` (required: `_nv......rm` or an RM control id), `args`, `chip` (`GM107`, `GV100`), `mode` (`run`, `vector`), `before`, `change`, `stage`, `limit`.
+Inputs: `function` (required: `_nv......rm` or an RM control id), `args`, `chip` (`GM107`, `GV100`), `mode` (`run`, `vector`), `before`, `change`, `stage`, `rom`, `assume`, `limit`.
 Starts the stock driver offline in a world made from a recorded trace, calls the function and prints its return value, register reads and writes in order, the object
 fields that it wrote, and which reads had no recorded value. `change` (`{"0x2140": "0x1"}`) runs it twice and prints the difference. The first run on a chip builds
 the world (about 5 minutes for GM107, 10 for GV100, then kept in `~/.cache/nvx`); a second call in that time gets the id of the running job. All results are `[E]`.
+`rom` puts the VBIOS file of another GM107 card on the registers of the recorded one; the reply is labelled MIXED. `assume` (`{"0x21c04": "0x1"}`) gives a value to a
+register that the trace does not have.
 
 ### `pmu_handler`
 Inputs: `what` (required), `view` (`request`, `facts`), `request`, `set_bytes`, `explore`, `limit`. `request`: the firmware's handler of UNIT/FUNCTION runs with the

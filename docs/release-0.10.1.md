@@ -1,0 +1,30 @@
+# vbios-lab 0.10.1 release notes
+
+All changes are in `nvx/nvx-exec` and in the MCP tool `stock_run`, which uses it. Each one comes from a run that went wrong in real work.
+
+## Answers that could be wrong
+
+- **A refusal after a failed start.** When some of the driver's initialisers failed, a control could answer "not supported" only for that reason.
+  The reply now says `NOT EVIDENCE OF A REFUSAL`, with the objects that failed and those that the driver deleted during its start.
+- **`--assume REG=VALUE`, `--perturb`, `--set`.** REG is hexadecimal and VALUE was decimal without `0x`, so `e208=600` became 0x258.
+  A value above 9 without `0x` is now an error that shows both ways to write it.
+- **Memory that the driver never wrote.** The model fills new memory with 0xcccccccc, and the reply showed it like a value.
+  It now reads `NEVER WRITTEN`.
+- **Long replies.** After 24 words the reply was cut with `...`. It now says how many words are missing, and `--max` shows more.
+
+Rerun a result of 0.10.0 if it was a refusal in a world with failed initialisers, or if a value for a register was written without `0x`.
+
+## New
+
+- **`--rom FILE` without `--trace`:** the VBIOS of another GM107 card on the registers of the recorded GTX 750 Ti. The reply is labelled MIXED:
+  a value that comes from the board's own registers is that of the recorded card. The PROM window shows the whole file, and register e208 has the
+  place of the image in it. `stock_run` has the same as `rom`, and `assume`.
+- **`--trace` reads the compact form** of our own recordings (`r OFFSET VALUE`, after one PCIDEV line), also `.xz`.
+  `recordings/gm107-start/trace.txt.xz` now has that line.
+- **Progress:** a start that takes longer than 15 seconds says on stderr what it does.
+- **`objects --stage`,** and a list of the objects that the driver deleted during its start.
+- All missing PCI facts of a trace come in one message.
+
+## Compatibility
+
+Worlds that 0.10.0 stored are not used; the first run builds a new one (about 5 minutes).

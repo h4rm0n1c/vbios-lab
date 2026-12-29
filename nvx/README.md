@@ -57,6 +57,15 @@ The first run builds the world: the driver's whole start, offline (about 5 minut
 `run 0x20800110` sends an RM control. `who REG` lists the functions that touched a register; it needs one `./nvx-exec sweep` first.
 `./nvx-v100 run ...` does the same in the world of a Tesla V100-SXM2, whose trace is in the nvdriver repository; `--other-rom` before `run` takes the V100 VBIOS of the table. Its first run takes 6 to 10 minutes.
 
+What does the driver do with the VBIOS of another GM107 card? `--rom` puts that file on the registers of the recorded card. The start of the driver
+in parts is much faster than the whole one: `--stage attach`, then with `--before` only the initialisers that matter. Here the driver looks for the InfoROM
+of a Quadro K2200 and gives its version, in 15 seconds (`--blame` would name the function that refused):
+
+    ./nvx-exec run --stage attach --rom K2200.rom --before '_nv060116rm gpu OBJVBIOS' --before '_nv059940rm gpu OBJVBIOS' \
+        --before '_nv037356rm gpu OBJINFOROM' 0x20800156 buf=0,0,0,0
+
+The reply is labelled MIXED: a value that comes from the board's own registers is that of the recorded card, not of the K2200.
+
 ### 2. What is connected with a register? (needs only the model and Python)
 
 Without the setup: `xz -dk model/model.sqlite.xz; export NVX_MODEL=$PWD/model`
