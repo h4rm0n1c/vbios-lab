@@ -171,6 +171,8 @@ def mem_clock(b, a):
     if not _in(b, a, hs):
         return section("truncated", ["mem-clock"], version=v, header=hdr)
     hdr["unknown"] = [f for f in fields(b[a:a + hs], expand(hf)) if f[0] >= 6]
+    if v == 0x11 and hs > 0x10:
+        hdr["script_list_ptr"], hdr["script_count"] = u32(b, a + 16), b[a + 20]
     stride, entries, status = bs + sn * ss, [], "decoded"
     for i in range(n):
         e = a + hs + i * stride
@@ -184,6 +186,10 @@ def mem_clock(b, a):
         if v == 0x11:
             row["config0"] = _bits(u32(b, e + 9), CFG0); row["config1"] = _bits(u32(b, e + 13), CFG1)
             row["unknown"] = [f for f in raw if f[0] not in (0, 2, 9, 13)]
+            if hs <= 0x10:
+                row["script_ptr"] = u32(b, e + 4)
+            elif bs > 0x11:
+                row["script_index"] = b[e + 17] >> 2 & 3
         else:
             row["unknown"] = [f for f in raw if f[0] >= 4]
         straps = []
@@ -326,7 +332,7 @@ def train_pattern(b, a):
         e = a + hs + i * stride
         if not _in(b, e, stride):
             status = "truncated"; break
-        entries.append({"index": i, "bits": b[e] & 0x3f, "modulo": b[e + 1], "mode": b[e + 2] & 7, "remap_entry": b[e + 3],
+        entries.append({"index": i, "bits": b[e] & 0x3f, "modulo": b[e + 1], "values": b[e + 1], "mode": b[e + 2] & 7, "remap_entry": b[e + 3],
                         "raw_bits": [[0, 1, b[e] & 0xc0], [2, 1, b[e + 2] & 0xf8]], "data_sha16": _h(b[e + es:e + stride])})
     return section(status, ["mem-train"], version=v, header=hdr, entries=entries)
 

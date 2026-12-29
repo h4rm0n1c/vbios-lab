@@ -114,6 +114,8 @@ def power_topology(b, a):
     def chan(i, f):
         t, sel = f[0] & 0xf, f[0] >> 4 & 3
         r = {"type": t, "byte1": f[1], "d2": f[2], "d6": f[6], "d10": f[10], "d14": f[14]}
+        if not v2 and t:
+            r.update(fixed_voltage_uv=f[2], current_slope=(f[6] & 0xffff) / 4096, current_offset_ma=f[10] - (f[10] >> 31 << 32))
         for k in (18, 22):
             if k in f:
                 r["d%d" % k] = f[k]
@@ -215,6 +217,8 @@ def power_leakage(b, a):
                 r.update(d5=d[0], d9=d[1], d13_low16=d[2] & 0xffff, d13_high16=d[2] >> 16)
                 if t == 7:
                     r["d17_low8"] = d[3] & 0xff
+                if d[0]:
+                    r["reference"] = {"voltage_uv": d[0], "value": d[1], "clock_mhz": d[2] & 0xffff, "target_clock_mhz": d[2] >> 16}
             elif t in (5, 8):
                 r.update(word1=f[1], word3=f[3], dwords_5_17=d[:4], d21_low16=(d[4] or 0) & 0xffff)
                 if t == 8:

@@ -103,7 +103,8 @@ class Thermal(unittest.TestCase):
     def test_adjustment_policy_monitor(self):
         b, a = at(bytes([0x10, 4, 5, 2]) + bytes([0]) + struct.pack("<hh", -16, 32) + bytes([1, 1, 0, 2, 0]))
         s = therm.thermal_adjustment(b, a)
-        self.assertEqual(s["entries"][0], {"channel_index": 0, "word1": 0xfff0, "word3": 32, "index": 0})
+        self.assertEqual(s["entries"][0], {"channel_index": 0, "word1": 0xfff0, "word3": 32, "scale": -0.0625,
+                                             "offset_c": 0.125, "index": 0})
         pol = bytearray([0x10, 11, 0x1c, 2, 1, 2, 3]) + struct.pack("<H", 0x1234) + bytes([5, 3])
         e = bytearray(0x1c); e[0] = 1; e[1] = 2; struct.pack_into("<HHHI", e, 2, 10, 20, 30, 4 << 28 | 1 << 31 | 0x55 << 16 | 7)
         e[12], e[13] = 9, 8; struct.pack_into("<hhhhh", e, 14, -1, 2, -3, 4, -5); struct.pack_into("<I", e, 24, 3 << 16 | 0x77)

@@ -214,6 +214,8 @@ def factory_oc_semantics(foc, cd=None):
 def _level(w):
     return {"word": w, "level": w >> 5 & 0x1f, "domain_index": w & 0x1f}
 
+MHZ_2X = "MHz of clock domain 0 (core) is GPC2CLK on Kepler and Maxwell: twice the GPC clock"
+
 def boost(b, a):
     v = u8(b, a)
     if v is None:
@@ -233,7 +235,7 @@ def boost(b, a):
         subs = [dict(domain=b[s], percent=b[s + 1], min_mhz=u16(b, s + 2), max_mhz=u16(b, s + 4))
                 for s in (e + rl + j * ss for j in range(sn))]
         rows.append(dict(_level(u16(b, e)), min_mhz=u16(b, e + 2), max_mhz=u16(b, e + 4), sub_entries=subs))
-    return section(status, ["boost", "boost-1361"], version=v, header={"header_size": hs, "row_size": rl,
+    return section(status, ["boost", "boost-1361", "mhz-2x"], version=v, note=MHZ_2X, header={"header_size": hs, "row_size": rl,
                    "sub_entry_size": ss, "sub_entry_count": sn, "row_count": n}, rows=rows)
 
 def cstep(b, a):
@@ -251,8 +253,9 @@ def cstep(b, a):
     if not _end(b, eb, ecn * esz) or not _end(b, a, hs):
         return section("truncated", ["cstep"], version=v)
     idx = [dict(_level(u16(b, r)), first_entry=b[r + 2], last_entry=b[r + 3]) for r in (a + hs + i * isz for i in range(icn))]
-    ents = [{"index": i, "mhz": u16(b, e), "voltage_map_entry": b[e + 4], "unknown": [[2, 1, b[e + 2]], [3, 1, b[e + 3]]]}
+    ents = [{"index": i, "mhz": u16(b, e), "voltage_map_entry": b[e + 4], "step_code": b[e + 2], "step_flags": b[e + 3] & 3,
+             "unknown": [[2, 1, b[e + 2]], [3, 1, b[e + 3]]]}
             for i, e in enumerate(eb + j * esz for j in range(ecn)) if u16(b, e)]
-    return section("decoded", ["cstep", "cstep-1361"], version=v, header={"header_size": hs, "index_size": isz,
+    return section("decoded", ["cstep", "cstep-1361", "cstep-step", "mhz-2x"], version=v, note=MHZ_2X, header={"header_size": hs, "index_size": isz,
                    "index_count": icn, "entry_size": esz, "entry_count": ecn,
                    "unknown": [[k, 1, b[a + k]] for k in range(6, hs)]}, index=idx, entries=ents)

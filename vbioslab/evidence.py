@@ -152,6 +152,8 @@ CITES = {
               "entry u16 MHz at +0, valid when not zero"),
     "cstep-1361": ("stock-derived", "pending", "#1361 (GM107): index record bytes 2..3 = entry range, entry +4 = voltage "
                    "map entry; the same level / domain word as the boost table"),
+    "vdt50-settle": ("stock-derived", "read", "_nv000251rm: header >= 0x1d reads word +0x1b, shorter headers use byte 5 * 64; _nv060677rm (0x6b4254e) "
+                     "passes the value * 1000 to the OBJTMR delay (_nv059553rm) after it sets the PWM; mode 3 steps the duty by byte 21 (0 = 1)"),
     "vdt50": ("stock-derived", "pending", "#1416 read_prom_vbios_volt_pwm_v50 (_nv000251rm, format 6b5d1b1w): +4 & 0xf "
               "mode (3 = PWM), +6 & 0xffffff PWM frequency Hz, +10 / +14 & 0x1fffff min / max uV, +18 / +22 base / "
               "offset scale uV (22-bit signed); refuses min < 400000, max > 1600000, min > max, scale 0"),
@@ -361,6 +363,15 @@ CITES = {
     "therm-policy": ("stock-derived", "read", "_nv000267rm -> _nv013046rm (0x10): header >= 6 (fields by size), <= 16 "
                      "entries, entry >= 0x18 ('2b3w4d' / '5d' / '8d'); class 1 used, 0 and 2 skipped; dword 8 bits "
                      "28..30 type 1..4; _nv013096rm reads bytes 12, 13 and s16 at 14..22"),
+    "therm-units": ("stock-derived", "read", "GM107 _nv013046rm / _nv013096rm multiply the policy temperatures and the offsets by 8 (1/32 to "
+                    "1/256 degC) and add the offsets to word2; the low word of dword 8 times 1,000,000 is a time in ns; "
+                    "names rated / min / max and the degC unit of the adjustment offset are inferences from the values"),
+    "mhz-2x": ("stock-derived", "read", "GM107 stock compares the core MHz of these tables with GPC2CLK; nouveau gk104 / gm107 clock domain "
+               "'core' uses divider 2000 (twice the GPC clock)"),
+    "cstep-step": ("stock-derived", "read", "_nv000250rm: entry +2 step code (0, 1, or a value times 1000), +3 bits 1:0 flags; header byte 6 "
+                   "bit 0 selects the other record form"),
+    "vmap20-header": ("public layout", "n/a", "nouveau bios/vmap.c: header +7 / +8 / +12 = entries max0 / max1 / max2; stock uses word 10 in place "
+                      "of the fused speedo when it is not zero (vmap20-eval)"),
     "therm-monitor": ("stock-derived", "read", "_nv000265rm: 0x1X, header >= 4, entry >= 2, entries '2b', class < 0xc"),
     "vpol": ("stock-derived", "read", "_nv000276rm: 0x1X header >= 4 (byte 4 read when header >= 5, not used), entry >= 9 "
              "'1b2d' / '1b4d' / '1b4d1w', types 1..5; 0x2X header >= 4 (4 bytes read), entry >= 5 '1b1d', type map [7, 5, 8, 1] (.rodata 0x05d698b0); pending #1313 "

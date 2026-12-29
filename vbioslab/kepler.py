@@ -287,7 +287,7 @@ def vdt50(b, a, generation=None):
                          "index": w >> 23 & 0xff, "unknown": [[17, 6, w >> 17 & 0x3f]] + [[k, 1, b[e + k]] for k in range(4, es)]})
         g = dict(r, mode=1, pwm=False, gpio_vid_mask=b[a + 6], word7=u16(b, a + 7), byte9=b[a + 9])
         levels = [[k, base + k * step] for k in range(r["vid_range"][0], r["vid_range"][1] + 1)] if step else []
-        return section(status, ["r470-vdt50-modes", "vdt50"], version=0x50, header=s["header"], fields=g, entries=rows,
+        return section(status, ["r470-vdt50-modes", "vdt50", "vdt50-settle"], version=0x50, header=s["header"], fields=g, entries=rows,
                        vid_levels=[l for l in levels if mn <= l[1] <= mx], nvdriver_1416="refused: mode is not PWM (3)",
                        unknown=[[5, 1, b[a + 5]], [21, 1, b[a + 21]], [25, 1, b[a + 25]]] + [[k, 1, b[a + k]] for k in range(26, hs)],
                        note="R470 mode 1: GPIO VID; header min / max / base / step as mode 2, VID n = base + n x step "

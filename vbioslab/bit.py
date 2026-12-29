@@ -109,8 +109,9 @@ def tok_M(ver, d):
     if ver != 2 or len(d) < 13:
         return unsupported(["bit-M"], "data version %d with %d bytes (only version 2, 13 bytes or more)" % (ver, len(d)), version=ver)
     fmt = "1b2w6d" if len(d) >= 29 else "1b2w2d1w" if len(d) >= 15 else "1b2w2d"
-    f, rest = split(fields(d, expand(fmt)), {0: "strap_data_count", 1: "strap_xlat_table_ptr", 3: "mem_info_table_ptr"})
-    return section("decoded", ["bit-M"], version=ver, fields=f, unknown=rest)
+    f, rest = split(fields(d, expand(fmt)), {0: "strap_data_count", 1: "strap_xlat_table_ptr", 3: "mem_info_table_ptr", 5: "train_table_ptr",
+                                                 9: "train_pattern_table_ptr", 13: "partition_table_ptr"})
+    return section("decoded", ["bit-M", "bit-M-public"], version=ver, fields=f, unknown=rest)
 
 def tok_U(ver, d):
     if ver != 1 or len(d) < 3:

@@ -136,6 +136,8 @@ def vmap20(b, a):
             if val is None:
                 return section("truncated", ["vmap20"], version=v, header=hdr)
             hdr[k] = val
+    hdr["limit_entries"] = [x if x is not None and x != 0xff else None for x in (hdr["byte7"], hdr["byte8"], hdr.get("byte12"))]
+    hdr["speedo_override"] = hdr.get("word10") or None
     rows, read = [], 38 if es >= 0x26 else 34
     for i in range(n):
         e = a + hs + i * es
@@ -147,7 +149,7 @@ def vmap20(b, a):
         sd = [x - (1 << 32) if x & 0x80000000 else x for x in d]
         coef = sd[2:5] if mode in (0, 2) else sd[2:8] if mode == 1 else [d[2] & 0xffff]
         rows.append({"mode": mode, "link": b[e + 1], "min": _limit(d[0]), "max": _limit(d[1]), "coefficients": coef})
-    return section("decoded", ["vmap20"], version=v, header=hdr, entries=rows)
+    return section("decoded", ["vmap20", "vmap20-header"], version=v, header=hdr, entries=rows)
 
 def _rsq(v, shift):
     sq = (v * v) & 0xffffffff

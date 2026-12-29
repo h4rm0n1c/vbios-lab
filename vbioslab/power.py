@@ -30,15 +30,19 @@ def vdt50(b, a):
         return section("refused", ["vdt50"], version=v, reason="header size %d < 26" % hs)
     if not _end(b, a, hs):
         return section("truncated", ["vdt50"], version=v)
+    # stock waits this long after a voltage change (OBJTMR delay, ns = us * 1000); shorter headers: byte 5 * 64
+    hdr = {"header_size": hs, "entry_size": es, "entry_count": n, "settle_us": u16(b, a + 27) if hs >= 29 else b[a + 5] << 6}
     mode = b[a + 4] & 0x0f
     f = {"mode": mode, "pwm": mode == 3, "pwm_frequency_hz": u32(b, a + 6) & 0xffffff,
          "min_uv": u32(b, a + 10) & 0x1fffff, "max_uv": u32(b, a + 14) & 0x1fffff,
          "base_uv": s22(u32(b, a + 18)), "offset_scale_uv": s22(u32(b, a + 22))}
+    if mode == 3:
+        f["pwm_duty_step"] = b[a + 21] or 1
     raw = [[4, 1, b[a + 4]], [5, 1, b[a + 5]], [9, 1, b[a + 9]], [21, 1, b[a + 21]], [25, 1, b[a + 25]]]
     if hs >= 29:
         raw += [[26, 1, b[a + 26]], [27, 2, u16(b, a + 27)]]
     raw += [[k, 1, b[a + k]] for k in range(29, hs)]
-    out = section("decoded", ["vdt50"], version=v, header={"header_size": hs, "entry_size": es, "entry_count": n},
+    out = section("decoded", ["vdt50", "vdt50-settle"], version=v, header=hdr,
                   fields=f, unknown=raw, note="entries not decoded (no established layout); byte 4: #1416 mode = low nibble, "
                   "envytools flag bits")
     if mode == 2:          # GPIO VID, levels generated from the header (envytools nvbios.c; Kepler and GM20x boards)
@@ -54,7 +58,7 @@ def vdt50(b, a):
             uv += step
         raw = [[4, 1, b[a + 4]], [5, 1, b[a + 5]], [7, 2, u16(b, a + 7)], [9, 1, b[a + 9]], [21, 1, b[a + 21]], [24, 2, u16(b, a + 24)]]
         raw += [[k, 1, b[a + k]] for k in range(26, hs)]
-        return section("decoded", ["vdt50-gpio"], version=v, header={"header_size": hs, "entry_size": es, "entry_count": n},
+        return section("decoded", ["vdt50-gpio", "vdt50-settle"], version=v, header=hdr,
                        fields=g, vid_levels=levels, unknown=raw, nvdriver_1416="refused: mode is not PWM (3)",
                        note="GPIO VID mode, levels from the header (envytools); entries not decoded; VID n = base + n x step "
                             "within [min, max]")
@@ -69,7 +73,7 @@ def vdt50(b, a):
             rows.append({"uv": w & 0x1fffff, "vid": (u16(b, e + 2) >> 7) & 0xff, "unknown": [[21, 2, w >> 21 & 3], [31, 1, w >> 31]]
                          + [[k, 1, b[e + k]] for k in range(4, es)]})
         raw = [[4, 1, b[a + 4]], [5, 1, b[a + 5]]] + [[k, 1, b[a + k]] for k in range(7, hs)]
-        return section(status, ["vdt50-gpio"], version=v, header={"header_size": hs, "entry_size": es, "entry_count": n},
+        return section(status, ["vdt50-gpio", "vdt50-settle"], version=v, header=hdr,
                        fields=g, entries=rows, unknown=raw, nvdriver_1416="refused: mode is not PWM (3)",
                        note="GPIO VID mode, one entry per VID (envytools): uV = entry & 0x1fffff, VID = (u16 at +2 >> 7) & 0xff")
     why = [w for w, bad in (("mode is not PWM (3)", mode != 3), ("min < 400000 uV", f["min_uv"] < 400000),

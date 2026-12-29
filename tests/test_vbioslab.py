@@ -289,7 +289,7 @@ class BitTokens(Tmp):
         self.assertEqual(bit.tok_C(2, bytes(23))["status"], "unsupported")
         m = bit.tok_M(2, bytes([0x10]) + struct.pack("<HHIIH", 0x4ef3, 0x4fa9, 0, 0, 0x5e) + b"\0\0")
         self.assertEqual((m["fields"]["strap_xlat_table_ptr"], m["fields"]["mem_info_table_ptr"]), (0x4ef3, 0x4fa9))
-        self.assertEqual(m["unknown"][-1], [13, 2, 0x5e])                     # 15..28 bytes: a word at 13
+        self.assertEqual(m["fields"]["partition_table_ptr"], 0x5e)            # 15..28 bytes: a word at 13
         self.assertEqual(bit.tok_M(2, bytes(29))["unknown"][-1][:2], [25, 4])
         self.assertEqual(bit.tok_M(1, bytes(13))["status"], "unsupported")
         u = bit.tok_U(1, bytes([0x9f, 0x50, 0x00]))
@@ -517,7 +517,7 @@ class MaxwellPowerTables(unittest.TestCase):
     def test_vdt50(self):
         v = self.d["voltage"]
         self.assertEqual(v["fields"], {"mode": 3, "pwm": True, "pwm_frequency_hz": 1000000, "min_uv": 600000, "max_uv": 1200000,
-                                       "base_uv": 600000, "offset_scale_uv": 500000})
+                                       "base_uv": 600000, "offset_scale_uv": 500000, "pwm_duty_step": 1})
         self.assertEqual(v["unknown"][3], [21, 1, 1])                                      # byte 21 stays raw
         self.assertEqual([power.vid_pwm_uv(v["fields"], 100, d) for d in (0, 50, 100, 101)], [600000, 850000, 1100000, None])
         self.assertIsNone(power.vid_pwm_uv(v["fields"], 0, 0))
