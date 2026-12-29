@@ -186,18 +186,18 @@ OFFLINE = "Stock code executed offline [E], never an observation of hardware. Th
 
 
 def _registers(name, values):
-    """{register: value} for nvx-exec. The register is hexadecimal. A value in a string needs 0x above 9, as in nvx-exec: beside a hexadecimal
-    register "600" can mean 0x600 or 600. A JSON number is what it says."""
+    """{register: value} as REG=VALUE for nvx-exec, with its rule: the register is hexadecimal, so a value in a string needs 0x if it has more than
+    one digit ("600" can mean 0x600 or 600). A JSON number is what it says."""
     for register, value in (values or {}).items():
-        try:
-            reg, number = int(str(register), 16), value if type(value) is int else int(value, 0)
-        except (TypeError, ValueError):
-            raise ValueError('%s: write {"0xREGISTER": "0xVALUE"}, not %r: %r' % (name, register, value)) from None
-        if type(value) is not int and number > 9 and value.strip().lower()[:2] not in ("0x", "0b", "0o"):
-            raise ValueError('%s %s: is the value hexadecimal? Write "0x%s" or "%#x"' % (name, register, value.strip(), number))
-        if not 0 <= number <= 0xffffffff:
-            raise ValueError("%s %s: %r is not a 32-bit value" % (name, register, value))
-        yield "%x=%#x" % (reg, number)
+        reg, text = str(register).strip().lower(), hex(value) if type(value) is int and value >= 0 else value.strip().lower() if isinstance(value, str) else ""
+        if not re.fullmatch("(0x)?[0-9a-f]+", reg) or not re.fullmatch("0x[0-9a-f]+|0b[01]+|0o[0-7]+|[0-9a-f]+", text):
+            raise ValueError('%s: write {"0xREGISTER": "0xVALUE"}, not %r: %r' % (name, register, value))
+        if len(text) > 1 and text[:2] not in ("0x", "0b", "0o"):
+            raise ValueError('%s %s: is the value hexadecimal? Write "0x%s"%s' % (name, register, text, ' or "%#x"' % int(text) if text.isdecimal() else ""))
+        number = int(text, 16) if len(text) == 1 else int(text, 0)
+        if number > 0xffffffff:
+            raise ValueError("%s %s: %r has more than 32 bits" % (name, register, value))
+        yield "%x=%#x" % (int(reg, 16), number)
 
 
 def t_stock_run(function, args=(), chip="GM107", mode="run", before=(), change=None, stage=None, rom=None, assume=None, limit=200):

@@ -13,7 +13,7 @@ def expansion_rom(device, before=0, bytes_=1024):
     """A file with one expansion ROM of this device after `before` other bytes."""
     rom = bytearray(bytes_)
     rom[:3], rom[0x18:0x1a] = b"\x55\xaa" + bytes([bytes_ // 512]), struct.pack("<H", 0x40)
-    rom[0x40:0x4f] = b"PCIR" + struct.pack("<HH", 0x10de, device) + bytes(4) + b"\0\0\3"
+    rom[0x40:0x58] = b"PCIR" + struct.pack("<HH6x", 0x10de, device)[:6] + b"\x18\0\0\0\0\3" + struct.pack("<H3xBxx", bytes_ // 512, 0x80)
     return b"\xee" * before + bytes(rom)
 
 
@@ -54,6 +54,14 @@ class Traces(Files):
         for text, reason in ((self.ROWS, "no PCIDEV line"), (CARD + "hello\n", "nor in the compact form")):
             with self.assertRaisesRegex(nx.Missing, reason):
                 nx.read_mmiotrace(self.file("t.txt", text))
+        with self.assertRaisesRegex(nx.Missing, "not complete"):
+            nx.mmiotrace_card(self.file("t.txt", "PCIDEV 0a00 10de1380 0 c001\n" + self.ROWS))
+        cut = Path(self.file("whole.xz", (CARD + self.ROWS) * 99)).read_bytes()[:-10]
+        path = self.file("cut", cut)
+        os.rename(path, path + ".xz")
+        for reader in (nx.read_mmiotrace, lambda p: list(nx.trace_accesses(p))):
+            with self.assertRaisesRegex(nx.Missing, "cannot be read to its end"):
+                reader(path + ".xz")
         with self.assertRaisesRegex(nx.Missing, "compact form has no times"):
             nx.read_mmiotrace(self.file("t.txt", CARD + self.ROWS), at=1.0)
 
@@ -75,7 +83,8 @@ class StoredWorlds(unittest.TestCase):
 class Values(unittest.TestCase):
     def test_a_value_that_looks_hexadecimal_is_not_read_as_decimal(self):
         self.assertEqual(nx.pairs(["e208=0x600", "21c04=1", "10=0xffffffff"]), {0xe208: 0x600, 0x21c04: 1, 0x10: 0xffffffff})
-        for text in ("e208=600", "e208=10", "e208=6ff", "e208="):
+        self.assertEqual(nx.pairs(["e208=a"]), {0xe208: 10})
+        for text in ("e208=600", "e208=10", "e208=6ff", "e208=", "e208=-1", "e208=+10", "e208=0x100000000", "e208", "zz=1"):
             with self.assertRaises(nx.Missing):
                 nx.pairs([text])
 
@@ -94,13 +103,40 @@ class OtherRom(Files):
         self.assertEqual(world.first, {0: 0x117000a2, 0x400000: 2, 0xe208: 0x601})
         self.assertEqual(world.holds[0xe208], 0xffffffff)
         self.assertEqual(world.other_rom, "k.rom (10de:13ba)")
-        self.assertNotIn(0xe208, self.world(self.file("p.rom", expansion_rom(0x1380)), {}).first)
+        self.assertEqual(self.world(self.file("p.rom", expansion_rom(0x1380)), {}).first, {0xe208: 0})
+        stray = self.world(self.file("s.rom", b"\x55\xaa" + bytes(0x5fe) + expansion_rom(0x13ba)), {})
+        self.assertEqual(stray.first, {0xe208: 0x601})        # a 55 AA without a PCIR header is no image
         self.assertEqual(self.world(rom, {0xe208: 0x801}, {0xe208: 0x801}).first, {0xe208: 0x801})
 
-    def test_a_file_without_an_image_is_refused(self):
-        for path in (self.file("x.rom", b"nothing"), "/nowhere.rom"):
-            with self.assertRaises(nx.Missing):
-                nx.World.__new__(nx.World).describe_rom(path)
+    def test_a_file_that_cannot_be_the_vbios_of_a_gm107_card_is_refused(self):
+        whole = expansion_rom(0x13ba)
+        for name, data, reason in (("no image", b"text" * 99, "no expansion ROM"), ("no header", b"\x55\xaa" + bytes(0x100), "no expansion ROM"),
+                                   ("header at the end", whole[:0x44], "no expansion ROM"), ("cut", whole[:0x200], "cut off"),
+                                   ("Pascal", expansion_rom(0x1b81), "VBIOS of a GP104"), ("Maxwell 2", expansion_rom(0x13c0), "VBIOS of a GM204"),
+                                   ("too long", whole + bytes(0x100000), "PROM window")):
+            with self.subTest(name), self.assertRaisesRegex(nx.Missing, reason):
+                self.world(self.file("x.rom", data), {})
+        with self.assertRaisesRegex(nx.Missing, "No such file"):
+            self.world("/nowhere.rom", {})
+
+    def test_the_label_names_what_is_doubtful_in_the_file(self):
+        self.assertIn("CHIP NOT KNOWN", self.world(self.file("u.rom", expansion_rom(0xfffe)), {}).other_rom)
+        more = bytearray(expansion_rom(0x13ba))
+        more[0x55] = 0                                        # not the last image, and none follows
+        self.assertIn("INCOMPLETE", self.world(self.file("i.rom", bytes(more)), {}).other_rom)
+
+    def test_the_first_line_of_a_reply_says_mixed_and_no_vbios(self):
+        world = nx.World.__new__(nx.World)
+        for name, value in dict(chip="GM107", trace="t", trace_time=None, ran=[], not_ran=[], other_rom="k.rom (10de:13ba)", has_vbios=True, assumed={},
+                                answered={}, card=None, prepare_invented=set(), how="loaded").items():
+            setattr(world, name, value)
+        self.assertIn("MIXED: the registers of the recorded card with the VBIOS k.rom", world.short([]))
+        self.assertNotIn("NO VBIOS", world.short([]))
+        world.other_rom, world.has_vbios = "", False
+        self.assertNotIn("MIXED", world.short([]))
+        self.assertIn("NO VBIOS", world.short([]))
+        world.not_ran = ["_nv031503rm gpu (all of preinit): limit", "_nv037356rm gpu OBJINFOROM: returned 0x56"]
+        self.assertEqual(set(world.failed_objects()), {"gpu", "OBJINFOROM"})
 
 
 class Replies(unittest.TestCase):
@@ -120,6 +156,10 @@ class Replies(unittest.TestCase):
         self.assertEqual(nx.buffer_text(bytes.fromhex("4f42440101"), 24), "[0x0]=0x144424f, [0x4]=0x1 (1 byte)")
         self.assertEqual(nx.buffer_text(bytes.fromhex("0000000000ff"), 24), "[0x4]=0xff00 (2 bytes)")
         self.assertEqual(nx.buffer_text(bytes.fromhex("000000cc"), 24), "[0x0]=0xcc000000")
+
+    def test_what_the_caller_put_in_the_buffer_is_not_called_unwritten(self):
+        self.assertEqual(nx.buffer_text(b"\xcc" * 4 + b"\1", 24, b"\xcc" * 4 + b"\0"), "[0x0]=0xcccccccc, [0x4]=0x1 (1 byte)")
+        self.assertIn("NEVER WRITTEN", nx.buffer_text(b"\xcc" * 4, 24, bytes(4)))
 
     def test_a_cut_reply_says_how_much_is_missing(self):
         self.assertIn("6 MORE WORDS ARE NOT ZERO", nx.buffer_text(struct.pack("<30I", *[7] * 30), 24))

@@ -27,8 +27,9 @@ child whose method table holds the function; the reply shows the call that was m
   --latch                 a register that was written in this run reads back what was written, not the trace value
   --blame                 name the first callee that returned the failing status, or the last calls before a fault
   --chip GV100            the V100 world of upstream instead of GM107 (the card's PCI place and BARs: make_v100_inputs.py)
-  --trace FILE            any other board: a stock mmiotrace that starts at driver load (.gz is accepted)
-  --rom FILE              its VBIOS; not needed when the trace has the driver's reads of the PROM
+  --trace FILE            any other board: a stock mmiotrace that starts at driver load, or the compact form of our recordings (.gz, .xz)
+  --rom FILE              its VBIOS; not needed when the trace has the driver's reads of the PROM. Without --trace: the VBIOS of another
+                          GM107 card on the registers of the recorded one; each reply says MIXED
   --assume REG=VALUE      with --trace: a register that this trace does not have, for example a fuse that was removed before
                           publication, has this value from the attach on. Each reply names it as set by hand
   --card DEVICE[:SUBSYSTEM]  (hexadecimal) the traced card's registers and VBIOS with another PCI device id, and with a
@@ -77,7 +78,7 @@ More on what a reply does and does not show:
   generated: run `nvx-exec sweep [--chip GV100]` after a change of the driver object, trace, upstream world or this tool.
 - `--blame`: try it on several failing functions; a callee that they share is the cause to fix.
 """
-import argparse, bisect, collections, copy, gzip, itertools, json, lzma, multiprocessing, os, re, socket, struct, subprocess, sys, tempfile, threading, time, traceback, zlib
+import argparse, bisect, collections, contextlib, copy, gzip, itertools, json, lzma, multiprocessing, os, re, socket, struct, subprocess, sys, tempfile, threading, time, traceback, zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -254,9 +255,55 @@ def revision():
     return out.stdout.strip() or "unknown"
 
 
+@contextlib.contextmanager
 def open_trace(path):
     """A trace as text: plain, .gz or .xz."""
-    return (gzip.open if str(path).endswith(".gz") else lzma.open if str(path).endswith(".xz") else open)(path, "rt", errors="replace")
+    try:
+        with (gzip.open if str(path).endswith(".gz") else lzma.open if str(path).endswith(".xz") else open)(path, "rt", errors="replace") as f:
+            yield f
+    except (OSError, EOFError, lzma.LZMAError, zlib.error) as error:  # a trace that is cut off must not pass as a short one
+        raise Missing(f"--trace {path}: cannot be read to its end: {error}") from None
+
+
+def is_card(words):
+    """Is this the PCIDEV line of an NVIDIA GPU?"""
+    if words[:1] != ["PCIDEV"] or words[2:] and words[2][:4] != "10de":
+        return False
+    try:
+        return [int(w, 16) for w in words[1:18]][10] == BAR0_SIZE
+    except (ValueError, IndexError):
+        raise Missing(f"this PCIDEV line is not complete: {' '.join(words)[:200]!r}. It is PCIDEV BUSDEVFN 10deDEVICE IRQ, BAR0 to BAR5 and ROM, "
+                      "then their 7 sizes, all hexadecimal") from None
+
+
+def first_rom(data):
+    """Where the first expansion ROM starts in a VBIOS file: 55 AA, and the PCIR header that it points to. None without one."""
+    at = data.find(b"\x55\xaa")
+    while at >= 0:
+        if len(data) >= at + 0x1a:
+            pcir = at + struct.unpack_from("<H", data, at + 0x18)[0]
+            if data[pcir:pcir + 4] == b"PCIR" and len(data) >= pcir + 0x18:
+                return at
+        at = data.find(b"\x55\xaa", at + 1)
+    return None
+
+
+def rom_ends(data, start):
+    """(where the first image ends, where the last image of the chain ends or None when the chain leaves the file). The NPDE header after
+    PCIR has NVIDIA's own size and last-image mark; without it PCIR has them."""
+    at, first = start, None
+    while at + 0x1a <= len(data):
+        pcir = at + struct.unpack_from("<H", data, at + 0x18)[0]
+        if len(data) < pcir + 0x18 or data[pcir:pcir + 4] not in (b"PCIR", b"NPDS", b"RGIS"):
+            break
+        npde = pcir + struct.unpack_from("<H", data, pcir + 0xa)[0] + 15 & ~15
+        size, last = (struct.unpack_from("<H", data, npde + 8)[0], data[npde + 10]) if data[npde:npde + 4] == b"NPDE" and len(data) > npde + 10 else (
+            struct.unpack_from("<H", data, pcir + 0x10)[0], data[pcir + 0x15])
+        at += size * 512
+        first = at if first is None else first
+        if last & 0x80 or not size:
+            return first, at if at <= len(data) and size else None
+    return first, None
 
 
 def compact(words):
@@ -273,7 +320,7 @@ def read_mmiotrace(path, at=None):
     with open_trace(path) as f:
         for line in f:
             w = line.split()
-            if w[:1] == ["PCIDEV"] and w[2][:4] == "10de" and int(w[10 + 1], 16) == BAR0_SIZE:
+            if is_card(w):
                 card = card or (int(w[2][4:], 16), int(w[4], 16) & ~0xf)
             elif compact(w) and card:
                 off, value = int(w[1], 16), int(w[2], 16)
@@ -313,7 +360,7 @@ def prom_image(first):
 def mmiotrace_card(path):
     """The NVIDIA GPU in the PCIDEV line of an mmiotrace: where it is, its device id, interrupt and BARs."""
     with open_trace(path) as f:
-        w = next((w for w in map(str.split, f) if w[:1] == ["PCIDEV"] and w[2][:4] == "10de" and int(w[11], 16) == BAR0_SIZE), None)
+        w = next((w for w in map(str.split, f) if is_card(w)), None)
     if not w:
         raise Missing(f"--trace {path}: no PCIDEV line of an NVIDIA GPU")
     place = int(w[1], 16)  # bus and devfn; mmiotrace does not write the domain
@@ -450,7 +497,7 @@ def trace_accesses(path):
                 value = int(words[1 if write else 3], 16)
             else:
                 w = line.split()
-                if w[:1] == ["PCIDEV"] and w[2][:4] == "10de" and int(w[11], 16) == BAR0_SIZE:
+                if is_card(w):
                     base = base or int(w[4], 16) & ~0xf
                 if compact(w):
                     off, write, value = int(w[1], 16), w[0] == "w", int(w[2], 16)
@@ -723,8 +770,14 @@ class World:
         for n, function in originals.items():
             setattr(rbe.Emulator, n, tape.through(n, function))
         try:
-            self.construct(chip, light, stage, trace, rom, patience, tape, saved)
+            if saved or light:
+                self.construct(chip, light, stage, trace, rom, patience, tape, saved)
+            else:
+                with Progress() as self.progress:
+                    self.progress.now("reading the trace")
+                    self.construct(chip, light, stage, trace, rom, patience, tape, saved)
         finally:
+            self.progress = None
             tape.on = False
             for n, function in originals.items():
                 setattr(rbe.Emulator, n, function)
@@ -743,26 +796,41 @@ class World:
             print(f"nvx-exec: world {self.origin}", file=sys.stderr)
 
     def describe_rom(self, rom):
-        """What the label says of a VBIOS that is not the one of the recorded card."""
+        """What the label says of a VBIOS that is not the one of the recorded card. A file that cannot be one of a GM107 card is refused:
+        the reply would look like any other."""
         try:
             data = Path(rom).read_bytes()
         except OSError as error:
             raise Missing(f"--rom {rom}: {error.strerror}") from None
-        start = data.find(b"\x55\xaa")
-        if start < 0:
-            raise Missing(f"--rom {rom}: no expansion ROM (55 AA) in this file")
-        pcir = start + struct.unpack_from("<H", data, start + 0x18)[0] if len(data) >= start + 0x1a else len(data)
-        device = f"10de:{struct.unpack_from('<H', data, pcir + 6)[0]:04x}" if data[pcir:pcir + 4] == b"PCIR" else "unknown device"
-        return f"{Path(rom).name} ({device})"
+        start = first_rom(data)
+        if start is None:
+            raise Missing(f"--rom {rom}: no expansion ROM (55 AA with its PCIR header) in this file")
+        if len(data) > PROM_SIZE:
+            raise Missing(f"--rom {rom}: {len(data):#x} bytes, and the PROM window has {PROM_SIZE:#x}. Give the VBIOS part alone")
+        pcir = start + struct.unpack_from("<H", data, start + 0x18)[0]
+        first, last = rom_ends(data, start)
+        if first is None or first > len(data):
+            raise Missing(f"--rom {rom}: cut off inside its first image: the file has {len(data):#x} bytes")
+        vendor, device = struct.unpack_from("<2H", data, pcir + 4)
+        sys.path.insert(0, str(VBIOSLAB))
+        try:
+            from vbioslab import catalogue
+        finally:
+            sys.path.pop(0)
+        known = catalogue.lookup(device) if vendor == 0x10de else {}
+        chip = known.get("chip", "").replace("unknown", "")
+        if vendor != 0x10de or chip and not chip.startswith("GM107"):
+            raise Missing(f"--rom {rom}: the VBIOS of a {chip or 'card of another maker'} ({vendor:04x}:{device:04x}), and the registers are those of a GM107 card. "
+                          "Give a trace of such a card with --trace")
+        return f"{Path(rom).name} ({vendor:04x}:{device:04x}{'' if chip else ', CHIP NOT KNOWN'}{'' if last else ', INCOMPLETE: its chain of images goes past the end of the file'})"
 
     def swap_rom(self, rom):
         """The recorded card with the VBIOS of another card: no word of the recorded PROM stays, and e208, which holds the place of
         the first expansion ROM in the flash, gets the place of it in this file (bit 0: the window starts there)."""
-        data = Path(rom).read_bytes()
-        start = data.find(b"\x55\xaa")
+        start = first_rom(Path(rom).read_bytes())
         self.first = {o: v for o, v in self.first.items() if not PROM <= o < PROM + PROM_SIZE}
-        if start and 0xe208 not in self.assumed:
-            self.first[0xe208] = start | 1
+        if 0xe208 not in self.assumed:
+            self.first[0xe208] = start and start | 1
         self.holds[0xe208] = 0xffffffff  # stock clears bit 0 to see the whole flash; the trace of the recorded card has no write of it
 
     def construct(self, chip, light, stage, trace, rom, patience, tape, saved):
@@ -862,8 +930,8 @@ class World:
         self.adapter_defaults()
         if rom:
             data = Path(rom).read_bytes()
-            self.rom_flash = data, max(data.find(b"\x55\xaa"), 0)
-        self.vbios(Path(rom).read_bytes() if rom else prom_image(self.first), required=bool(trace))
+            self.rom_flash = data, first_rom(data) or 0
+        self.vbios(Path(rom).read_bytes() if rom else prom_image(self.first), required=bool(trace or rom))
         self.context = self.E.cpu.context_save()
         self.ran, self.not_ran, self.prepare_invented, self.prepare_records, self.prepare_pmu = [], [], set(), [], 0
         if stage != "attach":
@@ -1010,7 +1078,7 @@ class World:
         self.has_vbios = bool(image) and "OBJVBIOS" in self.objects
         if not self.has_vbios:
             return
-        obj, start = self.objects["OBJVBIOS"], max(image.find(b"\x55\xaa"), 0)
+        obj, start = self.objects["OBJVBIOS"], first_rom(image) or max(image.find(b"\x55\xaa"), 0)
         address = self.E.allocate(len(image) + 0x1000)
         self.E.cpu.mem_write(address, image[start:])
         self.E.cpu.mem_write(obj + 0x2e7, b"\0")  # upstream marks the image as loaded, without an image
@@ -1824,7 +1892,7 @@ class World:
             reply.append(data or b"")
             return status
         rec = self.observe(f"{number:#010x}", list(arg_texts), f"RM control, handler {handler}, {size} parameter bytes", send, timeout)
-        rec["buffers"] = [(0, reply[0])] if reply else []
+        rec["buffers"], rec["given"] = [(0, reply[0])] if reply else [], [params]
         return rec
 
     def observe(self, symbol, arg_texts, note, action, timeout):
@@ -1837,6 +1905,7 @@ class World:
         rec = self.rec = dict(symbol=symbol, args=list(arg_texts), note=note, access=[], fields=[], memory=[],
                               stubs=collections.Counter(), written=set(), object_reads={}, poll=0, last=None, reads=set(), repeat=0, ok=True, stop=None)
         cpu, mark = E.cpu, time.time()
+        rec["given"] = [bytes(cpu.mem_read(a, n)) for a, n in self.buffers if a]
         cpu.emu_start = lambda b, u, **k: type(cpu).emu_start(cpu, b, u, timeout=int(timeout * 1e6))
         self.running = True
         calls, hook = self.log_calls() if self.blaming else ([], None)
@@ -1914,8 +1983,7 @@ class World:
     def prepare(self, until):
         """Run stock's own initialisation up to this stage."""
         self.ran, self.not_ran, self.prepare_invented, self.prepare_pmu = [], [], set(), 0
-        with Progress() as self.progress:
-            self.prepare_stages(until)
+        self.prepare_stages(until)
 
     progress = None
 
@@ -1925,7 +1993,8 @@ class World:
         for stage, text in STAGES:
             symbol, *args = text.split()
             self.checkpoint()
-            self.progress.now(f"stock {stage}")
+            if self.progress:
+                self.progress.now(f"stock {stage}")
             rec = self.call(symbol, args, STAGE_SECONDS)
             self.prepare_records.append(rec)
             if rec["ok"] and not rec["return"] & 0xffffffff:
@@ -1935,8 +2004,9 @@ class World:
             else:
                 self.rewind()
                 self.not_ran.append(f"{text} (all of {stage}): {rec['stop'] or 'returned ' + hex(rec['return'] & 0xffffffff)}")
-                self.progress.say(f"stock {stage} failed ({rec['stop'] or 'returned ' + hex(rec['return'] & 0xffffffff)}); its initialisers run one by one, "
-                                  f"each for at most {self.patience:g} s (--patience)")
+                if self.progress:
+                    self.progress.say(f"stock {stage} failed ({rec['stop'] or 'returned ' + hex(rec['return'] & 0xffffffff)}); its initialisers run one by one, "
+                                      f"each for at most {self.patience:g} s (--patience)")
                 self.prepare_calls(STAGE_CALLS[stage])
             self.children()  # PreInit deletes the engines that this board does not have
             if stage == until:
@@ -2011,7 +2081,7 @@ class World:
         """{object: [initialiser and why it failed]}"""
         out = {}
         for text in self.not_ran:
-            words = text.split(":")[0].split()
+            words = text.split(":")[0].split(" (all of ")[0].split()
             out.setdefault(re.split("[+-]", words[2] if len(words) > 2 else words[1])[0], []).append(text)
         return out
 
@@ -2020,6 +2090,8 @@ class World:
         line = f"[E] executed offline, not hardware: {self.chip}, trace {self.trace} ({self.time()}), {'+'.join(n for n, t in STAGES if t in self.ran) or 'no stage'} of stock complete, {len(self.not_ran)} calls failed"
         if self.other_rom:
             line += f", MIXED: the registers of the recorded card with the VBIOS {self.other_rom}"
+        if not self.has_vbios:
+            line += ", NO VBIOS (stock has no image: every field from its tables is 0)"
         if self.assumed:
             line += ", registers set by hand: " + ", ".join(f"{o:06x}={v:#x}" for o, v in sorted(self.assumed.items()))
         if self.answered:
@@ -2187,7 +2259,7 @@ def clip(lines, limit, what):
 
 def record(path, world, stages, extra=None):
     def plain(rec):
-        r = {k: v for k, v in rec.items() if k not in ("written", "poll", "last", "reads", "repeat", "object_reads")}
+        r = {k: v for k, v in rec.items() if k not in ("written", "poll", "last", "reads", "repeat", "object_reads", "given")}
         r["access"] = [dict(kind=k, register=f"{o:#x}", value=f"{v:#x}", source=s, size=n, functions=c)
                        for k, o, v, s, n, c in rec["access"]]
         r["fields"] = [dict(zip(("object", "offset"), world.place(a) if a >= HEAP else ("globals", a)), size=n,
@@ -2231,36 +2303,36 @@ def execute(world, ns):
 
 
 def pairs(values):
+    """REG=VALUE. REG is hexadecimal, so a value without 0x can be meant in both ways: one digit passes, a longer one is refused."""
     out = {}
     for v in values:
-        left, eq, right = v.partition("=")
-        if not eq:
-            raise Missing(f"{v!r}: write REG=VALUE")
-        try:
-            register, value = int(left, 16), int(right, 0)
-        except ValueError:
-            raise Missing(f"{v!r}: write REG=VALUE, REG in hexadecimal and VALUE as 0x.. or one digit") from None
-        if value > 9 and right.strip().lower()[:2] not in ("0x", "0b", "0o"):  # it looked like hexadecimal beside REG and was read as decimal
-            raise Missing(f"{v!r}: is the value hexadecimal? Write {left}=0x{right.strip()} or {left}={value:#x}")
+        left, _eq, right = (x.strip().lower() for x in v.partition("="))
+        if not re.fullmatch("(0x)?[0-9a-f]+", left) or not re.fullmatch("0x[0-9a-f]+|0b[01]+|0o[0-7]+|[0-9a-f]+", right):
+            raise Missing(f"{v!r}: write REG=VALUE, REG in hexadecimal and VALUE as 0x..")
+        if len(right) > 1 and right[:2] not in ("0x", "0b", "0o"):
+            raise Missing(f"{v!r}: is the value hexadecimal? Write {left}=0x{right}" + (f" or {left}={int(right):#x}" if right.isdecimal() else ""))
+        value = int(right, 16) if len(right) == 1 else int(right, 0)
         if value > 0xffffffff:
             raise Missing(f"{v!r}: the value has more than 32 bits")
-        out[register] = value & 0xffffffff
+        out[int(left, 16)] = value
     return out
 
 
 UNSET = 0xcccccccc  # upstream's model of the kernel's allocator fills new memory with it
 
 
-def buffer_text(data, most):
+def buffer_text(data, most, given=b""):
     """The words of a buffer that are not zero, and the 1 to 3 bytes after the last whole word. Memory that stock allocated and never wrote is
-    marked: it is no value of stock."""
+    marked: it is no value of stock. `given`: what the caller put there."""
     used, unset = [], False
     for at in range(0, len(data), 4):
         part = data[at:at + 4]
         if not any(part):
             continue
         text = f"[{at:#x}]="
-        if set(part) == {0xcc} and (len(part) == 4 or unset):
+        if part == given[at:at + 4]:
+            text += f"{int.from_bytes(part, 'little'):#x}"
+        elif set(part) == {0xcc} and (len(part) == 4 or unset):
             text, unset = text + "NEVER WRITTEN", True
         else:
             text += f"{int.from_bytes(part, 'little'):#x}" + (" (its cc bytes: perhaps NEVER WRITTEN)" if b"\xcc\xcc" in part else "")
@@ -2316,6 +2388,8 @@ def cmd_run(ns):
     if base:
         before, b_acc, b_fields = base
         print("without --perturb: " + summary(before[-1]))
+        if doubt := refusal_doubt(world, before[-1]):
+            print("  " + doubt)
         for title, a, b in (("BAR0", b_acc, acc), ("fields", b_fields, fields)):
             import difflib
             change = [d for d in difflib.unified_diff(a, b, "without", "with", n=0, lineterm="") if d[:2] not in ("--", "++", "@@")]
@@ -2329,7 +2403,7 @@ def cmd_run(ns):
             print("fields written (last value, stock function):")
             print("\n".join(clip(fields, ns.max, "fields")))
         for i, (_a, data) in enumerate(rec["buffers"]):
-            print(f"buffer {i} after the call: " + buffer_text(data, max(24, ns.max)))
+            print(f"buffer {i} after the call: " + buffer_text(data, max(24, ns.max), rec["given"][i] if i < len(rec["given"]) else b""))
     doubts = trust(stages if not base else base[0] + stages)
     reads = sum(a[0] == "R" for r in stages for a in r["access"])
     if not any("INVENTED" in d for d in doubts):
@@ -2531,7 +2605,7 @@ def vector_row(chip, ns, keep, sets):
                reads=vector_tokens(rec0), baseline=summary(rec0), run=summary(rec0), short=world.short([rec0]),
                doubts=trust([rec0]), provenance=provenance, branches=(True, []))
     row["sizes"], row["reply"] = reply_of(rec0)
-    row["return"] = rec0.get("return")
+    row["return"], row["doubt"] = rec0.get("return"), refusal_doubt(world, rec0)
     if not rec0["ok"]:
         row["why"] = "the first run stopped"
         return row
@@ -2549,7 +2623,7 @@ def vector_row(chip, ns, keep, sets):
     row.update(supplied=supplied, reasons=reasons, reads=vector_tokens(rec), run=summary(rec),
                short=world.short([rec]), doubts=trust([rec]), verified=rec["ok"] and register_reads(rec) == reads0)
     row["sizes"], row["reply"] = reply_of(rec)
-    row["return"] = rec.get("return")
+    row["return"], row["doubt"] = rec.get("return"), refusal_doubt(world, rec)
     if not row["verified"]:
         row["why"] = "the vector run does not follow the read list of the first run"
         first = next((i for i, (x, y) in enumerate(zip(reads0, row["reads"])) if x != y[:2]), None)
@@ -2701,6 +2775,7 @@ def cmd_vector(ns):
     if bad:  # a wrong parameter size or a refused control answers non-zero, often with no reads
         print("RETURN " + ", ".join(f"{r['chip']} {r['return']:#x}" for r in bad) +
               ("" if ns.allow_error else " (not offered as a vector without --allow-error)"))
+        print("".join(f"  {r['chip']}: {r['doubt']}\n" for r in bad if r["doubt"]), end="")
     for row in rows:
         print_vector(ns, row)
         if ns.rust:
@@ -2780,7 +2855,7 @@ def cmd_mclk(ns):
     print("training flags MemorySystem+0x8cd3/4: " + ("set by hand (--trained), as after stock loads its training patterns"
           if ns.trained else "as the world left them (--trained sets them, for the first switch up after driver load)"))
     if steps is None:
-        print("no script: " + summary(records[-1]), *blame_lines(world, records[-1]) if ns.blame else ["next: --blame"], sep="\n")
+        print("no script: " + summary(records[-1]), *filter(None, [refusal_doubt(world, records[-1])]), *blame_lines(world, records[-1]) if ns.blame else ["next: --blame"], sep="\n")
     else:
         print(f"{ns.khz} kHz, {len(steps)} steps. Stock then sends them to the PMU, which this world does not have:")
         print("\n".join("  " + x for x in steps))
