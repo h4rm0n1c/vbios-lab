@@ -14,7 +14,7 @@ get envytools https://github.com/envytools/envytools f102b82381f3f11cee113d16374
 get open-gpu-kernel-modules https://github.com/NVIDIA/open-gpu-kernel-modules 580.178.04 &
 { [[ -x venv/bin/python3 ]] || { python3 -m venv venv; venv/bin/pip -q install unicorn==2.1.4 capstone==5.0.6 pyelftools==0.32 tree-sitter==0.25.2 tree-sitter-c==0.24.2 tree-sitter-rust==0.24.2; }; echo "venv: done"; } &
 for j in $(jobs -p); do wait "$j"; done
-[[ -x envytools/build/envydis/envydis ]] || { cmake -S envytools -B envytools/build -DCMAKE_POLICY_VERSION_MINIMUM=3.5 > envytools.log && make -C envytools/build -j4 >> envytools.log 2>&1; }
+[[ -x envytools/build/envydis/envydis ]] || { cmake -S envytools -B envytools/build -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCYTHON_EXECUTABLE=CYTHON_EXECUTABLE-NOTFOUND > envytools.log && make -C envytools/build -j4 >> envytools.log 2>&1; }
 ln -sfn "$object" nv-kernel.o_binary
 cat > config.json <<J
 {"envytools": "$d/envytools", "nvdriver": "$d/nvdriver", "nvdriver_src": "$d/nvdriver", "nvdriver_rev": "HEAD", "stock_object": "$d/nv-kernel.o_binary",
