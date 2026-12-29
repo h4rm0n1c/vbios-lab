@@ -2342,14 +2342,20 @@ def buffer_text(data, most, given=b""):
 
 
 def refusal_doubt(world, rec):
-    """A refusal of a world whose start had failures says nothing about the real driver by itself."""
+    """A refusal of a world whose start had failures, or whose VBIOS is absent or cut off, says nothing about the real driver by itself."""
     status = rec.get("return", 0) & 0xffffffff
-    if not rec["ok"] or not status or status > 0xffff or not world.not_ran:
+    if not rec["ok"] or not status or status > 0xffff:
         return ""
-    names = sorted(world.failed_objects())
-    gone = [n for n in world.attached if n not in world.objects]
-    return (f"NOT EVIDENCE OF A REFUSAL: {len(world.not_ran)} of stock's initialisers failed in this world (objects {', '.join(names)}), and the status can come from that. "
-            "All reasons: check --world" + (f". Objects that stock deleted during its start: {', '.join(gone)}" if gone else ""))
+    reasons = []
+    if not world.has_vbios:
+        reasons.append("stock has no VBIOS image in this world")
+    if "INCOMPLETE" in world.other_rom:
+        reasons.append("the --rom file is cut off, and what stock looked for can be in the missing part")
+    if world.not_ran:
+        gone = [n for n in world.attached if n not in world.objects]
+        reasons.append(f"{len(world.not_ran)} of stock's initialisers failed (objects {', '.join(sorted(world.failed_objects()))}; all reasons: check --world)"
+                       + (f"; objects that stock deleted during its start: {', '.join(gone)}" if gone else ""))
+    return "NOT EVIDENCE OF A REFUSAL: the status can come from this world. " + ". ".join(r[0].upper() + r[1:] for r in reasons) if reasons else ""
 
 
 def cmd_run(ns):

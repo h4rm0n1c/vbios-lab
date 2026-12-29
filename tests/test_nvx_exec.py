@@ -171,13 +171,18 @@ class Replies(unittest.TestCase):
 
     def test_a_refusal_after_a_failed_start_is_marked(self):
         world = types.SimpleNamespace(not_ran=["_nv059940rm gpu OBJVBIOS: limit"], failed_objects=lambda: {"OBJVBIOS": ["limit"]},
-                                      attached=("gpu", "OBJINFOROM"), objects={"gpu": 1})
+                                      attached=("gpu", "OBJINFOROM"), objects={"gpu": 1}, has_vbios=True, other_rom="")
         text = nx.refusal_doubt(world, {"ok": True, "return": 0x56})
         for part in ("NOT EVIDENCE OF A REFUSAL", "OBJVBIOS", "deleted during its start: OBJINFOROM"):
             self.assertIn(part, text)
         self.assertEqual(nx.refusal_doubt(world, {"ok": True, "return": 0}), "")
         world.not_ran = []
         self.assertEqual(nx.refusal_doubt(world, {"ok": True, "return": 0x56}), "")
+        world.other_rom = "k.rom (10de:13ba, INCOMPLETE: its chain of images goes past the end of the file)"
+        self.assertIn("NOT EVIDENCE OF A REFUSAL", nx.refusal_doubt(world, {"ok": True, "return": 0x56}))
+        self.assertEqual(nx.refusal_doubt(world, {"ok": True, "return": 0}), "")
+        world.other_rom, world.has_vbios = "", False
+        self.assertIn("no VBIOS image", nx.refusal_doubt(world, {"ok": True, "return": 0x56}))
 
 
 if __name__ == "__main__":

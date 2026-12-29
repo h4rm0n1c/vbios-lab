@@ -6,6 +6,7 @@ All changes are in `nvx/nvx-exec` and in the MCP tool `stock_run`, which uses it
 
 - **A refusal after a failed start.** When some of the driver's initialisers failed, a control could answer "not supported" only for that reason.
   The reply now says `NOT EVIDENCE OF A REFUSAL`, with the objects that failed and those that the driver deleted during its start.
+  It says the same when the driver has no VBIOS image, or one from a file that is cut off.
 - **`--assume REG=VALUE`, `--perturb`, `--set`.** REG is hexadecimal and VALUE was decimal without `0x`, so `e208=600` became 0x258.
   A value of more than one digit without `0x` is now an error that shows both ways to write it. The MCP tool `stock_run` had the same fault in `change`; it now
   refuses such a value (`change` and `assume`) before a run starts.
