@@ -10,10 +10,13 @@ All changes are in `nvx/nvx-exec` and in the MCP tool `stock_run`, which uses it
   A value above 9 without `0x` is now an error that shows both ways to write it. The MCP tool `stock_run` had the same fault in `change`; it now
   refuses such a value (`change` and `assume`) before a run starts.
 - **Memory that the driver never wrote.** The model fills new memory with 0xcccccccc, and the reply showed it like a value.
-  It now reads `NEVER WRITTEN`.
+  It now reads `NEVER WRITTEN`. A word with only some such bytes gets a note.
+- **The last bytes of a reply.** When the size of a reply was not a multiple of 4, its last 1 to 3 bytes were not shown. RM control 0x2080014b (5 bytes)
+  showed the version of an InfoROM object without the number after the point. These bytes now follow with their count.
 - **Long replies.** After 24 words the reply was cut with `...`. It now says how many words are missing, and `--max` shows more.
 
-Rerun a result of 0.10.0 if it was a refusal in a world with failed initialisers, or if a value for a register was written without `0x`.
+Rerun a result of 0.10.0 if it was a refusal in a world with failed initialisers, if a value for a register was written without `0x`, or if the size of
+the reply is not a multiple of 4.
 
 ## New
 

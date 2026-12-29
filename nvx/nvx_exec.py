@@ -2251,11 +2251,22 @@ def pairs(values):
 UNSET = 0xcccccccc  # upstream's model of the kernel's allocator fills new memory with it
 
 
-def buffer_text(words, most):
-    """The words of a buffer that are not zero. Memory that stock allocated and never wrote is marked: it is no value of stock."""
-    used = [f"[{4 * j:#x}]=" + ("NEVER WRITTEN" if w == UNSET else f"{w:#x}") for j, w in enumerate(words) if w]
+def buffer_text(data, most):
+    """The words of a buffer that are not zero, and the 1 to 3 bytes after the last whole word. Memory that stock allocated and never wrote is
+    marked: it is no value of stock."""
+    used, unset = [], False
+    for at in range(0, len(data), 4):
+        part = data[at:at + 4]
+        if not any(part):
+            continue
+        text = f"[{at:#x}]="
+        if set(part) == {0xcc} and (len(part) == 4 or unset):
+            text, unset = text + "NEVER WRITTEN", True
+        else:
+            text += f"{int.from_bytes(part, 'little'):#x}" + (" (its cc bytes: perhaps NEVER WRITTEN)" if b"\xcc\xcc" in part else "")
+        used.append(text + (f" ({len(part)} byte{'s' * (len(part) > 1)})" if len(part) < 4 else ""))
     return ((", ".join(used[:most]) or "all zero") + (f" ... {len(used) - most} MORE WORDS ARE NOT ZERO (--max, or the record)" if len(used) > most else "")
-            + (f"\n  NEVER WRITTEN: stock copied new memory ({UNSET:#x}, the model's fill) that it did not write; a real driver returns old data there" if UNSET in words else ""))
+            + (f"\n  NEVER WRITTEN: stock copied new memory ({UNSET:#x}, the model's fill) that it did not write; a real driver returns old data there" if unset else ""))
 
 
 def refusal_doubt(world, rec):
@@ -2318,8 +2329,7 @@ def cmd_run(ns):
             print("fields written (last value, stock function):")
             print("\n".join(clip(fields, ns.max, "fields")))
         for i, (_a, data) in enumerate(rec["buffers"]):
-            words = struct.unpack(f"<{len(data) // 4}I", data[:len(data) // 4 * 4])
-            print(f"buffer {i} after the call: " + buffer_text(words, max(24, ns.max)))
+            print(f"buffer {i} after the call: " + buffer_text(data, max(24, ns.max)))
     doubts = trust(stages if not base else base[0] + stages)
     reads = sum(a[0] == "R" for r in stages for a in r["access"])
     if not any("INVENTED" in d for d in doubts):

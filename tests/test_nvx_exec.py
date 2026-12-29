@@ -105,15 +105,25 @@ class OtherRom(Files):
 
 class Replies(unittest.TestCase):
     def test_memory_that_was_never_written_is_no_value(self):
-        text = nx.buffer_text([1, 0, 0xcccccccc], 24)
+        text = nx.buffer_text(struct.pack("<3I", 1, 0, 0xcccccccc), 24)
         self.assertIn("[0x0]=0x1, [0x8]=NEVER WRITTEN", text)
         self.assertNotIn("[0x8]=0xcccccccc", text)
-        self.assertNotIn("NEVER", nx.buffer_text([1, 0], 24))
-        self.assertEqual(nx.buffer_text([0, 0], 24), "all zero")
+        self.assertNotIn("NEVER", nx.buffer_text(struct.pack("<2I", 1, 0), 24))
+        self.assertEqual(nx.buffer_text(bytes(8), 24), "all zero")
+
+    def test_a_half_written_word_is_marked(self):
+        self.assertIn("0xcccc0001 (its cc bytes: perhaps NEVER WRITTEN)", nx.buffer_text(bytes.fromhex("0100cccc"), 24))
+        self.assertNotIn("NEVER", nx.buffer_text(bytes.fromhex("cc00cc00"), 24))
+
+    def test_the_bytes_after_the_last_whole_word_are_shown(self):
+        # Stock's reply to 0x2080014b (5 bytes) for the OBD object of a Quadro K2200: version 1.1.
+        self.assertEqual(nx.buffer_text(bytes.fromhex("4f42440101"), 24), "[0x0]=0x144424f, [0x4]=0x1 (1 byte)")
+        self.assertEqual(nx.buffer_text(bytes.fromhex("0000000000ff"), 24), "[0x4]=0xff00 (2 bytes)")
+        self.assertEqual(nx.buffer_text(bytes.fromhex("000000cc"), 24), "[0x0]=0xcc000000")
 
     def test_a_cut_reply_says_how_much_is_missing(self):
-        self.assertIn("6 MORE WORDS ARE NOT ZERO", nx.buffer_text([7] * 30, 24))
-        self.assertNotIn("MORE", nx.buffer_text([7] * 24, 24))
+        self.assertIn("6 MORE WORDS ARE NOT ZERO", nx.buffer_text(struct.pack("<30I", *[7] * 30), 24))
+        self.assertNotIn("MORE", nx.buffer_text(struct.pack("<24I", *[7] * 24), 24))
 
     def test_a_refusal_after_a_failed_start_is_marked(self):
         world = types.SimpleNamespace(not_ran=["_nv059940rm gpu OBJVBIOS: limit"], failed_objects=lambda: {"OBJVBIOS": ["limit"]},
