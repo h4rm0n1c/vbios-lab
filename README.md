@@ -19,7 +19,7 @@ You supply:
 | File | What | SHA-256 |
 |---|---|---|
 | `nv-kernel.o_binary` | from the driver package 580.178.04 for x86-64: `sh NVIDIA-Linux-x86_64-580.178.04.run -x`, then `kernel/nvidia/nv-kernel.o_binary` | `5269a23ffba19a17fe16f076463e7ad4151254659441d1711bee6c6221ff6f4b` |
-| GTX 750 Ti VBIOS | EVGA 3842-3751, 166,912 bytes. Only for the GM107 world of `nvx-exec` and what uses it | `6c9672475620452426d2bc538cc5a05cec39eb0e52b5e28bc0a7dd87d9ee1733` |
+| GTX 750 Ti VBIOS | EVGA 3842-3751, 166,912 bytes. Only for the GM107 world of `nvx-exec` and what uses it, and for `nvx-vbios` | `6c9672475620452426d2bc538cc5a05cec39eb0e52b5e28bc0a7dd87d9ee1733` |
 | Tesla V100 VBIOS, optional | V100-PCIE-32GB, 88.00.48.00.02. `nvx-replay --chip GV100` needs it, and `nvx-ctldiff` is much faster with it. After the setup: `deps/venv/bin/python3 make_v100_inputs.py deps/v100 FILE` | `df2063e981f49d8a65920599b2fd51c47cbf64d16a2da5397c5b25443c217d2d` |
 | Tesla P40 trace, optional | the public trace v2 in nvdriver issue 530, as `deps/p40/trace.txt.gz`. It lacks some fuses; `nvx-exec --assume 21c04=1 --assume 21434=1` sets the two that the driver's start code needs | `93b2a9dcb365dcaf9ed91b310ed39d2eec70fbe25c57186946413b933fc9ed67` |
 | Tesla P40 VBIOS, optional | 86.02.23.00.01, as `deps/p40/vbios.rom` | `e0a79d1f36572f7737a3a638ef292a00bbbd9fb3239f051156426290ed7bad4f` |
@@ -96,6 +96,22 @@ The letter after a link is its grade, then comes the place to check. `model/FORM
 
 The firmware's own handler ran with a request of zeros. `--request HEX` or `--set OFFSET.WIDTH=VALUE` gives it another one.
 
+### 4. What does the driver do with a byte of the VBIOS?
+
+    ./nvx-vbios explain 0x9161            # a byte of the GTX 750 Ti image; also reg:0x419ed8, a field or _nv000300rm
+
+    byte 0x9161 = 0x90: BIT P + 0x60, entry, offset 0x0; stock: acts
+    field:vb:BITP+0x60.entry+0 "control of the shader (SM) unit, register 0x419ed8 = 0x80000f90"
+          BIT P + 0x60, 4 byte(s) at 0x9161=0x80000f90
+    BACK: where the value comes from
+      nothing
+    FORWARD: what it reaches
+      1 [T] field:vb:BITP+0x60.entry+0 affects reg:0x419ed8
+          reg:0x419ed8 "PGRAPH.GPC_BROADCAST.TPC_ALL.MP+0xd8"
+          R6: ROM 0x9161 value 0x80000f90 is in the recording as a write to 0x419ed8; argument of _nv013540rm@0x674cd00
+
+See "The VBIOS map" below.
+
 ## The tools, and what each one cannot prove
 
 All results come from code that ran or was read on a computer without the card. None of them is a statement about hardware.
@@ -112,6 +128,7 @@ All results come from code that ran or was read on a computer without the card. 
 | `nvx-layers` | how much of the driver is still unknown, layer by layer | that something "known" holds on hardware: it means that a file shows the evidence |
 | `nvx-match` | names of driver functions, by comparing with the open source of the same version | a name of grade `inferred`; also `proven` means that the code matches, not that the behaviour was tested |
 | `nvx-meaning` | what small functions are for, read from their whole body | anything with confidence `medium`: those are proposals |
+| `nvx-vbios` | what each byte of a GM107 VBIOS is, which functions use it, and which fields and registers its value reaches | what the hardware does with the value. "Never used" means: not in the start of the driver on this board |
 | `nvx-model` | all of this joined: driver, firmware, registers, VBIOS reads, nvdriver | that a missing link does not exist, or that a chain of links happens on a card |
 
 **Not tested in this release:** `nvx-replay --chip GV100`, `nvx-ctldiff run gp102`, `nvx-exec sweep` (and `who`, which needs it), and `nvx-match match`.
@@ -178,9 +195,38 @@ masked by `capture/mask.py` while recording; the text `MASK` stands there.
 
 Compare a recording with nvdriver's replies: `deps/venv/bin/python3 replay/recording.py --tree TREE deps/recordings/gm107`.
 
+## The VBIOS map
+
+`nvx-vbios` runs the driver's start on the GTX 750 Ti image, follows each byte that it reads, and joins the result with names from NVIDIA's public documents, Nouveau,
+nvgpu, envytools, nvdriver and our reading of the driver. `setup.sh` unpacks our result into `deps/vbios/results`, so `explain` works at once:
+
+| File | What |
+|---|---|
+| `map.tsv` | the 90 tables: where they start, which function reads them, the rule for their size |
+| `dictionary.tsv` | 2,112 rows for the fields: offset, bits, value on this board, unit, name, evidence |
+| `links.tsv`, `layout-links.tsv` | 11,374 links between fields, functions, fields of the driver's objects and registers, each with a rule, a grade and its evidence |
+| `classes.tsv` | what happened to each of the 9,479 bytes that the driver reads: 4,659 decide or set something, 3,253 are unpacked and never used |
+
+    ./nvx-vbios check                      # the results fit together
+    ./nvx-vbios check OTHER.rom            # does the map fit another GM107 image? (tested with 78 images)
+
+To make it again (needs "The index" and `gcc` with zlib; about 25 minutes and 2 GB):
+
+    ./nvx-vbios record                     # the start of the driver in the emulator, with each memory access
+    ./nvx-vbios follow --work NEW && ./nvx-vbios map --work NEW
+
+**Grades** as in the model, and: `T` a run shows the way of the value (proven for this start), `B` a name from a public source without a check against the driver, `X` the
+driver does it differently than the public source says, `-` no meaning known. In the evidence, `repo/` is the nvdriver tree.
+
+**Names and layouts are data:** `data/vbios/layouts.tsv` (the size rules), `rules.tsv`, `registers.tsv`, `helpers.tsv`, and one file for each reviewed source in `names/`, with
+`corrections.tsv` above all of them. A wrong name is corrected there; then run `map` again.
+
+**Limits.** One board, one start: code that runs later (a clock change, a display change, a fault) is not in the recording. The follower keeps the label of a register that the code
+clears with `xor reg,reg`, so a few links can be wrong. The table layouts are those of GM107; `check` refuses a version that it does not know.
+
 ## The index
 
-`nvx-layers`, `nvx-meaning` and the matching of controls in `nvx-match` need an index of the driver file. It is a disassembly, so it is not here. Build it (about 20 minutes on 8 cores):
+`nvx-layers`, `nvx-meaning`, `nvx-vbios follow` and `map`, and the matching of controls in `nvx-match` need an index of the driver file. It is a disassembly, so it is not here. Build it (about 20 minutes on 8 cores):
 
     export VBIOSLAB_CONFIG=$PWD/deps/config.json; p=$PWD/deps/venv/bin/python3
     (cd deps/vbios-lab && $p -m vbioslab callsites-prepare)

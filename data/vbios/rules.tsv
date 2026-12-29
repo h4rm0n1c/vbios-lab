@@ -1,0 +1,35 @@
+rule	source	table	part	offset	match	to	name	kind	unit	use	evidence
+skip	stock-H.tsv	BIT P + 0x04		(?!0x10$).*							stock-H2 and stock-P describe the path that this table version takes
+skip	stock-H.tsv	BIT M + 0x03									stock-H2 and stock-P describe the path that this table version takes
+skip	stock-H.tsv	BIT P+0x4 + 0x10									stock-H2 and stock-P describe the path that this table version takes
+skip	stock-H.tsv	BIT M + 0x05									names-public-D and stock-O name the same fields
+skip	stock-H.tsv	BIT M + 0x09									names-public-D and stock-O name the same fields
+skip	stock-H.tsv	BIT M + 0x0d									names-public-D and stock-O name the same fields
+rename	stock-Q.tsv				reqpower|reqslowdownpower		Reserved field; copied to a buffer but never read on this board	reserved			NVIDIA virtual P-state document; no reader
+rename	stock-Q.tsv				^(?!.*reqpower)(?=.*refuted).*limit		Header field stored to the power manager; the field has no v0x20 newer-layout name	label			no reader; corrections.tsv BIT P + 0x2c header
+rename	stock-Q.tsv				class-5-only|no class 5		Class-5-only field; this ROM has no class 5, so it has no effect	not taken			class switch of the parser; class values of the ROM
+rename	stock-Q.tsv				^(?=.*misleading).*interval_us		Thermal policy interval in milliseconds; stock converts to nanoseconds by multiplying by 1,000,000	meaning			_nv013046rm@0x6410a74 multiplies by 1000000
+rename	stock-Q.tsv				stored but entry inactive			not taken			the parser skips inactive entries
+rename	stock-Q.tsv				^(?!.*(?:reqpower|reqslowdownpower)).*reserved in nvidia		Reserved field in the v0x10 NVIDIA document; copied but never read on this board	reserved			NVIDIA document for version 0x10; no reader
+split		BIT P + 0x04		0x0\[4\.\.7\]		base entry; 0x11; 1			7:4		corrections.tsv: these bits belong to the base entry
+split		BIT P + 0x54		0x2\+2\*strap.*		entry; ; 2			MHz		corrections.tsv: loop over the straps
+split		BIT P + 0x60		0x14\.\.0x27		entry; 0x14..0x27; 4	data word, written to the data register of every unit		raw register data		corrections.tsv: the loop at _nv033628rm writes all five words to the data register of each unit
+split		BIT P + 0x28	entry	0x5\.\.0x11		entry; 0x5..0x11; 1	class-1-only INA3221 field; this board has class 2 so no INA3221 meaning	label		not taken on this board	corrections.tsv: class switch
+split		BIT P + 0x2c	entry	0xe, 0x12		entry; 0xe,0x12; 4	class-5-only field; this ROM has no class 5 so field has no effect	label		not taken on this board	corrections.tsv: class switch
+pattern		BIT M + 0x09	sub entry	0x0\.\.0x5f			packed memory-training pattern data; the computed value-count × bit-width length is read by the training parser		packed pattern bytes	read by memory-training parser	_nv000269rm@0x63eb129: (values * bits + 7) / 8 bytes
+width	correction	BIT P + 0x40	entry type 3			4					unpack format of the entry: dwords at +5, +9, +0xd
+terminated		BIT P + 0x34	step entry	0x[34]							the last step entry is zero: it ends the list
+offset	names-public-D.tsv	BIT P + 0x0c	entry	0x2\[7:0\]		0x0[30:23]					the file: (nvbios_rd32 >> 23) & 0xff, a dword at the start of the entry
+mask		BIT P + 0x0c									the name says which bits count
+width		BIT token	token	0x[012]		1					BIT directory: id, version, size are bytes, the pointer is a word
+width		BIT token	token	0x4		2					BIT directory: id, version, size are bytes, the pointer is a word
+script		BIT P + 0x28	header	0x4		BIT P + 0x28 activity sensor script	setup of the power (activity) sensor: register {register} = {value}			writes register	devinit opcodes; the script ends with opcode 0x71
+refuted	stock-G.tsv	BIT P + 0x28	entry		^sensor_param						corrections.tsv, same table and offset
+refuted	stock-G.tsv	BIT P + 0x2c	entry		class5						corrections.tsv, same table and offset
+refuted	stock-H2.tsv	BIT P + 0x04	sub entry	0x0.*	^ramcfg_(timing|11_01_[1248]0)						corrections.tsv, same table and offset
+refuted	stock-J.tsv	BIT P + 0x40			leakage equation coefficient						corrections.tsv, same table and offset
+refuted	stock-K.tsv	BIT C + 0x0e			FIFO						corrections.tsv, same table and offset
+refuted	names-public-D.tsv	BIT P + 0x38	entry		^req						corrections.tsv, same table and offset
+refuted	stock-G.tsv	BIT P + 0x2c	header		d[2-5]_limit|low_sampling_mult						corrections.tsv, same table and offset
+refuted	names-public-D.tsv	BIT P + 0x50	entry		down_off|up_off|interval_us						corrections.tsv, same table and offset
+refuted	stock-Q.tsv	BIT P + 0x50	entry		^(down|up)_off						corrections.tsv, same table and offset

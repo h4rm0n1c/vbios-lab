@@ -25,4 +25,10 @@ J
 [[ -f model/model.sqlite ]] || { mkdir -p model; xz -dc "$here/model/model.sqlite.xz" > model/model.new; mv model/model.new model/model.sqlite; }
 [[ -d recordings ]] || { mkdir recordings; for f in "$here"/recordings/*.tar.xz; do tar xJf "$f" -C recordings; done; }
 venv/bin/python3 "$here/make_v100_inputs.py" "$d/v100"
-if [[ -n $rom ]]; then venv/bin/python3 "$here/make_gm107_inputs.py" "$rom"; else echo "no GTX 750 Ti VBIOS given: nvx-exec has no GM107 world"; fi
+if [[ -n $rom ]]; then
+    venv/bin/python3 "$here/make_gm107_inputs.py" "$rom"
+    mkdir -p vbios/stock vbios/results
+    ln -sfn ../gm107/vbios.rom vbios/gm107-vbios.rom; ln -sfn ../model/model.sqlite vbios/model-base.sqlite; ln -sfn "$here/data/vbios/names" vbios/names
+    ln -sfn ../../nv-instructions.sqlite vbios/stock/nv-instructions.sqlite; ln -sfn "$here/data/vbios/recorded-writes.tsv" vbios/stock/recorded-writes.tsv
+    [[ -f vbios/results/model.sqlite ]] || { tar xJf "$here/data/vbios-gm107.tar.xz" -C vbios/results && NVX_DEPS=$d "$here/nvx-vbios" load; }
+else echo "no GTX 750 Ti VBIOS given: nvx-exec has no GM107 world, and nvx-vbios has no image"; fi

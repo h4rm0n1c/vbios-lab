@@ -1,0 +1,174 @@
+table	part	offset	width	bits	entries	values_on_board	meaning	unit_scale	grade	evidence	stock_agrees	note
+DCB	header	0x0	1		1	64	DCB header version (0x40..0x42 admits InfoROM path)	none	T	repo/src/nvidia/src/gpu/rom_dcb.rs:61;repo/src/nvidia/src/gpu/rom_dcb.rs:67;repo/src/nvidia/src/gpu/rom_dcb.rs:80;repo/src/nvidia/src/gpu/rom_dcb.rs:93	yes	
+DCB	header	0x1	1		1	27	DCB header length in bytes (selects fixed layout)	bytes	T	repo/src/nvidia/src/gpu/rom_dcb.rs:80;repo/src/nvidia/src/gpu/display_outputs.rs:502	yes	
+DCB	header	0x2	1		1	16	DCB device entry count	count	T	repo/src/nvidia/src/gpu/display_outputs.rs:523	yes	
+DCB	header	0x3	1		1	8	DCB device entry size (8 bytes required)	bytes	T	repo/src/nvidia/src/gpu/display_outputs.rs:524	unknown	
+DCB	header	0x4	2		1	21787	I2C/CCB table pointer	ROM offset	T	repo/src/nvidia/src/gpu/display_outputs.rs:528;repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:2162	unknown	
+DCB	header	0x6	4		1	1323089355	DCB signature 0x4edcbdcb	none	T	repo/src/nvidia/src/gpu/rom_dcb.rs:5;repo/src/nvidia/src/gpu/rom_dcb.rs:158	unknown	
+DCB	header	0xa	2		1	20227	GPIO assignment table pointer	ROM offset	T	repo/src/nvidia/src/gpu/display_outputs.rs:529;repo/src/nvidia/src/gpu/dcb_gpio.rs:83	unknown	
+DCB	header	0xc	2		1	0	parsed to output[20] (no named reader in nvdriver)	none	-	repo/src/nvidia/src/gpu/rom_dcb.rs:125	unknown	B only gave a positional name; stock _nv000068rm compares it to 0
+DCB	header	0xe	2		1	0	parsed to output[24] (no named reader in nvdriver)	none	-	repo/src/nvidia/src/gpu/rom_dcb.rs:125	unknown	B only gave a positional name
+DCB	header	0x10	2		1	22003	parsed to output[28] (no named reader in nvdriver)	none	-	repo/src/nvidia/src/gpu/rom_dcb.rs:125	unknown	"B called it ""DCB header u16 pointer at +0x10""; no consumer found"
+DCB	header	0x12	2		1	22016	I2C devices table pointer	ROM offset	T	repo/src/nvidia/src/gpu/display_outputs.rs:530;repo/src/nvidia/src/rmapi/nvml_ctrl.rs:9456	unknown	
+DCB	header	0x14	2		1	22065	connector table pointer	ROM offset	T	repo/src/nvidia/src/gpu/display_outputs.rs:530;repo/src/nvidia/src/gpu/display_outputs.rs:785	unknown	
+DCB	header	0x16	1	6:6	1	0	bit 6 of flags byte -> output[40] (no named use)	none	-	repo/src/nvidia/src/gpu/rom_dcb.rs:128	unknown	B value WRONG: B gave raw flags byte 1; nvdriver uses bits 6 and 7, both 0
+DCB	header	0x16	1	7	1	0	bit 7 of flags byte -> output[41] (no named use)	none	-	repo/src/nvidia/src/gpu/rom_dcb.rs:129	unknown	B value WRONG: B gave raw flags byte 1; nvdriver uses bits 6 and 7, both 0
+DCB	header	0x17	2		1	0	parsed to output[44] when needed>=25 (no named reader)	none	-	repo/src/nvidia/src/gpu/rom_dcb.rs:130	unknown	B only gave a positional name
+DCB	header	0x19	2		1	22134	parsed to output[48] when needed>=27 (no named reader)	none	-	repo/src/nvidia/src/gpu/rom_dcb.rs:133	unknown	"B called it ""DCB header u16 pointer at +0x19""; no consumer found"
+DCB device entry	entry	0x0	4	3:0	16	0:2;1:0;3:6;5:15 (of 16 entries)	device type (0xe=EOL, 0xf=skip; enum DcbDeviceType)	none	T	repo/src/nvidia/src/gpu/rom_dcb.rs:216	yes	B value WRONG: B gave raw path dwords for all 5 listed entries; device types are 2,0,2,6,2
+DCB device entry	entry	0x0	4	7:4	16	0:0;2:8;3:10;4:6 (of 16 entries)	I2C/DDC port index	none	T	repo/src/nvidia/src/gpu/rom_dcb.rs:216	unknown	B width=4 with no bit range; B values were decoded for 8 of 9 fields, but dev_type was the raw path dword
+DCB device entry	entry	0x0	4	11:8	16	0:15;5:0 (of 16 entries)	head mask	none	T	repo/src/nvidia/src/gpu/rom_dcb.rs:216	unknown	B width=4 with no bit range; B values were decoded for 8 of 9 fields, but dev_type was the raw path dword
+DCB device entry	entry	0x0	4	15:12	16	0:0;2:1;3:2 (of 16 entries)	connector table index	none	T	repo/src/nvidia/src/gpu/rom_dcb.rs:216	yes	B width=4 with no bit range; B values were decoded for 8 of 9 fields, but dev_type was the raw path dword
+DCB device entry	entry	0x0	4	19:16	16	0:0;2:1;3:2 (of 16 entries)	bus number	none	T	repo/src/nvidia/src/gpu/rom_dcb.rs:216	unknown	B width=4 with no bit range; B values were decoded for 8 of 9 fields, but dev_type was the raw path dword
+DCB device entry	entry	0x0	4	21:20	16	0:0 (of 16 entries)	location	none	T	repo/src/nvidia/src/gpu/rom_dcb.rs:216	unknown	B width=4 with no bit range; B values were decoded for 8 of 9 fields, but dev_type was the raw path dword
+DCB device entry	entry	0x0	4	22	16	0:0 (of 16 entries)	boot device flag	none	T	repo/src/nvidia/src/gpu/rom_dcb.rs:216	unknown	B width=4 with no bit range; B values were decoded for 8 of 9 fields, but dev_type was the raw path dword
+DCB device entry	entry	0x0	4	27:24	16	0:1;1:2;2:8;5:0 (of 16 entries)	output resource mask	none	T	repo/src/nvidia/src/gpu/rom_dcb.rs:216	unknown	B width=4 with no bit range; B values were decoded for 8 of 9 fields, but dev_type was the raw path dword
+DCB device entry	entry	0x4	4	5:4	16	0:3;1:0;2:1 (of 16 entries)	SOR link mask	none	T	repo/src/nvidia/src/gpu/rom_dcb.rs:216	unknown	B width=4 with no bit range; B values were decoded for 8 of 9 fields, but dev_type was the raw path dword
+DCB I2C/CCB	header	0x0	1		1	64	CCB table version (<=0x40 v4.0 layout, >0x40 v4.1)	none	T	repo/src/nvidia/src/gpu/display_outputs.rs:569;repo/src/nvidia/src/gpu/rom_dcb.rs:373	unknown	
+DCB I2C/CCB	header	0x1	1		1	5	CCB header size	bytes	T	repo/src/nvidia/src/gpu/display_outputs.rs:571	unknown	
+DCB I2C/CCB	header	0x2	1		1	15	CCB entry count (B swapped with entry_size)	count	T	repo/src/nvidia/src/gpu/display_outputs.rs:572	unknown	"B row ""entry_size"" at this byte was 15 and labelled entry size"
+DCB I2C/CCB	header	0x3	1		1	4	CCB entry size (B swapped with entry_count)	bytes	T	repo/src/nvidia/src/gpu/display_outputs.rs:573	unknown	"B row ""entry_count"" at this byte was 4 and labelled entry count"
+DCB I2C/CCB	entry	0x0	4	31:24	15	0:5;3:255;10:6 (of 15 entries)	access method (5=I2C, 6=DP_AUX, 0xff=unused; CCB 4.0)	none	T	repo/src/nvidia/src/gpu/rom_dcb.rs:347	unknown	B width=4 with no bit range; B values were decoded for these fields
+DCB I2C/CCB	entry	0x0	4	3:0	15	0:0;1:1;2:2;5:5;6:6;7:7 (of 15 entries)	I2C or AUX port index (CCB 4.0, chosen by access method)	index	T	repo/src/nvidia/src/gpu/rom_dcb.rs:348	unknown	B width=4 with no bit range; B values were decoded for these fields
+DCB I2C/CCB	entry	0x0	4	7:4	15	0:8;3:0;5:1 (of 15 entries)	I2C bus speed code (CCB 4.0, 100..3400 kHz via bus_speed_khz)	code	T	repo/src/nvidia/src/gpu/rom_dcb.rs:408;repo/src/nvidia/src/gpu/rom_dcb.rs:416	unknown	B width=4 with no bit range; B values were decoded for these fields
+DCB GPIO	header	0x0	1		1	65	GPIO table version (0x41 = DCB 4.1)	none	T	repo/src/nvidia/src/gpu/display_outputs.rs:600	unknown	
+DCB GPIO	header	0x1	1		1	6	GPIO header size	bytes	T	repo/src/nvidia/src/gpu/display_outputs.rs:602	unknown	
+DCB GPIO	header	0x2	1		1	32	GPIO entry count	count	T	repo/src/nvidia/src/gpu/display_outputs.rs:603	unknown	CONFLICT with stock/map.tsv (which puts entry_size=32 here); code display_outputs.rs:603 and ROM byte 0x20 say count=32
+DCB GPIO	header	0x3	1		1	5	GPIO entry size	bytes	T	repo/src/nvidia/src/gpu/display_outputs.rs:604	unknown	CONFLICT with stock/map.tsv (which puts count=5 here); code display_outputs.rs:604 and ROM byte 0x05 say size=5
+DCB GPIO	entry	0x0	4	5:0	32	0:0;1:1;2:2;3:3;4:4;5:5 (of 32 entries)	GPIO pin number	pin	T	repo/src/nvidia/src/gpu/rom_dcb.rs:501	unknown	
+DCB GPIO	entry	0x0	4	6	32	0:0 (of 32 entries)	skip flag (pin set to 0xff when set)	flag	T	repo/src/nvidia/src/gpu/rom_dcb.rs:515;repo/src/nvidia/src/gpu/rom_dcb.rs:494	unknown	
+DCB GPIO	entry	0x0	4	7	32	0:0;1:1 (of 32 entries)	initial state	flag	T	repo/src/nvidia/src/gpu/rom_dcb.rs:501	unknown	
+DCB GPIO	entry	0x0	4	15:8	32	0:129;1:255;14:7;15:8;16:9;18:81 (of 32 entries)	GPIO function byte (mapped through DCB_GPIO_FUNC_TO_LOGICAL)	logical function	T	repo/src/nvidia/src/gpu/rom_dcb.rs:504;repo/src/nvidia/src/gpu/dcb_gpio.rs:112	unknown	0xff = unused entry
+DCB GPIO	entry	0x0	4	23:16	32	0:93;1:0;8:88;31:65 (of 32 entries)	GPIO mode / out_hw_enum	mode	T	repo/src/nvidia/src/gpu/rom_dcb.rs:510;repo/src/nvidia/src/gpu/dcb_gpio.rs:27	unknown	
+DCB GPIO	entry	0x0	4	28:24	32	0:0;4:24;12:23;14:2;15:1;18:3 (of 32 entries)	input_mux (dcb_gpio.rs name; distinct from byte4[3:0])	mux	T	repo/src/nvidia/src/gpu/dcb_gpio.rs:28	unknown	"B's ""input_hw_enum"" values came from byte4[3:0] instead (rom_dcb.rs:511)"
+DCB GPIO	entry	0x0	4	29	32	0:0 (of 32 entries)	output hardware enum flag	flag	T	repo/src/nvidia/src/gpu/rom_dcb.rs:512	unknown	
+DCB GPIO	entry	0x0	4	31	32	0:1;1:0 (of 32 entries)	PWM flag	flag	T	repo/src/nvidia/src/gpu/rom_dcb.rs:509	unknown	
+DCB GPIO	entry	0x4	1	3:0	32	0:15;31:1 (of 32 entries)	input hardware enum	enum	T	repo/src/nvidia/src/gpu/rom_dcb.rs:511	unknown	"B's ""input_hw_enum"" values match this field, not word0[28:24]"
+DCB GPIO	entry	0x4	1	4	32	0:0;8:1 (of 32 entries)	off data level	flag	T	repo/src/nvidia/src/gpu/rom_dcb.rs:505	yes	
+DCB GPIO	entry	0x4	1	5	32	0:0;2:1 (of 32 entries)	off enable	flag	T	repo/src/nvidia/src/gpu/rom_dcb.rs:506	yes	
+DCB GPIO	entry	0x4	1	6	32	0:1;8:0 (of 32 entries)	on data level (0 = active_low)	flag	T	repo/src/nvidia/src/gpu/rom_dcb.rs:507;repo/src/nvidia/src/gpu/dcb_gpio.rs:31	yes	
+DCB GPIO	entry	0x4	1	7	32	0:0;2:1 (of 32 entries)	on enable	flag	T	repo/src/nvidia/src/gpu/rom_dcb.rs:508	yes	
+DCB I2C devices	header	0x0	1		1	64	I2C devices table version (0x40)	none	T	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:805	unknown	
+DCB I2C devices	header	0x1	1		1	5	header size (>=4)	bytes	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:9458	unknown	
+DCB I2C devices	header	0x2	1		1	11	entry count	count	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:9458	unknown	
+DCB I2C devices	header	0x3	1		1	4	entry size (>=4)	bytes	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:9458	unknown	
+DCB I2C devices	entry	0x0	1		11	0:255 (of 11 entries)	device type (0x4e=INA3221, 0xff=unused)	none	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:9710;repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:2179	unknown	B width=4 with no bit range; B values were decoded for these fields
+DCB I2C devices	entry	0x1	1		11	0:0 (of 11 entries)	8-bit I2C address (>>1 = 7-bit address)	I2C address	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:9713	unknown	B width=4 with no bit range; B values were decoded for these fields
+DCB I2C devices	entry	0x2	1	4	11	0:0 (of 11 entries)	bit 4 selects secondary I2C port (else primary)	flag	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:9718;repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:2183	unknown	B width=4 with no bit range; B values were decoded for these fields
+DCB I2C devices	entry	0x3	1		11	0:0 (of 11 entries)	byte 3: no named reader in nvdriver	none	-	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:802	unknown	"B only called it ""I2C device entry byte 3"""
+DCB Connector	header	0x0	1		1	64	connector table version	none	T	repo/src/nvidia/src/gpu/display_outputs.rs:539	unknown	
+DCB Connector	header	0x1	1		1	5	connector header size	bytes	T	repo/src/nvidia/src/gpu/display_outputs.rs:541	unknown	
+DCB Connector	header	0x2	1		1	16	connector entry count	count	T	repo/src/nvidia/src/gpu/display_outputs.rs:542	unknown	
+DCB Connector	header	0x3	1		1	4	connector entry size (4)	bytes	T	repo/src/nvidia/src/gpu/display_outputs.rs:543	unknown	
+DCB Connector	entry	0x0	4	7:0	16	0:48;1:97;2:70;3:255 (of 16 entries)	connector type (0xff=skip)	none	T	repo/src/nvidia/src/gpu/rom_dcb.rs:269	yes	B width=4 with no bit range; B values were decoded for these fields
+DCB Connector	entry	0x0	4	11:8	16	0:0;1:1;2:2 (of 16 entries)	connector location	none	T	repo/src/nvidia/src/gpu/rom_dcb.rs:270	unknown	B width=4 with no bit range; B values were decoded for these fields
+DCB Connector	entry	0x0	4	[('13:12', 0), ('17:16', 2), ('26:24', 4)]	16	0:1;1:4;2:2;3:0 (of 16 entries)	hot-plug line mask bits (packed A/B, C/D, E/F/G)	bitmask	T	repo/src/nvidia/src/gpu/rom_dcb.rs:265	unknown	B value WRONG on entry 1: B gave 0, correct packed bits[13:12]|[17:16]<<2|[26:24]<<4 = 4
+DCB Connector	entry	0x0	4	[('15:14', 0), ('19:18', 0)]	16	0:0 (of 16 entries)	DP-to-TMDS dongle bits (nonzero = true)	flag	T	repo/src/nvidia/src/gpu/rom_dcb.rs:267	unknown	B width=4 with no bit range; B values were decoded for these fields
+DCB Connector	entry	0x0	4	30:28	16	0:0 (of 16 entries)	LCD ID	none	T	repo/src/nvidia/src/gpu/rom_dcb.rs:273	unknown	B width=4 with no bit range; B values were decoded for these fields
+BIT B	data	0x0	4		1	2181509632	BIOS version dword (82.07.32.00)	BCD-ish	T	repo/src/nvidia/src/gpu/rom_bit.rs:518;repo/src/nvidia/src/rmapi/nvml_ctrl.rs:245	unknown	
+BIT B	data	0x4	1		1	80	OEM version byte	none	T	repo/src/nvidia/src/gpu/rom_bit.rs:519;repo/src/nvidia/src/rmapi/nvml_ctrl.rs:251	unknown	
+BIT B	data	0x5	1		1	0	BIOS checksum byte	none	T	repo/src/nvidia/src/gpu/rom_bit.rs:520	unknown	
+BIT B	data	0x6	2		1	0	INT15 callback offset post	ROM offset	T	repo/src/nvidia/src/gpu/rom_bit.rs:521	unknown	
+BIT B	data	0x8	2		1	0	INT15 callback offset system	ROM offset	T	repo/src/nvidia/src/gpu/rom_bit.rs:522	unknown	
+BIT B	data	0xa	2		1	1960	frame count (bytes 10-11 in version 2)	count	T	repo/src/nvidia/src/gpu/rom_bit.rs:523	unknown	
+BIT B	token	0x0	1		1	85	BIT B token header data version (2), token at 0x1d3	none	T	repo/src/nvidia/src/gpu/rom_bit.rs:455;repo/src/nvidia/src/gpu/rom_bit.rs:517	unknown	"B value WRONG: B put ""data_version""=0 at 0x25a (BIOS version byte 0); token header version is 2 at 0x1d3"
+BIT C	data	0x0	4		1	0	PLL register table pointer (v1 word 0)	ROM offset	T	repo/src/nvidia/src/gpu/rom_bit.rs:588	unknown	
+BIT C	data	0x4	4		1	0	clock script pointer (v1 word 4)	ROM offset	T	repo/src/nvidia/src/gpu/rom_bit.rs:589	unknown	
+BIT C	data	0x8	2		1	20793	PLL info table pointer (v1 bytes 8-9)	ROM offset	T	repo/src/nvidia/src/gpu/rom_bit.rs:590;repo/src/nvidia/src/gpu/rom_bit.rs:1405	unknown	0x5139
+BIT C	data	0xe	2		1	37181	FIFO table pointer (v1 bytes 14-15)	ROM offset	T	repo/src/nvidia/src/gpu/rom_bit.rs:591;repo/src/nvidia/src/gpu/rom_bit.rs:1406	unknown	0x913d
+BIT C+0x08 PLL table	header	0x0	1		1	64	table version byte	none	I	repo/src/nvidia/src/gpu/rom_bit.rs:1405	unknown	version 0x40 (0x4f also accepted by map); no nvdriver 0x40-layout field reader; stock _nv000280rm reads header at 0x5139
+BIT C+0x08 PLL table	header	0x1	1		1	5	header size	bytes	I	repo/src/nvidia/src/gpu/rom_bit.rs:1405	unknown	version 0x40 (0x4f also accepted by map); no nvdriver 0x40-layout field reader; stock _nv000280rm reads header at 0x5139
+BIT C+0x08 PLL table	header	0x2	1		1	16	entry size	bytes	I	repo/src/nvidia/src/gpu/rom_bit.rs:1405	unknown	version 0x40 (0x4f also accepted by map); no nvdriver 0x40-layout field reader; stock _nv000280rm reads header at 0x5139
+BIT C+0x08 PLL table	header	0x3	1		1	11	entry count	count	I	repo/src/nvidia/src/gpu/rom_bit.rs:1405	unknown	version 0x40 (0x4f also accepted by map); no nvdriver 0x40-layout field reader; stock _nv000280rm reads header at 0x5139
+BIT C+0x0e FIFO table	header	0x0	1		1	16	table version byte	none	I	repo/src/nvidia/src/gpu/rom_bit.rs:1405	unknown	no nvdriver FIFO table content reader; stock _nv000300rm/_nv013085rm read header at 0x913d
+BIT C+0x0e FIFO table	header	0x1	1		1	11	header size	bytes	I	repo/src/nvidia/src/gpu/rom_bit.rs:1405	unknown	no nvdriver FIFO table content reader; stock _nv000300rm/_nv013085rm read header at 0x913d
+BIT C+0x0e FIFO table	header	0x2	1		1	7	entry size	bytes	I	repo/src/nvidia/src/gpu/rom_bit.rs:1405	unknown	no nvdriver FIFO table content reader; stock _nv000300rm/_nv013085rm read header at 0x913d
+BIT C+0x0e FIFO table	header	0x3	1		1	3	entry count	count	I	repo/src/nvidia/src/gpu/rom_bit.rs:1405	unknown	no nvdriver FIFO table content reader; stock _nv000300rm/_nv013085rm read header at 0x913d
+BIT V	data	0x0	2		1	20762	VFIELD field table pointer	ROM offset	T	repo/src/nvidia/src/gpu/gp100_vbios_tables.rs:135;repo/src/nvidia/src/gpu/gp100_perf_tables.rs:258	unknown	0x511a
+BIT V	data	0x2	2		1	20694	VFIELD register table pointer	ROM offset	T	repo/src/nvidia/src/gpu/gp100_vbios_tables.rs:135;repo/src/nvidia/src/gpu/gp100_perf_tables.rs:259	unknown	0x50d6
+BIT V+0x00	header	0x0	1		1	16	VFIELD field table version (0x10)	none	T	repo/src/nvidia/src/gpu/gp100_perf_tables.rs:228	unknown	GP100 VFE reader
+BIT V+0x00	header	0x1	1		1	3	VFIELD field record stride (3 bytes, one per field)	bytes	T	repo/src/nvidia/src/gpu/gp100_perf_tables.rs:228;repo/src/nvidia/src/gpu/gp100_perf_tables.rs:231	unknown	B note mixed up the two table strides
+BIT V+0x00	header	0x2	1		1	7	VFIELD field record count	count	T	repo/src/nvidia/src/gpu/gp100_perf_tables.rs:228	unknown	
+BIT V+0x02	header	0x0	1		1	16	VFIELD register table version (0x10)	none	T	repo/src/nvidia/src/gpu/gp100_perf_tables.rs:228	unknown	GP100 VFE reader
+BIT V+0x02	header	0x1	1		1	13	VFIELD register record stride (13 bytes, one per register)	bytes	T	repo/src/nvidia/src/gpu/gp100_perf_tables.rs:228;repo/src/nvidia/src/gpu/gp100_perf_tables.rs:231	unknown	B note mixed up the two table strides
+BIT V+0x02	header	0x2	1		1	5	VFIELD register record count	count	T	repo/src/nvidia/src/gpu/gp100_perf_tables.rs:228	unknown	
+BIT I	data	0x6	2		1	19426	memory condition table pointer	ROM offset	T	repo/src/nvidia/src/gpu/gp106_mclk.rs:1979	yes	GP106 reader; stock _nv037435rm stores 0x4be2 at OBJVBIOS+0x330
+BIT P+0x10 thermal	header	0x0	1		1	36	thermal table version (>=0x20)	none	T	repo/src/nvidia/src/gpu/thermal_vbios_table.rs:73	unknown	
+BIT P+0x10 thermal	header	0x1	1		1	4	thermal header size (>=4)	bytes	T	repo/src/nvidia/src/gpu/thermal_vbios_table.rs:73	unknown	
+BIT P+0x10 thermal	header	0x2	1		1	3	thermal record size (3)	bytes	T	repo/src/nvidia/src/gpu/thermal_vbios_table.rs:73	unknown	
+BIT P+0x10 thermal	header	0x3	1		1	14	thermal record count (14)	count	T	repo/src/nvidia/src/gpu/thermal_vbios_table.rs:73	unknown	
+BIT P+0x10 thermal	entry	0x0	1		14	0:1;1:73;4:0;5:71;6:255 (of 14 entries)	thermal record id (0xfe ends list)	none	T	repo/src/nvidia/src/gpu/thermal_vbios_table.rs:85	yes	B width=3 was wrong; B values are the id byte
+BIT P+0x10 thermal	entry	0x1	2		14	0:224;1:0;3:18;5:260 (of 14 entries)	thermal record 16-bit value	raw u16	T	repo/src/nvidia/src/gpu/thermal_vbios_table.rs:85;repo/src/nvidia/src/gpu/thermal_vbios_table.rs:93	unknown	B width=3 was wrong; B values match the u16
+BIT P+0x14	header	0x0	1		1	16	thermal device table version (0x10 v1.0)	none	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:4200	unknown	
+BIT P+0x14	header	0x1	1		1	4	header size	bytes	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:4204	unknown	
+BIT P+0x14	header	0x2	1		1	3	entry size / stride	bytes	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:4208	unknown	
+BIT P+0x14	header	0x3	1		1	4	entry count	count	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:4209	unknown	
+BIT P+0x14	entry	0x0	1		4	1,0,0,0	thermal device class (map_vbios_thermal_device_v10_class; 1=GPU_SCI)	none	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:4140;repo/src/nvidia/src/rmapi/nvml_ctrl.rs:4224	unknown	GV100 P v2 reader; stock _nv013051rm reads the same class byte; B width=3 was wrong
+BIT P+0x14	entry	0x1	1		4	0,0,0,0	device param0 (GPU_SCI flag bit0, else I2C selector)	index/flag	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:4230;repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:1141	unknown	with entry_size==3 stock reports 1 for class 1; B width=3 was wrong
+BIT P+0x48	header	0x0	1		1	16	thermal channel table version (0x10 v1.0)	none	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:4437	yes	
+BIT P+0x48	header	0x1	1		1	9	header size (>=9)	bytes	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:4438	unknown	
+BIT P+0x48	header	0x2	1		1	5	entry size (>=5)	bytes	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:4439	unknown	
+BIT P+0x48	header	0x3	1		1	8	entry count	count	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:4440	unknown	
+BIT P+0x48	header	0x4	1		1	0	primary channel index for gpu_average (0xff=skip)	index	T	repo/src/nvidia/src/gpu/gp100_perf_tables.rs:500;repo/src/nvidia/src/rmapi/nvml_ctrl.rs:4457	unknown	
+BIT P+0x48	header	0x5	1		1	1	primary channel index for gpu_max (0xff=skip)	index	T	repo/src/nvidia/src/gpu/gp100_perf_tables.rs:500;repo/src/nvidia/src/rmapi/nvml_ctrl.rs:4457	unknown	
+BIT P+0x48	header	0x6	1		1	255	primary channel index for board (0xff=skip)	index	T	repo/src/nvidia/src/gpu/gp100_perf_tables.rs:500;repo/src/nvidia/src/rmapi/nvml_ctrl.rs:4457	unknown	
+BIT P+0x48	header	0x7	1		1	255	primary channel index for memory (0xff=skip)	index	T	repo/src/nvidia/src/gpu/gp100_perf_tables.rs:500;repo/src/nvidia/src/rmapi/nvml_ctrl.rs:4457	unknown	
+BIT P+0x48	header	0x8	1		1	255	primary channel index for power_supply (0xff=skip)	index	T	repo/src/nvidia/src/gpu/gp100_perf_tables.rs:500;repo/src/nvidia/src/rmapi/nvml_ctrl.rs:4457	unknown	
+BIT P+0x48	entry	0x0	1		8	0:1;2:0 (of 8 entries)	channel class (1=THERM_CHANNEL_DEVICE)	none	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:4463;repo/src/nvidia/src/gpu/gp100_perf_tables.rs:494	unknown	B width=5 was wrong; values match
+BIT P+0x48	entry	0x1	1		8	0:0 (of 8 entries)	thermal device row index	index	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:4467	unknown	B width=5 was wrong; values match
+BIT P+0x48	entry	0x2	1		8	0:0;3:1 (of 8 entries)	thermal device provider index	index	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:4468	unknown	B width=5 was wrong; values match
+BIT P+0x48	entry	0x3	1	3:0	8	0:0;1:1 (of 8 entries)	relative location (0..4)	index	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:4471	unknown	B width=5 was wrong; values match
+BIT P+0x48	entry	0x3	1	4	8	0:0 (of 8 entries)	target GPU bit (bit7 must be clear)	flag	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:4472	unknown	B width=5 was wrong; values match
+BIT P+0x48	entry	0x4	1		8	0:193;1:1;2:0 (of 8 entries)	channel flags	none	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:4470	unknown	B width=5 was wrong; values match
+BIT P+0x4c	header	0x0	1		1	16	thermal adjustment table version (0x10)	none	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:4515	unknown	
+BIT P+0x4c	header	0x1	1		1	4	header size	bytes	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:4516	unknown	
+BIT P+0x4c	header	0x2	1		1	5	entry size (>=5)	bytes	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:4517	unknown	
+BIT P+0x4c	header	0x3	1		1	2	entry count	count	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:4518	unknown	
+BIT P+0x4c	entry	0x0	1		2	1,0	thermal channel slot index to adjust	index	T	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:1328;repo/src/nvidia/src/rmapi/nvml_ctrl.rs:4534	yes	B width=5 was wrong; values match
+BIT P+0x4c	entry	0x1	2		2	256,256	signed FXP8.8 channel scaling	FXP8.8	T	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:1330;repo/src/nvidia/src/rmapi/nvml_ctrl.rs:4540	yes	B width=5 was wrong; values match (256=1.0)
+BIT P+0x4c	entry	0x3	2		2	2304,0	signed temperature offset (offset_sw / offset_hw)	raw i16	D	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:1331;repo/src/nvidia/src/rmapi/nvml_ctrl.rs:4544	yes	B width=5 was wrong; gv100_pmu_tables calls it offset_sw, nvml_ctrl calls it offset_hw
+BIT P+0x58	header	0x0	1		1	16	fan cooler table version (0x10)	none	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:9234	yes	
+BIT P+0x58	header	0x1	1		1	4	header size	bytes	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:9235	unknown	
+BIT P+0x58	header	0x2	1		1	26	entry size (26)	bytes	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:9236	unknown	
+BIT P+0x58	header	0x3	1		1	1	entry count	count	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:9250	unknown	
+BIT P+0x58	entry	0x0	1		1	1	cooler type (1=ACTIVE, 2=ACTIVE_PWM; writer requires 2)	none	T	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:609;repo/src/nvidia/src/rmapi/nvml_ctrl.rs:9251	unknown	GV100 P v2 v1.0 layout; this GM107 board has type 1, so type-2 writer path not taken
+BIT P+0x58	entry	0x1	1		1	0	row byte 1 (no named use in report; writer checks bits 1,2)	none	I	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:433	unknown	GV100 P v2 v1.0 fan cooler report; this board has row type 1, so type-2 writer is not taken
+BIT P+0x58	entry	0x2	1		1	30	minimum fan duty percent (converted to Q16)	%	T	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:650	unknown	GV100 P v2 v1.0 fan cooler report; this board has row type 1, so type-2 writer is not taken
+BIT P+0x58	entry	0x3	1		1	75	maximum fan duty percent (<=100, converted to Q16)	%	T	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:615;repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:651	unknown	GV100 P v2 v1.0 fan cooler report; this board has row type 1, so type-2 writer is not taken
+BIT P+0x58	entry	0x4	1		1	255	tach GPIO function (raw DCB function byte)	DCB GPIO func	T	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:553;repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:626	unknown	GV100 P v2 v1.0 fan cooler report; this board has row type 1, so type-2 writer is not taken (0xff = unused)
+BIT P+0x58	entry	0x5	1		1	2	tach rate (must be nonzero)	rate	T	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:610;repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:644	unknown	GV100 P v2 v1.0 fan cooler report; this board has row type 1, so type-2 writer is not taken
+BIT P+0x58	entry	0x6	2		1	4096	PWM scale slope (check == 0x1000)	none	T	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:558;repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:611	unknown	GV100 P v2 v1.0 fan cooler report; this board has row type 1, so type-2 writer is not taken
+BIT P+0x58	entry	0x8	2		1	0	PWM scale offset	none	T	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:559	unknown	GV100 P v2 v1.0 fan cooler report; this board has row type 1, so type-2 writer is not taken
+BIT P+0x58	entry	0xa	1		1	9	PWM source GPIO function (raw DCB function byte)	DCB GPIO func	T	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:560;repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:627	unknown	GV100 P v2 v1.0 fan cooler report; this board has row type 1, so type-2 writer is not taken
+BIT P+0x58	entry	0xa	4	31:8	1	135000	PWM frequency in Hz (u32 at +10 shifted right 8)	Hz	T	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:561;repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:636	unknown	B value WRONG: B gave 527 from +0x0c; nvdriver reads u32 at +0x0a >> 8 = 135000 Hz
+BIT P+0x58	entry	0xe	2		1	0	minimum RPM	RPM	T	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:603;repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:648	unknown	GV100 P v2 v1.0 fan cooler report; this board has row type 1, so type-2 writer is not taken
+BIT P+0x58	entry	0x10	2		1	0	maximum RPM	RPM	T	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:603;repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:649	unknown	GV100 P v2 v1.0 fan cooler report; this board has row type 1, so type-2 writer is not taken (writer requires rpm[0] < rpm[1], here 0 >= 0)
+BIT P+0x58	entry	0x12	2		1	2949	tach gain	none	T	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:568;repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:657	yes	GV100 P v2 v1.0 fan cooler report; this board has row type 1, so type-2 writer is not taken
+BIT P+0x58	entry	0x14	2		1	5000	hold time (MAXFAN hold)	ms	T	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:498;repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:563	yes	GV100 P v2 v1.0 fan cooler report; this board has row type 1, so type-2 writer is not taken
+BIT P+0x58	entry	0x16	1		1	0	row byte 22 (writer requires 0)	none	I	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:617	unknown	GV100 P v2 v1.0 fan cooler report; this board has row type 1, so type-2 writer is not taken
+BIT P+0x58	entry	0x17	1		1	75	maximum fan PWM duty percent (writer path only)	%	I	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:616;repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:654	unknown	GV100 P v2 v1.0 fan cooler report; this board has row type 1, so type-2 writer is not taken
+BIT P+0x5c	header	0x0	1		1	16	fan policy table version (0x10)	none	T	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:318	yes	
+BIT P+0x5c	header	0x1	1		1	4	header size	bytes	T	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:319	unknown	
+BIT P+0x5c	header	0x2	1		1	33	entry size (33 on this board)	bytes	T	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:319	unknown	
+BIT P+0x5c	header	0x3	1		1	1	entry count	count	T	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:319	unknown	
+BIT P+0x5c	entry	0x0	1		1	1	policy type (1 required by candidate reader)	none	T	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:1101	unknown	
+BIT P+0x5c	entry	0x1	1	0	1	0	flags bit 0 set = use RPM, clear = use PWM	flag	T	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:1095;repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:433	unknown	
+BIT P+0x5c	entry	0x2	1		1	0	fan cooler slot index	index	T	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:1077;repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:362	unknown	
+BIT P+0x5c	entry	0x3	2		1	200	sampling period (ms, must be nonzero)	ms	T	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:1079	unknown	
+BIT P+0x5c	entry	0x5	2		1	66	encoded u16 field to wire 0x10	none	I	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:425	unknown	GV100 P v2 v1.0 SET encoder expects 54-byte row; this board has 33-byte stride, so that path is not taken; bits 1,2 also read at gv100_pmu_tables.rs:433
+BIT P+0x5c	entry	0x7	2		1	65470	encoded u16 field to wire 0x14	none	I	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:425	unknown	GV100 P v2 v1.0 SET encoder expects 54-byte row; this board has 33-byte stride, so that path is not taken; bits 1,2 also read at gv100_pmu_tables.rs:433
+BIT P+0x5c	entry	0x9	2		1	11043	encoded u16 field to wire 0x18	none	I	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:425	unknown	GV100 P v2 v1.0 SET encoder expects 54-byte row; this board has 33-byte stride, so that path is not taken; bits 1,2 also read at gv100_pmu_tables.rs:433
+BIT P+0x5c	entry	0xb	1		1	10	encoded byte field to wire 0x1c	none	I	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:425	unknown	GV100 P v2 v1.0 SET encoder expects 54-byte row; this board has 33-byte stride, so that path is not taken; bits 1,2 also read at gv100_pmu_tables.rs:433
+BIT P+0x5c	entry	0xc	1		1	1	encoded byte field to wire 0x1d	none	I	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:425	unknown	GV100 P v2 v1.0 SET encoder expects 54-byte row; this board has 33-byte stride, so that path is not taken; bits 1,2 also read at gv100_pmu_tables.rs:433
+BIT P+0x5c	entry	0xd	2		1	512	encoded u16 field (<<3 on wire) to wire 0x24	none	I	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:425	unknown	GV100 P v2 v1.0 SET encoder expects 54-byte row; this board has 33-byte stride, so that path is not taken; bits 1,2 also read at gv100_pmu_tables.rs:433
+BIT P+0x5c	entry	0xf	2		1	128	encoded u16 field (<<3 on wire) to wire 0x20	none	I	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:425	unknown	GV100 P v2 v1.0 SET encoder expects 54-byte row; this board has 33-byte stride, so that path is not taken; bits 1,2 also read at gv100_pmu_tables.rs:433
+BIT P+0x5c	entry	0x11	1		1	30	fan curve point 0 PWM percent (5 points at +17+4*i)	%	I	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:411	yes	GV100 P v2 v1.0 SET encoder expects 54-byte row; this board has 33-byte stride, so that path is not taken; bits 1,2 also read at gv100_pmu_tables.rs:433
+BIT P+0x5c	entry	0x15	2		1	1440	fan curve point 0 temperature Q5 (5 points at +21+4*i)	value/32 = degrees C	I	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:410	unknown	GV100 P v2 v1.0 SET encoder expects 54-byte row; this board has 33-byte stride, so that path is not taken; bits 1,2 also read at gv100_pmu_tables.rs:433
+BIT P+0x5c	entry	0x17	2		1	1100	fan curve point 0 RPM (5 points at +23+4*i)	RPM	I	repo/src/nvidia/src/gpu/gv100_pmu_tables.rs:412	unknown	GV100 P v2 v1.0 SET encoder expects 54-byte row; this board has 33-byte stride, so that path is not taken; bits 1,2 also read at gv100_pmu_tables.rs:433
+BIT P+0x64	header	0x0	1		1	16	no nvdriver reader: version byte	none	-	stock/field-use.tsv:1120	unknown	"No nvdriver parser; stock _nv000201rm parses v1.0 header ""2b""/""4b"" and 5-byte entry ""1b1d"" (byte0=1 selects, dword@+1 -> _nv027168rm)"
+BIT P+0x64	header	0x1	1		1	4	no nvdriver reader: header size	none	-	stock/field-use.tsv:1122	unknown	"No nvdriver parser; stock _nv000201rm parses v1.0 header ""2b""/""4b"" and 5-byte entry ""1b1d"" (byte0=1 selects, dword@+1 -> _nv027168rm)"
+BIT P+0x64	header	0x2	1		1	5	no nvdriver reader: entry size	none	-	stock/field-use.tsv:1124	unknown	"No nvdriver parser; stock _nv000201rm parses v1.0 header ""2b""/""4b"" and 5-byte entry ""1b1d"" (byte0=1 selects, dword@+1 -> _nv027168rm)"
+BIT P+0x64	header	0x3	1		1	1	no nvdriver reader: entry count	none	-	stock/field-use.tsv:1126	unknown	"No nvdriver parser; stock _nv000201rm parses v1.0 header ""2b""/""4b"" and 5-byte entry ""1b1d"" (byte0=1 selects, dword@+1 -> _nv027168rm)"
+BIT i	data	0x30	3		1	3158068	chip SKU ASCII 3CC (first 3 of 12-byte string at info+0x30)	ASCII	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:412	yes	"B value WRONG: B gave u32 ""4000"" (808464436); nvdriver takes first 3 ASCII chars ""400"""
+BIT i	data	0x34	4		1	808529970	boost caps project ASCII 4CC (info+0x34)	ASCII	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:494;repo/src/nvidia/src/rmapi/nvml_ctrl.rs:498	yes	stock _nv037435rm stores this at OBJVBIOS+0x578
+BIT i	data	0x38	4		1	808792112	boost caps SKU ASCII 4CC (info+0x38)	ASCII	T	repo/src/nvidia/src/rmapi/nvml_ctrl.rs:495;repo/src/nvidia/src/rmapi/nvml_ctrl.rs:499	yes	stock _nv037435rm stores this at OBJVBIOS+0x57d
