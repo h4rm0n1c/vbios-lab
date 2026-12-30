@@ -66,11 +66,50 @@ class Rules(unittest.TestCase):
     def test_a_limit_that_only_some_values_exceed_is_said(self):
         d = board()
         d["voltage_map"]["entries"][0]["coefficients"][0] = 8000000
-        row = mapvolt.curve(d, mhz=1500)["domains"]["GPC2CLK"]                       # no fuse: 600..1300 mV against 600..1300 mV
-        self.assertNotIn("above_limit", row)
-        d["voltage_map"]["entries"][0].update(min=900000, max=900000)
+        row = mapvolt.curve(d, mhz=1500)["domains"]["GPC2CLK"]                       # no fuse: asks 806.01..846.95 mV
+        self.assertEqual(row["above_limit"], ["max0"])                               # 800 mV: always above
+        for limit, key in ((8300000, "above_limit_for_some_values"), (8470000, None)):
+            d["voltage_map"]["entries"][0]["coefficients"][0] = limit
+            row = mapvolt.curve(d, mhz=1500)["domains"]["GPC2CLK"]
+            self.assertEqual([k for k in row if k.startswith("above")], [key] if key else [], limit)
+
+    def test_mv_marks_count_the_values_that_give_no_step(self):
+        d = board()                                                                  # 825 mV: 1500 MHz fits for speedo <= 1900 only
+        d["voltage_map"]["entries"][0]["coefficients"][0] = 8000000
+        d["voltage_map"]["entries"][3]["coefficients"][0] = 9000000                  # 1000 MHz asks 900 mV: does not fit
+        p, = mapvolt.curve(d, mv=825, temperature_c=40)["points"]
+        self.assertEqual((p["GPC2CLK"], p["above_limit_for_some_values"], p["lower_steps_that_need_more_mhz_for_some_values"]),
+                         ([0, 1500], ["max0"], [[1000, 1000]]))
+        self.assertNotIn("above_limit", p)
+
+    def test_a_combined_entry_gives_what_its_parts_give(self):
+        d = board()                                                                  # entry 4 = the higher of entry 3 (700) and a new one
+        rows = d["voltage_map"]["entries"]
+        rows.append(dict(rows[4]))                                                   # 806.01..846.95 mV
+        rows[4].update(mode=3, coefficients=[3 | 7 << 8], min=600000, max=1500000)
+        d["voltage_map"]["header"]["entry_count"] = len(rows)
         row = mapvolt.curve(d, mhz=1500)["domains"]["GPC2CLK"]
-        self.assertEqual(row["above_limit_for_some_values"], ["max0"])
+        self.assertEqual((row["rail_mv"], [k for k in row if k.startswith("above")]), ([812.5, 850], []))
+
+    def test_a_fuse_without_effect_is_said(self):
+        d = board()
+        r = mapvolt.curve(d, mhz=1500, fuses={"speedo_version": 2})
+        self.assertEqual((r["domains"]["GPC2CLK"]["rail_mv"], "speedo" in r["inputs"]["unknown"]), (950, False))   # middle of 600..1300
+        self.assertIn("middle", r["speedo_has_no_effect"])
+        with self.assertRaisesRegex(ValueError, "no effect"):
+            mapvolt.curve(d, pairs=[[950, 1500]], temperature_c=40, fuses={"speedo_version": 2})
+
+    def test_a_failed_fit_says_why(self):
+        for pair, text in (([826, 1500], "no level of 826 mV; next to it: 825 and 837.5 mV"), ([600, 1500], "they give 812.5 to 850 mV"),
+                           ([825, 2100], "above the top clock step, 2000 MHz")):
+            row, = mapvolt.curve(board(), pairs=[pair], temperature_c=40)["fit"]["per_pair"]
+            self.assertIn(text, row["why_none"])
+
+    def test_two_pairs_of_one_p_state_minimum_are_one_measurement(self):
+        d = board()
+        d["voltage_map"]["entries"][6]["coefficients"] = [9000000, 100, 0]            # minimum 900 mV + speedo/100: sets both clocks
+        r = mapvolt.curve(d, pairs=[[912.5, 1000], [912.5, 1500]], temperature_c=40)["fit"]
+        self.assertEqual((r["compatible"], r["free_tests"]), ([[1, 1250]], 0))
 
     def test_fit_refuses_pairs_that_the_board_cannot_have(self):
         d = board()
@@ -97,8 +136,8 @@ class Rules(unittest.TestCase):
 
     def test_unread_fuse_gives_the_range_of_the_entries(self):
         row = mapvolt.curve(board(), mhz=1500)["domains"]["GPC2CLK"]
-        self.assertEqual(row["rail_mv"], [600, 1212.5])                          # clamps 600..1300 mV on levels up to 1212.5
-        self.assertTrue(row["above_regulator"].startswith("for some"))
+        self.assertEqual(row["rail_mv"], [812.5, 850])                           # 806.01..846.95 mV, not the clamps 600..1300
+        self.assertNotIn("above_regulator", row)
 
     def test_speedo_in_the_vbios_is_used(self):
         d = board()
@@ -106,11 +145,11 @@ class Rules(unittest.TestCase):
         r = mapvolt.curve(d, mhz=1500, temperature_c=40)
         self.assertEqual((r["speedo_from_vbios"], r["domains"]["GPC2CLK"]["rail_mv"]), (1000, 825))
 
-    def test_mode_2_entry_stays_a_range(self):
+    def test_mode_2_entry_gives_both_states(self):
         d = board()
         d["voltage_map"]["entries"][4]["mode"] = 2
-        d["voltage_map"]["entries"][4].update(min=900000, max=950000)
-        self.assertEqual(self.core(d, mhz=1500, fuses={"speedo": 1000})["rail_mv"], [900, 950])
+        d["voltage_map"]["entries"][4].update(min=800000, max=950000)                # off: the lower clamp, on: 816 mV
+        self.assertEqual(self.core(d, mhz=1500, fuses={"speedo": 1000})["rail_mv"], [800, 825])
         self.assertEqual(self.core(d, mhz=2000, fuses={"speedo": 1000})["rail_mv"], 1012.5)
 
     def test_regulator_levels(self):

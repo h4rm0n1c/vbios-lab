@@ -198,6 +198,9 @@ def t_profile(image, sections=None, strap=None, path=None):
     if not p.get("identity"):
         return p
     ref = {"image_ref": _image_ref(image, file)} if file != image else {}  # provenance when the index named the file
+    if any(not i.get("complete", True) for i in (p.get("containers") or {}).get("images") or []):
+        ref["incomplete_file"] = ("the file is shorter than the lengths in its image headers: a section that is absent or truncated "
+                                  "here can be in the missing part")
     if path:
         return {"identity": p["identity"], "path": path, "value": _subtree(p, path), **ref}
     if sections:
@@ -412,15 +415,18 @@ def _unknown_fields(names, recs):
         known.update(s)
         for n in names:
             if not seen[n]:
-                v = selection.lookup(r, selection.ALIAS.get(n, n), s)
-                if v is selection.MISSING and n.endswith(".version"):
-                    v = (selection.section(r, n[:-8]) or {}).get("version", selection.MISSING)
-                seen[n] = v is not selection.MISSING
+                seen[n] = selection.lookup(r, n, s) is not selection.MISSING
         if all(seen.values()):
             return []
     return [{"field": n, "resolves_on_no_image": True, "known_summary_field": n in known, "valid": _names_below(n, recs, known),
              "close_names": [] if n in known else difflib.get_close_matches(n, sorted(known), 3)}
             for n, ok in seen.items() if not ok]
+
+
+def _is_code(name):
+    """True for a field whose number is a version, an id or a mask and not a quantity: shown in hexadecimal."""
+    last = name.split(".")[-1]
+    return "version" in last or last.endswith(("_id", "_mask", "_ptr")) or last in ("id", "rel", "device", "subsystem")
 
 
 def _names_below(name, recs, known, show=80):
@@ -495,9 +501,7 @@ def t_census(where=None, group_by=None, limit=40):
         key = []
         for g in group_by or []:
             v = selection.lookup(r, g, s)
-            if v is selection.MISSING and g.endswith(".version"):  # short form: bit.P.version, memory.version
-                v = (selection.section(r, g[:-8]) or {}).get("version", selection.MISSING)
-            key.append("(missing)" if v is selection.MISSING or v is None else str(_hex(v)))
+            key.append("(missing)" if v is selection.MISSING else str(_hex(v) if _is_code(g) else v))
         groups[" | ".join(key) or "all"] = groups.get(" | ".join(key) or "all", 0) + 1
     rows = sorted(groups.items(), key=lambda kv: -kv[1])
     block = _identity_block(m, True)
@@ -1434,10 +1438,15 @@ def _argument_problem(name, args):
         if value is None:
             continue
         if spec.get("type") == "array" and not isinstance(value, (list, tuple)):
-            return "%s must be an array, for example [%s], not %s" % (key, json.dumps(value), type(value).__name__)
+            return "%s must be an array, for example %s, not %s" % (
+                key, "[[1050, 2039]]" if key == "pairs" else "[%s]" % json.dumps(value), type(value).__name__)
         if spec.get("enum") and value not in spec["enum"]:
             return "%s=%r is not valid; use one of: %s" % (key, value, ", ".join(map(str, spec["enum"])))
         items = spec.get("items") or {}
+        if items.get("type") == "string" and isinstance(value, (list, tuple)):
+            bad = [v for v in value if not isinstance(v, str)]
+            if bad:
+                return "each item of %s must be text, not %r (%s)" % (key, bad[0], type(bad[0]).__name__)
         if items.get("enum") and isinstance(value, list):
             bad = [v for v in value if v not in items["enum"]]
             if bad:

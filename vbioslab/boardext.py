@@ -207,10 +207,10 @@ def noise_aware_pll(b, a):
         if not f[0]: r["skipped_by_stock"] = True
         return r
     ents, status = rows(b, a, hs, es, n, key, "1b2w2b" if v == 0x10 else "1b2d", v10 if v == 0x10 else v20)
-    note = ("stock uses an entry only when its domain is GPC2CLK (domain 0 on GM107). mhz_1 and mhz_3 are named by their "
+    note = ("stock uses an entry only when its clock_domain is that of the core clock GPC2CLK. mhz_1 and mhz_3 are named by their "
             "place: two frequencies in MHz whose use was not established" if v == 0x10 else
             "pll_id is the id of the PLL limits table; id 8 is the GPC PLL. (scale_offset + scale_slope * mV of the core rail) / 10000, "
-            "limited to 0..255, is the scale with which that PLL follows the voltage on GM20x: a register field without a unit")
+            "limited to 0..255, is the scale with which that PLL follows the voltage: a register field without a unit")
     return section(status, [key], version=v, header=hdr, entries=ents, note=note)
 
 # ---------------------------------------------------------------- Virtual straps (BIT V)

@@ -22,6 +22,9 @@ The changes are in the voltage/frequency tool `vbios_vf_curve` and in two tables
   A refusal names the chip that has no rules, or says that the file is too short.
 - `vbios_census` and `vbios_select`: a condition that no image can answer is an error now and not a count of 0: `chip>=GM107`, an order on a text field, or a
   comparison with a list. The error for an unknown field lists the names that exist at that place.
+- `vbios_census` and `vbios_select`: `bit.M.version=2` matched no image, although `group_by` showed the version. It now gives the same count as `version:bit.M=2`.
+- `vbios_census`: `group_by` shows quantities (clocks, sizes) as decimal numbers. Versions, ids and masks stay hexadecimal.
+- `vbios_profile`: the reply for a file that is too short says so in `incomplete_file`.
 
 ## What is checked
 

@@ -333,6 +333,22 @@ class ServerTests(unittest.TestCase):
             self.assertIn("must be an array", mcp_server._argument_problem("vbios_census", args))
         with self.assertRaisesRegex(ValueError, r"below bit\.P: .*version"):
             mcp_server.t_census(group_by=["bit.P.versio"])
+        self.assertIn("must be text, not 1", mcp_server._argument_problem("vbios_census", {"where": [1]}))
+        self.assertIn("[[1050, 2039]]", mcp_server._argument_problem("vbios_vf_curve", {"image": "x", "pairs": "1050,2039"}))
+
+    def test_a_section_version_answers_the_same_in_every_form(self):
+        count = lambda c: mcp_server.t_census([c])["matched"]
+        groups = {g["key"]: g["count"] for g in mcp_server.t_census(group_by=["bit.P.version"])["groups"]}
+        value, n = next((k, v) for k, v in groups.items() if k != "(missing)")
+        for form in ("bit.P.version=%s", "version:bit.P=%s", "bit.P.version in 99,%s", "version:bit.P in 99,%s"):
+            self.assertEqual(count(form % value), n, form)
+        self.assertEqual(count("!bit.P.version=" + value), sum(groups.values()) - n)
+        with self.assertRaisesRegex(ValueError, "compares numbers"):
+            mcp_server.t_census(["version:bit.P in 1,x"])
+
+    def test_groups_show_quantities_as_decimal_numbers(self):
+        keys = lambda f: {g["key"] for g in mcp_server.t_census(group_by=[f])["groups"]}
+        self.assertTrue(all(k.isdigit() for k in keys("size")), keys("size"))
 
     def test_identical_copies_are_one_image(self):
         real, rows = mcp_server.records, [{"sha256": "ab" * 32, "path": "/nowhere/copy"}, {"sha256": "ab" * 32, "path": self.plain},

@@ -186,7 +186,10 @@ Their reply: `limits_mv`, `boost_table_max_mhz` (the highest core clock of this 
 `voltage_map_entry` and `rail_mv`. A point has these only when they apply: `set_by` (the P-state minimum sets the rail), `above_limit`,
 `above_regulator` (the regulator cannot give the request) and `above_boost_table_max`;
 `..._for_some_values` when it is so only for a part of the unread values. With `mv`: the highest clock step that fits
-under the voltage and that the regulator can give. A P-state with a minimum voltage also gives `pstate_minimum`.
+under the voltage and that the regulator can give; `lower_steps_that_need_more_mhz` lists the steps below it that do not fit. A P-state with a minimum
+voltage also gives `pstate_minimum`. Without `speedo` the ranges come from 65 fuse values over 1..4095: a range can be up to 1 mV
+too narrow before it is rounded to a regulator level. `speedo_has_no_effect` says why the fuse is not used. In `fit`, `why_none` gives the reason for each pair that no
+fuse value gives.
 
 Reply for Pascal and Volta: a value that depends on an unread input is `[min, max]`. With `clocks` or `mhz`: per domain `rail_mv`,
 `limits` (`inside limits`, `above ...`, `limit unknown ...`), `extrapolation` and `above_stock_p0`; `rail` has the
@@ -195,7 +198,7 @@ highest requirement and `set_by`. `fit` lists every fuse value that reproduces t
 `inputs.outside_clamp`; the result is then that of the nearest end. `PCIEGENCLK` is a PCIe generation and not a clock: `mv` gives it as `pcie_generation_max`. `evidence_status` `partial` means a requested domain is left out of `rail`.
 
 ### `vbios_census`, `vbios_select`
-Inputs: `where` (select conditions: `field=value`, `field in A,B`, `has:SECTION`, `version:SECTION>=N`),
+Inputs: `where` (select conditions: `field=value`, `field in A,B`, `has:SECTION`, `version:SECTION>=N`, `version:SECTION in A,B`),
 plus `group_by` and `limit` (`vbios_census`) or `limit` (`vbios_select`). `has:` is true when the section was decoded, or for `inforom` located. `vbios_census` returns the count
 of distinct images that match, grouped by the named fields, with `more_groups` for the groups cut by
 `limit`. `vbios_select` returns the matching images' SHA-256 and path, `identity_conflict` per row and

@@ -393,6 +393,8 @@ def _domain(board, name):
 def _given_fuses(board, fuses):
     ids = {v["fuse_id"] for v in board.vars if v["type"] == 4}
     out = {}
+    if fuses is not None and not isinstance(fuses, dict):
+        raise ValueError("fuses is an object {fuse id: value}, not %r; this image's ids: %s" % (fuses, sorted(ids)))
     for k, v in (fuses or {}).items():
         try:
             i = int(str(k), 0)

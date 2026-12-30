@@ -42,8 +42,11 @@ def lookup(r, key, s):
         else:
             x = x.get(part, MISSING) if isinstance(x, dict) else MISSING
         if x is MISSING or x is None:
-            return MISSING
-    return x
+            break
+    if (x is MISSING or x is None) and key.endswith(".version"):     # short form: bit.P.version, memory.version
+        sec = section(r, key[:-8])
+        x = sec.get("version") if isinstance(sec, dict) and sec.get("status") != "absent" else None
+    return MISSING if x is None else x
 
 def num(v):
     if isinstance(v, bool): return None
@@ -81,7 +84,13 @@ def parse(args):
         if a.startswith("!"):
             neg, a = True, a[1:]
         if i + 2 < len(args) and args[i + 1] == "in":
-            out.append((neg, "in", a, "in", args[i + 2].split(","))); i += 3; continue
+            values = args[i + 2].split(",")
+            if a.startswith("version:"):
+                bad = [v for v in values if number(v) is None]
+                if bad:
+                    raise SystemExit(f"select: condition '{a} in {args[i + 2]}' compares numbers, and {bad[0]!r} is not one")
+                a = a[8:] + ".version"
+            out.append((neg, "in", a, "in", values)); i += 3; continue
         if a.startswith("has:"):
             out.append((neg, "has", a[4:], None, None)); i += 1; continue
         m = re.match(r"^(version:)?([A-Za-z0-9_.\[\]]+?)(!=|>=|<=|=|>|<|~)(.*)$", a)
@@ -142,6 +151,18 @@ def check_sections(conds, R):
     raise ValueError("unknown section name(s) for has:/version: " + "; ".join(parts) + ". Valid names: " + ", ".join(sorted(known)))
 
 
+def _example(key, values):
+    """", for example KEY[0].name": a path below a list or table that has one value, or "" when there is none."""
+    for v in values:
+        path = key
+        while isinstance(v, (dict, list)) and v:
+            k = next((k for k, x in v.items() if not isinstance(x, (dict, list)) and x is not None), next(iter(v))) if isinstance(v, dict) else 0
+            path, v = path + (f".{k}" if isinstance(v, dict) else "[0]"), v[k]
+        if v is not None and not isinstance(v, (dict, list)):
+            return f", for example {path}"
+    return ""
+
+
 def check_values(conds, R):
     """ValueError for a condition that no image can answer: an order on a field that never has a number, or a comparison with a
     field that is a list or a table. Without it the count 0 would read as a negative answer."""
@@ -152,7 +173,7 @@ def check_values(conds, R):
         plain = [v for v in values if not isinstance(v, (dict, list))]
         if values and not plain:
             raise ValueError(f"field {key} is a {'list' if isinstance(values[0], list) else 'table'}, not a value: name a field in it"
-                             + (f", for example {key}[0]" if isinstance(values[0], list) else ""))
+                             + _example(key, values))
         if op in ORDER and plain and all(number(v) is None for v in plain):
             raise ValueError(f"field {key} has text, for example {plain[0]!r}: {op} needs a field with numbers; use =, !=, ~ or in")
 
