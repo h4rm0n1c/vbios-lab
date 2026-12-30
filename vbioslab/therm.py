@@ -257,8 +257,8 @@ def thermal_policy(b, a):
     ents, status = rows(b, a, hs, es, n, "therm-policy", fmt, one)
     out = section(status, ["therm-policy", "therm-units"], version=v, header=hdr, entries=ents,
                   note="the 2b3w4d reader splits bytes 12..23 into dwords; byte 12 / 13 and the five s16 at 14..22 "
-                       "are reported from them. Temperatures are in 1/32 degC; offsets_c are added to limit_rated_c. The names "
-                       "rated / min / max of word2 / word4 / word6 are an inference from the values")
+                       "are reported from them. Temperatures are in 1/32 degC; offsets_c are added to limit_rated_c. "
+                       "word4 / word2 / word6 are the minimum, default and maximum that stock's control 0x2080852a gives")
     if bad:
         out.update(status="refused", reason="entries %s: class other than 0..2 or policy type 0 / 5..7 (stock 0x40)" % bad)
     return out

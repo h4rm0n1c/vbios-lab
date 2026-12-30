@@ -16,9 +16,12 @@ CCB_SPEED = {0: 100, 1: 100, 2: 200, 4: 800, 5: 1600, 6: 3400, 7: 60} | {c: 100 
 
 def device(path, caps):
     t = path & 0xf
-    return {"type": t, "type_name": DEV_TYPES.get(t), "i2c": path >> 4 & 0xf, "heads": path >> 8 & 0xf,
+    out = {"type": t, "type_name": DEV_TYPES.get(t), "i2c": path >> 4 & 0xf, "heads": path >> 8 & 0xf,
             "connector": path >> 12 & 0xf, "bus": path >> 16 & 0xf, "location": path >> 20 & 3,
             "boot": bool(path >> 22 & 1), "or_mask": path >> 24 & 0xf, "sor_links": caps >> 4 & 3}
+    if t == 6:
+        out.update(rate_code=caps >> 21 & 7, lane_code=caps >> 24 & 0xf)
+    return out
 
 def connector(raw):
     hp = (raw >> 12 & 3) | (raw >> 16 & 3) << 2 | (raw >> 24 & 7) << 4
@@ -108,7 +111,7 @@ def dcb(b, base):
         if c:
             d["connector_type"], d["connector_type_name"], d["hotplug_mask"] = c["type"], c["type_name"], c["hotplug_mask"]
         outs.append(d)
-    ports, ccb_note, ccb_ver = {}, None, None
+    ports, ccb_note, ccb_ver, icn = {}, None, None, 0
     if ccb_ptr:
         t = _table(b, base, ccb_ptr, 4)
         if isinstance(t, str):
@@ -124,7 +127,7 @@ def dcb(b, base):
                   header={"header_size": hs, "entry_count": n, "ccb_ptr": ccb_ptr, "gpio_ptr": gpio_ptr, "connector_ptr": conn_ptr,
                           "fields": {k: x for k, x in h.items() if k not in ("version", "signature")}},
                   outputs=outs, connectors={str(k): c for k, c in sorted(conns.items())},
-                  ccb={"version": ccb_ver, "ports": {str(k): p for k, p in sorted(ports.items())}})
+                  ccb={"version": ccb_ver, "entry_count": icn, "ports": {str(k): p for k, p in sorted(ports.items())}})
     if conn_note: out["connector_note"] = conn_note
     if ccb_note: out["ccb"]["note"] = ccb_note
     out["output_ports"] = [{"index": d["index"], "type_name": d["type_name"] or d["type"],

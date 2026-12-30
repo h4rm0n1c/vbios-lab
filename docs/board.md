@@ -50,7 +50,7 @@ returns each, with the expansion adjustment (`bit-P-board`).
 | Thermal Channel 0x1X | `_nv000263rm` | header >= 4; header < 9: stock reads no channel (refused); header bytes 4..8 raw; entries `"5b"`: class 1 only (others skipped), byte 1 thermal device index (cross-checked: `device_class`), byte 2 provider index, byte 3 low nibble (<= 4) / bit 4 / bits 5..6 / bit 7 (must be 0), byte 4. |
 | Thermal Channel 0x2X | `_nv000263rm` | header >= 9 (`"5b2w"`), entry >= 14 (`"2b3d"`), types 1..4; flag bit 0 = dword 6 used, bit 1 = dword 10 as two s16. |
 | Thermal Adjustment 0x1X | `_nv000261rm` | header >= 4; entries `"1b2w"`: channel index, then `scale` (+1) and `offset_c` (+3), both signed 8.8. The scale is 1.0 in every image; stock adds the offset as a signed number after the scaling (`_nv016161rm`); nvdriver master reads both as 8.8 and adds the offset to a temperature. Offsets here: 0 to 17 degC. |
-| Thermal Policy 0x10 | `_nv000267rm` -> `_nv013046rm` | header >= 6, fields by size (byte 4, 5, 6, word 7, byte 9, byte 10 bits 0..1); <= 16 entries; entry >= 0x18 (`"2b3w4d"`, `"5d"` from 0x1c, `"8d"` from 0x28). Class 1 used, 0 and 2 skipped, others fail. Dword 8: bits 28..30 policy type (1..4; 0, 5..7 fail), bit 31, bits 0..15, 16..19, 20..23. Bytes 12, 13 and five s16 at 14..22 (`_nv013096rm`); dword 24 bits 16, 17, 18..25, low 16; dwords 28..36. **Units**: every temperature is in 1/32 degC: `limit_rated_c` (+2), `limit_min_c` (+4), `limit_max_c` (+6), header word 7, the low words of dwords 28..36; `offsets_c` are the five s16, which stock adds to +2 (1000 degC = never reached); `sampling_ms` = bits 0..15 of dword 8. The names rated, min and max are an inference from the values. |
+| Thermal Policy 0x10 | `_nv000267rm` -> `_nv013046rm` | header >= 6, fields by size (byte 4, 5, 6, word 7, byte 9, byte 10 bits 0..1); <= 16 entries; entry >= 0x18 (`"2b3w4d"`, `"5d"` from 0x1c, `"8d"` from 0x28). Class 1 used, 0 and 2 skipped, others fail. Dword 8: bits 28..30 policy type (1..4; 0, 5..7 fail), bit 31, bits 0..15, 16..19, 20..23. Bytes 12, 13 and five s16 at 14..22 (`_nv013096rm`); dword 24 bits 16, 17, 18..25, low 16; dwords 28..36. **Units**: every temperature is in 1/32 degC: `limit_rated_c` (+2), `limit_min_c` (+4), `limit_max_c` (+6), header word 7, the low words of dwords 28..36; `offsets_c` are the five s16, which stock adds to +2 (1000 degC = never reached); `sampling_ms` = bits 0..15 of dword 8. The names are stock's: control 0x2080852a gives +4, +2, +6 as minimum, default and maximum (`limits`, section 9). |
 | Thermal Policy 0x20 / 0x30 | `_nv013047rm` / `_nv013048rm` | located; unsupported (no corpus table). |
 | Thermal Monitor 0x1X | `_nv000265rm` | header >= 4, entry >= 2; `"2b"`: class (< 0xc: stock type class + 1; else skipped), byte 1. |
 
@@ -108,6 +108,30 @@ read with the 4.x layouts: no image with DCB 4.3 is known, so this is not checke
 
 `board_xref` lists, per DCB output: connector index and type, CCB index and its I2C / AUX port, the connector's
 hotplug lines (A..G from the connector entry) and the GPIO pin of each line (`gpio.hotplug_pins`).
+
+It also gives what stock makes of each output:
+
+| Field | Meaning | Stock code |
+|---|---|---|
+| `display_id` | the display ID mask that all display controls of the driver use for this output | `_nv021849rm`, `_nv023469rm` |
+| `or_type`, `or_index` | the output resource: DAC or SOR, and its number (lowest bit of `or_mask`) | control 0x73028b |
+| `protocol`, `protocol_code` | RGB_CRT, LVDS_CUSTOM, SINGLE_TMDS_A / _B, DUAL_TMDS, DP_A / DP_B with the published number | control 0x73028b |
+| `dp_max_lanes`, `dp_max_link_mbps` | DisplayPort limits of the board entry. Boards up to Kepler hold a lane mask (15 = 4 lanes), later ones a count | `_nv021797rm`; the mask: nouveau |
+
+**Order of the display IDs.** A CRT gets the first free bit from 0, every other output the first free bit from 8. Stock
+goes through the outputs in this order: (1) outputs without a CCB port (index 15), in DCB order; if there are none (a
+CRT does not count), the LVDS outputs; (2) port by port, in DCB order within a port; (3) DisplayPort on an external
+chip, port by port; (4) virtual outputs. So the ID follows the port, not the place in the DCB. Stock makes no display for
+a WFD output or an output with `location` 1: `display_id` is null.
+
+Two things that a VBIOS image cannot tell are not applied: on some notebooks stock removes internal panels that the
+system firmware does not list (`_nv060138rm`), and on some HP machines it removes LVDS entries (`_nv021802rm`).
+
+Checked against stock run offline: 49 GM107 images, 163 outputs, all equal. The orders that no image uses were checked
+with five patched copies: a TMDS output or a CRT without a port, LVDS with and without such an output, and DisplayPort
+on an external chip (location 2). All equal. With a sixth copy, a TMDS output with location 1, stock made no display at
+all, also not for the other outputs; the reason is not known. Of 1,011 images with outputs from all generations, only
+WFD outputs have location 1.
 
 ## 7. Initialization scripts (`init_scripts`, module `initscript.py`, command `initscripts`)
 
@@ -224,6 +248,24 @@ Opcode-length disagreements with envytools and nouveau (stock followed):
 
 The voltage device table (P+0x0c, 0x50) also gives `settle_us`: stock waits this time after it changes the voltage
 (word +0x1b; byte 5 x 64 with a header below 0x1d bytes).
+
+## 9. Board limits (`limits`, module `limits.py`)
+
+`limits` gives the power limit and the temperature limits of a board in one form for all generations.
+
+| Field | Meaning | Stock 580.178.04 |
+|---|---|---|
+| `power_mw` | `min`, `default`, `max` of the policy entry that byte +9 of the power policy header names; these are the numbers of a power-limit slider | control 0x2080a61c (`_nv058595rm`) |
+| `power_note` | why there is no power limit. With index 0xff (most notebooks) stock answers "not supported" | the same control: 0x56 |
+| `temperature_c` | per used thermal policy: `min`, `default`, `max` target | control 0x2080852a (`_nv058653rm`, `_nv059230rm`, reply `_nv016327rm`) |
+
+The `default` temperature is the target that the driver holds, not the temperature at which the card slows down for
+protection or switches off. A second policy with three equal values is a fixed limit that a user cannot move.
+
+Checked against stock run offline with GM107 images: power on 49 images (28 with a limit, all equal; 21 with index 0xff, all
+"not supported"), temperature on 44 images, 67 policies, all equal (5 more images gave no answer: the offline start of another part stopped). The other generations use the same table versions; they were not run. On the
+Kepler to Volta images of the corpus every row has min <= default <= max, except the power entry of three Kepler images,
+which holds zeros.
 
 ## Comparison with envytools nvbios
 

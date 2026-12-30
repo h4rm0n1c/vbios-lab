@@ -3,7 +3,7 @@ board cross-references and init-script framing. All bytes are synthetic (built h
 import json, os, random, struct, subprocess, sys, time, unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "vbioslab"))
-import gpio, therm, pwrtables, dcb43, initscript, display, synth, inventory
+import gpio, therm, pwrtables, dcb43, initscript, display, synth, inventory, limits
 
 def at(table, size=0x400, where=0x100):
     b = bytearray(size)
@@ -257,6 +257,39 @@ class Dcb43(unittest.TestCase):
         self.assertEqual((x["connector_type"], x["aux_port"], x["hotplug"], x["hotplug_gpio_pins"]),
                          (0x46, 2, ["A", "B"], {"A": 4, "B": 8}))
 
+    def ids(self, rows, ver=0x40, ports=None, conns=None):
+        """rows: (type, CCB port, location) in DCB order -> {index: ID bit}."""
+        outs = [{"index": i, "type": t, "i2c": p, "location": loc, "connector": i} for i, (t, p, loc) in enumerate(rows)]
+        ports = {str(k): {"access": 5} for k in range(10)} | {str(k): {"access": 6} for k in range(10, 14)} if ports is None else ports
+        got = dcb43.display_ids(outs, {str(k): {"type": v} for k, v in (conns or {}).items()}, ver, ports, 16)
+        return {i: m.bit_length() - 1 for i, m in got.items()}
+
+    # The expected IDs below are stock's own replies (control 0x73028b) for GM107 images, the marked ones for a patched copy.
+    def test_display_ids_follow_the_ports(self):
+        self.assertEqual(self.ids([(0, 0, 0), (2, 1, 0), (2, 6, 0)]), {0: 0, 1: 8, 2: 9})
+
+    def test_display_ids_of_four_displayport_connectors(self):
+        rows = [(6, 10, 0), (2, 6, 0), (6, 12, 0), (2, 8, 0), (6, 13, 0), (2, 9, 0)]
+        off_chip = [(6, 10, 2)] + rows[1:]                                                          # patched copy
+        self.assertEqual(self.ids(off_chip), {0: 13, 1: 8, 2: 11, 3: 9, 4: 12, 5: 10})
+        mixed = [(6, 15, 0), rows[1], rows[2], (3, 8, 0), rows[4], rows[5]]                         # patched copy
+        self.assertEqual(self.ids(mixed), {0: 8, 1: 9, 2: 12, 3: 10, 4: 13, 5: 11})
+
+    def test_display_ids_of_outputs_without_a_port_and_of_lvds(self):                               # patched copies
+        self.assertEqual(self.ids([(0, 0, 0), (2, 1, 0), (2, 15, 0)]), {0: 0, 1: 9, 2: 8})
+        self.assertEqual(self.ids([(0, 0, 0), (2, 1, 0), (3, 6, 0)]), {0: 0, 1: 9, 2: 8})
+        self.assertEqual(self.ids([(0, 15, 0), (2, 1, 0), (3, 6, 0)]), {0: 0, 1: 9, 2: 8})
+
+    def test_no_display_id_for_wfd(self):
+        self.assertEqual(self.ids([(2, 1, 0), (8, 15, 1)], conns={1: 0x70}), {0: 8})
+    def test_output_resource_and_protocol(self):
+        r = lambda t, m, l: tuple(dcb43.resource({"type": t, "or_mask": m, "sor_links": l, "location": 0}).values())
+        self.assertEqual(r(0, 2, 0), ("DAC", 1, "RGB_CRT", 0))
+        self.assertEqual(r(2, 1, 3), ("SOR", 0, "DUAL_TMDS", 5))
+        self.assertEqual(r(2, 2, 1), ("SOR", 1, "SINGLE_TMDS_A", 1))
+        self.assertEqual(r(3, 2, 1), ("SOR", 1, "LVDS_CUSTOM", 0))
+        self.assertEqual(r(6, 2, 1), ("SOR", 1, "DP_A", 8))
+
     def test_header_35_fields(self):
         h = bytearray([0x41, 35, 0, 8]) + struct.pack("<HI", 0x10, display.DCB_SIG) + struct.pack("<6H", 1, 2, 3, 4, 5, 6)
         h += bytes([1]) + struct.pack("<HHII", 7, 8, 9, 10)
@@ -415,6 +448,28 @@ class Hardening(unittest.TestCase):
         s = initscript.scripts(bytes(b), 0, (0, 0), bd)
         self.assertEqual(s["status"], "partial"); self.assertIn("budget", s["opcode_budget"])
         self.assertLessEqual(sum(m["opcodes"] for m in s["main_scripts"]), initscript.MAX_IMAGE_OPS)
+
+class Limits(unittest.TestCase):
+    """Expected values: stock's replies (0x2080a61c and 0x2080852a) for the GTX 750 image 05d7ca74, run offline."""
+    POWER = {"status": "decoded", "header": {"tgp_index": 2}, "tgp_mw": {"min": 30000, "rated": 38500, "max": 50000, "class": 1}}
+    # entry words +2, +4, +6 of the two used rows and an unused row
+    THERMAL = bytes([0x10, 6, 28, 3, 0, 255]) + b"".join(struct.pack("<2B3H", c, 0, *w) + struct.pack("<I", 0xa1220064) + bytes([255, 255])
+              + struct.pack("<5h", 32000, 96, 32, -2, -194) + bytes(4) for c, w in ((1, (2560, 1920, 3040)), (1, (3040, 3040, 3040)), (0, (0, 0, 0))))
+
+    def test_power_and_temperature_equal_to_stock(self):
+        b, a = at(self.THERMAL)
+        r = limits.limits({"power_policy": self.POWER, "thermal_policy": therm.thermal_policy(b, a)})
+        self.assertEqual(r["power_mw"], {"min": 30000, "default": 38500, "max": 50000})
+        self.assertEqual([(t["min"], t["default"], t["max"]) for t in r["temperature_c"]], [(60, 80, 95), (95, 95, 95)])
+        self.assertEqual(r["evidence"], ["limits-power", "limits-temperature"])
+
+    def test_no_power_limit(self):
+        for table, text in (({"status": "decoded", "header": {"tgp_index": 255}, "tgp_mw": None}, "not supported"),
+                            ({"status": "decoded", "header": {"tgp_index": 20}, "tgp_mw": None}, "entry 20 is not in"),
+                            ({"status": "decoded", "header": {"tgp_index": 2}, "tgp_mw": {"min": 0, "rated": 0, "max": 0}}, "zeros")):
+            r = limits.limits({"power_policy": table, "thermal_policy": {"status": "absent"}})
+            self.assertIsNone(r["power_mw"]); self.assertIn(text, r["power_note"])
+        self.assertEqual(limits.limits({})["status"], "absent")
 
 class Integration(unittest.TestCase):
     def test_board_image_integrated(self):

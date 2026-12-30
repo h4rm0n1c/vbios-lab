@@ -143,7 +143,7 @@ BIT tokens, every table pointer in stored, image and file coordinates, and the l
 status (`absent` for a section that is null for this image, for example `pstate40_domains` on a P-state 5.0 image), and `census_names` (the profile sections that `vbios_census`/`vbios_select` know under another name, e.g.
 `memory_tables` is `memory` there). Every decoded table is a section, including `power_topology`,
 `voltage_policy`, `power_leakage`, `pstate_memory_clock`, `fan_cooler`, `fan_policy`, `fan_test`, `didt`, `noise_aware_pll`,
-`virtual_straps`, `dp_info`, `init_scripts`, `gpio`, `clock_programming`, `clock_ranges` (minimum and maximum clock of each P-state), `fll_table` (public-source layout, [clocks.md](clocks.md)) and the `thermal_*` tables. An unknown
+`virtual_straps`, `dp_info`, `init_scripts`, `gpio`, `clock_programming`, `clock_ranges` (minimum and maximum clock of each P-state), `limits` (power and temperature limits, [board.md](board.md)), `fll_table` (public-source layout, [clocks.md](clocks.md)) and the `thermal_*` tables. An unknown
 name in `sections` is an error listing the valid names. An image named by SHA-256 prefix adds `image_ref` (the
 index it was resolved through). The identity block carries `identity_conflict` (null, or the claimed family, the structural generation and
 the evidence; see [identity-conflict.md](identity-conflict.md)). Each decoded section carries evidence keys. Limit: sections for tables whose layout is not

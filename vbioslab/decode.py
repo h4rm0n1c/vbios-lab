@@ -3,7 +3,7 @@ import os
 import bit, display, tables, perf, power, catalogue, clocks as clk
 import kepler as k470
 import memory
-import gpio, therm, pwrtables, boardext, initscript, dcb43, clockrange
+import gpio, therm, pwrtables, boardext, initscript, dcb43, clockrange, limits
 from container import inforom, resolve, u16, u32
 from evidence import section
 
@@ -252,6 +252,7 @@ def decode(b, base, exp, bitdir, family):
         k470.annotate(out, b, base, exp)
         kepler(out)
     out["clock_ranges"] = clockrange.ranges(out)
+    out["limits"] = limits.limits(out)
     return out
 
 def with_inforom(out, b, base, images):

@@ -417,6 +417,15 @@ CITES = {
                     "squared; that this is a power is an inference from the formula"),
     "dcb43": ("stock-derived", "merged", "_nv000066rm (read): version 0x43 '4b8d1b4d', header > 0x34; nvdriver master "
               "rom_dcb::parse_header"),
+    "limits-power": ("stock-derived", "read", "control 0x2080a61c (_nv058595rm): minimum, default and maximum of the policy entry "
+                     "that header byte +9 names. Stock run on 49 GM107 images: 28 equal; the 21 with index 0xff answer 0x56 (not supported)"),
+    "limits-temperature": ("stock-derived", "read", "control 0x2080852a (_nv058653rm, reply built by _nv016327rm): minimum, default and maximum "
+                           "of each used thermal policy = entry words +4, +2, +6. Stock run on GM107 images: 44 images, 67 policies, all equal (5 more images gave no answer: the offline start of another part stopped)"),
+    "display-id": ("stock-derived", "read", "_nv021849rm hands out the display IDs in this order: outputs without a CCB "
+                   "port, else LVDS; port by port; DP on an external chip; virtual outputs. _nv023469rm: first free bit "
+                   "from 0 for a CRT, from 8 for the rest. _nv021797rm makes the displays and reads the DP lane and rate "
+                   "codes. Stock run on 49 GM107 images: display ID, resource and protocol equal for all 163 outputs, "
+                   "and for 5 patched copies that use the other orders"),
     "init-I": ("public layout", "n/a", "NVIDIA BIT document BIT_NVINIT_PTRS; open-gpu-kernel-modules "
                "src/common/nvswitch/kernel/inc/rom_nvswitch.h NVSWITCH_BIT_NVINIT_PTRS (16-bit fields); nouveau "
                "bios/init.c init_script: script table = 16-bit pointers up to the first 0"),
