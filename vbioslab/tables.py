@@ -167,11 +167,12 @@ def _div0(a, n):                      # signed division toward zero
     q = abs(a) // abs(n)
     return q if (a >= 0) == (n > 0) else -q
 
-def vmap20_evaluate(table, fuse_speedo, fuse_version, temperature, mode2_enabled=False):
+def vmap20_evaluate(table, fuse_speedo, fuse_version, temperature, mode2_enabled=False, only=None):
     """Pure evaluation of a decoded vmap20 section with caller-supplied inputs (pending #1444). `temperature`
     is ("reading", signed 8.8 deg C), ("fixed",) for 127.0 C or ("none",). Returns {"speedo", "evaluates",
     "entries": [entry uV], "chains": [chain uV, unrounded]} with None where evaluation is refused. This is
-    arithmetic on table fields; it is not a physical limit and selects no entry for any clock."""
+    arithmetic on table fields; it is not a physical limit and selects no entry for any clock. `only`: the entries to
+    evaluate; the others stay None."""
     hdr, rows = table["header"], table["entries"]
     n, w10 = hdr["entry_count"], hdr.get("word10") or 0
     S = w10 if w10 else fuse_speedo
@@ -240,6 +241,8 @@ def vmap20_evaluate(table, fuse_speedo, fuse_version, temperature, mode2_enabled
 
     ents, chs = [], []
     for i in range(n):
+        if only is not None and i not in only:
+            ents.append(None); chs.append(None); continue
         budget[0] = 0; ents.append(entry(i, 0))
         budget[0] = 0; s = chain(i, 0)
         chs.append(None if s is None else min(max(s, 0), 0xffffffff))

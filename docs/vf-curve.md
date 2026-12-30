@@ -20,7 +20,7 @@ vfcurve.from_file("v100.rom", mv=800, pairs=[[750, 1305], [850, 1530]])   # fit 
 | GPC curve | the `MASTER_RATIO` program's equation, MHz | same |
 | Clock step | whole MHz, floored to FLL `ref / mdiv` (GV100: half of it, 7.5 MHz; GP10x 2x domains: 25.3125) | [D] `_nv012721rm` 0x633c0a0, `_nv014137rm` 0x633c1a0 quantise through an integer divider; the divider values are runtime fields, so taking them from the FLL table is [I], and so is the halving on GV100. [O] all points below lie on this grid |
 | Voltage for a clock | lowest 6.25 mV step whose curve reaches it | [D] `_nv012733rm` 0x6319090 takes the first V/F point that reaches the clock; [O] captures |
-| Voltage step and grid | 6.25 mV from the voltage variable's low clamp | [O] stock V100 `voltStepuV` 6250 (nvdriver HANDOFF, live `0x2080b202`/`b205`); GP102 PWM period 160. The period is not in the VBIOS: a PWM device other than base 300000 uV, scale 1000000 uV is refused |
+| Voltage step and grid | 6.25 mV from the voltage variable's low clamp | [O] stock V100 `voltStepuV` 6250 (nvdriver HANDOFF, live `0x2080b202`/`b205`); GP102 PWM period 160. The period is not in the VBIOS: a PWM device other than base 300000 uV, scale 1000000 uV is refused. A GPIO regulator (type 1) states its step itself; only 6.25 mV is accepted. Entries for other operations (`LPWR_SLEEP`, `IPC_VMIN`) do not set the rail and are not used |
 | Fabric (ratio) clocks | master x ratio // 100, then the clock step | [D] `_nv012735rm` 0x631a770 (inverse `_nv012738rm` 0x631a6c0 rounds up). That the quantise method rounds down is [I] |
 | Ratio before rounding | the master is the curve value **before** the step (default) | [I], one capture: #689 (XBAR 1192.5 / SYS 1162.5 / NVD 1132.5 at GPC 1252.5). Stock RM code (`_nv012745rm` 0x6318a30) passes a V/F point's clock; if that point is already rounded, the rule is wrong there. Not traced. The other rule is reported wherever it differs |
 | Memory and video clocks | the lowest table entry that covers the clock; its equation (uV), rounded up to the step | [O] points below |
@@ -28,6 +28,10 @@ vfcurve.from_file("v100.rom", mv=800, pairs=[[750, 1305], [850, 1530]])   # fit 
 
 Not applied: power, thermal and reliability arbitration, minimum-voltage floors, the fuse-version fallback to the
 default value, and any clock not requested (the shared rail must also meet it).
+
+**Boards with two rails** (some GP104 and GP107): each program has one equation per rail, in rail order [I]. `rail`
+selects the rail; a clock needs both. The voltage policy rule that keeps the two rails close to each other is not
+applied. In the corpus both rails of these boards ask for the same GPC voltage. No such board was checked on hardware.
 
 ## Unread inputs
 
@@ -73,5 +77,34 @@ these points. One of the 11 (GPC2CLK 278 at 450 mV, the bottom step) constrains 
 **Not checked:** GP104, GP106, GP107, GP108 and the P40 (no stock voltage/clock pair was found in the captures
 searched), every GP10x XBAR/SYS clock, and every clock above stock. GP100 and other chips are refused.
 
-On the corpus (364 distinct GP10x/GV100 images): 298 answer, 66 are refused (58 another voltage device, 7 no Clock
-Programming table, 1 GP100).
+On the corpus (339 distinct GP10x, GP100 and GV100 images): 338 answer; the GP100 image is refused.
+
+## Kepler and Maxwell (`vbioslab/mapvolt.py`)
+
+These images have no VFE equations. The same tool answers from four tables: voltage map 0x20, clock steps (CSTEP 1.0),
+P-states 4.0 and the voltage device 5.0.
+
+| Item | Rule | Basis |
+|---|---|---|
+| Clock step | the first step of the P-state at or above the target minus 0.5 MHz, else the last one | [D] `_nv051013rm` 0x6a00160 |
+| Request of a step | step byte 4 names a voltage map entry; its value is the chain of entries | [D] `_nv000249rm`; the arithmetic is `vmap20_evaluate` |
+| P-state minimum | P-state word +2, bit 11 set: the low byte names an entry | [D] `_nv000258rm` |
+| Rail | the highest request, rounded up to a regulator level | [D] `_nv060789rm` 0x6b38d40, `_nv060793rm` |
+| Levels | PWM: base + n x scale / period, period = 108 MHz / frequency; GPIO: the levels of the table | [D] mode 3; public layout and the 470 driver for modes 0 to 2 |
+| Limits | header entries `max0`, `max1`, `max2`. They stop a rise of the clocks; they do not lower the rail | [D] `_nv060928rm` 0x6b366d0 |
+| Board corrections | stock replaces values of two limit entries on boards 2010-0050 and 2010-0051 (GM107) and G600-0000 (GM200) | [D] `_nv060909rm`, `_nv060910rm`; the board number is in BIT token `i` at +0x34 |
+
+The chip's speed fuse (`speedo`) is not in the VBIOS. Without it the reply is the range that the map entries state
+themselves, which holds for every fuse value and temperature. With `fuses={"speedo": N}` the reply is one value, or a
+range over the temperature. `pairs` with `temperature_c` fit the fuse over 1 to 4095.
+
+An entry of mode 2 depends on a switch that stock sets at run time; its range is given, not a value.
+
+**Checked:** one GTX 750 Ti under stock (speed fuse 1609, 28 to 32 C): 810 MHz in P8 gives 962.5 mV; 2039, 2248 and
+2300 MHz in P0 give 1050, 1150 and 1200 mV. These are the PWM duties 58, 72, 88 and 96 that stock wrote. The three P0
+values alone fit the fuse to 1606..1612. The map arithmetic equals stock's own code, run offline, on 40 distinct
+Maxwell tables. **Not checked:** every other board, and every Kepler voltage. The Kepler table readers were compared
+with the 470 driver, but how that driver selects and combines the requests was not read: the rules are those of the 580
+driver for Maxwell.
+
+On the corpus (632 distinct images): 615 answer; 16 have no BIT 'P' tables and 1 has no core clock steps.

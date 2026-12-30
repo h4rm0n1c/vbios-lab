@@ -136,11 +136,14 @@ CATALOGUE = {
         mhz="GPC domain clock to reach, in the image's units (GP10x GPC2CLK is twice the GPC clock).",
         mv="Rail voltage in mV: report the clocks at the highest 6.25 mV step not above it.",
         clocks="Object {domain name: MHz}, any clocks, each domain independent; e.g. {\"GPCCLK\": 1530, \"XBARCLK\": 1400}.",
-        fuses="Object {VFE fuse id: value} read from the card (value in VFE units, e.g. {\"7\": 1949}); unread ones give a range.",
+        fuses="Object {VFE fuse id: value} read from the card (value in VFE units, e.g. {\"7\": 1949}); unread ones give a range. "
+              "Kepler and Maxwell: {\"speedo\": N}.",
         temperature_c="Temperature for every VFE temperature channel, 0..105; omitted gives a range.",
         pairs="Measured [mV, MHz] or [mV, MHz, domain] rows from this card, used to fit the one unread fuse.",
         pair_kind="curve_point: MHz is the V/F curve value at mV (default); lowest_voltage_for: mV is the lowest step that reaches MHz.",
-        slave_rule="ratio_before_rounding (default) or ratio_after_rounding for ratio (fabric) domains.")},
+        slave_rule="ratio_before_rounding (default) or ratio_after_rounding for ratio (fabric) domains.",
+        rail="Voltage rail of a Pascal board with two rails: 0 (default) or 1.",
+        pstate="Kepler and Maxwell: P-state id whose clock steps are used; 15 is P0 (default).")},
     "vbios_read": {"effects": READ, "narrow": None, "params": _p(
         image=IMAGE,
         offset="Start address (integer or hex string).",

@@ -170,14 +170,19 @@ MR0; other images give `evidence_status` `not_available` with a `reason`. Rules,
 [memprog.md](memprog.md).
 
 ### `vbios_vf_curve`
-The voltage an image asks for at a clock, or the clock it asks for at a voltage. GV100 and GP102..GP108 only; other
-chips and unknown table types give `evidence_status` `not_available` with a `reason`. Rules, proof and limits:
+The voltage an image asks for at a clock, or the clock it asks for at a voltage. Kepler, Maxwell, GP102..GP108 and
+GV100; other chips and unknown table types give `evidence_status` `not_available` with a `reason`. Rules, proof and limits:
 [vf-curve.md](vf-curve.md).
 
 Inputs: `image`; at most one of `mhz` (GPC domain), `mv` or `clocks` (`{domain: MHz}`, each independent); none gives
 a short curve. Optional: `fuses` (`{fuse id: value}`), `temperature_c`, `pairs` (measured `[mV, MHz]` or
 `[mV, MHz, domain]`), `pair_kind` (`curve_point` or `lowest_voltage_for`), `slave_rule` (`ratio_before_rounding` or
-`ratio_after_rounding`). Domain units are the image's (GP10x `GPC2CLK` is twice the GPC clock).
+`ratio_after_rounding`), `rail` (0 or 1, for boards with two voltage rails). Domain units are the image's (`GPC2CLK`
+is twice the GPC clock).
+
+Kepler and Maxwell images take `mhz` or `clocks` for `GPC2CLK` only, `pstate` (a P-state id with clock steps; 15 is P0
+and the default) and `fuses` `{"speedo": N}` (also `speedo_version`). `pairs` fit the speed fuse and need
+`temperature_c`. Each point has its `voltage_map_entry`, `rail_mv`, `set_by` and `above_limit`.
 
 Reply: a value that depends on an unread input is `[min, max]`. With `clocks` or `mhz`: per domain `rail_mv`,
 `limits` (`inside limits`, `above ...`, `limit unknown ...`), `extrapolation` and `above_stock_p0`; `rail` has the

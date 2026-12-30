@@ -44,7 +44,9 @@ CITES = {
                     "public list puts at +14. The name noise-aware PLL table is inference: the public list has it next, and no "
                     "other clock table is left. In the 1,211 images of the 0.9.7 index the pointer is set in 511 and always leads "
                     "to version 0x10 or 0x20, header 11, entries of 7 or 9 bytes, 3 or 4 of them"),
-    "pll-info": ("stock-derived", "read", "R580 _nv000280rm dispatch in _nv037435rm: version 0x40, 5-byte header, 0x10-byte entries; record format 4w6b1w"),
+    "pll-info": ("stock-derived", "read", "R580 _nv000280rm dispatch in _nv037435rm: version 0x40, 5-byte header, 0x10-byte entries; record format 4w6b1w. "
+                 "11-byte entries and header byte 4 = record size (14: no tail word) are inferred from all 689 version 0x40 "
+                 "tables of the image collection, not from stock code"),
     "bit-M": ("stock-derived", "merged", "#1377, reports/bit-memory-display-tokens-rea/tokens.md"),
     "bit-U": ("public layout", "merged", "#1377: NVIDIA BIT document; stock's BIT parser has no case for 'U'"),
     "bit-P": ("stock-derived", "merged", "#1369, reports/bit-perf-token-rea/voltage-thermal-pointers.md"),
@@ -481,6 +483,12 @@ CITES.update({
                  "GTX 1080 Ti field report); _nv012733rm (0x6319090), _nv012721rm (0x633c0a0), _nv014137rm (0x633c1a0)"),
     "vfe-ratio": ("stock-derived", "n/a", "slave ratio _nv012735rm (0x631a770) and _nv012738rm (0x631a6c0); ratio before "
                   "rounding is inference from the #689 capture"),
+    "mapvolt-step": ("stock-derived", "read", "R580 _nv051013rm (0x6a00160): target lowered by 500 kHz, first clock step of the "
+                     "P-state and domain at or above it, else the last; step byte 4 = voltage map entry (_nv000249rm). "
+                     "P-state word +2 bit 11: minimum entry (_nv000258rm)"),
+    "mapvolt-rail": ("stock-derived", "read", "R580 _nv060790rm / _nv060793rm / _nv060789rm: the rail is the highest held request, "
+                     "rounded up on the regulator. Board corrections of the limit entries: _nv060909rm (GM107, boards 2010-0050 "
+                     "and 2010-0051), _nv060910rm (GM20x, board G600-0000)"),
     "vfe-limits": ("public layout", "n/a", "voltage rail limit equation indices (public layout) and the PWM device maximum; "
                    "a stock V100 reports reliability 1068.75 mV and overvoltage 1125 mV (nvdriver HANDOFF, live "
                    "0x2080b202)"),

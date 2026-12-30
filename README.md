@@ -208,7 +208,8 @@ thermal records of `nvrs_vbios`) are listed here.
   graph, function starts, DMEM accesses, immediate loads, data words equal to function starts) and queries by
   address or DMEM range. Static: unresolved operands are kept, not guessed. See docs/firmware.md.
 - **BIT 'C' PLL limits:** the `pll_info` section decodes the version 0x40 PLL-info table of BIT 'C' v1 (VCO and
-  input limits, M/N/P ranges); other versions are reported `unsupported`. `pll_memory_limits` and
+  input limits, M/N/P ranges), also the short 11-byte entries of Fermi, Kepler and some GP107 images; other
+  versions are reported `unsupported`. `pll_memory_limits` and
   `pll_reference_limits` appear in the one-row summary. The OBJVBIOS map for BIT 'C' v2 was corrected to the
   stock store layout (docs/objvbios-map.md).
 - **Traces:** traces may be gzip-compressed (a `.gz` path is decompressed automatically) or QEMU VFIO (`"format": "qemu-vfio"`); `nv_register` reports `first_read` and, with
@@ -466,6 +467,7 @@ vbioslab/regress.py            known-answer regression runner
 vbioslab/memseq.py             PMU memory scripts: read, label, compare, run offline (command only, docs/memseq.md)
 vbioslab/memprog.py            memory switch register words and their MCP tool (tools_memprog.py, docs/memprog.md)
 vbioslab/vfcurve.py            voltage/frequency evaluator and its MCP tool (tools_vfcurve.py, docs/vf-curve.md)
+vbioslab/mapvolt.py            the same for Kepler and Maxwell: clock steps, P-states and voltage map 0x20
 vbioslab/stockhal.py           bounded stock object execution and HAL binding cache (docs/stock-hal.md)
 vbioslab/stock_fields.py        stock object field registry (docs/stock-fields.md)
 vbioslab/nvgpu_hw.py            nvgpu hardware header index and name checks (docs/nvgpu-hw.md)
@@ -507,7 +509,7 @@ parts with the `reply_part` argument every tool takes (docs/mcp-tools.md, "Retri
 - `vbios_memprog`: the timing, mode register and PLL words of stock's GDDR5 memory switch for one strap and clock,
   derived from the image (Maxwell, Pascal). Not a proof that a clock is safe. See [docs/memprog.md](docs/memprog.md).
 - `vbios_vf_curve`: the rail voltage an image asks for at a clock, or the clock it asks for at a voltage, also for
-  clocks above stock, against the VBIOS voltage limits (GV100 and GP102..GP108). Unread fuses and temperature give
+  clocks above stock, against the VBIOS voltage limits (Kepler, Maxwell, GP102..GP108, GV100). Unread fuses and temperature give
   ranges; measured pairs can fit a fuse. A curve voltage is not a proof of stability. See [docs/vf-curve.md](docs/vf-curve.md).
 - `vbios_census`, `vbios_select`: distinct corpus images by `select` conditions, counted by any fields.
   Census excludes structural identity conflicts by default and reports the excluded count; add

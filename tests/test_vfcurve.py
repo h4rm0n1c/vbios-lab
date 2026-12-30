@@ -102,7 +102,7 @@ def synthetic():
                                        {"usage": "SLAVE", "master_index": 0},
                                        {"usage": "MASTER", "programming_first": 1, "programming_last": 1}]),
         "fll_table": dict(ok, entries=[{"used": True, "ref_freq_mhz": 405, "mdiv": 27}]),
-        "voltage_device": dict(ok, entries=[{"pwm": True, "base_uv": 300000, "offset_scale_uv": 1000000, "max_uv": 1300000}]),
+        "voltage_device": dict(ok, entries=[{"type": 2, "pwm": True, "base_uv": 300000, "offset_scale_uv": 1000000, "max_uv": 1300000}]),
         "voltage_rail": dict(ok, entries=[{"rel_limit_vfe": 2, "alt_rel_limit_vfe": None, "ov_limit_vfe": 3}]),
         "pstate": dict(ok, entries=[{"level": 15, "clocks": [{"max_mhz": 1380}, {"max_mhz": 1305}, {"max_mhz": 877}]}]),
     }
@@ -190,10 +190,42 @@ class Synthetic(unittest.TestCase):
         self.refused(lambda d: d.update(fll_table={"status": "absent"}), "fll_table")
         self.refused(lambda d: d["voltage_device"]["entries"][0].update(offset_scale_uv=900000), "voltage step")
 
+    def test_gpio_regulator_and_other_operations(self):
+        d = synthetic()
+        want = vfcurve.vf_curve(d, mhz=1380)["rail"]
+        d["voltage_device"]["entries"] = [
+            {"type": 1, "rail_index": 0, "operation": "DEFAULT", "base_uv": 1212500, "offset_scale_uv": -6250, "max_uv": 1300000},
+            {"type": 2, "rail_index": 0, "operation": "LPWR_SLEEP", "base_uv": 300000, "offset_scale_uv": 300000, "max_uv": 1300000},
+            {"type": 0, "rail_index": 0, "operation": "DEFAULT", "base_uv": 0, "offset_scale_uv": 0, "max_uv": 0}]
+        self.assertEqual(vfcurve.vf_curve(d, mhz=1380)["rail"], want)
+        d["voltage_device"]["entries"][0]["offset_scale_uv"] = -12500
+        with self.assertRaisesRegex(vfcurve.Refused, "voltage step"):
+            vfcurve.vf_curve(d, mhz=1380)
+
+    def test_two_rails_use_their_own_equation_device_and_limits(self):
+        d = synthetic()
+        one = vfcurve.vf_curve(d, mhz=1380)
+        self.assertNotIn("rails", one)
+        eq = d["voltage_map"]["equation_entries"]
+        eq += [quad((-980.0, 0.002, 0.0), 0, nxt=1), quad((901000.0, 0.0, 0.0), 0, out=2), quad((1000000.0, 0.0, 0.0), 0, out=2)]
+        for program, second in zip(d["clock_programming"]["entries"], (5, 6)):
+            program["vf"].append({"vfe_equation": second})
+        d["voltage_device"]["entries"].append(dict(d["voltage_device"]["entries"][0], rail_index=1, max_uv=1250000))
+        d["voltage_rail"]["entries"].append({"rel_limit_vfe": 7, "alt_rel_limit_vfe": None, "ov_limit_vfe": 3})
+        first, second = (vfcurve.vf_curve(d, mhz=1380, rail=k) for k in (0, 1))
+        self.assertEqual(first["rail"], one["rail"])
+        self.assertEqual([b - a for a, b in zip(first["rail"]["rail_mv"], second["rail"]["rail_mv"])], [50, 50])   # 100 MHz / 2 MHz per mV
+        self.assertEqual(second["limits_mv"]["reliability limit"], 1000)
+        self.assertEqual(second["limits_mv"]["rail maximum (voltage device)"], 1250)
+        self.assertEqual(vfcurve.vf_curve(d, clocks={"MCLK": 877}, rail=1)["rail"]["rail_mv"], 906.25)
+        self.assertEqual(second["rails"]["count"], 2)
+        with self.assertRaisesRegex(vfcurve.Refused, "no rail 1"):
+            vfcurve.vf_curve(synthetic(), mhz=1380, rail=1)
+
     def test_bad_requests(self):
         d = synthetic()
         for request in ({"mhz": 1, "mv": 1}, {"clocks": {"NOPE": 1}}, {"fuses": {"9": 1}}, {"temperature_c": 200},
-                        {"mhz": -5}, {"slave_rule": "x"}, {"pairs": [[801, 600]]}):
+                        {"mhz": -5}, {"slave_rule": "x"}, {"rail": 2}, {"rail": True}, {"pstate": 15}, {"pairs": [[801, 600]]}):
             with self.assertRaises(ValueError, msg=request):
                 vfcurve.vf_curve(d, **request)
 

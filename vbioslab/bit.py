@@ -159,7 +159,11 @@ def tok_i(ver, d):
     f = {"version_bytes": "%02X.%02X.%02X.%02X" % (d[3], d[2], d[1], d[0])}
     if ver == 2 and len(d) >= 0x33:
         sku = d[0x30:0x33]
-        f["chip_sku"] = sku.decode() if all(chr(c).isalnum() and c < 128 for c in sku) else None
+        text = lambda raw: raw.decode() if all(chr(c).isalnum() and c < 128 for c in raw) else None
+        f["chip_sku"] = text(sku)
+        if len(d) >= 0x3c:
+            parts = text(d[0x34:0x38]), text(d[0x38:0x3c])
+            f["board_project"] = "-".join(parts) if None not in parts else None
     return section("decoded", ["bit-i"], version=ver, fields=f)
 
 def tok_V(ver, d):

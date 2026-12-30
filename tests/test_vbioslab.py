@@ -58,6 +58,23 @@ class SyntheticImage(Tmp):
         self.assertEqual(d['entries'][0]['record']['vco_min_mhz'],2000)
         self.assertEqual(d['entries'][0]['record']['raw_word_14'],0x1234)
 
+    def test_pll_info_v40_short_entries(self):
+        from decode import pll_info
+        b=bytearray(0x80); b[0x10:0x15]=bytes([0x40,5,11,2,14])
+        for i,(ident,ptr) in enumerate(((4,0x40),(5,0x4e))):
+            b[0x15+11*i:0x20+11*i]=bytes([ident])+struct.pack('<HIHH',ptr,0x137000,0x11,0x22)
+        b[0x40:0x4e]=struct.pack('<4H6B',2000,4000,150,250,1,255,8,255,1,63)
+        b[0x4e:0x5c]=struct.pack('<4H6B',600,1200,25,50,2,3,9,99,1,8)
+        d=pll_info(bytes(b),0,(0,0),{'C':{'version':1,'fields':{'pll_info_ptr':0x10}}})
+        self.assertEqual((d['status'],[e['id'] for e in d['entries']]),("decoded",[4,5]))
+        self.assertEqual(d['entries'][1]['record']['vco_max_mhz'],1200)
+        self.assertEqual(d['entries'][1]['record']['p_max'],8)
+        self.assertIsNone(d['entries'][0]['record']['raw_word_14'])
+        self.assertNotIn('raw_10_13',d['entries'][0])
+        b[0x12]=10
+        d=pll_info(bytes(b),0,(0,0),{'C':{'version':1,'fields':{'pll_info_ptr':0x10}}})
+        self.assertEqual(d['status'],"refused")
+
     def test_inventory_record(self):
         r = inventory.describe(self.rom)
         self.assertEqual((r["device"], r["subsystem_at_0x54"], r["prefix_bytes"], r["file_kind"]), ("10de:1380", "1234:5678", 0, "image-at-0"))

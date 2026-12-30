@@ -33,7 +33,7 @@ def limits(pll, ident):
     if e is None:
         raise Refused("no PLL info entry 0x%02x" % ident)
     r = {k: v * 1000 if k.endswith("_mhz") else v for k, v in e["record"].items()}
-    r["ref"] = (e["raw_9"][2] | (e["raw_10_13"][2] & 0xff) << 8) * 1000      # reference clock, u16 at +9, MHz
+    r["ref"] = (e["raw_9"][2] | (e.get("raw_10_13") or e["raw_10"])[2] % 256 << 8) * 1000      # reference clock, u16 at +9, MHz
     if not r["ref"]:
         raise Refused("PLL info entry 0x%02x has no reference clock" % ident)
     return r

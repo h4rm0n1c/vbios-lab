@@ -8,6 +8,7 @@ refused (`Refused`), never guessed.
 import math
 
 import inventory
+import mapvolt
 from evidence import cite
 
 VOLT_STEP_UV = 6250
@@ -15,6 +16,9 @@ SUPPORTED_HAL = {2: "GP102/GP104/GP106/GP107/GP108 (clocks HAL 2)", 3: "GV100 (c
 SLAVE_RULES = ("ratio_before_rounding", "ratio_after_rounding")
 PAIR_KINDS = ("curve_point", "lowest_voltage_for")
 FUSE_SAMPLES, TEMP_STEP = 32, 5
+TWO_RAILS = ("[I] each program has one equation per rail, in rail order; a clock needs both rails: ask again with the other "
+             "rail. The rule that keeps the two rails close to each other (voltage policy table) is not applied. No two-rail "
+             "board was checked on hardware")
 CURVE_MV = (625, 675, 725, 775, 825, 875, 925, 975, 1025, 1075)
 CHECKED = {3: "GV100: 14 GPC curve points and 8 memory/video points of two V100-PCIE-32GB cards under stock (nvdriver #534 "
               "captures), one fitted fuse value per card. No slave-domain point was checked",
@@ -45,14 +49,15 @@ def _finite(x):
 
 
 class Board:
-    def __init__(self, decoded):
-        d = decoded
+    def __init__(self, decoded, rail=0):
+        d, self.rail_index = decoded, rail
         need = {k: d.get(k) for k in ("voltage_map", "clock_programming", "clock_domains", "fll_table",
                                       "voltage_device", "voltage_rail")}
         for k, s in need.items():
             if not isinstance(s, dict) or s.get("status") != "decoded":
                 why = (s or {}).get("reason") or (s or {}).get("status") or "absent"
-                raise Refused("table %s is not decoded (%s): only Pascal and Volta images with these tables are covered"
+                raise Refused("table %s is not decoded (%s): only Kepler, Maxwell, Pascal and Volta images with their voltage "
+                              "tables are covered"
                               % (k, why))
         vm, cp, cd, fll, dev, rail = need.values()
         if vm["version"] >> 4 != 3 or "variables" not in vm:
@@ -69,15 +74,26 @@ class Board:
         if len(volt) != 1:
             raise Refused("%d voltage variables" % len(volt))
         self.v_lo, self.v_hi = (int(x) for x in volt[0]["out_range_f32"])
-        pwm = [e for e in dev["entries"] if e.get("pwm")]
-        if len(pwm) != 1 or (pwm[0]["base_uv"], pwm[0]["offset_scale_uv"]) != (300000, 1000000) \
-                or (self.v_lo - 300000) % VOLT_STEP_UV:
-            raise Refused("the voltage step is established only for one PWM device with base 300000 uV and scale "
-                          "1000000 uV (period 160, 6250 uV)")
-        self.device, self.rail = pwm[0], rail["entries"]
-        if len(self.rail) != 1:
-            raise Refused("%d voltage rails: only one-rail boards are covered" % len(self.rail))
-        self.rail = self.rail[0]
+        self.rails = len(rail["entries"])
+        if self.rail_index >= self.rails:
+            raise Refused("this board has %d voltage rail(s): no rail %d" % (self.rails, self.rail_index))
+        # the regulator of the normal operation; entries of other operations (sleep, IPC minimum) do not set the rail
+        used = [e for e in dev["entries"] if e.get("type") and e.get("rail_index", 0) == self.rail_index
+                and e.get("operation", "DEFAULT") == "DEFAULT"]
+        if len(used) != 1:
+            raise Refused("%d regulators for the normal operation of rail %d" % (len(used), self.rail_index))
+        self.device, self.rail = used[0], rail["entries"][self.rail_index]
+        base, scale = self.device["base_uv"], self.device["offset_scale_uv"]
+        if self.device["type"] == 1:                  # GPIO lines: the scale is the step from one level to the next
+            step = abs(scale)
+        elif (base, scale) == (300000, 1000000):      # PWM, period 160
+            step = VOLT_STEP_UV
+        else:
+            step = None
+        if step != VOLT_STEP_UV or (self.v_lo - base) % VOLT_STEP_UV:
+            raise Refused("the voltage step is established only for 6250 uV: a PWM regulator with base 300000 uV and scale "
+                          "1000000 uV (period 160), or GPIO levels 6250 uV apart; this one is type %d, base %d uV, scale %d uV"
+                          % (self.device["type"], base, scale))
 
         nafll = {(f["ref_freq_mhz"], f["mdiv"]) for f in fll["entries"] if f["used"]}
         if len(nafll) != 1 or 0 in next(iter(nafll), (0, 0)):
@@ -128,9 +144,9 @@ class Board:
 
     def _vf(self, program):
         eq = [v["vfe_equation"] for v in program.get("vf", []) if v["vfe_equation"] is not None]
-        if len(eq) != 1:
-            raise Refused("program %d has %d V/F equations" % (program["index"], len(eq)))
-        return eq[0]
+        if len(eq) != self.rails:
+            raise Refused("program %d has %d V/F equations for %d rails" % (program["index"], len(eq), self.rails))
+        return eq[self.rail_index]
 
     def _equation(self, i):
         if i is None or not 0 <= i < len(self.equs):
@@ -561,9 +577,22 @@ def _limit_state(uvs, limits):
 
 
 def vf_curve(decoded, mhz=None, mv=None, clocks=None, fuses=None, temperature_c=None, pairs=None,
-             slave_rule="ratio_before_rounding", pair_kind="curve_point"):
+             slave_rule="ratio_before_rounding", pair_kind="curve_point", rail=0, pstate=None, family=None, generation=None):
     """One request against one image's decoded sections. At most one of mhz (GPC domain), mv and clocks; none gives a
-    short curve. Unread fuses and temperature give [min, max] over their clamps, never one assumed value."""
+    short curve. Unread fuses and temperature give [min, max] over their clamps, never one assumed value. Images with
+    voltage map 0x20 (Kepler, Maxwell) go to mapvolt.curve."""
+    if (decoded.get("voltage_map") or {}).get("version") == 0x20:
+        if rail or slave_rule != "ratio_before_rounding" or pair_kind != "curve_point":
+            raise ValueError("rail, slave_rule and pair_kind do not apply to Kepler and Maxwell images")
+        try:
+            return mapvolt.curve(decoded, family, generation, mhz=mhz, mv=mv, clocks=clocks, fuses=fuses,
+                                 temperature_c=temperature_c, pairs=pairs, pstate=pstate)
+        except mapvolt.Refused as exc:
+            raise Refused(str(exc))
+    if pstate is not None:
+        raise ValueError("pstate applies to Kepler and Maxwell images only")
+    if isinstance(rail, bool) or rail not in (0, 1):
+        raise ValueError("rail must be 0 or 1, not %r" % (rail,))
     if sum(x is not None for x in (mhz, mv, clocks)) > 1:
         raise ValueError("give at most one of mhz, mv and clocks")
     if slave_rule not in SLAVE_RULES:
@@ -571,7 +600,7 @@ def vf_curve(decoded, mhz=None, mv=None, clocks=None, fuses=None, temperature_c=
     if pair_kind not in PAIR_KINDS:
         raise ValueError("pair_kind must be one of %s, not %r" % (", ".join(PAIR_KINDS), pair_kind))
     other = next(r for r in SLAVE_RULES if r != slave_rule)
-    board = Board(decoded)
+    board = Board(decoded, rail)
     given = _given_fuses(board, fuses)
     temperature = None
     if temperature_c is not None:
@@ -580,11 +609,14 @@ def vf_curve(decoded, mhz=None, mv=None, clocks=None, fuses=None, temperature_c=
             raise ValueError("temperature_c must be 0..105 (the VFE temperature clamp)")
     curve_deps = board._check_root(board._vf(board.gpc_prog), 1)
     out = {"evidence_status": "found", "chip_rules": SUPPORTED_HAL[board.hal],
-           "units": "MHz of the image's clock domains (%s%s); mV on the shared rail"
-                    % (board.gpc, ", twice the GPC clock tools show" if board.gpc == "GPC2CLK" else ""),
+           "units": "MHz of the image's clock domains (%s%s); mV on %s"
+                    % (board.gpc, ", twice the GPC clock tools show" if board.gpc == "GPC2CLK" else "",
+                       "the shared rail" if board.rails == 1 else "rail %d of %d" % (rail, board.rails)),
            "steps": {"clock_mhz": board.step, "clock_basis": board.step_basis, "voltage_mv": 6.25,
                      "voltage_grid_mv": [board.v_lo / 1000, board.v_hi / 1000]},
            "slave_rule": slave_rule}
+    if board.rails > 1:
+        out["rails"] = {"this": rail, "count": board.rails, "note": TWO_RAILS}
     fitted = None
     if pairs:
         out["fit"], fitted = fit(board, [_pair(board, p) for p in pairs], given, temperature, slave_rule,
@@ -745,7 +777,8 @@ def from_file(path, **request):
         raise ValueError("%s holds no NVIDIA PCI ROM image" % path)
     out = {"image": {"sha256": r["sha256"], "device": r["device"]}}
     try:
-        out.update(vf_curve(r["decoded"], **request))
+        ids = r.get("inferred") or {}
+        out.update(vf_curve(r["decoded"], family=ids.get("family"), generation=ids.get("generation"), **request))
     except Refused as exc:
         out.update(evidence_status="not_available", reason=str(exc))
     return out
