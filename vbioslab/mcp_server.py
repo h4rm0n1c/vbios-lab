@@ -426,7 +426,8 @@ def _unknown_fields(names, recs):
 def _is_code(name):
     """True for a field whose number is a version, an id or a mask and not a quantity: shown in hexadecimal."""
     last = name.split(".")[-1]
-    return "version" in last or last.endswith(("_id", "_mask", "_ptr")) or last in ("id", "rel", "device", "subsystem")
+    return any(w in last for w in ("version", "mask", "selector", "raw", "unknown")) or last in ("id", "rel", "device", "subsystem") \
+        or last.endswith(("_id", "_ptr", "_or", "_clear"))
 
 
 def _names_below(name, recs, known, show=80):
@@ -1440,6 +1441,8 @@ def _argument_problem(name, args):
         if spec.get("type") == "array" and not isinstance(value, (list, tuple)):
             return "%s must be an array, for example %s, not %s" % (
                 key, "[[1050, 2039]]" if key == "pairs" else "[%s]" % json.dumps(value), type(value).__name__)
+        if spec.get("type") == "string" and not isinstance(value, str):
+            return "%s must be text, not %r (%s)" % (key, value, type(value).__name__)
         if spec.get("enum") and value not in spec["enum"]:
             return "%s=%r is not valid; use one of: %s" % (key, value, ", ".join(map(str, spec["enum"])))
         items = spec.get("items") or {}

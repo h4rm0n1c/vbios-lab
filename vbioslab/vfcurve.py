@@ -585,6 +585,8 @@ def vf_curve(decoded, mhz=None, mv=None, clocks=None, fuses=None, temperature_c=
     """One request against one image's decoded sections. At most one of mhz (GPC domain), mv and clocks; none gives a
     short curve. Unread fuses and temperature give [min, max] over their clamps, never one assumed value. Images with
     voltage map 0x20 (Kepler, Maxwell) go to mapvolt.curve."""
+    if pairs is not None and not pairs:
+        raise ValueError("pairs is empty: give at least one [mV, MHz], or leave it out")
     if (decoded.get("voltage_map") or {}).get("version") == 0x20:
         if rail or slave_rule != "ratio_before_rounding" or pair_kind != "curve_point":
             raise ValueError("rail, slave_rule and pair_kind do not apply to Kepler and Maxwell images")

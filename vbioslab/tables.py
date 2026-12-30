@@ -167,6 +167,23 @@ def _div0(a, n):                      # signed division toward zero
     q = abs(a) // abs(n)
     return q if (a >= 0) == (n > 0) else -q
 
+def vmap20_mode0(c, S):
+    """uV of a mode 0 entry's coefficients at speed value S."""
+    sq = _div0(_i64(_i64(c[2] * S) * S + 5000), 10000)
+    return _i32(_div0(_i64(S * c[1] + sq + c[0] + 5), 10))
+
+def vmap20_mode1(c, S, t, t2):
+    """uV of a mode 1 entry's coefficients at speed value S; t: the temperature in 8.8 degrees C, t2: its square as stock rounds it."""
+    base = _i32(_i32(c[1] * _i32(S)) + _i32(c[4] * _i32(_rsq(S, 12))) + c[0])
+    prod = _i32(t * _i32(S))
+    st = prod >> 8
+    if prod & 0x80:
+        st += -1 if prod < 0 else 1
+    total = _i32(_i32(t2 * c[5]) + _i32(st * c[3]) + _i32(t * c[2]) + base)
+    frac = ((total & 0xffffffff) << 8) & 0xffffffff
+    micro = frac // 4295 + (1 if frac % 4295 > 2147 else 0)
+    return _i32(_i32((total >> 24) * 1000000) + micro)
+
 def vmap20_evaluate(table, fuse_speedo, fuse_version, temperature, mode2_enabled=False, only=None):
     """Pure evaluation of a decoded vmap20 section with caller-supplied inputs (pending #1444). `temperature`
     is ("reading", signed 8.8 deg C), ("fixed",) for 127.0 C or ("none",). Returns {"speedo", "evaluates",
@@ -176,8 +193,6 @@ def vmap20_evaluate(table, fuse_speedo, fuse_version, temperature, mode2_enabled
     hdr, rows = table["header"], table["entries"]
     n, w10 = hdr["entry_count"], hdr.get("word10") or 0
     S = w10 if w10 else fuse_speedo
-    S2 = _rsq(S, 12)
-    Si = _i32(S)
     evaluates = bool(w10) or fuse_version == hdr["byte4"] & 7
 
     def chain_ok(i):
@@ -190,26 +205,8 @@ def vmap20_evaluate(table, fuse_speedo, fuse_version, temperature, mode2_enabled
     if not all(chain_ok(i) for i in range(n)):
         return {"speedo": S, "evaluates": evaluates, "refused": "a chain longer than 5 entries or a link to no entry"}
 
-    def mode0(c):
-        sq = _div0(_i64(_i64(c[2] * S) * S + 5000), 10000)
-        return _i32(_div0(_i64(S * c[1] + sq + c[0] + 5), 10))
-
-    def mode1(c):
-        if temperature[0] == "reading":
-            t = _i32(temperature[1]); t2 = _i32(_rsq(t & 0xffffffff, 16))
-        elif temperature[0] == "fixed":
-            t, t2 = 0x7f00, 0x3f01
-        else:
-            t, t2 = 0, 0
-        base = _i32(_i32(c[1] * Si) + _i32(c[4] * _i32(S2)) + c[0])
-        prod = _i32(t * Si)
-        st = prod >> 8
-        if prod & 0x80:
-            st += -1 if prod < 0 else 1
-        total = _i32(_i32(t2 * c[5]) + _i32(st * c[3]) + _i32(t * c[2]) + base)
-        frac = ((total & 0xffffffff) << 8) & 0xffffffff
-        micro = frac // 4295 + (1 if frac % 4295 > 2147 else 0)
-        return _i32(_i32((total >> 24) * 1000000) + micro)
+    t = _i32(temperature[1]) if temperature[0] == "reading" else 0x7f00 if temperature[0] == "fixed" else 0
+    t2 = _i32(_rsq(t & 0xffffffff, 16))
 
     budget = [0]
     def entry(i, depth):
@@ -218,9 +215,9 @@ def vmap20_evaluate(table, fuse_speedo, fuse_version, temperature, mode2_enabled
         r = rows[i]; mid = _div0(r["min"] + r["max"], 2)
         if not evaluates: return mid
         m, c = r["mode"], r["coefficients"]
-        if m == 0 or (m == 2 and mode2_enabled): val = mode0(c)
+        if m == 0 or (m == 2 and mode2_enabled): val = vmap20_mode0(c, S)
         elif m == 2: val = 0
-        elif m == 1: val = mode1(c)
+        elif m == 1: val = vmap20_mode1(c, S, t, t2)
         else:
             x, y = c[0] & 0xff, c[0] >> 8
             if x >= n or y >= n: val = mid

@@ -91,6 +91,38 @@ class Rules(unittest.TestCase):
         row = mapvolt.curve(d, mhz=1500)["domains"]["GPC2CLK"]
         self.assertEqual((row["rail_mv"], [k for k in row if k.startswith("above")]), ([812.5, 850], []))
 
+    def test_no_fuse_value_is_left_out(self):
+        d = board()
+        d["voltage_map"]["entries"][0]["coefficients"] = [8060100, 0, 0]             # 806.01 mV: only speedo 1 does not ask more
+        row = self.core(d, mhz=1500)
+        self.assertEqual((row.get("above_limit"), row["above_limit_for_some_values"]), (None, ["max0"]))
+        d["voltage_map"]["entries"][0]["coefficients"] = [8469490, 0, 0]             # 846.949 mV: only speedo 4095 asks more
+        self.assertEqual(self.core(d, mhz=1500)["above_limit_for_some_values"], ["max0"])
+
+    def test_columns_equal_the_single_evaluation(self):
+        import random, tables
+        rnd = random.Random(1)
+        for case in range(60):
+            n, rows = 12, []
+            for i in range(n):
+                mode = rnd.choice((0, 1, 1, 2, 3)) if i < 9 else rnd.choice((0, 1, 2))
+                lo, hi = rnd.randrange(500000, 900000), rnd.randrange(800000, 1300000)
+                c = {3: [rnd.randrange(9, 14) | rnd.randrange(9, 12) << 8]}.get(mode) or \
+                    [rnd.randrange(-1 << 24, 1 << 25) >> rnd.randrange(3), *(rnd.randrange(-6000, 6000) for _ in range(5 if mode == 1 else 2))]
+                if mode == 1 and case % 2:
+                    c[3] = c[4] = 0
+                rows.append({"mode": mode, "link": rnd.choice((0xff, 0xff, i + 1 if 0 < i % 4 < 3 else 0xff)), "min": lo, "max": hi, "coefficients": c})
+            d = board()
+            d["voltage_map"].update(entries=rows, header=dict(d["voltage_map"]["header"], entry_count=n))
+            b, only, speeds = mapvolt.Board(d), set(range(n)), [1, 2, 977, 4095]
+            for version, t in ((1, 30), (1, 104.6), (2, 30)):
+                blocks = list(b.blocks(speeds, version, t, only))
+                self.assertEqual(len(blocks), 1 + any(r["mode"] == 2 for r in rows))
+                for on, block in zip((False, True), blocks):
+                    for k, s in enumerate(speeds):
+                        ref = tables.vmap20_evaluate(b.map, s, version, ("reading", int(round(t * 256))), mode2_enabled=on)["chains"]
+                        self.assertEqual([block[i][k] for i in range(n)], ref, (case, version, t, on, s))
+
     def test_a_fuse_without_effect_is_said(self):
         d = board()
         r = mapvolt.curve(d, mhz=1500, fuses={"speedo_version": 2})
@@ -183,7 +215,7 @@ class Rules(unittest.TestCase):
                 vfcurve.vf_curve(d, mhz=1500)
         for request in ({"mhz": 1, "mv": 1}, {"clocks": {"MCLK": 1}}, {"fuses": {"7": 1}}, {"fuses": {"speedo": 1.5}}, {"fuses": {"speedo": 0}},
                         {"fuses": {"speedo": 4096}}, {"temperature_c": 200},
-                        {"mhz": -5}, {"pstate": 7}, {"rail": 1}, {"pairs": [[825, 1500]]}):
+                        {"mhz": -5}, {"pstate": 7}, {"pstate": "15"}, {"temperature_c": "30"}, {"pairs": []}, {"rail": 1}, {"pairs": [[825, 1500]]}):
             with self.assertRaises(ValueError, msg=request):
                 vfcurve.vf_curve(board(), **request)
 

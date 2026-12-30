@@ -187,8 +187,8 @@ Their reply: `limits_mv`, `boost_table_max_mhz` (the highest core clock of this 
 `above_regulator` (the regulator cannot give the request) and `above_boost_table_max`;
 `..._for_some_values` when it is so only for a part of the unread values. With `mv`: the highest clock step that fits
 under the voltage and that the regulator can give; `lower_steps_that_need_more_mhz` lists the steps below it that do not fit. A P-state with a minimum
-voltage also gives `pstate_minimum`. Without `speedo` the ranges come from 65 fuse values over 1..4095: a range can be up to 1 mV
-too narrow before it is rounded to a regulator level. `speedo_has_no_effect` says why the fuse is not used. In `fit`, `why_none` gives the reason for each pair that no
+voltage also gives `pstate_minimum`. Without `speedo` every fuse value 1..4095 is searched, and without
+`temperature_c` every 5 degrees C of 0..105. `speedo_has_no_effect` says why the fuse is not used. In `fit`, `why_none` gives the reason for each pair that no
 fuse value gives.
 
 Reply for Pascal and Volta: a value that depends on an unread input is `[min, max]`. With `clocks` or `mhz`: per domain `rail_mv`,
