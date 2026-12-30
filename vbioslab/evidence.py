@@ -160,6 +160,12 @@ CITES = {
               "entry u16 MHz at +0, valid when not zero"),
     "cstep-1361": ("stock-derived", "pending", "#1361 (GM107): index record bytes 2..3 = entry range, entry +4 = voltage "
                    "map entry; the same level / domain word as the boost table"),
+    "clock-ranges40": ("stock-derived", "read", "R580 _nv050460rm / _nv050458rm: BOOST row, clock step index and BOOST part 4 of a level; "
+                       "stock run offline with the VBIOS of GM107 and GM108 boards: controls 0x2080a06b (minimum and maximum of each P-state) "
+                       "and 0x2080a026 (keys 0x200, 0x400, 0x800) give the same MHz. Kepler and GM20x: the same tables, not run"),
+    "clock-ranges50": ("stock-derived", "read", "R580 _nv013088rm, _nv000258rm (minimum and maximum of a row), _nv050866rm, _nv012441rm, _nv012460rm "
+                       "(P0 maxima of 0x2080a0a8 with the factory delta), _nv019999rm (GP102 boards with the lower SYS2CLK program): "
+                       "stock run offline for GP104 and GP102 gives the same MHz. GP100 and GV100: the table alone, not run"),
     "vdt50-settle": ("stock-derived", "read", "_nv000251rm: header >= 0x1d reads word +0x1b, shorter headers use byte 5 * 64; _nv060677rm (0x6b4254e) "
                      "passes the value * 1000 to the OBJTMR delay (_nv059553rm) after it sets the PWM; mode 3 steps the duty by byte 21 (0 = 1)"),
     "vdt50": ("stock-derived", "pending", "#1416 read_prom_vbios_volt_pwm_v50 (_nv000251rm, format 6b5d1b1w): +4 & 0xf "

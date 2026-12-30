@@ -160,7 +160,7 @@ def tok_i(ver, d):
     if ver == 2 and len(d) >= 0x33:
         sku = d[0x30:0x33]
         text = lambda raw: raw.decode() if all(chr(c).isalnum() and c < 128 for c in raw) else None
-        f["chip_sku"] = text(sku)
+        f["chip_sku"], f["build_number"] = text(sku), u32(d, 7)
         if len(d) >= 0x3c:
             parts = text(d[0x34:0x38]), text(d[0x38:0x3c])
             f["board_project"] = "-".join(parts) if None not in parts else None
