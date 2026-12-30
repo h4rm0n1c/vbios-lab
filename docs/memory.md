@@ -86,6 +86,24 @@ citation, and this file is the record.
 - Header bytes from 6 on stay raw. For 0x11 headers of 21 bytes or more, stock reads a dword pointer at +16 and a
   count at +20 (and again at +21 / +25). These are not decoded.
 
+### Which row a memory clock uses (`memory_clocks`, module `memclock.py`)
+
+The driver keeps the used rows sorted by maximum. For a wanted clock it takes the first row with a maximum above the clock
+minus 1 MHz (`_nv045096rm`, `mem-row-choice`). It does not read the minimum of a row. If the clock is above all rows, it takes
+the last row and gives no error.
+
+The section `memory_clocks` applies this to the board:
+
+- `pstates`: for each P-state the memory clock, the row, the range of the row and the timing entry of each strap index.
+  `above_table` marks a clock that no row reaches.
+- `table_top_mhz`: the highest maximum.
+- `highest_with_offset_mhz`: the P0 clock with the highest offset that the driver reports (`offsets` in `clock_ranges`).
+- `offset_goes_above_table`: true if that clock is above the table. Then the card runs with the timings of the last row, which
+  were made for a lower clock. On 377 of 420 Maxwell images with an offset the driver permits this.
+
+Stock gave the same row when it ran offline with 49 VBIOS images of GM107 boards (1,274 clocks, 210 of them above the table).
+The rule was read in the code for Maxwell and Pascal. For other generations the section says in `note` that it is an assumption.
+
 ### Memory Tweak Table (versions 0x10, 0x20)
 
 - Version 0x20 header: +2 base entry size, +3 extended entry size, +4 extended entries per entry, +5 entry count.

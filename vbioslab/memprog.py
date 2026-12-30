@@ -9,7 +9,7 @@ and with registers whose other bits come from the hardware. `not_derived` lists 
 and the captures they were compared with are in docs/memprog.md. The file does not hold the strap; `strap_register`
 names where stock reads it."""
 import json, sys
-import container, decode, inventory, memory
+import container, decode, inventory, memclock, memory
 from container import u32
 from evidence import section
 
@@ -194,11 +194,9 @@ def build(path, strap, mhz):
     ch, th = clock["header"], tweak["header"]
     if ch["base_entry_size"] < 19 or ch["strap_entry_size"] < 9 or g >= ch["strap_entry_count"]:
         raise Refused("Memory Clock Table entries are too short for the rules, or strap index %d is outside them" % g)
-    # the first entry that reaches the clock, as stock _nv045096rm; 51 GM107 images have two entries for 0..162 MHz
-    e = next((e for e in clock["entries"] if not e["unused"] and e["min_mhz"] <= mhz <= e["max_mhz"]
-              and e["straps"][g]["timing_index"] != 0xff), None)
-    if e is None:
-        raise Refused("no Memory Clock Table entry holds %d MHz for strap index %d" % (mhz, g))
+    e, above = memclock.choose(clock, mhz, g) or (None, False)
+    if e is None or e["straps"][g]["timing_index"] == 0xff:
+        raise Refused("no Memory Clock Table entry with timings for %d MHz and strap index %d" % (mhz, g))
     a = base + clock["rel"] + ch["header_size"] + e["index"] * (ch["base_entry_size"] + ch["strap_entry_count"] * ch["strap_entry_size"])
     entry = b[a:a + ch["base_entry_size"]]
     s = a + ch["base_entry_size"] + g * ch["strap_entry_size"]
@@ -215,7 +213,7 @@ def build(path, strap, mhz):
     reg, sh, mask = STRAP[fam[:2]]
     return section("decoded", sorted({k for *_, k in rows} | {"memprog-strap"}), evidence_class="offline derivation; not run on hardware",
                    family=fam, strap=strap, ramcfg_index=g, memory_types=types, mhz=mhz,
-                   range_mhz=[e["min_mhz"], e["max_mhz"]], timing_index=sub[0], frequency=freq,
+                   range_mhz=[e["min_mhz"], e["max_mhz"]], above_table=above, timing_index=sub[0], frequency=freq,
                    strap_register={"address": "0x%06x" % reg, "shift": sh, "mask": "0x%x" % mask},
                    registers=[{"address": "0x%06x" % o, "mask": "0x%08x" % m, "value": "0x%08x" % v, "from": w} for o, m, v, w, _ in rows],
                    not_derived=NOT_DERIVED)

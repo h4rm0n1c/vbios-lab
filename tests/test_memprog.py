@@ -114,7 +114,11 @@ class Captures(unittest.TestCase):
         rows = {x["address"]: x["value"] for x in memprog.build(path, 5, 2700)["registers"]}
         self.assertNotEqual(rows["0x10f290"], c["writes"]["0x10f290"])
         with self.assertRaisesRegex(memprog.Refused, "no Memory Clock Table entry"):
-            memprog.build(path, 6, 9000)
+            memprog.build(path, 3, 2700)
+        top = memprog.build(path, 6, 3400)
+        above = memprog.build(path, 6, 3600)            # above all rows stock uses the last row
+        self.assertEqual((top["above_table"], above["above_table"]), (False, True))
+        self.assertEqual((top["timing_index"], top["range_mhz"]), (above["timing_index"], above["range_mhz"]))
         for strap, mhz in ((-10, 2700), (16, 2700), (6, 0)):
             with self.assertRaises(memprog.Refused): memprog.build(path, strap, mhz)
 

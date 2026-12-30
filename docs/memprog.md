@@ -49,6 +49,8 @@ GTX 1070 Ti, GTX 1080 Ti). All 207 captured values of the derived registers are 
   the current value, and voltage.
 - 51 GM107 images of the corpus, and no other Maxwell or Pascal image, have two table entries for 0 to 162 MHz with different timings. The tool takes
   the first, as stock does (`_nv045096rm`).
+- A clock above the table uses the last row, as in stock, and the reply says `above_table: true`. Before 0.10.3 the tool refused such a
+  clock, and a clock between two rows. See [memory.md](memory.md) for the rule.
 - Four GP106 and GP107 images have two Memory Information Table entries with different groups for strap 1. Stock expects one entry
   and reports an error (0x4a, `_nv000180rm`), so the tool refuses that strap.
 - `_nv020814rm` can skip the `0x..338` limit rule by a flag of ClockManager. The tool does not model that flag.

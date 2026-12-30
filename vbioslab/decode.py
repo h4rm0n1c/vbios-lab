@@ -3,7 +3,7 @@ import os
 import bit, display, tables, perf, power, catalogue, clocks as clk
 import kepler as k470
 import memory
-import gpio, therm, pwrtables, boardext, initscript, dcb43, clockrange, limits
+import gpio, therm, pwrtables, boardext, initscript, dcb43, clockrange, limits, memclock
 from container import inforom, resolve, u16, u32
 from evidence import section
 
@@ -255,6 +255,7 @@ def decode(b, base, exp, bitdir, family):
     generation = catalogue.generation_of(family)
     scripts = initscript.registers_in(b, base, exp, bitdir, len(b))["records"] if bitdir and generation in limits.PROTECTED else ()
     out["limits"] = limits.limits(out, scripts, generation)
+    out["memory_clocks"] = memclock.memory_clocks(out, generation)
     return out
 
 def with_inforom(out, b, base, images):

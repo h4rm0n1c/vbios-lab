@@ -470,6 +470,9 @@ CITES.update({
                        "values (names: open-gpu-kernel-modules ctrl2080fb.h): 0 SDDR2, 1 SDDR3, 2 0x0b (no public name), 3 "
                        "GDDR5, 4 SDDR4, 5 HBM1, 6 HBM2, 7 LPDDR4, 8 GDDR5X, 9 GDDR6, 0xa GDDR6X, 0xb HBM4, 0xc HBM3, 0xd "
                        "GDDR7, 0xe invalid"),
+    "mem-row-choice": ("stock-derived", "read", "R580 _nv045883rm keeps the used entries sorted by maximum, _nv045096rm takes the first one with "
+                       "maximum > clock - 1 MHz, else the last one; the minimum is not read. Stock run offline with 49 different VBIOS "
+                       "images of GM107 boards and strap index 0: the same row for 26 clocks each; 210 of the 1,274 choices above the table"),
     "mem-clock": ("stock-derived", "read", "_nv000234rm with _nv013082rm (header: 0x10 sizes 8, >= 12; 0x11 sizes "
                   "16, 21, 26..27, >= 28), _nv013080rm (base entry: 0x10 sizes 5, 9, 13, > 13; 0x11 sizes 17, 19, >= 20), "
                   "_nv013081rm (strap entry: 0x10 's' byte + 8..13 bytes, >= 9; 0x11 8..11, 12, >= 52 bytes; strap index "
