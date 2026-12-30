@@ -83,7 +83,8 @@ CITES = {
     "napll": ("stock-derived", "read", "_nv000300rm / _nv013085rm: '7b1w2b', header >= 11; 0x10 entry >= 7 '1b2w2b': domain & 0x1f (0x10 = "
               "none), words 1 and 3 multiplied by 1000 to kHz; an entry is kept only when _nv000177rm gives the domain the "
               "internal id 0xd (GPC2CLK: domain 0 on GM107); 0x20 entry >= 9 '1b2d': PLL id (through _nv000176rm), then the two words that "
-              "_nv020658rm uses in place of its built-in scale -946000 / 1250000; above 0x20 a third layout"),
+              "GM200 (_nv020150rm) copies into its PLL object, used by _nv020450rm as (offset + slope * mV) / 10000 (1,200 offline "
+              "runs equal to separate code); above 0x20 a third layout"),
     "vstrap": ("stock-derived", "read", "_nv000354rm: 3-byte headers (version, entry size, count); field '1b1w': id, bits 4:0 / 9:5 low / "
                "high bit, 15:10 register entry; register '1b3d' read by _nv000919rm: bits 7:5 kind, 4:3 width. Field 0 "
                "returns 13500000, 14318180 or 27000000; _nv000237rm translates field 5 to the memory strap"),
