@@ -974,6 +974,11 @@ class CorpusTooling(Tmp):
         import selection
         with self.assertRaises(SystemExit):
             selection.parse(["__import__('os')"])
+        for text in ("nan", "NaN", "inf", "-inf", "1e999"):  # Python reads these as numbers
+            with self.assertRaises(SystemExit, msg=text):
+                selection.parse(["size>=" + text])
+            self.assertFalse(selection.compare(5, "<=", text), text)
+        self.assertTrue(selection.compare(5, "<=", "5.5"))
 
 class Identity(unittest.TestCase):
     """Chip from the device catalogue (no numeric ranges); version-aware subsystem location."""

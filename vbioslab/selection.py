@@ -20,7 +20,7 @@ device accepts 10de:1381, 0x1381 or 1381; subsystem needs vendor:id. A has:/vers
 is an error listing the valid names; when nothing matches, a =/in/~ condition that matches no image alone is
 reported with the values that exist.
 """
-import os, re, sys
+import math, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from corpuslib import _records, unique
 from views import summary
@@ -56,8 +56,9 @@ ORDER = (">", ">=", "<", "<=")
 def number(v):
     """An ordering operand: whole numbers in any base, and fractions."""
     if num(v) is not None or isinstance(v, (bool, dict, list)): return num(v)
-    try: return float(v)
+    try: f = float(v)
     except (TypeError, ValueError): return None
+    return f if math.isfinite(f) else None  # "nan" and "inf" parse, and order nothing
 
 def compare(v, op, want):
     if v is MISSING or isinstance(v, (dict, list)):
