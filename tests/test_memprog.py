@@ -7,7 +7,7 @@ import memprog, mcp_server   # noqa: E402
 FIXTURE = json.load(open(os.path.join(ROOT, "regress", "memprog-captures.json")))
 
 def entry(ident, ref, vco, inp, n, p):
-    return {"id": ident, "record_status": "decoded", "raw_9": [9, 1, ref & 0xff], "raw_10_13": [10, 4, ref >> 8 | 0xab00],
+    return {"id": ident, "record_status": "decoded", "reference_min_mhz": ref,
             "record": dict(vco_min_mhz=vco[0], vco_max_mhz=vco[1], input_min_mhz=inp[0], input_max_mhz=inp[1],
                            m_min=1, m_max=255, n_min=n, n_max=255, p_min=p[0], p_max=p[1])}
 

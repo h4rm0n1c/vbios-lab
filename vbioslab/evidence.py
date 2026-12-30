@@ -44,9 +44,10 @@ CITES = {
                     "public list puts at +14. The name noise-aware PLL table is inference: the public list has it next, and no "
                     "other clock table is left. In the 1,211 images of the 0.9.7 index the pointer is set in 511 and always leads "
                     "to version 0x10 or 0x20, header 11, entries of 7 or 9 bytes, 3 or 4 of them"),
-    "pll-info": ("stock-derived", "read", "R580 _nv000280rm dispatch in _nv037435rm: version 0x40, 5-byte header, 0x10-byte entries; record format 4w6b1w. "
-                 "11-byte entries and header byte 4 = record size (14: no tail word) are inferred from all 689 version 0x40 "
-                 "tables of the image collection, not from stock code"),
+    "pll-info": ("stock-derived", "read", "R580 _nv000280rm: version 0x40, header >= 5 bytes, entry >= 9 (1b1w1d1w; from 11 1b1w1d2w; from 16 "
+                 "1b1w1d2w1b2w), record size = header byte 4, >= 14 (4w6b; from 16 4w6b1w). Entry: PLL id, record pointer, the PLL's first "
+                 "register (named from the value 0x137000 of the GPC PLL), highest and lowest reference clock, record count, two switch points. "
+                 "The records follow each other. Checked with the limits that _nv019859rm used in 1,200 offline runs for a GM107: all 20 equal"),
     "bit-M": ("stock-derived", "merged", "#1377, reports/bit-memory-display-tokens-rea/tokens.md"),
     "bit-U": ("public layout", "merged", "#1377: NVIDIA BIT document; stock's BIT parser has no case for 'U'"),
     "bit-P": ("stock-derived", "merged", "#1369, reports/bit-perf-token-rea/voltage-thermal-pointers.md"),
@@ -81,7 +82,8 @@ CITES = {
              "words for each of five units; the same 30 writes in this order with these values are in the start of our GTX 750 Ti"),
     "napll": ("stock-derived", "read", "_nv000300rm / _nv013085rm: '7b1w2b', header >= 11; 0x10 entry >= 7 '1b2w2b': domain & 0x1f (0x10 = "
               "none), words 1 and 3 multiplied by 1000 to kHz; an entry is kept only when _nv000177rm gives the domain the "
-              "internal id 0xd (GPC2CLK: domain 0 on GM107); 0x20 entry >= 9 '1b2d'; above 0x20 a third layout"),
+              "internal id 0xd (GPC2CLK: domain 0 on GM107); 0x20 entry >= 9 '1b2d': PLL id (through _nv000176rm), then the two words that "
+              "_nv020658rm uses in place of its built-in scale -946000 / 1250000; above 0x20 a third layout"),
     "vstrap": ("stock-derived", "read", "_nv000354rm: 3-byte headers (version, entry size, count); field '1b1w': id, bits 4:0 / 9:5 low / "
                "high bit, 15:10 register entry; register '1b3d' read by _nv000919rm: bits 7:5 kind, 4:3 width. Field 0 "
                "returns 13500000, 14318180 or 27000000; _nv000237rm translates field 5 to the memory strap"),

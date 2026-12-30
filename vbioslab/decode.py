@@ -134,7 +134,7 @@ def pll_table(b, base, exp, ptr):
     ev = ["bit-C", "pll-info"]
     if a < 0 or a + 5 > len(b):
         return section("truncated", ev, reason="PLL-info header ends past file", rel=a-base)
-    version, hs, es, count, raw4 = b[a:a+5]
+    version, hs, es, count, size = b[a:a+5]
     if version != 0x40:
         return section("unsupported", ev, reason="PLL-info version 0x%02x" % version, version=version, rel=a-base)
     if hs < 5 or es < 11:
@@ -142,23 +142,29 @@ def pll_table(b, base, exp, ptr):
     end = a + hs + es * count
     if end > len(b):
         return section("truncated", ev, reason="PLL-info entries end past file", version=version, rel=a-base,
-                       header={"header_size":hs,"entry_size":es,"entry_count":count,"raw_byte4":raw4})
+                       header={"header_size":hs,"entry_size":es,"entry_count":count,"record_size":size})
     entries=[]
     for i in range(count):
         e=a+hs+i*es; ident=b[e]; p=u16(b,e+1); r=base+resolve(p,exp)
-        row={"id":ident,"raw_3_4":[3,2,u16(b,e+3)],"raw_5_8":[5,4,u32(b,e+5)],
-             "raw_9":[9,1,b[e+9]],"record_ptr":p,"record_rel":r-base}
-        # an 11-byte entry (Fermi, Kepler, some GP107) is the first 11 bytes of the 16-byte one
-        row.update({"raw_10_13":[10,4,u32(b,e+10)]} if es >= 14 else {"raw_10":[10,1,b[e+10]]})
-        # header byte 4 is the size of the limit record: 14 has no tail word, 16 has one
-        need = 14 if raw4 == 14 else 16
+        row={"id":ident,"register":"0x%06x" % u32(b,e+3),"reference_max_mhz":u16(b,e+7),"reference_min_mhz":u16(b,e+9),
+             "record_ptr":p,"record_rel":r-base}
+        # an 11-byte entry (Tesla to Kepler) is the first 11 bytes of the 16-byte one: one limit record, no switch points
+        sets = b[e+11] if es >= 16 else 1
+        if es >= 16:
+            row["record_count"] = sets
+            if sets == 2: row.update(switch_low_mhz=u16(b,e+12),switch_high_mhz=u16(b,e+14))
+            elif b[e+12:e+16] != bytes(4): row["unknown"] = [[12,4,u32(b,e+12)]]
+        need = 14 if size == 14 else 16
+        def limits(r):
+            v=[u16(b,r+j*2) for j in range(4)]; m=list(b[r+8:r+14]); tail=u16(b,r+14) if need == 16 else None
+            return {"vco_min_mhz":v[0],"vco_max_mhz":v[1],"input_min_mhz":v[2],"input_max_mhz":v[3],
+                    "m_min":m[0],"m_max":m[1],"n_min":m[2],"n_max":m[3],"p_min":m[4],"p_max":m[5],"raw_word_14":tail}
         if r < 0 or r+need > len(b): row["record_status"]="truncated"
         else:
-            v=[u16(b,r+j*2) for j in range(4)]; m=list(b[r+8:r+14]); tail=u16(b,r+14) if need == 16 else None
-            row.update(record_status="decoded",record={"vco_min_mhz":v[0],"vco_max_mhz":v[1],"input_min_mhz":v[2],"input_max_mhz":v[3],
-                         "m_min":m[0],"m_max":m[1],"n_min":m[2],"n_max":m[3],"p_min":m[4],"p_max":m[5],"raw_word_14":tail})
+            row.update(record_status="decoded",record=limits(r))
+            if sets == 2 and r+size+need <= len(b): row["record_2"]=limits(r+size)
         entries.append(row)
-    return section("decoded",ev,version=version,rel=a-base,header={"header_size":hs,"entry_size":es,"entry_count":count,"raw_byte4":raw4},entries=entries)
+    return section("decoded",ev,version=version,rel=a-base,header={"header_size":hs,"entry_size":es,"entry_count":count,"record_size":size},entries=entries)
 
 def noise_aware_pll(b, base, exp, toks):
     C = toks.get("C")

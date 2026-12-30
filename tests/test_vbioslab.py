@@ -54,9 +54,21 @@ class SyntheticImage(Tmp):
         b[0x15:0x25]=bytes([4])+struct.pack('<H',0x40)+b'\x00'*13
         b[0x40:0x50]=struct.pack('<4H6BH',2000,4000,150,250,1,255,8,255,1,63,0x1234)
         d=pll_info(bytes(b),0,(0,0),{'C':{'version':1,'fields':{'pll_info_ptr':0x10}}})
-        self.assertEqual((d['status'],d['header']['raw_byte4'],d['entries'][0]['id']),("decoded",0x99,4))
+        self.assertEqual((d['status'],d['header']['record_size'],d['entries'][0]['id']),("decoded",0x99,4))
         self.assertEqual(d['entries'][0]['record']['vco_min_mhz'],2000)
         self.assertEqual(d['entries'][0]['record']['raw_word_14'],0x1234)
+
+    def test_pll_info_v40_two_records(self):
+        # the GPC PLL of a GTX 750 Ti: bytes of the image
+        from decode import pll_info
+        b=bytearray(0x80); b[0x10:0x15]=bytes([0x40,5,16,1,16])
+        b[0x15:0x25]=bytes.fromhex('08 40 00 00 70 13 00 95 01 95 01 02 78 05 40 06')
+        b[0x40:0x60]=bytes.fromhex('b0 04 64 09 32 00 6e 00 08 08 08 ff 01 3f 38 02 20 03 40 06 28 00 6e 00 0a 0a 08 ff 01 3f 38 02')
+        e=pll_info(bytes(b),0,(0,0),{'C':{'version':1,'fields':{'pll_info_ptr':0x10}}})['entries'][0]
+        self.assertEqual([e[k] for k in ('register','reference_max_mhz','reference_min_mhz','record_count','switch_low_mhz','switch_high_mhz')],
+                         ['0x137000',405,405,2,1400,1600])
+        self.assertEqual(list(e['record'].values()),[1200,2404,50,110,8,8,8,255,1,63,0x238])
+        self.assertEqual(list(e['record_2'].values()),[800,1600,40,110,10,10,8,255,1,63,0x238])
 
     def test_pll_info_v40_short_entries(self):
         from decode import pll_info
@@ -70,7 +82,8 @@ class SyntheticImage(Tmp):
         self.assertEqual(d['entries'][1]['record']['vco_max_mhz'],1200)
         self.assertEqual(d['entries'][1]['record']['p_max'],8)
         self.assertIsNone(d['entries'][0]['record']['raw_word_14'])
-        self.assertNotIn('raw_10_13',d['entries'][0])
+        self.assertEqual([(e['register'],e['reference_max_mhz'],e['reference_min_mhz']) for e in d['entries']],[('0x137000',0x11,0x22)]*2)
+        self.assertNotIn('record_count',d['entries'][0])
         b[0x12]=10
         d=pll_info(bytes(b),0,(0,0),{'C':{'version':1,'fields':{'pll_info_ptr':0x10}}})
         self.assertEqual(d['status'],"refused")

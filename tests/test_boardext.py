@@ -89,7 +89,8 @@ class StockValues(unittest.TestCase):
         self.assertEqual([(e["clock_domain"], e["mhz_1"], e["mhz_3"], e.get("skipped_by_stock", False)) for e in s["entries"]],
                          [(0, 1, 3899, False), (16, 0, 0, True), (16, 0, 0, True)])
         t = b"\x20\x0b\x09\x01" + bytes(7) + struct.pack("<BII", 8, 0xfffffd4b, 7)
-        self.assertEqual(X.noise_aware_pll(t, 0)["entries"][0]["unknown"], [[1, 4, 0xfffffd4b], [5, 4, 7]])
+        e = X.noise_aware_pll(t, 0)["entries"][0]
+        self.assertEqual((e["pll_id"], e["scale_slope"], e["scale_offset"]), (8, -693, 7))
         self.assertEqual(X.noise_aware_pll(b"\x30" + NAPLL[1:], 0)["status"], "unsupported")
 
     def test_virtual_straps(self):
