@@ -429,9 +429,9 @@ def _names_below(name, recs, known, show=80):
     for k in range(len(parts) - 1, 0, -1):
         head, below = ".".join(parts[:k]), set()
         for r in recs:
-            v = selection.lookup(r, head, {})
-            if isinstance(v, dict):
-                below.update(v)
+            for v in (selection.lookup(r, head, {}), selection.section(r, head)):
+                if isinstance(v, dict):
+                    below.update(v)
         if below:
             return _listed("below " + head, below, show)
     return _listed("summary fields", known, show)
@@ -461,6 +461,7 @@ def _match(where, extra_names=()):
             + ". A field is a summary key (chip, generation, device, ...) or a dotted path into the record that resolves on "
             "at least one image of this index")
     hits = [r for r in view if (lambda s: all(selection.holds(r, s, c) for c in conds))(summary(r))]
+    selection.check_values(conds, view)
     explicit = any(c[2] == "identity_conflict" for c in conds if c[1] in ("field", "in"))
     conflicts = [r for r in hits if identity.conflict(r)]
     return {"conds": conds, "recs": recs, "view": view, "prov": prov, "hits": hits, "conflicts": conflicts,
@@ -1432,6 +1433,8 @@ def _argument_problem(name, args):
         spec = props[key]
         if value is None:
             continue
+        if spec.get("type") == "array" and not isinstance(value, (list, tuple)):
+            return "%s must be an array, for example [%s], not %s" % (key, json.dumps(value), type(value).__name__)
         if spec.get("enum") and value not in spec["enum"]:
             return "%s=%r is not valid; use one of: %s" % (key, value, ", ".join(map(str, spec["enum"])))
         items = spec.get("items") or {}

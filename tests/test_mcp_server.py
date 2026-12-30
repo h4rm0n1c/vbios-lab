@@ -324,6 +324,16 @@ class ServerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "summary fields: .*generation"):
             mcp_server.t_census(group_by=["no_such_field"])
 
+    def test_conditions_that_no_image_can_answer_are_errors(self):
+        for where, text in ((["chip>=GM107"], "compares numbers"), (["version:bit.P>=abc"], "compares numbers"), (["file_kind>=1"], "has text"),
+                            (["images>=1"], "is a list"), (["decoded.pll_info=1"], "is a table")):
+            with self.assertRaisesRegex((ValueError, SystemExit), text):
+                mcp_server.t_census(where)
+        for args in ({"where": "chip=GM107"}, {"group_by": "chip"}):
+            self.assertIn("must be an array", mcp_server._argument_problem("vbios_census", args))
+        with self.assertRaisesRegex(ValueError, r"below bit\.P: .*version"):
+            mcp_server.t_census(group_by=["bit.P.versio"])
+
     def test_identical_copies_are_one_image(self):
         real, rows = mcp_server.records, [{"sha256": "ab" * 32, "path": "/nowhere/copy"}, {"sha256": "ab" * 32, "path": self.plain},
                                           {"sha256": "cd" * 32, "path": self.wrapped}, {"sha256": "cd" * 31 + "ce", "path": self.plain}]

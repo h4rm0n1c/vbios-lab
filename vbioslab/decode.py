@@ -168,8 +168,9 @@ def pll_table(b, base, exp, ptr):
             elif sets > 2: row["records_not_decoded"]=sets-1
         entries.append(row)
     return section("decoded",ev,version=version,rel=a-base,header={"header_size":hs,"entry_size":es,"entry_count":count,"record_size":size},entries=entries,
-                   note="register: the PLL's address (null: the table gives none); 0x137000 is the GPC PLL, which makes the core clock "
-                        "(GPC2CLK). Entries of less than 16 bytes have one record and no switch clocks. With two records, stock uses "
+                   note="register: the PLL's address (null: the table gives none)" + (
+                        "; 0x137000 is the GPC PLL, which makes the core clock (GPC2CLK)" if any(x["register"] == "0x137000" for x in entries) else "")
+                        + ". Which clock the other PLLs make is not established here. Entries of less than 16 bytes have one record and no switch clocks. With two records, stock uses "
                         "record above switch_high_mhz, record_2 below switch_low_mhz, and between them the one in use. "
                         "raw_word_14: meaning not established")
 

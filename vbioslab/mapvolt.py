@@ -211,18 +211,26 @@ def fit(board, pairs, version, temperature, pstate):
     """Every speed fuse value for which stock's rail equals each measured [mV, MHz]."""
     if temperature is None:
         raise ValueError("fitting the speed fuse needs temperature_c")
-    want = []
+    want, rows, top = [], [], board.pstates[pstate]["steps"][-1]["mhz"]
     for p in pairs:
         if not isinstance(p, (list, tuple)) or len(p) not in (2, 3) or len(p) == 3 and str(p[2]).upper() != CORE:
             raise ValueError("each pair is [mV, MHz] or [mV, MHz, %r], not %r" % (CORE, p))
-        want.append((_positive(p[0], "pair mV") * 1000, board.step(pstate, _positive(p[1], "pair MHz"))))
+        uv, mhz = _positive(p[0], "pair mV") * 1000, _positive(p[1], "pair MHz")
+        st = board.step(pstate, mhz)
+        rows.append({"mv": uv / 1000, "mhz": mhz, "clock_step_mhz": st["mhz"] if mhz - STEP_TOLERANCE_MHZ <= top else None})
+        want.append((uv, st))
     used = {s["voltage_map_entry"] for _uv, s in want} | {board.pstates[pstate]["floor"]} - {None}
     if any(board._uses(i, lambda r: r["mode"] == 2) for i in used):
         raise Refused("these clocks use a voltage map entry of mode 2, which stock switches on at run time")
-    good = []
-    for s in range(SPEEDO_RANGE[0], SPEEDO_RANGE[1] + 1):
+    good, hits = [], [0] * len(want)
+    searched = range(SPEEDO_RANGE[0], SPEEDO_RANGE[1] + 1)
+    for s in searched:
         sample = board.samples(s, version, temperature, used)[0]
-        if all(abs(board.level(board.rail(pstate, st, sample)) - uv) <= 1 for uv, st in want):
+        asks = [board.rail(pstate, st, sample) for _uv, st in want]
+        ok = [row["clock_step_mhz"] is not None and ask <= board.levels[-1] and abs(board.level(ask) - uv) <= 1
+              for row, ask, (uv, _st) in zip(rows, asks, want)]
+        hits = [h + o for h, o in zip(hits, ok)]
+        if all(ok):
             good.append(s)
     runs = []
     for s in good:
@@ -230,8 +238,19 @@ def fit(board, pairs, version, temperature, pstate):
             runs[-1][1] = s
         else:
             runs.append([s, s])
-    return {"fuse_id": "speedo", "searched": list(SPEEDO_RANGE), "pairs": len(want), "reproduces_all": bool(good),
-            "compatible": runs}, good
+    for row, h in zip(rows, hits):
+        row["compatible_fuse_values"] = h
+    out = {"fuse_id": "speedo", "searched": list(SPEEDO_RANGE), "pairs": len(want), "reproduces_all": bool(good),
+           "compatible": runs, "per_pair": rows}
+    if good:
+        distinct = {(uv, st["mhz"]) for (uv, st), h in zip(want, hits) if h < len(searched)}
+        out["free_tests"] = max(0, len(distinct) - 1)
+        if not out["free_tests"]:
+            out["note"] = "no free test: the pairs only determine the fuse"
+    else:
+        out["note"] = ("no value reproduces every pair. A pair fails for every value when its clock is above the highest clock step "
+                       "(clock_step_mhz null), or when the regulator cannot give what the step asks for")
+    return out, good
 
 
 def curve(decoded, family=None, generation=None, mhz=None, mv=None, clocks=None, fuses=None, temperature_c=None,
@@ -261,6 +280,8 @@ def curve(decoded, family=None, generation=None, mhz=None, mv=None, clocks=None,
                                   3: "PWM"}[board.mode], "levels": len(board.levels),
                          "range_mv": [board.levels[0] / 1000, board.levels[-1] / 1000]}}
     speedo = given.get("speedo")
+    if pairs and speedo is not None:
+        raise ValueError("give either pairs, which fit the speed fuse, or fuses.speedo, not both")
     if pairs:
         out["fit"], good = fit(board, pairs, version, temperature_c, p)
         if not good:
@@ -296,6 +317,19 @@ def curve(decoded, family=None, generation=None, mhz=None, mv=None, clocks=None,
         ask = board.rail(p, step, sample)
         return ask <= board.levels[-1] and board.level(ask) <= uv + 1
 
+    def marks(chosen):
+        """What stands against (clock step, sample) pairs: a limit or the boost table; `_for_some` when not for all of them."""
+        over = {n: sum(s[i] is not None and board.rail(p, st, s) > s[i] for st, s in chosen) for n, i in board.limit_entries().items()}
+        boost = sum(st["mhz"] > top_mhz for st, _s in chosen) if top_mhz else 0
+        row = {}
+        for key, names in (("above_limit", sorted(n for n, k in over.items() if k == len(chosen))),
+                           ("above_limit_for_some_values", sorted(n for n, k in over.items() if 0 < k < len(chosen)))):
+            if names:
+                row[key] = names
+        if boost:
+            row["above_boost_table_max" + ("" if boost == len(chosen) else "_for_some_values")] = True
+        return row
+
     def point(step):
         raw = [board.rail(p, step, s) for s in samples]
         row = {"mhz": step["mhz"], "voltage_map_entry": step["voltage_map_entry"], "rail_mv": _span([board.level(v) for v in raw], 1000)}
@@ -305,15 +339,10 @@ def curve(decoded, family=None, generation=None, mhz=None, mv=None, clocks=None,
                 row["set_by"] = "P-state minimum"
             elif len(by) == 2:
                 row["set_by"] = "clock step or P-state minimum"
-        over = sorted(n for n, i in board.limit_entries().items()
-                      if any(s[i] is not None and ask > s[i] for ask, s in zip(raw, samples)))
-        if over:
-            row["above_limit"] = over
+        row.update(marks([(step, s) for s in samples]))
         if max(raw) > board.levels[-1]:
             row["above_regulator"] = "%sthe request is above the highest level; the highest level is given" \
                                      % ("" if min(raw) > board.levels[-1] else "for some fuse or temperature values ")
-        if top_mhz and step["mhz"] > top_mhz:
-            row["above_boost_table_max"] = True
         return row
 
     if mhz is not None:
@@ -324,10 +353,11 @@ def curve(decoded, family=None, generation=None, mhz=None, mv=None, clocks=None,
             row["extrapolation"] = "above the top clock step (%d MHz): stock gives the top step's voltage" % step["mhz"]
         out.update(mode="clocks", domains={CORE: row}, rail={"rail_mv": row["rail_mv"]})
     elif mv is not None:
-        uv, top = _positive(mv, "mv") * 1000, []
-        for s in samples:
-            top.append(max((st["mhz"] for st in steps if fits(st, s, uv)), default=0))
-        out.update(mode="mv", points=[{"mv": uv / 1000, CORE: _span(top)}],
+        uv = _positive(mv, "mv") * 1000
+        best = [(max((st for st in steps if fits(st, s, uv)), key=lambda st: st["mhz"], default=None), s) for s in samples]
+        found = [(st, s) for st, s in best if st]
+        out.update(mode="mv", points=[dict({"mv": uv / 1000, CORE: _span([st["mhz"] if st else 0 for st, _s in best])},
+                                           **(marks(found) if found else {}))],
                    points_note="highest clock step whose request fits under this voltage and that the regulator can give (0: none)")
     else:
         out.update(mode="curve", points=[point(s) for s in steps])
@@ -339,7 +369,8 @@ def curve(decoded, family=None, generation=None, mhz=None, mv=None, clocks=None,
                     "Not applied: power and thermal limits, a display clock request, and offsets set through the driver.",
                     "boost_table_max_mhz is the highest core clock of this P-state in the VBIOS; the table can have steps "
                     "above it, which lie outside the P-state's own range (null: the image states none).",
-                    "max0, max1 and max2 are voltages at which stock stops to raise clocks; they do not lower the rail."]
+                    "max0, max1 and max2 are voltages at which stock stops to raise clocks; they do not lower the rail. above_limit compares "
+                    "the request before it is rounded up to a regulator level."]
     if generation == "Kepler":
         out["notes"].append(KEPLER_NOTE)
     out["evidence"] = cite(*EVIDENCE)

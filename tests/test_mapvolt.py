@@ -56,6 +56,37 @@ class Rules(unittest.TestCase):
         row = self.core(d, mhz=1500, fuses={"speedo": 1000})
         self.assertEqual((row["rail_mv"], row["set_by"], row["above_limit"]), (1200, "P-state minimum", ["max0"]))
 
+    def test_mv_reply_has_the_marks_of_its_step(self):
+        d = board()
+        d["voltage_map"]["entries"][0]["coefficients"][0] = 8000000                   # max0 800 mV; 1500 MHz asks 816 mV
+        d["boost"] = {"status": "decoded", "rows": [{"level": 15, "domain_index": 0, "max_mhz": 1400}]}
+        p, = mapvolt.curve(d, mv=825, fuses={"speedo": 1000}, temperature_c=40)["points"]
+        self.assertEqual((p["GPC2CLK"], p["above_limit"], p["above_boost_table_max"]), (1500, ["max0"], True))
+
+    def test_a_limit_that_only_some_values_exceed_is_said(self):
+        d = board()
+        d["voltage_map"]["entries"][0]["coefficients"][0] = 8000000
+        row = mapvolt.curve(d, mhz=1500)["domains"]["GPC2CLK"]                       # no fuse: 600..1300 mV against 600..1300 mV
+        self.assertNotIn("above_limit", row)
+        d["voltage_map"]["entries"][0].update(min=900000, max=900000)
+        row = mapvolt.curve(d, mhz=1500)["domains"]["GPC2CLK"]
+        self.assertEqual(row["above_limit_for_some_values"], ["max0"])
+
+    def test_fit_refuses_pairs_that_the_board_cannot_have(self):
+        d = board()
+        for pair in ([1212.5, 9999], [1012.5, 2001]):                                # above the last clock step
+            r = mapvolt.curve(d, pairs=[pair], temperature_c=40)
+            self.assertEqual((r["evidence_status"], r["fit"]["compatible"], r["fit"]["per_pair"][0]["clock_step_mhz"]), ("not_found", [], None), pair)
+        d["voltage_map"]["entries"][5]["coefficients"] = [12500000, 0, 0]            # asks 1250 mV; the regulator ends at 1212.5
+        self.assertEqual(mapvolt.curve(d, pairs=[[1212.5, 2000]], temperature_c=40)["evidence_status"], "not_found")
+        with self.assertRaisesRegex(ValueError, "not both"):
+            mapvolt.curve(d, pairs=[[825, 1500]], temperature_c=40, fuses={"speedo": 1000})
+
+    def test_fit_counts_free_tests_and_names_the_step(self):
+        # 806 mV + speedo/100 mV on 12.5 mV levels: 825 mV for 650 < speedo <= 1900
+        r = mapvolt.curve(board(), pairs=[[825, 1400]], temperature_c=40)["fit"]
+        self.assertEqual((r["compatible"], r["per_pair"][0]["clock_step_mhz"], r["free_tests"]), ([[651, 1900]], 1500, 0))
+
     def test_boost_table_maximum(self):
         d = board()
         self.assertIsNone(mapvolt.curve(d)["boost_table_max_mhz"])
@@ -147,8 +178,8 @@ class Gtx750Ti(unittest.TestCase):
                                         ("032a24277433", 1275, 1800, 40, 2760), ("5e55a984f66f", 1200, 1609, 30, 2300)):
             try:
                 path = mcp_server.image_path(ref)
-            except ValueError as exc:
-                raise unittest.SkipTest(str(exc)[:80])
+            except (ValueError, OSError, SystemExit) as exc:
+                raise unittest.SkipTest("image not available: %s" % str(exc)[:80])
             r = vfcurve.from_file(path, mv=mv, fuses={"speedo": speedo}, temperature_c=t)
             self.assertEqual(r["points"][0]["GPC2CLK"], mhz, ref)
 

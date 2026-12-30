@@ -16,7 +16,7 @@ TOOLS = {"vbios_vf_curve": (t_vf_curve,
     "slaves follow by VBIOS ratio), mv, or clocks ({domain: MHz}, independent domains, also above stock: rail needed per "
     "domain, which domain sets it, state against the VBIOS voltage limits, extrapolation flagged); none gives a short "
     "curve. Domain units are the image's (GPC2CLK, up to GP10x, is twice the GPC clock). Kepler and Maxwell: core clock "
-    "only, pstate (15 is P0, the default), fuses {speedo: 1..4095}; without the speed fuse the reply is the range that the "
+    "only, pstate (15 is P0, the default), fuses {speedo: 1..4095, speedo_version}; without the speed fuse the reply is the range that the "
     "VBIOS allows; pairs need temperature_c. Boards with two rails: rail 0 or 1. Unread fuse values and temperature give "
     "[min, max] over their clamps, never one value; pairs measured on the card fit one unread fuse and report all values "
     "that reproduce them and how many pairs are free tests. evidence_status not_available: chip or tables refused; "

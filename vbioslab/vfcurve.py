@@ -488,8 +488,8 @@ def fit(board, pairs, given, temperature, rule, kind="curve_point"):
     deps = set().union(*(_pair_deps(board, p) for p in pairs))
     ranges = {i: r for i, r in _fuse_vars(board, deps).items() if i not in given}
     if len(ranges) != 1:
-        raise ValueError("fitting needs exactly one unread fuse; these pairs depend on unread fuse ids %s%s"
-                         % (sorted(ranges) or "none", ": give all but one in fuses" if ranges else ""))
+        raise ValueError("fitting needs exactly one unread fuse; " + ("these pairs depend on fuse ids %s: give all but one in fuses"
+                         % sorted(ranges) if ranges else "no unread fuse has an effect on these pairs"))
     fid, r = next(iter(ranges.items()))
     if r is None:
         raise Refused("fuse %d has no bounded clamp to search" % fid)
@@ -795,7 +795,14 @@ def from_file(path, **request):
         out.update(vf_curve(r["decoded"], family=ids.get("family"), generation=ids.get("generation"), **request))
     except Refused as exc:
         out.update(evidence_status="not_available", reason=_why(r, ids, str(exc)))
+        return out
+    if _short(r):
+        out["incomplete_file"] = "the file is shorter than the lengths in its image headers; the tables used here are in the part that is there"
     return out
+
+
+def _short(record):
+    return any(not x.get("complete", True) for x in record.get("chain") or [])
 
 
 def _why(record, ids, detail):
@@ -804,6 +811,7 @@ def _why(record, ids, detail):
     if ids.get("generation") not in COVERED or ids.get("family") == "GP100":
         return ("there are no voltage rules for %s in this tool (Kepler, Maxwell, GP102..GP108 and GV100 only); this does not "
                 "say that the image has no such tables. Detail: %s" % (chip, detail))
-    if any(not x.get("complete", True) for x in record.get("chain") or []):
+    if _short(record):
         return "the file is shorter than the lengths in its image headers: a part of the %s image is missing. Detail: %s" % (chip, detail)
-    return detail
+    conflict = "; the ids in this image do not agree with each other (identity_conflict)" if record.get("identity_conflict") else ""
+    return "%s image: %s%s" % (chip, detail, conflict)

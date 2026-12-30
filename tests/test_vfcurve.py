@@ -313,8 +313,8 @@ class StockPoints(unittest.TestCase):
     def test_pcie_generation_is_not_a_clock(self):
         try:
             path = mcp_server.image_path("1a41083e1487")
-        except ValueError as exc:
-            raise unittest.SkipTest(str(exc)[:80])
+        except (ValueError, OSError, SystemExit) as exc:
+            raise unittest.SkipTest("image not available: %s" % str(exc)[:80])
         r = vfcurve.from_file(path, mv=900, rail=1)
         self.assertEqual(r["pcie_generation_max"], 3)
         self.assertNotIn("PCIEGENCLK", r["table_domains_max_mhz"])
@@ -328,7 +328,8 @@ class StockPoints(unittest.TestCase):
         self.assertRegex(text, "no voltage rules for GF100 .*does not say that the image has no such tables")
         self.assertIn("no voltage rules for GP100", vfcurve._why(whole, {"family": "GP100", "generation": "Pascal"}, "x"))
         self.assertIn("shorter than", vfcurve._why({"chain": [{"complete": False}]}, {"family": "GM107", "generation": "Maxwell1"}, "x"))
-        self.assertEqual(vfcurve._why(whole, {"family": "GP104", "generation": "Pascal"}, "x"), "x")
+        self.assertEqual(vfcurve._why(whole, {"family": "GP104", "generation": "Pascal"}, "x"), "GP104 image: x")
+        self.assertIn("identity_conflict", vfcurve._why(dict(whole, identity_conflict={"a": 1}), {"family": "GP104", "generation": "Pascal"}, "x"))
 
     def test_mcp_reply_is_small_and_other_chips_are_refused(self):
         self.decoded(V100_32)

@@ -51,17 +51,26 @@ def num(v):
     try: return int(str(v), 0)
     except ValueError: return None
 
+ORDER = (">", ">=", "<", "<=")
+
+def number(v):
+    """An ordering operand: whole numbers in any base, and fractions."""
+    if num(v) is not None or isinstance(v, (bool, dict, list)): return num(v)
+    try: return float(v)
+    except (TypeError, ValueError): return None
+
 def compare(v, op, want):
     if v is MISSING or isinstance(v, (dict, list)):
         return False
+    if op in ORDER:
+        a, b = number(v), number(want)
+        return a is not None and b is not None and {">": a > b, ">=": a >= b, "<": a < b, "<=": a <= b}[op]
     a, b = num(v), num(want)
     if op == "~":
         return str(want).lower() in str(v).lower()
     if a is None or b is None:
         a, b = str(v).lower(), str(want).lower()
-        if op not in ("=", "!="):
-            return False
-    return {"=": a == b, "!=": a != b, ">": a > b, ">=": a >= b, "<": a < b, "<=": a <= b}[op]
+    return {"=": a == b, "!=": a != b}[op]
 
 def parse(args):
     """[(negate, kind, key, op, value)] or a SystemExit with the reason."""
@@ -78,6 +87,8 @@ def parse(args):
         if not m:
             raise SystemExit(f"select: cannot read condition {args[i]!r} (see 'vbios-lab select' for the forms)")
         kind = "version" if m.group(1) else "field"
+        if number(m.group(4)) is None and (m.group(3) in ORDER or kind == "version" and m.group(3) != "~"):
+            raise SystemExit(f"select: condition {args[i]!r} compares numbers, and {m.group(4)!r} is not one")
         out.append((neg, kind, m.group(2), m.group(3), m.group(4))); i += 1
     return out
 
@@ -128,6 +139,21 @@ def check_sections(conds, R):
         close = difflib.get_close_matches(n, sorted(known), 3)
         parts.append(n + (f" (the profile's {n} is {hint} here)" if hint else "") + (f" (close: {', '.join(close)})" if close else ""))
     raise ValueError("unknown section name(s) for has:/version: " + "; ".join(parts) + ". Valid names: " + ", ".join(sorted(known)))
+
+
+def check_values(conds, R):
+    """ValueError for a condition that no image can answer: an order on a field that never has a number, or a comparison with a
+    field that is a list or a table. Without it the count 0 would read as a negative answer."""
+    for _neg, kind, key, op, _val in conds:
+        if kind not in ("field", "in"):
+            continue
+        values = [v for v in (lookup(r, key, summary(r)) for r in R) if v is not MISSING]
+        plain = [v for v in values if not isinstance(v, (dict, list))]
+        if values and not plain:
+            raise ValueError(f"field {key} is a {'list' if isinstance(values[0], list) else 'table'}, not a value: name a field in it"
+                             + (f", for example {key}[0]" if isinstance(values[0], list) else ""))
+        if op in ORDER and plain and all(number(v) is None for v in plain):
+            raise ValueError(f"field {key} has text, for example {plain[0]!r}: {op} needs a field with numbers; use =, !=, ~ or in")
 
 
 def _device(value):
@@ -202,6 +228,7 @@ def main(argv=None):
     try:
         conds = normalise(parse(argv[1:]))
         check_sections(conds, R)
+        check_values(conds, R)
     except ValueError as error:
         raise SystemExit(f"select: {error}")
     hits = [r for r in R if (lambda s: all(holds(r, s, c) for c in conds))(summary(r))]

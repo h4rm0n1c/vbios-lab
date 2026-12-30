@@ -20,7 +20,8 @@ The changes are in the voltage/frequency tool `vbios_vf_curve` and in two tables
 - An image that the index holds as two or more identical files could not be opened by its SHA-256 (108 images). It opens now.
 - `vbios_vf_curve`: the PCIe generation was listed as a clock in MHz; it is now `pcie_generation_max`. A fuse value outside the clamp of the VBIOS is named.
   A refusal names the chip that has no rules, or says that the file is too short.
-- `vbios_census`: the error for an unknown field lists the names that exist at that place.
+- `vbios_census` and `vbios_select`: a condition that no image can answer is an error now and not a count of 0: `chip>=GM107`, an order on a text field, or a
+  comparison with a list. The error for an unknown field lists the names that exist at that place.
 
 ## What is checked
 
