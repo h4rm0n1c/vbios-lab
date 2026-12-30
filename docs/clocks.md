@@ -304,7 +304,7 @@ header names, each with its API key) and `rule`. MHz are those of the tables. A 
 
 | Tables | Rule | Compared with stock 580.178.04 |
 |---|---|---|
-| P-state 4.0 (Kepler, Maxwell) | GPC2CLK: the minimum of the BOOST row, and the highest clock step of the P-state at or below its maximum. SYS2CLK: a percentage of it, inside the limits of BOOST part 4 | Controls 0x2080a06b and 0x2080a026, run offline with VBIOS images of GM107 boards. Kepler and GM20x use the same tables; they were not run |
+| P-state 4.0 (Kepler, Maxwell) | GPC2CLK: the minimum of the BOOST row, and the highest clock step of the P-state at or below its maximum. SYS2CLK: a percentage of it, inside the limits of BOOST part 4 | Controls 0x2080a06b and 0x2080a026, run offline with VBIOS images of GM107 boards. Kepler, GM108 and GM20x use the same tables; they were not run |
 | P-state 5.0, GP102 to GP108 | The table. In P0 the factory delta moves GPC2CLK, and SYS2CLK follows by the ratio in the clock program. Each result goes down to a step of 405/16 MHz | Control 0x2080a0a8, run offline for a GP104 and a GP102 |
 | P-state 5.0, GP100 and GV100 | The table alone | Not run |
 
