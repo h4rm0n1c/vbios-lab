@@ -123,7 +123,9 @@ CITES = {
     "thermal": ("stock-derived", "merged", "#1375, nvdriver master thermal_vbios_table.rs (_nv059504rm)"),
     "pp3x": ("stock-derived", "pending", "#1413: Power Policy 3.x, header +0x0a TGP index, entry +2/+6/+10 min/rated/max"),
     "pp20": ("stock-derived", "pending", "research record on #1413 (comment 7681902037): Power Policy 0x2X, header +0x09 index, "
-             "entry +2/+6/+0x0a; header < 7 or entry < 22 or class 10..15 rejects the table"),
+             "entry +2/+6/+0x0a; header < 7 or entry < 22 or class 10..15 rejects the table. Stock run offline with 49 different "
+             "VBIOS images of GM107 boards, control 0x2080a61c: the same minimum, default and maximum for the 28 boards with an index; "
+             "for the 21 notebook boards with index 0xff the driver has no power limit (status 0x56)"),
     "pp-unit": ("inference", "n/a", "limits in mW (no scaling in stock; envytools prints mW)"),
     "pts": ("stock-derived", "pending", "#1415, reports/perf-test-spec-rea/README.md (_nv000248rm)"),
     "foc": ("observed", "pending", "#1451: one board's table and stock nvidia-smi values; no stock derivation"),
