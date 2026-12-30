@@ -421,6 +421,12 @@ CITES = {
                      "that header byte +9 names. Stock run on 49 GM107 images: 28 equal; the 21 with index 0xff answer 0x56 (not supported)"),
     "limits-temperature": ("stock-derived", "read", "control 0x2080852a (_nv058653rm, reply built by _nv016327rm): minimum, default and maximum "
                            "of each used thermal policy = entry words +4, +2, +6. Stock run on GM107 images: 44 images, 67 policies, all equal (5 more images gave no answer: the offline start of another part stopped)"),
+    "limits-protection": ("stock-derived", "read", "controls 0x20808540 / 0x20808546 (_nv016237rm): one register 0x20700 + 4 x event, enable bits 0x20798. Maxwell "
+                          "(_nv059340rm): whole degC, event 3 = shutdown, lowest of 4..8 = slowdown. Pascal, GV100 (_nv059341rm): signed 1/256 degC in bits "
+                          "3..16, sensor in bits 20..23 (_nv059358rm, _nv059359rm), lowest of events 3, 5, 6 = slowdown; shutdown = 0x20054 (_nv058936rm). A "
+                          "hotspot reading loses the offset 0x204a0 (_nv059298rm; Therm+0x7044) or, on GV100, word +7 of the thermal policy header "
+                          "(Therm+0x7320; _nv059219rm sets 15 degC for five board numbers). The init scripts write the registers; the values of a "
+                          "GTX 750 Ti image equal the writes in a recording of that card, and those of GTX 1080, GTX 1070 and P106-090 equal published nvidia-smi output"),
     "display-id": ("stock-derived", "read", "_nv021849rm hands out the display IDs in this order: outputs without a CCB "
                    "port, else LVDS; port by port; DP on an external chip; virtual outputs. _nv023469rm: first free bit "
                    "from 0 for a CRT, from 8 for the rest. _nv021797rm makes the displays and reads the DP lane and rate "

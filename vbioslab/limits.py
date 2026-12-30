@@ -1,8 +1,16 @@
 """Board limits in one answer: power and temperature, each as min / default / max, for every generation.
 
 The numbers come from the power policy and thermal policy tables; the section adds what stock does with them: which
-power entry is the board limit, and in which order the three values of a row answer the driver's own controls."""
+power entry is the board limit, and in which order the three values of a row answer the driver's own controls. The
+slowdown and shutdown temperatures are not in a table: the init scripts write them to registers that stock reads back."""
 from evidence import section
+import initscript
+
+EVENT, ENABLED = 0x20700, 0x20798                                   # one word per thermal event; one enable bit per event
+SHUTDOWN, HOTSPOT_OFFSET = 0x20054, 0x204a0                         # Pascal and Volta
+TEMPERATURE, SENSOR = 0x1fff8, 0xf00000                             # signed 1/256 degC in bits 3..16; sensor in bits 20..23
+VOLTA_15C = {"G500-0200", "G500-0201", "G503-0200", "G503-0201", "G503-0202"}    # _nv059219rm, table 0xff1680: 15 degC
+VOLTA_15C_BEFORE = 0x01573ccf                                       # ... if the build number is lower than this
 
 NO_POWER = 0xff                                                     # power policy header byte +9: no board limit entry
 
@@ -24,13 +32,67 @@ def _temperature(t):
     return [{"policy": e["index"], "min": e["limit_min_c"], "default": e["limit_rated_c"], "max": e["limit_max_c"]}
             for e in t.get("entries", []) if e.get("limit_rated_c") is not None and not e.get("skipped_by_stock")]
 
-def limits(decoded):
+PROTECTED = ("Maxwell1", "Maxwell2", "Pascal", "Volta")
+
+def _maxwell(records):
+    """Event 3 = shutdown, the lowest of events 4 to 8 = slowdown (whole degC in bits 0..7, _nv059340rm)."""
+    on = initscript.settled(records, ENABLED)
+    if on is None:
+        return {}
+    event = lambda n, **kw: initscript.settled(records, EVENT + 4 * n, 0xff, **kw)
+    out, slow = {}, [event(n) for n in range(4, 9) if on >> n & 1]
+    if slow and None not in slow and any(slow):
+        out["slowdown_c"] = min(c for c in slow if c)
+    if on >> 3 & 1:
+        if event(3):
+            out["shutdown_c"] = event(3)
+        elif event(3, conditional=True):
+            out.update(shutdown_c=None, shutdown_unless_card_c=event(3, conditional=True))
+    return out
+
+def protection(records, generation, decoded):
+    """Slowdown and shutdown temperature on the scale of the GPU temperature: what stock's nvidia-smi shows for GM107 to GV100.
+
+    From Pascal on, an event register holds a temperature of one sensor. Stock takes an offset off for a hotspot sensor."""
+    if generation in ("Maxwell1", "Maxwell2"):
+        return _maxwell(records)
+    if generation not in PROTECTED:
+        return {}
+    def celsius(register):
+        v = initscript.settled(records, register, TEMPERATURE)
+        return None if v is None else (v - 0x20000 if v & 0x10000 else v) / 256
+    def offset(register):
+        sensor = initscript.settled(records, register, SENSOR)
+        if sensor == 0 or register == SHUTDOWN and generation == "Pascal":                       # _nv059358rm: no offset
+            return 0
+        if sensor == 1 << 20:
+            return celsius(HOTSPOT_OFFSET)                                                      # _nv059298rm
+        if sensor in (4 << 20, 6 << 20) and generation == "Volta":                              # _nv058647rm
+            i = ((decoded.get("bit") or {}).get("i") or {}).get("fields") or {}
+            if i.get("board_project") in VOLTA_15C and (i.get("build_number") or VOLTA_15C_BEFORE) < VOLTA_15C_BEFORE:
+                return 15
+            w = ((decoded.get("thermal_policy") or {}).get("header") or {}).get("word7")
+            return None if w is None else w / 32
+        return None
+    def degrees(register):
+        c, o = celsius(register), offset(register)
+        return None if c is None or o is None else c - o
+    out, slow, shutdown = {}, [degrees(EVENT + 4 * n) for n in (3, 5, 6)], degrees(SHUTDOWN)
+    if None not in slow:
+        out["slowdown_c"] = min(slow)
+    if shutdown is not None:
+        out["shutdown_c"] = shutdown
+    return out
+
+def limits(decoded, records=(), generation=None):
     power, why = _power(decoded.get("power_policy"))
     temp = _temperature(decoded.get("thermal_policy"))
     ev = (["limits-power"] if power or "decoded" not in why else []) + (["limits-temperature"] if temp else [])
+    guard = protection(records, generation, decoded)
+    ev += ["limits-protection"] if guard else []
     if not ev:
         return section("absent", [], reason="no power limit and no temperature limit decoded")
-    out = section("decoded", ev, power_mw=power, temperature_c=temp)
+    out = section("decoded", ev, power_mw=power, temperature_c=temp, **guard)
     if why:
         out["power_note"] = why
     return out

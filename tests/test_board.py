@@ -463,6 +463,45 @@ class Limits(unittest.TestCase):
         self.assertEqual([(t["min"], t["default"], t["max"]) for t in r["temperature_c"]], [(60, 80, 95), (95, 95, 95)])
         self.assertEqual(r["evidence"], ["limits-power", "limits-temperature"])
 
+    @staticmethod
+    def writes(*rows, conditional=False, role="masked write"):
+        return [{"kind": "called", "index": 0, "register": r, "role": "write" if m is None else role, "mask": m, "data": v,
+                 "conditional": conditional, "call_path_conditions": [[]]} for r, m, v in rows]
+    # The writes of a GTX 1070 image. Its limits in published nvidia-smi output: slowdown 96, shutdown 99.
+    GP104 = ((0x204a0, None, 0xb00), (0x20054, None, 0x8406e00), (0x20054, 0xfffe0007, 0x6300), (0x2070c, None, 0xe106e00),
+             (0x20714, None, 0xe106d00), (0x20718, None, 0x2106b00))
+
+    def test_slowdown_and_shutdown(self):
+        r = limits.limits({}, self.writes(*self.GP104), "Pascal")
+        self.assertEqual((r["slowdown_c"], r["shutdown_c"], r["evidence"]), (96, 99, ["limits-protection"]))
+        v100 = ((0x204a0, None, 0x1600), (0x20054, None, 0x8646900), (0x2070c, None, 0xe606900), (0x20714, None, 0xe606800),
+                (0x20718, None, 0x2606600))                                                         # Tesla V100 PCIe: 87, 90
+        for policy, bit_i, want in (({"header": {"word7": 480}}, {}, (87, 90)), ({"header": {"word7": 304}}, {}, (92.5, 95.5)),
+                                    ({"header": {"word7": 304}}, {"board_project": "G500-0200", "build_number": 0x01573cce}, (87, 90)),
+                                    ({"header": {"word7": 304}}, {"board_project": "G500-0200", "build_number": 0x01573ccf}, (92.5, 95.5))):
+            r = limits.limits({"thermal_policy": policy, "bit": {"i": {"fields": bit_i}}}, self.writes(*v100), "Volta")
+            self.assertEqual((r["slowdown_c"], r["shutdown_c"]), want)
+
+    def test_slowdown_and_shutdown_of_maxwell(self):
+        # Writes of a GTX 750 Ti image. The recording of the card ends with 0x1e65, 0x0e63 and 0x0260 in events 3, 5 and 6: 101, 99, 96.
+        plain = self.writes((0x2070c, None, 0x1e6e), (0x20714, None, 0xe6c), (0x20718, None, 0x269), (0x2071c, None, 0x66), (0x20798, None, 0x268))
+        less9 = self.writes(*((0x20700 + 4 * n, 0xffffff00, 0xf7) for n in (3, 5, 6, 7)), role="add")
+        r = limits.limits({}, plain + less9, "Maxwell1")
+        self.assertEqual((r["slowdown_c"], r["shutdown_c"]), (96, 101))
+        self.assertEqual(initscript.settled(plain + less9, 0x2070c), 0x1e65)
+        copied = self.writes((0x2070c, 0xffffff00, None), conditional=True)                              # GM20x: a value of the card
+        r = limits.limits({}, plain + copied + less9, "Maxwell2")
+        self.assertEqual((r["slowdown_c"], r["shutdown_c"], r["shutdown_unless_card_c"]), (96, None, 101))
+        self.assertEqual(limits.limits({}, plain[:-1] + less9, "Maxwell1")["status"], "absent")          # enable word unknown
+
+    def test_no_protection_temperature_without_proof(self):
+        self.assertEqual(limits.limits({}, self.writes(*self.GP104), "Kepler")["status"], "absent")
+        self.assertEqual(limits.limits({}, self.writes(*self.GP104, conditional=True), "Pascal")["status"], "absent")
+        self.assertEqual(limits.limits({}, self.writes((0x20054, 0xfffe0000, 0x6300 | 7)), "Pascal"),
+                         limits.limits({}, self.writes((0x20054, None, 0x6300)), "Pascal"))
+        self.assertEqual(limits.limits({}, self.writes((0x20054, 0xffffff00, 0x63)), "Pascal")["status"], "absent")
+        self.assertNotIn("slowdown_c", limits.limits({}, self.writes(*self.GP104[1:]), "Pascal"))   # hotspot offset unknown
+
     def test_no_power_limit(self):
         for table, text in (({"status": "decoded", "header": {"tgp_index": 255}, "tgp_mw": None}, "not supported"),
                             ({"status": "decoded", "header": {"tgp_index": 20}, "tgp_mw": None}, "entry 20 is not in"),

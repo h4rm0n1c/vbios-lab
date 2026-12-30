@@ -252,7 +252,9 @@ def decode(b, base, exp, bitdir, family):
         k470.annotate(out, b, base, exp)
         kepler(out)
     out["clock_ranges"] = clockrange.ranges(out)
-    out["limits"] = limits.limits(out)
+    generation = catalogue.generation_of(family)
+    scripts = initscript.registers_in(b, base, exp, bitdir, len(b))["records"] if bitdir and generation in limits.PROTECTED else ()
+    out["limits"] = limits.limits(out, scripts, generation)
     return out
 
 def with_inforom(out, b, base, images):

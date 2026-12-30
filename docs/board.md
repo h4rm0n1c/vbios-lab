@@ -258,9 +258,28 @@ The voltage device table (P+0x0c, 0x50) also gives `settle_us`: stock waits this
 | `power_mw` | `min`, `default`, `max` of the policy entry that byte +9 of the power policy header names; these are the numbers of a power-limit slider | control 0x2080a61c (`_nv058595rm`) |
 | `power_note` | why there is no power limit. With index 0xff (most notebooks) stock answers "not supported" | the same control: 0x56 |
 | `temperature_c` | per used thermal policy: `min`, `default`, `max` target | control 0x2080852a (`_nv058653rm`, `_nv059230rm`, reply `_nv016327rm`) |
+| `slowdown_c`, `shutdown_c` | the temperature at which the card slows down for protection, and at which it switches off (Maxwell to Volta); `nvidia-smi` shows them as GPU Slowdown Temp and GPU Shutdown Temp | control 0x20808546 |
 
-The `default` temperature is the target that the driver holds, not the temperature at which the card slows down for
-protection or switches off. A second policy with three equal values is a fixed limit that a user cannot move.
+The `default` temperature is the target that the driver holds. A second policy with three equal values is a fixed limit that a user cannot move.
+
+**Slowdown and shutdown** are in no table. The init scripts write one register per thermal event (0x20700 + 4 x event)
+and the enable bits (0x20798), and stock reads them back.
+
+- **Maxwell:** whole degC in the low byte. Event 3 is the shutdown temperature; the lowest of the enabled events 4 to 8 is
+  the slowdown temperature. The scripts first write values for the hotspot and then take a number of the board off. On
+  GM20x and some GM108 boards the script then replaces event 3 with a value of the card if a condition holds. For these
+  boards `shutdown_c` is null, and `shutdown_unless_card_c` has the value for the other case.
+- **Pascal and Volta:** a signed number of 1/256 degC in bits 3..16, and a sensor number in bits 20..23. The shutdown
+  temperature has its own register, 0x20054. The slowdown temperature is the lowest of events 3, 5 and 6. If the sensor is a
+  hotspot, stock takes an offset off, so that the number compares with the GPU temperature. On GP100 to GP108 the offset
+  is register 0x204a0, which an init script writes too, and the shutdown register needs none. On GV100 the offset is
+  word +7 of the thermal policy header (1/32 degC), for both; for the board numbers G500-0200, G500-0201, G503-0200,
+  G503-0201 and G503-0202 with a build number below 0x01573ccf it is 15 degC.
+
+A register that a script writes only under a condition, or in a way that depends on the card, gives no value. Compared with
+published output of stock's `nvidia-smi`: GTX 1080 and GTX 1070 slowdown 96, shutdown 99; P106-090 98 and 101. For a GTX 750 Ti
+(96 and 101) the registers are those that a recording of that card shows. There was no offline run of stock: the
+control needs a running PMU.
 
 Checked against stock run offline with GM107 images: power on 49 images (28 with a limit, all equal; 21 with index 0xff, all
 "not supported"), temperature on 44 images, 67 policies, all equal (5 more images gave no answer: the offline start of another part stopped). The other generations use the same table versions; they were not run. On the

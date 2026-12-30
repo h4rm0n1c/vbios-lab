@@ -379,9 +379,37 @@ def _walk_offsets(b, base, script, strap, public_lengths=False):
         yield at, b[at], n
         at += n
 
+def settled(records, register, field=0xffffffff, conditional=False):
+    """The bits `field` of a register after the init scripts, or None if the scripts do not settle them.
+
+    Plain, masked and add writes count, all from one script. A write under a condition makes the answer None; with
+    conditional=True such writes are left out, which gives the value for the case that no condition holds."""
+    value, known, script = 0, 0, None
+    for r in records:
+        if r["register"] != register or r["role"].startswith("read"):
+            continue
+        if r["conditional"] or any(step["conditions"] for path in r["call_path_conditions"] for step in path):
+            if conditional:
+                continue
+            return None
+        if script not in (None, (r["kind"], r["index"])) or not isinstance(r["data"], int):
+            return None
+        script, data, mask = (r["kind"], r["index"]), r["data"], r["mask"]
+        if r["role"] in ("write", "sequence write"):
+            value, known = data, 0xffffffff
+        elif r["role"] == "masked write" and mask is not None:
+            value, known = value & mask | data, known & mask | ~mask & 0xffffffff
+        elif r["role"] == "add" and mask is not None and known == 0xffffffff:
+            value = value & mask | value + data & ~mask & 0xffffffff
+        else:
+            return None
+    return value & field if known & field == field else None
+
 def registers(path, public_lengths=False):
     """Return static privileged register operands named by the framed init scripts."""
-    b, base, exp, bd, image_end = _read_image(path)
+    return {"image": os.path.abspath(path), **registers_in(*_read_image(path), public_lengths=public_lengths)}
+
+def registers_in(b, base, exp, bd, image_end, public_lengths=False):
     sec = scripts(b, base, exp, bd, public_lengths=public_lengths)
     strap = sec.get("strap_data_count")
     records, mismatches, other_operands, condition_refs, call_edges = [], [], 0, [], []
@@ -603,7 +631,7 @@ def registers(path, public_lengths=False):
                    "index": i} for part in ("main_scripts", "called_scripts")
                   for i, script in enumerate(sec.get(part, []))]
     no_token = sec.get("evidence_status") == "not_available"
-    return {"image": os.path.abspath(path), "records": records, "scripts": per_script,
+    return {"records": records, "scripts": per_script,
             "complete": bool(per_script) and all(s["complete"] for s in per_script) and not no_token,
             "evidence_status": "not_available" if no_token else ("found" if per_script else "not_found"),
             "evidence_layers": {"records": "static firmware evidence; never executed", "public_lengths": "inference (envytools, unconfirmed) when opted in"},
