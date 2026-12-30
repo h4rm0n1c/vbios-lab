@@ -96,7 +96,9 @@ The section `memory_clocks` applies this to the board:
 
 - `pstates`: for each P-state the memory clock, the row, the range of the row and the timing entry of each strap index.
   `above_table` marks a clock that no row reaches.
-- `table_top_mhz`: the highest maximum.
+  A strap can move the maximum of a row. If the strap indices then use different rows, `row_by_strap_index` gives the row of each,
+  and `above_table` lists the indices for which no row reaches the clock. None of 747 Maxwell to Volta images has this.
+- `table_top_mhz`: the highest maximum; if the strap indices differ, the lowest of them.
 - `highest_with_offset_mhz`: the P0 clock with the highest offset that the driver reports (`offsets` in `clock_ranges`).
 - `offset_goes_above_table`: true if that clock is above the table. Then the card runs with the timings of the last row, which
   were made for a lower clock. On 377 of 420 Maxwell images with an offset the driver permits this.

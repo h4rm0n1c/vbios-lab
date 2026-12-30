@@ -21,9 +21,16 @@ def choose(table, mhz, strap=None):
         return None
     return next(((e, False) for top, e in r if top > mhz - 1), (r[-1][1], True))
 
-def _timing(row, indices):
-    t = {str(g): row["straps"][g]["timing_index"] for g in indices if g < len(row.get("straps") or [])}
-    return {g: None if i == 0xff else i for g, i in t.items()}
+def _choice(table, mhz, indices):
+    """The answer for one clock. A strap can move the maximum of a row, so each strap index makes its own choice."""
+    picks = {g: choose(table, mhz, g) for g in indices or [0]}
+    row, above = next(iter(picks.values()))
+    t = {str(g): r["straps"][g]["timing_index"] for g, (r, _) in picks.items() if indices and g < len(r.get("straps") or [])}
+    out = {"mhz": mhz, "row": row["index"], "row_mhz": [row["min_mhz"], row["max_mhz"]], "timing_by_strap_index": {g: None if i == 0xff else i for g, i in t.items()}}
+    if len({(r["index"], a) for r, a in picks.values()}) > 1:
+        out["row_by_strap_index"] = {str(g): r["index"] for g, (r, _) in picks.items()}
+        above = [str(g) for g, (_, a) in picks.items() if a]
+    return {**out, **({"above_table": above} if above else {})}
 
 def memory_clocks(decoded, generation):
     mem, ranges = decoded.get("memory") or {}, decoded.get("clock_ranges") or {}
@@ -34,12 +41,8 @@ def memory_clocks(decoded, generation):
     indices = [c["ramcfg_index"] for c in (mem.get("configurations") or {}).get("configurations") or []]
     out = {}
     for p, pair in clocks.items():
-        out[p] = []
-        for mhz in sorted(set(pair)):
-            row, above = choose(table, mhz)
-            out[p].append({"mhz": mhz, "row": row["index"], "row_mhz": [row["min_mhz"], row["max_mhz"]], "timing_by_strap_index": _timing(row, indices),
-                           **({"above_table": True} if above else {})})
-    top, offset = used[-1][0], (ranges.get("offsets") or {}).get("P0", {}).get("MCLK")
+        out[p] = [_choice(table, mhz, indices) for mhz in sorted(set(pair))]
+    top, offset = min(rows(table, g)[-1][0] for g in indices or [0]), (ranges.get("offsets") or {}).get("P0", {}).get("MCLK")
     out = section("decoded", ["mem-row-choice", "mem-clock"] + ["clock-offsets40"] * bool(offset), pstates=out, table_top_mhz=top,
                   rule="the first row, by rising maximum, with maximum > clock - 1 MHz; above the table the last row; the minimum of a row does not count")
     if offset and "P0" in clocks:

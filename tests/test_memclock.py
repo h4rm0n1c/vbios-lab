@@ -39,6 +39,16 @@ class MemoryClocks(unittest.TestCase):
         self.assertTrue(memclock.memory_clocks(board(p0=3600), "Pascal")["pstates"]["P0"][0]["above_table"])
         self.assertIn("assumption", memclock.memory_clocks(board(), "Kepler")["note"])
 
+    def test_each_strap_chooses_its_own_row(self):
+        """Strap 1 moves the maximum of row 0 to 1162 MHz: by the stock rule 1000 MHz is then in row 0 there, and above the table on strap 0."""
+        low = {**row(0, 0, 162), "straps": [{"timing_index": 4, "max_mhz_delta": 0}, {"timing_index": 5, "max_mhz_delta": 1000}]}
+        b = board(p0=1000, offset=(0, 100))
+        b["memory"]["clock"] = {"entries": [low, row(1, 163, 540, (6, 7))]}
+        m = memclock.memory_clocks(b, "Maxwell1")
+        self.assertEqual(m["pstates"]["P0"], [{"mhz": 1000, "row": 1, "row_mhz": [163, 540], "timing_by_strap_index": {"0": 6, "1": 5},
+                                               "row_by_strap_index": {"0": 1, "1": 0}, "above_table": ["0"]}])
+        self.assertEqual((m["table_top_mhz"], m["offset_goes_above_table"]), (540, True))
+
     def test_nothing_to_choose_from(self):
         self.assertIsNone(memclock.choose({"entries": [row(0, 0, 0)]}, 405))
         self.assertEqual(memclock.memory_clocks({}, "Pascal")["status"], "absent")
