@@ -109,7 +109,8 @@ def xref(display, gpio, generation=None):
     pins = (gpio or {}).get("hotplug_pins", {}) if (gpio or {}).get("status") in ("decoded", "truncated") else None
     conns, ports = display.get("connectors", {}), display.get("ccb", {}).get("ports", {})
     ccb, out = display.get("ccb", {}), []
-    ids = display_ids(display.get("outputs", []), conns, ccb.get("version") or 0, ports, ccb.get("entry_count") or 0)
+    cut = display["status"] == "truncated"                                  # an ID depends on every output, port and connector
+    ids = {} if cut else display_ids(display.get("outputs", []), conns, ccb.get("version") or 0, ports, ccb.get("entry_count") or 0)
     for d in display.get("outputs", []):
         c = conns.get(str(d["connector"]))
         hp = [HOTPLUG_LETTERS[k] for k in range(7) if c and c["hotplug_mask"] >> k & 1]
@@ -123,6 +124,6 @@ def xref(display, gpio, generation=None):
                     **resource(d)})
         if d["type"] == 6:
             out[-1].update(dp_max_lanes=DP_LANES.get(d["lane_code"]), dp_max_link_mbps=DP_RATE.get(d["rate_code"], 8100))
-    return section("decoded", ["dcb", "connector", "display-id", "gpio-spec"] + (["gpio"] if pins is not None else []), outputs=out,
-                   **({"display_id_note": "the rule is that of driver 580.178.04, which has no support for %s: here it is an assumption" % generation}
+    return section(display["status"], ["dcb", "connector", "display-id", "gpio-spec"] + (["gpio"] if pins is not None else []), outputs=out,
+                   **({"display_id_note": "not given: the display tables are cut off"} if cut else {"display_id_note": "the rule is that of driver 580.178.04, which has no support for %s: here it is an assumption" % generation}
                       if generation and generation not in ("Maxwell1", "Maxwell2", "Pascal", "Volta") else {}))

@@ -521,6 +521,12 @@ class Limits(unittest.TestCase):
         r = limits.limits({"power_policy": self.POWER}, (), "Fermi")
         self.assertEqual(r["status"], "absent"); self.assertIn("Fermi is not supported", r["reason"])
 
+    def test_a_cut_image_is_said(self):
+        r = limits.limits({"power_policy": self.POWER, "init_scripts": {"status": "partial"}}, (), "Pascal")
+        self.assertIn("did not read completely (partial)", r["protection_note"])
+        x = dcb43.xref({"status": "truncated", "outputs": []}, None, "Pascal")
+        self.assertEqual(x["status"], "truncated"); self.assertIn("cut off", x["display_id_note"])
+
     def test_the_display_id_rule_is_marked_for_old_chips(self):
         d = {"status": "decoded", "outputs": []}
         self.assertIn("assumption", dcb43.xref(d, None, "Tesla")["display_id_note"])

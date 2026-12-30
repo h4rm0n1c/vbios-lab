@@ -92,11 +92,12 @@ def _no_temperature(t):
         return "thermal policy table: %s" % (t.get("reason") or t.get("status") or "absent")
     return "no used entry of the thermal policy table has a target temperature"
 
-def _no_guard(generation, guard):
+def _no_guard(generation, guard, scripts):
     missing = [k for k in ("slowdown_c", "shutdown_c") if k not in guard]
     if generation not in PROTECTED:
         return "slowdown and shutdown temperature: read for Maxwell to Volta only" if generation else None
-    return "%s: no value or not enabled in the init scripts" % " and ".join(missing) if missing else None
+    why = "no value or not enabled in the init scripts" if scripts in (None, "decoded") else "the init scripts did not read completely (%s)" % scripts
+    return "%s: %s" % (" and ".join(missing), why) if missing else None
 
 def limits(decoded, records=(), generation=None):
     if generation and generation not in ("Kepler",) + PROTECTED:
@@ -115,6 +116,7 @@ def limits(decoded, records=(), generation=None):
         out["power_note"] = why
     if not temp:
         out["temperature_note"] = _no_temperature(decoded.get("thermal_policy"))
-    if _no_guard(generation, guard):
-        out["protection_note"] = _no_guard(generation, guard)
+    note = _no_guard(generation, guard, (decoded.get("init_scripts") or {}).get("status"))
+    if note:
+        out["protection_note"] = note
     return out

@@ -151,6 +151,17 @@ class ClockRanges(unittest.TestCase):
                                "entries": [{"level": 15, "clock_mhz": [3822, 0, 4004, 0, 0]}]}
         self.assertIn("factory delta", notes(d))
 
+    def test_a_named_clock_outside_its_range_is_said(self):
+        self.assertNotIn("outside the range", str(clockrange.ranges(maxwell())))
+        d = maxwell()
+        d["virtual_pstate"]["entries"][next(s["value"] for s in d["virtual_pstate"]["stock"]["selectors"] if s["envytools_name"] == "boost")]["clock_raw"] = 200
+        self.assertIn("boost GPC2CLK", " ".join(clockrange.ranges(d)["notes"]))
+
+    def test_a_cut_pstate_table_is_refused(self):
+        self.assertEqual(clockrange.ranges({"pstate": {"status": "absent", "reason": "pointer outside the file"}})["status"], "refused")
+        d = maxwell(); d["cstep"]["status"] = "truncated"
+        self.assertEqual(clockrange.ranges(d)["reason"], "cstep: truncated")
+
     def test_other_generations_are_named(self):
         r = clockrange.ranges(maxwell(), "Fermi")
         self.assertEqual(r["status"], "absent"); self.assertIn("Fermi is not supported", r["reason"])

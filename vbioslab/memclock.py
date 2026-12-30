@@ -33,13 +33,18 @@ def _choice(table, mhz, indices):
         above = any(a for _, a in picks.values())
     return {**out, **({"above_table": True} if above else {})}
 
+def _missing(table):
+    if table and table.get("status") != "decoded":
+        return "Memory Clock Table: %s" % (table.get("reason") or table.get("status"))
+    return "no used row in a Memory Clock Table"
+
 def memory_clocks(decoded, generation):
     mem, ranges = decoded.get("memory") or {}, decoded.get("clock_ranges") or {}
     table, used = mem.get("clock") or {}, rows(mem.get("clock"))
     clocks = {p: c["MCLK"] for p, c in (ranges.get("pstates") or {}).items() if "MCLK" in c}
     if not used or not clocks:
-        return section("absent", [], reason="no used row in a Memory Clock Table" if not used else "no memory clock of a P-state: " + (
-            ranges.get("reason") or next((n for n in ranges.get("notes") or [] if n.startswith("no MCLK")), "none in clock_ranges")))
+        return section("absent", [], reason=_missing(table) if not used else "no memory clock of a P-state: " + (
+            ranges.get("reason") or next((n[9:] for n in ranges.get("notes") or [] if n.startswith("no MCLK: ")), "none in clock_ranges")))
     indices = [c["ramcfg_index"] for c in (mem.get("configurations") or {}).get("configurations") or []]
     out = {}
     for p, pair in clocks.items():

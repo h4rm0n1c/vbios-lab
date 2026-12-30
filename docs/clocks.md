@@ -326,7 +326,8 @@ GM107 boards, gives the same offsets. Kepler, GM108 and GM20x use the same table
 
 `notes` lists what is missing or assumed: no MCLK on GK210 (Tesla K80; its memory clock word is not established), a notebook offset
 that needs a fuse, an MCLK offset that depends on the memory strap, and for P-state 5.0 that the named clocks are the values of the
-table. These were not compared with the driver, and the factory delta of a board is not in them.
+table. These were not compared with the driver, and the factory delta of a board is not in them. It also names each clock that is outside
+the range of its P-state.
 
 A table that the image points to but that does not read (a cut file) gives `refused`. It does not count as a missing table.
 

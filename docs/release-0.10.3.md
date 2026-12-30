@@ -8,7 +8,7 @@
   how far the driver lets an overclocking tool move each clock (`offsets`).
 - **`limits`** (Kepler to Volta): minimum, default and maximum of the board power and of each temperature target. For Maxwell to Volta it also has the slowdown and
   the shutdown temperature, if the init scripts of the image write them. These two are in no table.
-- **`memory_clocks`**: the timing row that each memory clock uses, for each memory clock of the P-states. It also gives the highest clock that an offset permits.
+- **`memory_clocks`**: the timing row that each memory clock uses, for each memory clock of the P-states. For Kepler and Maxwell it also gives the highest clock that an offset permits.
   `offset_goes_above_table` says that the card can then run with timings that were made for a lower clock.
 - **Displays** (`board_xref`): for each output the display ID that the driver uses (`display_id`), the output resource (`or_type`, `or_index`), the protocol and the
   DisplayPort limits.

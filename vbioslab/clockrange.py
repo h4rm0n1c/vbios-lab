@@ -26,7 +26,9 @@ class Refused(ValueError):
 
 def _table(d, name, version):
     s = d.get(name) or {}
-    if s.get("status") != "decoded" or s.get("version") != version:
+    if s.get("status") != "decoded":
+        raise Refused("%s: %s" % (name, s.get("reason") or s.get("status") or "no table"))
+    if s.get("version") != version:
         raise Refused("%s: %s" % (name, s.get("reason") or "version 0x%02x" % (s.get("version") or 0)))
     return s
 
@@ -34,7 +36,8 @@ def _table(d, name, version):
 def _optional(d, name):
     """A table that a board can do without. A pointer to a table that does not read is not the same as no table."""
     s = d.get(name) or {}
-    if s and s.get("status") != "decoded" and not str(s.get("reason") or "").startswith("no "):
+    missing = s.get("status") in (None, "absent") and str(s.get("reason") or "no ").startswith("no ")
+    if s.get("status") != "decoded" and not missing:
         raise Refused("%s: %s" % (name, s.get("reason") or s.get("status")))
     return s
 
@@ -229,6 +232,7 @@ def ranges(d, generation=None):
             levels, gp10x = _levels50(d)
             names, rule, ev = d["pstate"]["stock"]["clock_domains"], RULE50 + (RULE50_P0 if gp10x else ""), ["clock-ranges50"]
         else:
+            _optional(d, "pstate")
             return section("absent", ["clock-ranges40"], reason="no P-state table 4.0 or 5.0")
         named = _named(d, levels, names)
         if version == 0x40 and not any(MCLK_NAME in v for v in levels.values()):
@@ -236,8 +240,12 @@ def ranges(d, generation=None):
         if version == 0x50 and named:
             foc = (d.get("factory_oc") or {}).get("semantic") or {}
             notes.append("named: the values of the virtual P-state table; not compared with stock for P-state 5.0" + (
-                         ", and the factory delta of this board is not in them, so they can be outside the range of their P-state"
+                         ", and the factory delta of this board is not in them"
                          if any(foc.get(c + "_delta_khz") for c in ("gpc", "mclk")) else ""))
+        outside = sorted({"%s %s" % (n, c) for n, v in named.items() for c, mhz in v["clocks"].items()
+                          for r in [levels[15 - int(v["pstate"][1:])].get(c)] if r and not r[0] <= mhz <= r[1]})
+        if outside:
+            notes.append("named: outside the range of their P-state in this image: " + ", ".join(outside))
         if not named:
             notes.append("named: %s" % ((d.get("virtual_pstate") or {}).get("reason") or "the virtual P-state table names no clock of a used P-state"))
     except Refused as e:
