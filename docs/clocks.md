@@ -304,9 +304,12 @@ header names, each with its API key) and `rule`. MHz are those of the tables. A 
 
 | Tables | Rule | Compared with stock 580.178.04 |
 |---|---|---|
-| P-state 4.0 (Kepler, Maxwell) | GPC2CLK: the minimum of the BOOST row, and the highest clock step of the P-state at or below its maximum. SYS2CLK: a percentage of it, inside the limits of BOOST part 4 | Controls 0x2080a06b and 0x2080a026, run offline with VBIOS images of GM107 boards. Kepler, GM108 and GM20x use the same tables; they were not run |
+| P-state 4.0 (Kepler, Maxwell) | GPC2CLK: the minimum of the BOOST row, and the highest clock step of the P-state at or below its maximum. SYS2CLK: a percentage of it, inside the limits of BOOST part 4. MCLK: the P-state table, or the value of the memory strap in `pstate_memory_clock` if that is not 0. Named clocks: the virtual P-state; only the row of `rated_tdp` goes up to the next clock step | Controls 0x2080a06b and 0x2080a026, run offline with 44 different VBIOS images of GM107 boards. Kepler, GM108 and GM20x use the same tables; they were not run |
 | P-state 5.0, GP102 to GP108 | The table. In P0 the factory delta moves GPC2CLK, and SYS2CLK follows by the ratio in the clock program. Each result goes down to a step of 405/16 MHz | Control 0x2080a0a8, run offline for a GP104 and a GP102 |
 | P-state 5.0, GP100 and GV100 | The table alone | Not run |
+
+The memory strap is a value of the card. If the straps of a P-state have different memory clocks, MCLK shows the lowest and the
+highest, and `mclk_by_memory_strap` lists the clock of each strap.
 
 The voltage curve and the fuses of a card can lower a maximum. These are not in the image, so the section does not use them.
 `vbios_vf_curve` shows the voltage of a clock for a given fuse. A board without the necessary tables gets the status `refused` with

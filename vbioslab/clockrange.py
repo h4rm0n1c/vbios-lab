@@ -5,9 +5,10 @@ tables. MHz are those of the tables: a name with a 2 (GPC2CLK, SYS2CLK) is twice
 The voltage curve and the fuses of a card can lower a maximum further. That is not in the image and not done here."""
 from evidence import section
 
-SYS_DOMAIN, MCLK_NAME = 4, "MCLK"
+SYS_DOMAIN, MCLK_NAME, RATED_SLOT = 4, "MCLK", 16
 RULE40 = ("GPC2CLK: from the minimum of the BOOST row to the highest clock step of the P-state at or below its maximum; SYS2CLK: that clock x percent "
-          "of BOOST part 4, inside the limits of the part; MCLK: the P-state table")
+          "of BOOST part 4, inside the limits of the part; MCLK: the P-state table, or the value of the memory strap in pstate_memory_clock; "
+          "a named clock: that of its virtual P-state; the row of rated_tdp goes up to the next clock step")
 RULE50 = "minimum and maximum of each clock in the P-state 5.0 table"
 RULE50_P0 = ("; GP10x P0: SYS2CLK not above the end of its clock program; a factory delta moves GPC2CLK and, by the ratio in the GPC2CLK program, "
              "SYS2CLK, each cut to a step of 405/16 MHz")
@@ -47,15 +48,27 @@ def _sys(row, gpc):
     return round(min(max(gpc * s["percent"] / 100, s["min_mhz"]), s["max_mhz"]), 3)
 
 
+def _steps(d, level):
+    """The GPC2CLK steps of a level, in MHz."""
+    t = _table(d, "cstep", 0x10)
+    idx = _only((x for x in t["index"] if x["level"] == level and x["domain_index"] == 0), "clock steps of level %d" % level)
+    return [s["mhz"] for s in t["entries"] if idx["first_entry"] <= s["index"] <= idx["last_entry"]]
+
+
+def _mclk_by_strap(d, level, mhz):
+    """The memory clock of a level for each memory strap (`_nv013033rm`); 0 in the table of the straps: `mhz` of the P-state table."""
+    rows = [e for e in (d.get("pstate_memory_clock") or {}).get("entries", []) if e["selector"] == level and e["used_by_stock"]]
+    return [v or mhz for v in rows[0]["mhz_by_strap"]] if rows and rows[0]["mhz_by_strap"] else [mhz]
+
+
 def _levels40(d):
-    steps, out = _table(d, "cstep", 0x10), {}
+    out, straps = {}, {}
     for e in _table(d, "pstate", 0x40)["entries"]:
         level = e["pstate_id"]
         if level == 0xff:
             continue
         row = _boost_row(d, level)
-        idx = _only((x for x in steps["index"] if x["level"] == level and x["domain_index"] == 0), "clock steps of level %d" % level)
-        mhz = [s["mhz"] for s in steps["entries"] if idx["first_entry"] <= s["index"] <= idx["last_entry"] and s["mhz"] <= row["max_mhz"]]
+        mhz = [m for m in _steps(d, level) if m <= row["max_mhz"]]
         if not mhz:
             raise Refused("no clock step at or below the BOOST maximum of level %d" % level)
         gpc = [row["min_mhz"], max(mhz)]
@@ -64,8 +77,11 @@ def _levels40(d):
         if None not in sys2:
             out[level]["SYS2CLK"] = sys2
         if e.get("memory_clock_mhz"):
-            out[level][MCLK_NAME] = [e["memory_clock_mhz"]] * 2
-    return out
+            by_strap = _mclk_by_strap(d, level, e["memory_clock_mhz"])
+            out[level][MCLK_NAME] = [min(by_strap), max(by_strap)]
+            if min(by_strap) != max(by_strap):
+                straps["P%d" % (15 - level)] = by_strap
+    return out, straps
 
 
 def _named(d, levels, names):
@@ -73,7 +89,9 @@ def _named(d, levels, names):
     vp, out = d.get("virtual_pstate") or {}, {}
     if vp.get("status") != "decoded":
         return out
-    for s in (vp.get("stock") or {}).get("selectors", []):
+    selectors = (vp.get("stock") or {}).get("selectors", [])
+    rated = next((s["value"] for s in selectors if s["slot"] == RATED_SLOT), None)
+    for s in selectors:
         name, n = s["envytools_name"] or ("cuda_max" if s["slot"] == 19 else None), s["value"]
         e = vp["entries"][n] if name and n < len(vp["entries"]) else None
         level = (e or {}).get("pstate_id", (e or {}).get("level"))
@@ -83,8 +101,11 @@ def _named(d, levels, names):
         if names:
             clocks = {c: mhz for c, mhz in zip(names, e["clock_mhz"]) if mhz and c != "PCIEGENCLK"}
         elif e["clock_raw"]:
-            sys2 = _sys(_boost_row(d, level), e["clock_raw"])
-            clocks = {"GPC2CLK": e["clock_raw"], **({"SYS2CLK": sys2} if sys2 is not None else {}),
+            row, gpc = _boost_row(d, level), e["clock_raw"]
+            if n == rated:                                                 # `_nv051079rm`; above the last step the clock stays
+                gpc = min((m for m in _steps(d, level) if gpc <= m <= row["max_mhz"]), default=gpc)
+            sys2 = _sys(row, gpc)
+            clocks = {"GPC2CLK": gpc, **({"SYS2CLK": sys2} if sys2 is not None else {}),
                       **({MCLK_NAME: levels[level][MCLK_NAME][1]} if MCLK_NAME in levels[level] else {})}
         if clocks:
             out[name] = {"key": s["vpstate_key"], "row": n, "pstate": "P%d" % (15 - level), "clocks": clocks}
@@ -149,9 +170,10 @@ def _levels50(d):
 def ranges(d):
     """The section `clock_ranges` of the decoded tables `d`."""
     version = (d.get("pstate") or {}).get("version")
+    straps = {}
     try:
         if version == 0x40:
-            levels = _levels40(d)
+            levels, straps = _levels40(d)
             names, rule, ev = None, RULE40, ["clock-ranges40"]
         elif version == 0x50:
             levels, gp10x = _levels50(d)
@@ -162,4 +184,4 @@ def ranges(d):
     except Refused as e:
         return section("refused", ["clock-ranges40" if version == 0x40 else "clock-ranges50"], reason=str(e))
     return section("decoded", ev, pstates={"P%d" % (15 - n): levels[n] for n in sorted(levels, reverse=True)}, named=named, rule=rule,
-                   unit="MHz of the tables: [minimum, maximum]")
+                   unit="MHz of the tables: [minimum, maximum]", **({"mclk_by_memory_strap": straps} if straps else {}))

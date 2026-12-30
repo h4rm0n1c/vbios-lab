@@ -7,7 +7,7 @@ import clockrange
 OK = {"status": "decoded"}
 P50 = ["GPC2CLK", "XBAR2CLK", "MCLK", "SYS2CLK", "PCIEGENCLK"]
 
-def maxwell(boost=(270, 2692), steps=(810, 270, 2640, 2666, 2693), named=((2274, 16), (2117, 17), (2117, 15)), percent=90, mem=2505):
+def maxwell(boost=(270, 2692), steps=(810, 270, 2117, 2274, 2640, 2666, 2693), named=((2274, 16), (2117, 17), (2117, 15)), percent=90, mem=2505):
     part = lambda lo, hi, pc: [{"domain": 2, "min_mhz": 1, "max_mhz": 9, "percent": 1}, {"domain": 4, "min_mhz": lo, "max_mhz": hi, "percent": pc}]
     sel = {15: ("boost", 17, 512), 16: ("turbo_boost", 18, 1024), 17: ("rated_tdp", 16, 2048)}
     return {
@@ -54,8 +54,33 @@ class ClockRanges(unittest.TestCase):
 
     def test_the_gm107_maximum_is_a_clock_step(self):
         # GTX 750 Ti: the BOOST row says 2613, the last step at or below it is 2587, and stock reports 2587.
-        r = clockrange.ranges(maxwell(boost=(270, 2613), steps=(810, 270, 2561, 2587, 2614), mem=2700))
+        r = clockrange.ranges(maxwell(boost=(270, 2613), steps=(810, 270, 2117, 2274, 2561, 2587, 2614), mem=2700))
         self.assertEqual(r["pstates"]["P0"], {"GPC2CLK": [270, 2587], "SYS2CLK": [1080, 2328.3], "MCLK": [2700, 2700]})
+
+    def test_the_row_of_rated_tdp_goes_up_to_a_step(self):
+        # Stock's replies: GTX 960M 2194 -> 2195, Quadro M2000M 2196 -> 2221, Quadro M1200 1982 -> 1986.
+        for raw, steps, mhz, sys2 in ((2194, (810, 270, 2169, 2195, 2221), 2195, 1975.5), (2196, (810, 270, 2195, 2221, 2248), 2221, 1998.9),
+                                      (1982, (810, 270, 1960, 1986, 2300), 1986, 1787.4)):
+            with self.subTest(raw=raw):
+                d = maxwell(boost=(270, 2300), steps=steps, named=((2296, 16), (raw, 15)))
+                d["virtual_pstate"]["stock"]["selectors"].append({"envytools_name": "rated_tdp", "slot": 16, "value": 1, "vpstate_key": 2048})
+                n = clockrange.ranges(d)["named"]
+                for name in ("boost", "rated_tdp"):                       # both name the row
+                    self.assertEqual(n[name]["clocks"], {"GPC2CLK": mhz, "SYS2CLK": sys2, "MCLK": 2505})
+                self.assertEqual(n["turbo_boost"]["clocks"], {"GPC2CLK": 2296, "SYS2CLK": 2066.4, "MCLK": 2505})   # no step, and stays
+
+    def test_the_memory_strap_gives_the_memory_clock(self):
+        # GTX 950M with DDR3: the P-state table says 1001, the table of the straps 900, and stock reports 900.
+        def of(straps, used=True):
+            d = maxwell(mem=1001)
+            d["pstate_memory_clock"] = dict(OK, entries=[{"selector": 15, "used_by_stock": used, "mhz_by_strap": straps}])
+            return clockrange.ranges(d)
+        self.assertEqual(of([900] * 16)["pstates"]["P0"]["MCLK"], [900, 900])
+        self.assertEqual(of([0] * 16)["pstates"]["P0"]["MCLK"], [1001, 1001])
+        self.assertEqual(of([900] * 16, False)["pstates"]["P0"]["MCLK"], [1001, 1001])
+        r = of([900, 0, 900])
+        self.assertEqual((r["pstates"]["P0"]["MCLK"], r["mclk_by_memory_strap"]), ([900, 1001], {"P0": [900, 1001, 900]}))
+        self.assertNotIn("mclk_by_memory_strap", of([900] * 16))
 
     def test_gp10x_p0_is_that_of_stock(self):
         gp104, ti = ("G411-0010", "200", 0x1495fdb), ("G611-0050", "350", 0x1495fdb)
