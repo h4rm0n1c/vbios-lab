@@ -101,7 +101,7 @@ def resource(d):
     return {"or_type": kind, "or_index": (m & -m).bit_length() - 1 if kind and m else None,
             "protocol": name if kind else None, "protocol_code": code if kind else None}
 
-def xref(display, gpio):
+def xref(display, gpio, generation=None):
     """Per output: connector, CCB port and the GPIO pins of the connector's hotplug lines (DCB 4.x specification:
     connector hotplug bits A..G; GPIO functions Hotplug A..G)."""
     if (display or {}).get("status") not in ("decoded", "truncated"):
@@ -123,4 +123,6 @@ def xref(display, gpio):
                     **resource(d)})
         if d["type"] == 6:
             out[-1].update(dp_max_lanes=DP_LANES.get(d["lane_code"]), dp_max_link_mbps=DP_RATE.get(d["rate_code"], 8100))
-    return section("decoded", ["dcb", "connector", "display-id", "gpio-spec"] + (["gpio"] if pins is not None else []), outputs=out)
+    return section("decoded", ["dcb", "connector", "display-id", "gpio-spec"] + (["gpio"] if pins is not None else []), outputs=out,
+                   **({"display_id_note": "the rule is that of driver 580.178.04, which has no support for %s: here it is an assumption" % generation}
+                      if generation and generation not in ("Maxwell1", "Maxwell2", "Pascal", "Volta") else {}))

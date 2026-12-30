@@ -122,7 +122,8 @@ It also gives what stock makes of each output:
 goes through the outputs in this order: (1) outputs without a CCB port (index 15), in DCB order; if there are none (a
 CRT does not count), the LVDS outputs; (2) port by port, in DCB order within a port; (3) DisplayPort on an external
 chip, port by port; (4) virtual outputs. So the ID follows the port, not the place in the DCB. Stock makes no display for
-a WFD output or an output with `location` 1: `display_id` is null.
+a WFD output or an output with `location` 1: `display_id` is null. Driver 580 does not support chips before Maxwell. For these,
+`display_id_note` says that the rule is an assumption.
 
 Two things that a VBIOS image cannot tell are not applied: on some notebooks stock removes internal panels that the
 system firmware does not list (`_nv060138rm`), and on some HP machines it removes LVDS entries (`_nv021802rm`).
@@ -251,12 +252,12 @@ The voltage device table (P+0x0c, 0x50) also gives `settle_us`: stock waits this
 
 ## 9. Board limits (`limits`, module `limits.py`)
 
-`limits` gives the power limit and the temperature limits of a board in one form for all generations.
+`limits` gives the power limit and the temperature limits of a board in one form from Kepler to Volta. Other generations get `absent`.
 
 | Field | Meaning | Stock 580.178.04 |
 |---|---|---|
-| `power_mw` | `min`, `default`, `max` of the policy entry that byte +9 of the power policy header names; these are the numbers of a power-limit slider | control 0x2080a61c (`_nv058595rm`) |
-| `power_note` | why there is no power limit. With index 0xff (most notebooks) stock answers "not supported" | the same control: 0x56 |
+| `power_mw` | `min`, `default`, `max` of the policy entry that the power policy header names (byte +9 in version 2.x, byte +10 in version 3.x); these are the numbers of a power-limit slider | control 0x2080a61c (`_nv058595rm`) |
+| `power_note`, `temperature_note`, `protection_note` | why a limit is missing. With index 0xff (most notebooks) stock answers "not supported" | the same control: 0x56 |
 | `temperature_c` | per used thermal policy: `min`, `default`, `max` target | control 0x2080852a (`_nv058653rm`, `_nv059230rm`, reply `_nv016327rm`) |
 | `slowdown_c`, `shutdown_c` | the temperature at which the card slows down for protection, and at which it switches off (Maxwell to Volta); `nvidia-smi` shows them as GPU Slowdown Temp and GPU Shutdown Temp | control 0x20808546 |
 

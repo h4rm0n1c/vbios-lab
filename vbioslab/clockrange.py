@@ -31,6 +31,14 @@ def _table(d, name, version):
     return s
 
 
+def _optional(d, name):
+    """A table that a board can do without. A pointer to a table that does not read is not the same as no table."""
+    s = d.get(name) or {}
+    if s and s.get("status") != "decoded" and not str(s.get("reason") or "").startswith("no "):
+        raise Refused("%s: %s" % (name, s.get("reason") or s.get("status")))
+    return s
+
+
 def _only(rows, what):
     rows = list(rows)
     if len(rows) != 1:
@@ -60,7 +68,7 @@ def _steps(d, level):
 
 def _mclk_by_strap(d, level, mhz):
     """The memory clock of a level for each memory strap (`_nv013033rm`); 0 in the table of the straps: `mhz` of the P-state table."""
-    rows = [e for e in (d.get("pstate_memory_clock") or {}).get("entries", []) if e["selector"] == level and e["used_by_stock"]]
+    rows = [e for e in _optional(d, "pstate_memory_clock").get("entries", []) if e["selector"] == level and e["used_by_stock"]]
     return [v or mhz for v in rows[0]["mhz_by_strap"]] if rows and rows[0]["mhz_by_strap"] else [mhz]
 
 
@@ -87,7 +95,7 @@ def _levels40(d):
     return out, straps
 
 
-def _offsets40(d, levels):
+def _offsets40(d, levels, notes):
     """How far an overclocking tool may move a clock of each P-state: {P-state: {clock: [lowest, highest]}} (`_nv051011rm`, `_nv015365rm`)."""
     i = ((d.get("bit") or {}).get("i") or {}).get("fields") or {}
     states = {e["pstate_id"]: e for e in d["pstate"]["entries"]}
@@ -100,6 +108,7 @@ def _offsets40(d, levels):
             gpc = [-2000, 2000]
         elif level == 15 and i.get("notebook") and gpc == [0, 0]:
             gpc = [-NOTEBOOK_OFFSET, NOTEBOOK_OFFSET]
+            notes.append("offsets: GPC2CLK of P0 is +-270 only if a fuse of the card also says notebook, else 0; the image does not have the fuse")
         out[level] = {"GPC2CLK": gpc}
         e = states[level]
         if not e.get("memory_clock_mhz"):
@@ -112,6 +121,8 @@ def _offsets40(d, levels):
             pairs.append(e.get("memory_offset_mhz") or [other - mhz, mhz])
         if all(p == pairs[0] for p in pairs):                              # else it depends on the memory strap: not given
             out[level][MCLK_NAME] = pairs[0]
+        else:
+            notes.append("offsets: MCLK of P%d is not given, it depends on the memory strap" % (15 - level))
         lower.append(now)
     return out
 
@@ -175,7 +186,8 @@ def _p0_gp10x(d, names, p0):
     if (percent, end) == (90, 3417) and i.get("build_number", 1 << 32) < LOW_SYS_BOARDS.get((i.get("board_project"), i.get("chip_sku")), 0):
         percent, end = 85, 3240
     sys2 = min(p0["SYS2CLK"][1], end)
-    delta, mclk = _delta(d.get("factory_oc"), "gpc"), _delta(d.get("factory_oc"), "mclk")
+    foc = _optional(d, "factory_oc")
+    delta, mclk = _delta(foc, "gpc"), _delta(foc, "mclk")
     if delta:
         g = min(step(-(-sys2 * 100 // percent), True), step(gpc["max_mhz"]))
         sys2 = step(step(g + delta) * percent // 100)
@@ -199,22 +211,36 @@ def _levels50(d):
     return out, gp10x
 
 
-def ranges(d):
-    """The section `clock_ranges` of the decoded tables `d`."""
+GENERATIONS = ("Kepler", "Maxwell1", "Maxwell2", "Pascal", "Volta")
+
+
+def ranges(d, generation=None):
+    """The section `clock_ranges` of the decoded tables `d`. Without a generation the tables alone decide."""
     version = (d.get("pstate") or {}).get("version")
-    straps, more = {}, {}
+    straps, more, notes = {}, {}, []
+    if generation and generation not in GENERATIONS:
+        return section("absent", ["clock-ranges40"], reason="%s is not supported: this answer is for Kepler to Volta" % generation)
     try:
         if version == 0x40:
             levels, straps = _levels40(d)
             names, rule, ev = None, RULE40, ["clock-ranges40", "clock-offsets40"]
-            more = {"offsets": {"P%d" % (15 - n): v for n, v in sorted(_offsets40(d, levels).items(), reverse=True)}}
+            more = {"offsets": {"P%d" % (15 - n): v for n, v in sorted(_offsets40(d, levels, notes).items(), reverse=True)}}
         elif version == 0x50:
             levels, gp10x = _levels50(d)
             names, rule, ev = d["pstate"]["stock"]["clock_domains"], RULE50 + (RULE50_P0 if gp10x else ""), ["clock-ranges50"]
         else:
             return section("absent", ["clock-ranges40"], reason="no P-state table 4.0 or 5.0")
         named = _named(d, levels, names)
+        if version == 0x40 and not any(MCLK_NAME in v for v in levels.values()):
+            notes.append("no MCLK: which clock word of the P-state table is the memory clock is not established for this chip")
+        if version == 0x50 and named:
+            foc = (d.get("factory_oc") or {}).get("semantic") or {}
+            notes.append("named: the values of the virtual P-state table; not compared with stock for P-state 5.0" + (
+                         ", and the factory delta of this board is not in them, so they can be outside the range of their P-state"
+                         if any(foc.get(c + "_delta_khz") for c in ("gpc", "mclk")) else ""))
+        if not named:
+            notes.append("named: %s" % ((d.get("virtual_pstate") or {}).get("reason") or "the virtual P-state table names no clock of a used P-state"))
     except Refused as e:
         return section("refused", ["clock-ranges40" if version == 0x40 else "clock-ranges50"], reason=str(e))
     return section("decoded", ev, pstates={"P%d" % (15 - n): levels[n] for n in sorted(levels, reverse=True)}, named=named, rule=rule, **more,
-                   unit="MHz of the tables: [minimum, maximum]", **({"mclk_by_memory_strap": straps} if straps else {}))
+                   unit="MHz of the tables: [minimum, maximum]", **({"mclk_by_memory_strap": straps} if straps else {}), **({"notes": notes} if notes else {}))

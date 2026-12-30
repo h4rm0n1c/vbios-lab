@@ -161,6 +161,8 @@ NOT_DERIVED = {
     "voltage": "FBVDD / VREF GPIO steps"}
 
 def build(path, strap, mhz):
+    if type(mhz) is not int or type(strap) is not int:
+        raise Refused("strap and mhz must be whole numbers")
     with open(path, "rb") as f:
         b = f.read(inventory.MAX_FILE + 1)
     r = inventory.describe_bytes(b, path)

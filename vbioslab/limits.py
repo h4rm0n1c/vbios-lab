@@ -23,6 +23,8 @@ def _power(p):
     if t:
         return {"min": t["min"], "default": t["rated"], "max": t["max"]}, None
     i = p.get("header", {}).get("tgp_index")
+    if i is None:
+        return None, "the power policy header has no field for the board limit entry"
     return None, "the table names no board limit entry (0xff): stock answers not supported" if i == NO_POWER else \
         "board limit entry %s is not in the table" % i
 
@@ -84,15 +86,35 @@ def protection(records, generation, decoded):
         out["shutdown_c"] = shutdown
     return out
 
+def _no_temperature(t):
+    t = t or {}
+    if t.get("status") != "decoded":
+        return "thermal policy table: %s" % (t.get("reason") or t.get("status") or "absent")
+    return "no used entry of the thermal policy table has a target temperature"
+
+def _no_guard(generation, guard):
+    missing = [k for k in ("slowdown_c", "shutdown_c") if k not in guard]
+    if generation not in PROTECTED:
+        return "slowdown and shutdown temperature: read for Maxwell to Volta only" if generation else None
+    return "%s: no value or not enabled in the init scripts" % " and ".join(missing) if missing else None
+
 def limits(decoded, records=(), generation=None):
-    power, why = _power(decoded.get("power_policy"))
+    if generation and generation not in ("Kepler",) + PROTECTED:
+        return section("absent", [], reason="%s is not supported: this answer is for Kepler to Volta" % generation)
+    policy = decoded.get("power_policy") or {}
+    power, why = _power(policy)
     temp = _temperature(decoded.get("thermal_policy"))
-    ev = (["limits-power"] if power or "decoded" not in why else []) + (["limits-temperature"] if temp else [])
+    named = (policy.get("header") or {}).get("tgp_index") is not None and policy.get("status") == "decoded"
+    ev = (["limits-power"] if power or named else []) + (["limits-temperature"] if temp else [])
     guard = protection(records, generation, decoded)
     ev += ["limits-protection"] if guard else []
     if not ev:
-        return section("absent", [], reason="no power limit and no temperature limit decoded")
+        return section("absent", [], reason="no limit found: %s; %s" % (why, _no_temperature(decoded.get("thermal_policy"))))
     out = section("decoded", ev, power_mw=power, temperature_c=temp, **guard)
     if why:
         out["power_note"] = why
+    if not temp:
+        out["temperature_note"] = _no_temperature(decoded.get("thermal_policy"))
+    if _no_guard(generation, guard):
+        out["protection_note"] = _no_guard(generation, guard)
     return out

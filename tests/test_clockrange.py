@@ -123,6 +123,39 @@ class ClockRanges(unittest.TestCase):
         self.assertEqual(r["P0"]["MCLK"], [4104, 4104])
         self.assertEqual(clockrange.ranges(pascal((1912, 1777), 152000, hal=3))["pstates"]["P0"]["GPC2CLK"], [278, 1912])   # GV100: the table alone
 
+    def test_a_cut_table_is_not_a_missing_table(self):
+        for d, name in ((pascal((3822, 3417), 152000), "factory_oc"), (maxwell(), "pstate_memory_clock")):
+            for status, reason, want in (("absent", "pointer outside the file", "refused"), ("truncated", None, "refused"), ("absent", "no %s_table_ptr in 'P' version 2" % name, "decoded")):
+                d[name] = {"status": status, **({"reason": reason} if reason else {})}
+                r = clockrange.ranges(d)
+                self.assertEqual(r["status"], want)
+                if want == "refused":
+                    self.assertIn(name, r["reason"])
+
+    def test_the_reply_says_what_is_missing_or_assumed(self):
+        notes = lambda d: " | ".join(clockrange.ranges(d).get("notes", []))
+        self.assertEqual(notes(maxwell()), "")
+        d = maxwell()
+        for e in d["pstate"]["entries"]:
+            e.pop("memory_clock_mhz", None)
+        self.assertIn("no MCLK", notes(d))
+        d = maxwell(); d["bit"] = {"i": {"fields": {"notebook": 1}}}
+        for x in d["cstep"]["index"]:
+            x["offset_mhz"] = [0, 0]
+        self.assertIn("fuse", notes(d))
+        d = maxwell(); d["pstate_memory_clock"] = {"status": "decoded", "entries": [{"selector": 15, "used_by_stock": True, "mhz_by_strap": [2505, 2700]}]}
+        self.assertNotIn("MCLK", clockrange.ranges(d)["offsets"]["P0"]); self.assertIn("memory strap", notes(d))
+        self.assertIn("named: ", notes(pascal((3822, 3417))))
+        d = pascal((3822, 3417), 152000)
+        d["virtual_pstate"] = {"status": "decoded", "stock": {"selectors": [{"slot": 7, "envytools_name": "boost", "value": 0, "vpstate_key": 0x200}]},
+                               "entries": [{"level": 15, "clock_mhz": [3822, 0, 4004, 0, 0]}]}
+        self.assertIn("factory delta", notes(d))
+
+    def test_other_generations_are_named(self):
+        r = clockrange.ranges(maxwell(), "Fermi")
+        self.assertEqual(r["status"], "absent"); self.assertIn("Fermi is not supported", r["reason"])
+        self.assertEqual(clockrange.ranges(maxwell(), "Maxwell1"), clockrange.ranges(maxwell()))
+
     def test_refusals_name_the_table(self):
         for change, text in ((lambda d: d["boost"].update(status="absent", reason="no table"), "boost"), (lambda d: d["boost"]["rows"].pop(1), "level 15 in BOOST"),
                              (lambda d: d["cstep"].update(version=0x20), "version 0x20"), (lambda d: d["cstep"]["index"].pop(), "steps of level 15")):

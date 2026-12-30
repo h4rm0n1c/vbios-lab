@@ -46,7 +46,7 @@ class MemoryClocks(unittest.TestCase):
         b["memory"]["clock"] = {"entries": [low, row(1, 163, 540, (6, 7))]}
         m = memclock.memory_clocks(b, "Maxwell1")
         self.assertEqual(m["pstates"]["P0"], [{"mhz": 1000, "row": 1, "row_mhz": [163, 540], "timing_by_strap_index": {"0": 6, "1": 5},
-                                               "row_by_strap_index": {"0": 1, "1": 0}, "above_table": ["0"]}])
+                                               "row_by_strap_index": {"0": 1, "1": 0}, "above_table_by_strap_index": {"0": True, "1": False}, "above_table": True}])
         self.assertEqual((m["table_top_mhz"], m["offset_goes_above_table"]), (540, True))
 
     def test_nothing_to_choose_from(self):

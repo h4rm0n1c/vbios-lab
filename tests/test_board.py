@@ -510,6 +510,22 @@ class Limits(unittest.TestCase):
             self.assertIsNone(r["power_mw"]); self.assertIn(text, r["power_note"])
         self.assertEqual(limits.limits({})["status"], "absent")
 
+    def test_the_reply_says_why_a_limit_is_missing(self):
+        old = {"status": "decoded", "header": {"tgp_index": None}, "tgp_mw": None}                      # a power policy 1.x of Kepler
+        r = limits.limits({"power_policy": old, "thermal_policy": {"status": "absent", "reason": "pointer outside the file"}}, (), "Kepler")
+        self.assertEqual(r["status"], "absent"); self.assertIn("no field for the board limit", r["reason"]); self.assertIn("outside the file", r["reason"])
+        r = limits.limits({"power_policy": self.POWER, "thermal_policy": {"status": "absent", "reason": "pointer outside the file"}}, (), "Pascal")
+        self.assertEqual(r["temperature_note"], "thermal policy table: pointer outside the file")
+        self.assertIn("slowdown_c and shutdown_c", r["protection_note"])
+        self.assertIn("Maxwell to Volta only", limits.limits({"power_policy": self.POWER}, (), "Kepler")["protection_note"])
+        r = limits.limits({"power_policy": self.POWER}, (), "Fermi")
+        self.assertEqual(r["status"], "absent"); self.assertIn("Fermi is not supported", r["reason"])
+
+    def test_the_display_id_rule_is_marked_for_old_chips(self):
+        d = {"status": "decoded", "outputs": []}
+        self.assertIn("assumption", dcb43.xref(d, None, "Tesla")["display_id_note"])
+        self.assertNotIn("display_id_note", dcb43.xref(d, None, "Pascal"))
+
 class Integration(unittest.TestCase):
     def test_board_image_integrated(self):
         """A synthetic Pascal image that carries every board table, a GPIO table and an init script."""

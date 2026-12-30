@@ -13,9 +13,9 @@ Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
 
 ## 0.10.3
 
-`vbios_profile` answers four questions about a whole board, in one form for all generations: which clocks it can run in each P-state (`clock_ranges`), its power
+`vbios_profile` answers four questions about a whole board, in one form from Kepler to Volta: which clocks it can run in each P-state (`clock_ranges`), its power
 and temperature limits (`limits`), which timing row each memory clock uses (`memory_clocks`), and which display ID and output resource the driver gives each
-output (`board_xref`). The answers were compared with NVIDIA's driver, run offline with up to 49 GM107 images. Details and limits:
+output (`board_xref`, also for older chips). The answers were compared with NVIDIA's driver, run offline with up to 49 GM107 images. Details and limits:
 [docs/release-0.10.3.md](docs/release-0.10.3.md). Upgrading from 0.10.2 needs a corpus inventory rebuild.
 
 ## 0.10.2

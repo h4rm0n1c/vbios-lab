@@ -297,7 +297,7 @@ PCIEGENCLK entry holds a PCIe rate code (#530).
 
 ## Clock ranges
 
-`clock_ranges` answers one question for all generations: which clocks can this board run in each P-state? The reply has
+`clock_ranges` answers one question for Kepler to Volta: which clocks can this board run in each P-state? The reply has
 `pstates` (`P0`: `{clock: [minimum, maximum]}`), `named` (boost, turbo_boost, rated_tdp and the other virtual P-states that the
 header names, each with its API key) and `rule`. MHz are those of the tables. A clock name with a 2 is twice the clock that
 `nvidia-smi` shows.
@@ -323,6 +323,12 @@ reports it (`P0`: `{clock: [lowest, highest]}`, signed MHz). A 2 in the clock na
 
 An offset of 0 is a limit of the driver, not of the hardware. Control 0x2080a06b, run offline with 44 different VBIOS images of
 GM107 boards, gives the same offsets. Kepler, GM108 and GM20x use the same tables; they were not run.
+
+`notes` lists what is missing or assumed: no MCLK on GK210 (Tesla K80; its memory clock word is not established), a notebook offset
+that needs a fuse, an MCLK offset that depends on the memory strap, and for P-state 5.0 that the named clocks are the values of the
+table. These were not compared with the driver, and the factory delta of a board is not in them.
+
+A table that the image points to but that does not read (a cut file) gives `refused`. It does not count as a missing table.
 
 The voltage curve and the fuses of a card can lower a maximum. These are not in the image, so the section does not use them.
 `vbios_vf_curve` shows the voltage of a clock for a given fuse. A board without the necessary tables gets the status `refused` with

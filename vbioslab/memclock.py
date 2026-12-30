@@ -29,15 +29,17 @@ def _choice(table, mhz, indices):
     out = {"mhz": mhz, "row": row["index"], "row_mhz": [row["min_mhz"], row["max_mhz"]], "timing_by_strap_index": {g: None if i == 0xff else i for g, i in t.items()}}
     if len({(r["index"], a) for r, a in picks.values()}) > 1:
         out["row_by_strap_index"] = {str(g): r["index"] for g, (r, _) in picks.items()}
-        above = [str(g) for g, (_, a) in picks.items() if a]
-    return {**out, **({"above_table": above} if above else {})}
+        out["above_table_by_strap_index"] = {str(g): a for g, (_, a) in picks.items()}
+        above = any(a for _, a in picks.values())
+    return {**out, **({"above_table": True} if above else {})}
 
 def memory_clocks(decoded, generation):
     mem, ranges = decoded.get("memory") or {}, decoded.get("clock_ranges") or {}
     table, used = mem.get("clock") or {}, rows(mem.get("clock"))
     clocks = {p: c["MCLK"] for p, c in (ranges.get("pstates") or {}).items() if "MCLK" in c}
     if not used or not clocks:
-        return section("absent", [], reason="no used row in a Memory Clock Table" if not used else "no memory clock of a P-state decoded")
+        return section("absent", [], reason="no used row in a Memory Clock Table" if not used else "no memory clock of a P-state: " + (
+            ranges.get("reason") or next((n for n in ranges.get("notes") or [] if n.startswith("no MCLK")), "none in clock_ranges")))
     indices = [c["ramcfg_index"] for c in (mem.get("configurations") or {}).get("configurations") or []]
     out = {}
     for p, pair in clocks.items():
@@ -49,6 +51,8 @@ def memory_clocks(decoded, generation):
         reach = clocks["P0"][-1] + offset[1]
         out["highest_with_offset_mhz"] = reach
         out["offset_goes_above_table"] = reach - 1 >= top
+    elif ranges.get("offsets"):
+        out["offset_note"] = "no answer about an offset: the MCLK offset of P0 depends on the memory strap or is not known"
     if generation not in CHOSEN:
         out["note"] = "the rule is that of Maxwell and Pascal in the driver; for this generation it is an assumption"
     return out
