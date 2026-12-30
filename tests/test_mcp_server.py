@@ -334,6 +334,9 @@ class ServerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r"below bit\.P: .*version"):
             mcp_server.t_census(group_by=["bit.P.versio"])
         self.assertIn("must be text, not 1", mcp_server._argument_problem("vbios_census", {"where": [1]}))
+        self.assertIn("image must be text, not 5", mcp_server._argument_problem("vbios_profile", {"image": 5}))
+        for tool, args in (("stock_address", {"address": 102168592}), ("stock_nvoc_class", {"class_id": 0xc36f}), ("stock_gpu_children", {"tags": [1]})):
+            self.assertIsNone(mcp_server._argument_problem(tool, args), tool)
         self.assertIn("[[1050, 2039]]", mcp_server._argument_problem("vbios_vf_curve", {"image": "x", "pairs": "1050,2039"}))
 
     def test_a_section_version_answers_the_same_in_every_form(self):

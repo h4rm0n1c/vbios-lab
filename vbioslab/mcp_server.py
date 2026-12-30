@@ -1441,12 +1441,12 @@ def _argument_problem(name, args):
         if spec.get("type") == "array" and not isinstance(value, (list, tuple)):
             return "%s must be an array, for example %s, not %s" % (
                 key, "[[1050, 2039]]" if key == "pairs" else "[%s]" % json.dumps(value), type(value).__name__)
-        if spec.get("type") == "string" and not isinstance(value, str):
+        if key == "image" and not isinstance(value, str):
             return "%s must be text, not %r (%s)" % (key, value, type(value).__name__)
         if spec.get("enum") and value not in spec["enum"]:
             return "%s=%r is not valid; use one of: %s" % (key, value, ", ".join(map(str, spec["enum"])))
         items = spec.get("items") or {}
-        if items.get("type") == "string" and isinstance(value, (list, tuple)):
+        if key in ("where", "group_by", "sections"):        # elsewhere a number can stand for its text: an address, a class, a tag
             bad = [v for v in value if not isinstance(v, str)]
             if bad:
                 return "each item of %s must be text, not %r (%s)" % (key, bad[0], type(bad[0]).__name__)
