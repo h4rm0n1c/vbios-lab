@@ -8,8 +8,14 @@ decodes far more; it uses envytools as one of its sources and as a reference.
 The folder [nvx/](nvx/README.md) goes one step further: what does NVIDIA's driver **do** with a value? It runs the driver's own code offline, and holds
 a map from the bytes of a GM107 VBIOS to the registers that they reach.
 
-Version 0.10.1. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
+Version 0.10.2. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
 Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
+
+## 0.10.2
+
+`vbios_vf_curve` now answers for Kepler and Maxwell, for GPIO voltage regulators and for boards with two voltage rails. The table of PLL limits is decoded
+completely, also its short form on Tesla, Fermi and Kepler; some of its field names changed. Details and what to rerun:
+[docs/release-0.10.2.md](docs/release-0.10.2.md). Upgrading from 0.10.1 needs a corpus inventory rebuild.
 
 ## 0.10.1
 
@@ -208,8 +214,8 @@ thermal records of `nvrs_vbios`) are listed here.
   graph, function starts, DMEM accesses, immediate loads, data words equal to function starts) and queries by
   address or DMEM range. Static: unresolved operands are kept, not guessed. See docs/firmware.md.
 - **BIT 'C' PLL limits:** the `pll_info` section decodes the version 0x40 PLL-info table of BIT 'C' v1 (VCO and
-  input limits, M/N/P ranges), also the short 11-byte entries of Fermi, Kepler and some GP107 images; other
-  versions are reported `unsupported`. `pll_memory_limits` and
+  input limits, M/N/P ranges, register, reference clock, second range with its switch points), also the short 11-byte
+  entries of Tesla, Fermi and Kepler; other versions are reported `unsupported`. `pll_memory_limits` and
   `pll_reference_limits` appear in the one-row summary. The OBJVBIOS map for BIT 'C' v2 was corrected to the
   stock store layout (docs/objvbios-map.md).
 - **Traces:** traces may be gzip-compressed (a `.gz` path is decompressed automatically) or QEMU VFIO (`"format": "qemu-vfio"`); `nv_register` reports `first_read` and, with
