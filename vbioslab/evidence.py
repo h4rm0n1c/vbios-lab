@@ -45,7 +45,7 @@ CITES = {
                     "other clock table is left. In the 1,211 images of the 0.9.7 index the pointer is set in 511 and always leads "
                     "to version 0x10 or 0x20, header 11, entries of 7 or 9 bytes, 3 or 4 of them"),
     "pll-info": ("stock-derived", "read", "R580 _nv000280rm: version 0x40, header >= 5 bytes, entry >= 9 (1b1w1d1w; from 11 1b1w1d2w; from 16 "
-                 "1b1w1d2w1b2w), record size = header byte 4, >= 14 (4w6b; from 16 4w6b1w). Entry: PLL id, record pointer, the PLL's first "
+                 "1b1w1d2w1b2w; this decoder needs 11), record size = header byte 4, >= 14 (4w6b; from 16 4w6b1w). Entry: PLL id, record pointer, the PLL's first "
                  "register (named from the value 0x137000 of the GPC PLL), highest and lowest reference clock, record count, two switch points. "
                  "The records follow each other. Checked with the limits that _nv019859rm used in 1,200 offline runs for a GM107: all 20 equal"),
     "bit-M": ("stock-derived", "merged", "#1377, reports/bit-memory-display-tokens-rea/tokens.md"),

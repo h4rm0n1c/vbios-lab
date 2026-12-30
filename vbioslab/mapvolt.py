@@ -24,7 +24,8 @@ RULES = {
 }
 KEPLER_NOTE = ("Kepler: the table readers are checked against the 470 driver; how it selects and combines requests is "
                "taken from the 580 driver's Maxwell code and was not read in the 470 driver")
-CHECKED = {"GM107": "GM107: six voltages of one GTX 750 Ti under stock (P8 and three P0 clocks); the map arithmetic equals "
+CHECKED = {"GM107": "GM107: four voltages of one GTX 750 Ti under stock (P-state id 7, which tools show as P8, and three clocks "
+                    "in P0); image 5e55a984f66f has the voltage tables of that card. The map arithmetic equals "
                     "stock's own code on 40 distinct Maxwell tables. No other board was checked on hardware",
            "Maxwell": "The map arithmetic equals stock's own code on 40 distinct Maxwell tables (GM107, GM108, GM200, GM204, "
                       "GM206). No voltage of this chip was checked on hardware",
@@ -61,6 +62,8 @@ def regulator_levels(voltage):
         if not f["pwm_frequency_hz"] or f["offset_scale_uv"] <= 0:
             raise Refused("the PWM regulator has no frequency or no positive scale")
         period = PWM_CLOCK_HZ // f["pwm_frequency_hz"]
+        if not period:
+            raise Refused("the PWM frequency %d Hz is above the clock of the PWM" % f["pwm_frequency_hz"])
         out = [f["base_uv"] + n * f["offset_scale_uv"] // period for n in range(period + 1)]
         out = [uv for uv in out if f["min_uv"] <= uv <= f["max_uv"]]
     elif mode == 2:
@@ -69,7 +72,7 @@ def regulator_levels(voltage):
         lo, hi = f["vid_range"]
         out = [f["base_uv"] + n * f["step_uv"] for n in range(lo, hi + 1)]
     elif mode == 0:
-        out = [e["uv"] for e in voltage.get("entries", []) if e.get("valid_r470", True) and e["uv"]]
+        out = [e["uv"] for e in voltage.get("entries", []) if e["uv"] and all(v for at, _n, v in e.get("unknown", []) if at == 31)]
     else:
         raise Refused("voltage device mode %r is not established" % mode)
     if not out:
@@ -111,6 +114,9 @@ class Board:
                     raise Refused("voltage map entry %d is outside the table" % i)
             if steps:
                 self.pstates[e["pstate_id"]] = {"steps": steps, "floor": floor}
+        boost = d.get("boost") or {}
+        self.boost_max = {r["level"]: r["max_mhz"] for r in boost.get("rows", [])
+                          if boost.get("status") == "decoded" and r["domain_index"] == 0 and r["max_mhz"]}
         if not self.pstates:
             raise Refused("no P-state has core clock steps")
         self.top = max(self.pstates)
@@ -190,6 +196,8 @@ def _fuses(fuses):
         if isinstance(v, bool) or not isinstance(v, (int, float)) or v != int(v) or v < 0:
             raise ValueError("%s must be a whole number that is not negative, not %r" % (k, v))
         out[k] = int(v)
+    if not SPEEDO_RANGE[0] <= out.get("speedo", SPEEDO_RANGE[0]) <= SPEEDO_RANGE[1]:
+        raise ValueError("speedo must be %d..%d, not %d" % (*SPEEDO_RANGE, out["speedo"]))
     return out
 
 
@@ -280,7 +288,15 @@ def curve(decoded, family=None, generation=None, mhz=None, mv=None, clocks=None,
             "stock replaces the values of these voltage limits on this board; the limits above are the corrected ones"}
     steps, floor = board.pstates[p]["steps"], board.pstates[p]["floor"]
 
-    def point(step, want=None):
+    top_mhz = board.boost_max.get(p)
+    out["boost_table_max_mhz"] = top_mhz
+
+    def fits(step, sample, uv):
+        """The unrounded request must fit too: above the highest level the regulator gives less than was asked."""
+        ask = board.rail(p, step, sample)
+        return ask <= board.levels[-1] and board.level(ask) <= uv + 1
+
+    def point(step):
         raw = [board.rail(p, step, s) for s in samples]
         row = {"mhz": step["mhz"], "voltage_map_entry": step["voltage_map_entry"], "rail_mv": _span([board.level(v) for v in raw], 1000)}
         if floor is not None:
@@ -290,12 +306,14 @@ def curve(decoded, family=None, generation=None, mhz=None, mv=None, clocks=None,
             elif len(by) == 2:
                 row["set_by"] = "clock step or P-state minimum"
         over = sorted(n for n, i in board.limit_entries().items()
-                      if any(s[i] is not None and s[step["voltage_map_entry"]] > s[i] for s in samples))
+                      if any(s[i] is not None and ask > s[i] for ask, s in zip(raw, samples)))
         if over:
             row["above_limit"] = over
         if max(raw) > board.levels[-1]:
             row["above_regulator"] = "%sthe request is above the highest level; the highest level is given" \
                                      % ("" if min(raw) > board.levels[-1] else "for some fuse or temperature values ")
+        if top_mhz and step["mhz"] > top_mhz:
+            row["above_boost_table_max"] = True
         return row
 
     if mhz is not None:
@@ -308,9 +326,9 @@ def curve(decoded, family=None, generation=None, mhz=None, mv=None, clocks=None,
     elif mv is not None:
         uv, top = _positive(mv, "mv") * 1000, []
         for s in samples:
-            top.append(max((st["mhz"] for st in steps if board.level(board.rail(p, st, s)) <= uv + 1), default=0))
+            top.append(max((st["mhz"] for st in steps if fits(st, s, uv)), default=0))
         out.update(mode="mv", points=[{"mv": uv / 1000, CORE: _span(top)}],
-                   points_note="highest clock step whose rail fits under this voltage (0: none)")
+                   points_note="highest clock step whose request fits under this voltage and that the regulator can give (0: none)")
     else:
         out.update(mode="curve", points=[point(s) for s in steps])
     if floor is not None:
@@ -319,6 +337,8 @@ def curve(decoded, family=None, generation=None, mhz=None, mv=None, clocks=None,
     out["checked_against_hardware"] = CHECKED.get(family) or CHECKED["Kepler" if generation == "Kepler" else "Maxwell"]
     out["notes"] = ["A voltage here is what stock asks for, not a proof of stability.",
                     "Not applied: power and thermal limits, a display clock request, and offsets set through the driver.",
+                    "boost_table_max_mhz is the highest core clock of this P-state in the VBIOS; the table can have steps "
+                    "above it, which lie outside the P-state's own range (null: the image states none).",
                     "max0, max1 and max2 are voltages at which stock stops to raise clocks; they do not lower the rail."]
     if generation == "Kepler":
         out["notes"].append(KEPLER_NOTE)

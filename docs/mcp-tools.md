@@ -181,13 +181,17 @@ a short curve. Optional: `fuses` (`{fuse id: value}`), `temperature_c`, `pairs` 
 is twice the GPC clock).
 
 Kepler and Maxwell images take `mhz` or `clocks` for `GPC2CLK` only, `pstate` (a P-state id with clock steps; 15 is P0
-and the default) and `fuses` `{"speedo": N}` (also `speedo_version`). `pairs` fit the speed fuse and need
-`temperature_c`. Each point has its `voltage_map_entry`, `rail_mv`, `set_by` and `above_limit`.
+and the default) and `fuses` `{"speedo": N}`, N = 1..4095 (also `speedo_version`). `pairs` fit the speed fuse and need `temperature_c`.
+Their reply: `limits_mv`, `boost_table_max_mhz` (the highest core clock of this P-state; null: not in the image) and, for each point,
+`voltage_map_entry` and `rail_mv`. A point has these only when they apply: `set_by` (the P-state minimum sets the rail), `above_limit`,
+`above_regulator` (the regulator cannot give the request) and `above_boost_table_max`. With `mv`: the highest clock step that fits
+under the voltage and that the regulator can give. A P-state with a minimum voltage also gives `pstate_minimum`.
 
-Reply: a value that depends on an unread input is `[min, max]`. With `clocks` or `mhz`: per domain `rail_mv`,
+Reply for Pascal and Volta: a value that depends on an unread input is `[min, max]`. With `clocks` or `mhz`: per domain `rail_mv`,
 `limits` (`inside limits`, `above ...`, `limit unknown ...`), `extrapolation` and `above_stock_p0`; `rail` has the
 highest requirement and `set_by`. `fit` lists every fuse value that reproduces the pairs, `pairs`, `unknowns` and
-`free_tests`; no value gives `not_found`. `evidence_status` `partial` means a requested domain is left out of `rail`.
+`free_tests`; no value gives `not_found`. A fuse value outside the clamp of the VBIOS is named in
+`inputs.outside_clamp`; the result is then that of the nearest end. `PCIEGENCLK` is a PCIe generation and not a clock: `mv` gives it as `pcie_generation_max`. `evidence_status` `partial` means a requested domain is left out of `rail`.
 
 ### `vbios_census`, `vbios_select`
 Inputs: `where` (select conditions: `field=value`, `field in A,B`, `has:SECTION`, `version:SECTION>=N`),

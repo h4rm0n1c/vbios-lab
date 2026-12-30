@@ -319,6 +319,21 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(mcp_server.t_cite(["expansion"])["expansion"]["status"], "merged")
         sha = mcp_server.t_find(text="plain")["images"][0]["sha256"]
         self.assertEqual(mcp_server.image_path(sha[:12]), self.plain)
+        with self.assertRaisesRegex(ValueError, r"below decoded\.bit.*|below decoded: .*pll_info"):
+            mcp_server.t_census(group_by=["decoded.no_such_section.x"])
+        with self.assertRaisesRegex(ValueError, "summary fields: .*generation"):
+            mcp_server.t_census(group_by=["no_such_field"])
+
+    def test_identical_copies_are_one_image(self):
+        real, rows = mcp_server.records, [{"sha256": "ab" * 32, "path": "/nowhere/copy"}, {"sha256": "ab" * 32, "path": self.plain},
+                                          {"sha256": "cd" * 32, "path": self.wrapped}, {"sha256": "cd" * 31 + "ce", "path": self.plain}]
+        mcp_server.records = lambda: rows
+        try:
+            self.assertEqual(mcp_server.image_path("ab" * 32), self.plain)       # the copy that exists
+            with self.assertRaisesRegex(ValueError, "matches 2 different"):
+                mcp_server.image_path("cd" * 8)
+        finally:
+            mcp_server.records = real
 
     def test_stdio_protocol(self):
         msgs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},

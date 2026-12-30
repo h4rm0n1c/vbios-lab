@@ -40,6 +40,10 @@ RULES = {
 }
 
 
+PCIE = "PCIEGENCLK"
+COVERED = ("Kepler", "Maxwell1", "Maxwell2", "Pascal", "Volta")
+
+
 class Refused(ValueError):
     """The tables or the chip are outside the rules that are established."""
 
@@ -56,9 +60,7 @@ class Board:
         for k, s in need.items():
             if not isinstance(s, dict) or s.get("status") != "decoded":
                 why = (s or {}).get("reason") or (s or {}).get("status") or "absent"
-                raise Refused("table %s is not decoded (%s): only Kepler, Maxwell, Pascal and Volta images with their voltage "
-                              "tables are covered"
-                              % (k, why))
+                raise Refused("table %s is not decoded (%s)" % (k, why))
         vm, cp, cd, fll, dev, rail = need.values()
         if vm["version"] >> 4 != 3 or "variables" not in vm:
             raise Refused("voltage map version 0x%02x is not VFE 3.x" % vm["version"])
@@ -654,8 +656,15 @@ def vf_curve(decoded, mhz=None, mv=None, clocks=None, fuses=None, temperature_c=
     samples, unknown = _samples(board, deps, given, temperature, fitted)
     ctxs = [_ctx(f, t) for f, t in samples]
     limits = [board.limits(c) for c in ctxs]
+    outside = {}
+    for i, r in _fuse_vars(board, deps).items():
+        if r and i in given and not r[0] <= given[i] <= r[1]:
+            outside["fuse %d" % i] = {"given": given[i], "clamp": [round(x, 3) for x in r],
+                                      "note": "outside the clamp of the VBIOS: the result is that of the nearest end, as in stock"}
     out["inputs"] = {"given_fuses": {str(k): v for k, v in given.items()},
                      "given_temperature_c": temperature, "unknown": unknown}
+    if outside:
+        out["inputs"]["outside_clamp"] = outside
     out["limits_mv"] = {name: _span([x.get(name) for x in limits], 1000) for name in limits[0]}
 
     if request:
@@ -687,6 +696,8 @@ def vf_curve(decoded, mhz=None, mv=None, clocks=None, fuses=None, temperature_c=
                 if alt != need[name]:
                     row["rail_mv_" + other] = _span(alt, 1000)
             rows[name] = row
+        if PCIE in rows:          # the "clock" of this domain is a PCIe generation
+            rows[PCIE] = {k.replace("_mhz", "_generation"): v for k, v in rows[PCIE].items()}
         if not need:
             out.update(evidence_status="not_available", reason="; ".join(unavailable.values()), domains=rows)
             return out
@@ -738,9 +749,12 @@ def vf_curve(decoded, mhz=None, mv=None, clocks=None, fuses=None, temperature_c=
                 n: _span([max([m for m, eq in board.domains[n]["rows"]
                                if board.table_voltage(eq, dict(c, uv=board.v_lo)) <= steps[0]], default=0) for c in ctxs])
                 for n in tables if n not in unavailable}
+            if PCIE in out["table_domains_max_mhz"]:
+                out["pcie_generation_max"] = out["table_domains_max_mhz"].pop(PCIE)
             if unavailable:
                 out["table_domains_not_available"] = unavailable
-            out["table_domains_note"] = "highest table entry whose voltage fits under this rail (0: none)"
+            out["table_domains_note"] = ("highest table entry whose voltage fits under this rail (0: none). A domain shown as a "
+                                         "hexadecimal number is the driver's mask of a domain without a public name")
         out["stock_p0_max_mhz"] = {n: board.p0_max[n] for n in ratio_names if n in board.p0_max}
     out["domain_ratios_percent"] = {n: d["ratio"] for n, d in board.domains.items() if d["kind"] == "ratio"}
     out["table_domains"] = tables
@@ -780,5 +794,16 @@ def from_file(path, **request):
         ids = r.get("inferred") or {}
         out.update(vf_curve(r["decoded"], family=ids.get("family"), generation=ids.get("generation"), **request))
     except Refused as exc:
-        out.update(evidence_status="not_available", reason=str(exc))
+        out.update(evidence_status="not_available", reason=_why(r, ids, str(exc)))
     return out
+
+
+def _why(record, ids, detail):
+    """The reason of a refusal: a chip without rules, a file that is too short, or the table at fault."""
+    chip = ids.get("family") or ids.get("generation") or "this chip"
+    if ids.get("generation") not in COVERED or ids.get("family") == "GP100":
+        return ("there are no voltage rules for %s in this tool (Kepler, Maxwell, GP102..GP108 and GV100 only); this does not "
+                "say that the image has no such tables. Detail: %s" % (chip, detail))
+    if any(not x.get("complete", True) for x in record.get("chain") or []):
+        return "the file is shorter than the lengths in its image headers: a part of the %s image is missing. Detail: %s" % (chip, detail)
+    return detail

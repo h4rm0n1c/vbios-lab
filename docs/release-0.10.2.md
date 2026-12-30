@@ -9,11 +9,18 @@ The changes are in the voltage/frequency tool `vbios_vf_curve` and in two tables
   New input `pstate`. On our images 615 of 632 answer; the others have no such tables.
 - **GPIO voltage regulators** (Pascal and Volta), and **boards with two voltage rails** (new input `rail`). These images were refused before.
   Of 339 distinct Pascal and Volta images 338 answer now; GP100 is still refused.
-- **PLL limits table** (`pll_info`): 11-byte entries of Tesla, Fermi and Kepler, which were refused. Each entry now shows the register of the PLL,
-  the highest and the lowest reference clock, the number of limit records, the second record, and the two clocks between which the PLL changes from one record
-  to the other.
+- **PLL limits table** (`pll_info`): 11-byte entries of Tesla, Fermi and Kepler, which were refused. Each entry now shows the register of the PLL
+  and the highest and the lowest reference clock. 16-byte entries (Maxwell and later) also show the number of limit records, the second record, and the two
+  clocks between which the PLL changes from one record to the other. A record that the file does not hold is named as missing.
 - **Noise-aware PLL table, version 0x20** (GM20x): the id of the PLL, and the slope and offset of its voltage-dependent step.
 - **BIT token `i`:** `board_project`, the board number.
+
+## Corrections
+
+- An image that the index holds as two or more identical files could not be opened by its SHA-256 (108 images). It opens now.
+- `vbios_vf_curve`: the PCIe generation was listed as a clock in MHz; it is now `pcie_generation_max`. A fuse value outside the clamp of the VBIOS is named.
+  A refusal names the chip that has no rules, or says that the file is too short.
+- `vbios_census`: the error for an unknown field lists the names that exist at that place.
 
 ## What is checked
 
@@ -33,4 +40,4 @@ the id of the PLL limits table and not a clock domain.
 - A result that used one of the names above.
 - A search in which a Kepler, Fermi or Tesla image had no PLL limits, or a Pascal image was refused by `vbios_vf_curve`.
 
-Values that 0.10.1 gave for Pascal and Volta did not change.
+Voltages and clocks that 0.10.1 gave for Pascal and Volta did not change.

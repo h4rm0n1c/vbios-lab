@@ -302,6 +302,34 @@ class StockPoints(unittest.TestCase):
             got = vfcurve.vf_curve(d, clocks={name: mhz}, fuses={"7": fuse}, temperature_c=25)["rail"]["rail_mv"]
             self.assertEqual(got, mv, (name, mhz))
 
+    def test_fuse_outside_the_clamp_is_said(self):
+        d = self.decoded(V100_32)
+        ends = vfcurve.vf_curve(d, mv=1000)["inputs"]["unknown"]["fuse 7"]["range_over_clamp"]
+        far, end = (vfcurve.vf_curve(d, mv=1000, fuses={"7": v}, temperature_c=25) for v in (99999, ends[1]))
+        self.assertEqual(far["inputs"]["outside_clamp"]["fuse 7"]["clamp"], ends)
+        self.assertNotIn("outside_clamp", end["inputs"])
+        self.assertEqual(far["points"], end["points"])
+
+    def test_pcie_generation_is_not_a_clock(self):
+        try:
+            path = mcp_server.image_path("1a41083e1487")
+        except ValueError as exc:
+            raise unittest.SkipTest(str(exc)[:80])
+        r = vfcurve.from_file(path, mv=900, rail=1)
+        self.assertEqual(r["pcie_generation_max"], 3)
+        self.assertNotIn("PCIEGENCLK", r["table_domains_max_mhz"])
+        row = vfcurve.from_file(path, clocks={"PCIEGENCLK": 3}, rail=1)["domains"]["PCIEGENCLK"]
+        self.assertEqual(row["request_generation"], 3)
+        self.assertFalse([k for k in row if k.endswith("_mhz")])
+
+    def test_reason_names_the_chip_or_the_short_file(self):
+        whole = {"chain": [{"complete": True}]}
+        text = vfcurve._why(whole, {"family": "GF100", "generation": "Fermi"}, "x")
+        self.assertRegex(text, "no voltage rules for GF100 .*does not say that the image has no such tables")
+        self.assertIn("no voltage rules for GP100", vfcurve._why(whole, {"family": "GP100", "generation": "Pascal"}, "x"))
+        self.assertIn("shorter than", vfcurve._why({"chain": [{"complete": False}]}, {"family": "GM107", "generation": "Maxwell1"}, "x"))
+        self.assertEqual(vfcurve._why(whole, {"family": "GP104", "generation": "Pascal"}, "x"), "x")
+
     def test_mcp_reply_is_small_and_other_chips_are_refused(self):
         self.decoded(V100_32)
         for args in ({"image": V100_32}, {"image": V100_32, "mhz": 1380}, {"image": V100_32, "clocks": {"XBARCLK": 1400}}):

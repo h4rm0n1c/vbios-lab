@@ -103,13 +103,17 @@ def image_path(ref):
     if os.path.isfile(ref):
         return ref
     ref = ref.lower()
-    hits = {r["path"] for r in records() if str(r.get("sha256", "")).startswith(ref)} if len(ref) >= 8 else set()
-    if len(hits) == 1:
-        return hits.pop()
+    hits = {}
+    for r in records() if len(ref) >= 8 else ():
+        if str(r.get("sha256", "")).startswith(ref):
+            hits.setdefault(r["sha256"], []).append(r["path"])
+    if len(hits) == 1:          # one image; any of its identical copies will do
+        paths = sorted(*hits.values())
+        return next((p for p in paths if os.path.isfile(p)), paths[0])
     if len(ref) < 8:
         raise ValueError(f"{ref!r} is not a file; an image can also be named by a SHA-256 prefix of at least 8 hex digits "
                          "from the corpus index (VBIOSLAB_INDEX)")
-    raise ValueError(f"{ref!r} is not a file, and matches {len(hits)} indexed images by SHA-256 prefix")
+    raise ValueError(f"{ref!r} is not a file, and matches {len(hits)} different indexed images by SHA-256 prefix")
 
 
 def _hex(v):
@@ -414,9 +418,28 @@ def _unknown_fields(names, recs):
                 seen[n] = v is not selection.MISSING
         if all(seen.values()):
             return []
-    return [{"field": n, "resolves_on_no_image": True, "known_summary_field": n in known,
+    return [{"field": n, "resolves_on_no_image": True, "known_summary_field": n in known, "valid": _names_below(n, recs, known),
              "close_names": [] if n in known else difflib.get_close_matches(n, sorted(known), 3)}
             for n, ok in seen.items() if not ok]
+
+
+def _names_below(name, recs, known, show=80):
+    """Text with the field names that exist at the deepest part of a dotted path that does exist."""
+    parts = name.split(".")
+    for k in range(len(parts) - 1, 0, -1):
+        head, below = ".".join(parts[:k]), set()
+        for r in recs:
+            v = selection.lookup(r, head, {})
+            if isinstance(v, dict):
+                below.update(v)
+        if below:
+            return _listed("below " + head, below, show)
+    return _listed("summary fields", known, show)
+
+
+def _listed(what, names, show):
+    names = sorted(map(str, names))
+    return f"{what}: {', '.join(names[:show])}" + (f" and {len(names) - show} more" if len(names) > show else "")
 
 
 def _match(where, extra_names=()):
@@ -433,7 +456,8 @@ def _match(where, extra_names=()):
         raise ValueError("unknown field name(s): " + "; ".join(
             w["field"] + (f" (a summary field of {prov.get('server_tool') or 'this vbios-lab'} that no image of this index "
                           f"has; the index was written by {prov.get('tool')})" if w["known_summary_field"] else
-                          f" (close: {', '.join(w['close_names'])})" if w["close_names"] else "") for w in warn)
+                          f" (close: {', '.join(w['close_names'])})" if w["close_names"] else "")
+            + ("" if w["known_summary_field"] else f" ({w['valid']})") for w in warn)
             + ". A field is a summary key (chip, generation, device, ...) or a dotted path into the record that resolves on "
             "at least one image of this index")
     hits = [r for r in view if (lambda s: all(selection.holds(r, s, c) for c in conds))(summary(r))]

@@ -146,7 +146,7 @@ def pll_table(b, base, exp, ptr):
     entries=[]
     for i in range(count):
         e=a+hs+i*es; ident=b[e]; p=u16(b,e+1); r=base+resolve(p,exp)
-        row={"id":ident,"register":"0x%06x" % u32(b,e+3),"reference_max_mhz":u16(b,e+7),"reference_min_mhz":u16(b,e+9),
+        row={"id":ident,"register":"0x%06x" % u32(b,e+3) if u32(b,e+3) else None,"reference_max_mhz":u16(b,e+7),"reference_min_mhz":u16(b,e+9),
              "record_ptr":p,"record_rel":r-base}
         # an 11-byte entry (Tesla to Kepler) is the first 11 bytes of the 16-byte one: one limit record, no switch points
         sets = b[e+11] if es >= 16 else 1
@@ -162,9 +162,16 @@ def pll_table(b, base, exp, ptr):
         if r < 0 or r+need > len(b): row["record_status"]="truncated"
         else:
             row.update(record_status="decoded",record=limits(r))
-            if sets == 2 and r+size+need <= len(b): row["record_2"]=limits(r+size)
+            if sets == 2:
+                if r+size+need <= len(b): row["record_2"]=limits(r+size)
+                else: row["record_2_status"]="truncated"
+            elif sets > 2: row["records_not_decoded"]=sets-1
         entries.append(row)
-    return section("decoded",ev,version=version,rel=a-base,header={"header_size":hs,"entry_size":es,"entry_count":count,"record_size":size},entries=entries)
+    return section("decoded",ev,version=version,rel=a-base,header={"header_size":hs,"entry_size":es,"entry_count":count,"record_size":size},entries=entries,
+                   note="register: the PLL's address (null: the table gives none); 0x137000 is the GPC PLL, which makes the core clock "
+                        "(GPC2CLK). Entries of less than 16 bytes have one record and no switch clocks. With two records, stock uses "
+                        "record above switch_high_mhz, record_2 below switch_low_mhz, and between them the one in use. "
+                        "raw_word_14: meaning not established")
 
 def noise_aware_pll(b, base, exp, toks):
     C = toks.get("C")

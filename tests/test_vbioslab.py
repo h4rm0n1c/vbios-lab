@@ -70,6 +70,20 @@ class SyntheticImage(Tmp):
         self.assertEqual(list(e['record'].values()),[1200,2404,50,110,8,8,8,255,1,63,0x238])
         self.assertEqual(list(e['record_2'].values()),[800,1600,40,110,10,10,8,255,1,63,0x238])
 
+    def test_pll_info_v40_missing_parts_are_said(self):
+        from decode import pll_info
+        toks={'C':{'version':1,'fields':{'pll_info_ptr':0x10}}}
+        def one(size, count, reg='00 70 13 00'):
+            b=bytearray(size); b[0x10:0x15]=bytes([0x40,5,16,1,16])
+            b[0x15:0x25]=bytes.fromhex('08 40 00 '+reg+' 95 01 95 01 %02x 78 05 40 06' % count)
+            b[0x40:0x50]=bytes.fromhex('b0 04 64 09 32 00 6e 00 08 08 08 ff 01 3f 38 02')
+            return pll_info(bytes(b),0,(0,0),toks)['entries'][0]
+        e=one(0x58,2)                                   # the file ends inside the second record
+        self.assertEqual((e['record_status'],e['record_2_status']),('decoded','truncated')); self.assertNotIn('record_2',e)
+        self.assertEqual(one(0x80,3)['records_not_decoded'],2)
+        e=one(0x80,1,'00 00 00 00')
+        self.assertIsNone(e['register']); self.assertNotIn('record_2_status',e)
+
     def test_pll_info_v40_short_entries(self):
         from decode import pll_info
         b=bytearray(0x80); b[0x10:0x15]=bytes([0x40,5,11,2,14])

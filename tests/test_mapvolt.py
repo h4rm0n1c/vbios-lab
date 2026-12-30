@@ -43,6 +43,27 @@ class Rules(unittest.TestCase):
         self.assertEqual(got["points"][0]["GPC2CLK"], 1500)
         self.assertEqual(mapvolt.curve(board(), fuses={"speedo": 1000}, temperature_c=40, mv=700)["points"][0]["GPC2CLK"], 0)
 
+    def test_a_request_above_the_regulator_does_not_fit(self):
+        d = board()
+        d["voltage_map"]["entries"][5]["coefficients"] = [12500000, 0, 0]            # 2000 MHz asks 1250 mV; the regulator ends at 1212.5
+        for mv in (1212.5, 1300):
+            self.assertEqual(mapvolt.curve(d, fuses={"speedo": 1000}, temperature_c=40, mv=mv)["points"][0]["GPC2CLK"], 1500, mv)
+
+    def test_limit_state_follows_the_rail(self):
+        d = board()                                                                  # P-state minimum 1200 mV, limit max0 1000 mV
+        d["voltage_map"]["entries"][6]["coefficients"][0] = 12000000
+        d["voltage_map"]["entries"][0]["coefficients"][0] = 10000000
+        row = self.core(d, mhz=1500, fuses={"speedo": 1000})
+        self.assertEqual((row["rail_mv"], row["set_by"], row["above_limit"]), (1200, "P-state minimum", ["max0"]))
+
+    def test_boost_table_maximum(self):
+        d = board()
+        self.assertIsNone(mapvolt.curve(d)["boost_table_max_mhz"])
+        d["boost"] = {"status": "decoded", "rows": [{"level": 15, "domain_index": 0, "max_mhz": 1600}, {"level": 7, "domain_index": 0, "max_mhz": 900},
+                                                    {"level": 15, "domain_index": 1, "max_mhz": 700}]}
+        r = mapvolt.curve(d)
+        self.assertEqual((r["boost_table_max_mhz"], [p.get("above_boost_table_max", False) for p in r["points"]]), (1600, [False, False, True]))
+
     def test_unread_fuse_gives_the_range_of_the_entries(self):
         row = mapvolt.curve(board(), mhz=1500)["domains"]["GPC2CLK"]
         self.assertEqual(row["rail_mv"], [600, 1212.5])                          # clamps 600..1300 mV on levels up to 1212.5
@@ -66,8 +87,8 @@ class Rules(unittest.TestCase):
         levels = mapvolt.regulator_levels({"fields": pwm})
         self.assertEqual((len(levels), levels[58], levels[-1]), (97, 962500, 1200000))
         self.assertEqual(mapvolt.regulator_levels({"fields": {"mode": 1, "base_uv": 306250, "step_uv": 6250, "vid_range": [65, 135]}})[::70], [712500, 1150000])
-        self.assertEqual(mapvolt.regulator_levels({"fields": {"mode": 0}, "entries": [{"uv": 900000, "valid_r470": True}, {"uv": 800000, "valid_r470": True},
-                                                                                    {"uv": 700000, "valid_r470": False}]}), [800000, 900000])
+        self.assertEqual(mapvolt.regulator_levels({"fields": {"mode": 0}, "entries": [{"uv": 900000, "unknown": [[31, 1, 1]]}, {"uv": 800000, "unknown": [[31, 1, 1]]},
+                                                                                    {"uv": 700000, "unknown": [[31, 1, 0]]}]}), [800000, 900000])
 
     def test_board_corrections(self):
         row = lambda c0, c2: {"mode": 1, "link": 255, "min": 1, "max": 2, "coefficients": [c0, 0, c2, 0, 0, 0]}
@@ -84,12 +105,14 @@ class Rules(unittest.TestCase):
         for change, text in ((lambda d: d["cstep"].update(status="absent"), "cstep"), (lambda d: d["cstep"].update(index=[]), "no P-state"),
                              (lambda d: d["pstate"]["entries"][0].update(base_raw=[[2, 1, 50], [3, 1, 0]]), "as a number"),
                              (lambda d: d["cstep"]["entries"][0].update(voltage_map_entry=9), "entry 9"),
-                             (lambda d: d["voltage"]["fields"].update(mode=5), "mode 5")):
+                             (lambda d: d["voltage"]["fields"].update(mode=5), "mode 5"),
+                             (lambda d: d["voltage"].update(fields={"mode": 3, "pwm_frequency_hz": 0xffffff * 8, "offset_scale_uv": 1}), "above the clock")):
             d = copy.deepcopy(board())
             change(d)
             with self.assertRaisesRegex(vfcurve.Refused, text):
                 vfcurve.vf_curve(d, mhz=1500)
-        for request in ({"mhz": 1, "mv": 1}, {"clocks": {"MCLK": 1}}, {"fuses": {"7": 1}}, {"fuses": {"speedo": 1.5}}, {"temperature_c": 200},
+        for request in ({"mhz": 1, "mv": 1}, {"clocks": {"MCLK": 1}}, {"fuses": {"7": 1}}, {"fuses": {"speedo": 1.5}}, {"fuses": {"speedo": 0}},
+                        {"fuses": {"speedo": 4096}}, {"temperature_c": 200},
                         {"mhz": -5}, {"pstate": 7}, {"rail": 1}, {"pairs": [[825, 1500]]}):
             with self.assertRaises(ValueError, msg=request):
                 vfcurve.vf_curve(board(), **request)
@@ -117,6 +140,17 @@ class Gtx750Ti(unittest.TestCase):
         pairs = [[600 + 6.25 * duty, mhz] for pstate, mhz, duty in self.STOCK if pstate == 15]
         (lo, hi), = vfcurve.vf_curve(self.decoded, pairs=pairs, temperature_c=30)["fit"]["compatible"]
         self.assertTrue(lo <= 1609 <= hi and hi - lo < 10, (lo, hi))
+
+    def test_clock_at_the_regulators_top(self):
+        """Clocks that an independent reading of the raw tables gave (hands-on test, 30 Dec 2026)."""
+        for ref, mv, speedo, t, mhz in (("38420b10c195", 1200, 1609, 30, 2640), ("00db9d7c6f5e", 1212.5, 1800, 40, 2509),
+                                        ("032a24277433", 1275, 1800, 40, 2760), ("5e55a984f66f", 1200, 1609, 30, 2300)):
+            try:
+                path = mcp_server.image_path(ref)
+            except ValueError as exc:
+                raise unittest.SkipTest(str(exc)[:80])
+            r = vfcurve.from_file(path, mv=mv, fuses={"speedo": speedo}, temperature_c=t)
+            self.assertEqual(r["points"][0]["GPC2CLK"], mhz, ref)
 
     def test_the_range_without_the_fuse_holds_the_stock_value(self):
         for pstate, mhz, duty in self.STOCK:
