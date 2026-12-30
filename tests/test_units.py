@@ -57,6 +57,27 @@ class Clocks(unittest.TestCase):
         self.assertEqual([(e["step_code"], e["step_flags"]) for e in s["entries"]], [(26, 1), (1, 2)])
         self.assertIn("GPC2CLK", s["note"])
 
+    def test_cstep_offset_pairs(self):
+        # Index records of a GTX 750 Ti image: key, first and last step, lowest and highest offset; header +6 bit 0 says that the pairs count.
+        rows = struct.pack("<HBBhh", 0xe0, 0, 0, 0, 0) + struct.pack("<HBBhh", 0x1e0, 1, 1, -2000, 2000)
+        step = struct.pack("<HBBB", 628, 26, 1, 18)
+        of = lambda head, r=rows, n=8: [x.get("offset_mhz") for x in perf.cstep(bytes([0x10, len(head) + 6, n, 2, 5, 1]) + head + r + step, 0)["index"]]
+        self.assertEqual(of(b"\1"), [[0, 0], [-2000, 2000]])
+        self.assertEqual((of(b"\0"), of(b""), of(b"\1", rows[:4] + rows[8:12], 4)), ([None] * 2,) * 3)
+
+    def test_pstate_memory_offset_pair(self):
+        # Entry byte 13 bit 4: the words at +28 and +30 are the pair. An entry shorter than 32 bytes has none, and stock then reads 0.
+        def of(size, flag, pair=(100, 250)):
+            e = bytearray(size); e[0] = 15; e[13] = flag
+            if size >= 32:
+                e[28:32] = struct.pack("<HH", *pair)
+            return tables.pstate40(bytes([0x40, 6, size, 4, 1, 1]) + bytes(e) + bytes(4), 0)["entries"][0].get("memory_offset_mhz")
+        self.assertEqual((of(32, 0x10), of(26, 0x10), of(32, 0), of(26, 0xef)), ([100, 250], [0, 0], None, None))
+
+    def test_notebook_bit(self):
+        d = bytearray(70); d[5] = 0x10
+        self.assertEqual([bit.tok_i(2, bytes(x))["fields"]["notebook"] for x in (d, bytes(70))], [True, False])
+
     def test_voltage_map_header(self):
         def head(override, third=2):
             return bytes([0x20, 13, 34, 0, 1]) + struct.pack("<HBBBHB", 200, 1, 0, 3, override, third)

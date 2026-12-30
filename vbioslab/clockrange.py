@@ -15,6 +15,9 @@ RULE50_P0 = ("; GP10x P0: SYS2CLK not above the end of its clock program; a fact
 # (board_project, chip_sku): stock lowers the SYS2CLK program to 3240 MHz and its ratio to 85 % below this build number.
 LOW_SYS_BOARDS = {("G611-0000", "400"): 0x15d87df, ("G611-0030", "450"): 0x15d87df, ("G611-0050", "350"): 0x15d87df,
                   ("G611-0031", "450"): 0x15dadb3, ("G611-0032", "450"): 0x15dadb3}
+# GPC2CLK offsets of P0 (`_nv050693rm`): +-2000 MHz for these boards below this build number, and +-270 MHz for a notebook board
+# whose table allows none, if a fuse of the card also says notebook.
+WIDE_OFFSET_BOARDS, NOTEBOOK_OFFSET = {"2010-0050": 0x111ab34, "2010-0051": 0x111ab34}, 270
 
 
 class Refused(ValueError):
@@ -82,6 +85,35 @@ def _levels40(d):
             if min(by_strap) != max(by_strap):
                 straps["P%d" % (15 - level)] = by_strap
     return out, straps
+
+
+def _offsets40(d, levels):
+    """How far an overclocking tool may move a clock of each P-state: {P-state: {clock: [lowest, highest]}} (`_nv051011rm`, `_nv015365rm`)."""
+    i = ((d.get("bit") or {}).get("i") or {}).get("fields") or {}
+    states = {e["pstate_id"]: e for e in d["pstate"]["entries"]}
+    out, lower = {}, []                                                    # the memory clocks of the lower P-states, for each strap
+    for level in sorted(levels):
+        idx = _only((x for x in d["cstep"]["index"] if x["level"] == level and x["domain_index"] == 0), "clock steps of level %d" % level)
+        low = levels[level]["GPC2CLK"][0]
+        gpc = list(idx.get("offset_mhz") or (-low, low))
+        if level == 15 and i.get("build_number", 1 << 32) < WIDE_OFFSET_BOARDS.get(i.get("board_project"), 0):
+            gpc = [-2000, 2000]
+        elif level == 15 and i.get("notebook") and gpc == [0, 0]:
+            gpc = [-NOTEBOOK_OFFSET, NOTEBOOK_OFFSET]
+        out[level] = {"GPC2CLK": gpc}
+        e = states[level]
+        if not e.get("memory_clock_mhz"):
+            continue
+        now = _mclk_by_strap(d, level, e["memory_clock_mhz"])
+        pairs = []
+        for k in range(max(map(len, lower + [now]))):
+            mhz = now[k % len(now)]
+            other = next((c for c in (p[k % len(p)] for p in reversed(lower)) if c != mhz), mhz / 4)
+            pairs.append(e.get("memory_offset_mhz") or [other - mhz, mhz])
+        if all(p == pairs[0] for p in pairs):                              # else it depends on the memory strap: not given
+            out[level][MCLK_NAME] = pairs[0]
+        lower.append(now)
+    return out
 
 
 def _named(d, levels, names):
@@ -170,11 +202,12 @@ def _levels50(d):
 def ranges(d):
     """The section `clock_ranges` of the decoded tables `d`."""
     version = (d.get("pstate") or {}).get("version")
-    straps = {}
+    straps, more = {}, {}
     try:
         if version == 0x40:
             levels, straps = _levels40(d)
-            names, rule, ev = None, RULE40, ["clock-ranges40"]
+            names, rule, ev = None, RULE40, ["clock-ranges40", "clock-offsets40"]
+            more = {"offsets": {"P%d" % (15 - n): v for n, v in sorted(_offsets40(d, levels).items(), reverse=True)}}
         elif version == 0x50:
             levels, gp10x = _levels50(d)
             names, rule, ev = d["pstate"]["stock"]["clock_domains"], RULE50 + (RULE50_P0 if gp10x else ""), ["clock-ranges50"]
@@ -183,5 +216,5 @@ def ranges(d):
         named = _named(d, levels, names)
     except Refused as e:
         return section("refused", ["clock-ranges40" if version == 0x40 else "clock-ranges50"], reason=str(e))
-    return section("decoded", ev, pstates={"P%d" % (15 - n): levels[n] for n in sorted(levels, reverse=True)}, named=named, rule=rule,
+    return section("decoded", ev, pstates={"P%d" % (15 - n): levels[n] for n in sorted(levels, reverse=True)}, named=named, rule=rule, **more,
                    unit="MHz of the tables: [minimum, maximum]", **({"mclk_by_memory_strap": straps} if straps else {}))

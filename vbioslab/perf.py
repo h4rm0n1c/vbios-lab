@@ -3,6 +3,7 @@ P-state Table 5.0, Virtual P-state Table 2.x, Factory OC semantics, Boost ('P'+0
 Each decoder is version-checked and bounded by the table's header and the file; fields without an established
 meaning stay raw as [offset, width, value]. See evidence.py for the source of every rule.
 """
+import struct
 from container import u8, u16, u32
 from evidence import section, unsupported
 
@@ -252,10 +253,12 @@ def cstep(b, a):
     eb = a + hs + icn * isz
     if not _end(b, eb, ecn * esz) or not _end(b, a, hs):
         return section("truncated", ["cstep"], version=v)
-    idx = [dict(_level(u16(b, r)), first_entry=b[r + 2], last_entry=b[r + 3]) for r in (a + hs + i * isz for i in range(icn))]
+    own = hs > 6 and isz > 7 and b[a + 6] & 1                      # each index record has its own clock offset range (`_nv000250rm`)
+    idx = [dict(_level(u16(b, r)), first_entry=b[r + 2], last_entry=b[r + 3], **({"offset_mhz": list(struct.unpack_from("<2h", b, r + 4))} if own else {}))
+           for r in (a + hs + i * isz for i in range(icn))]
     ents = [{"index": i, "mhz": u16(b, e), "voltage_map_entry": b[e + 4], "step_code": b[e + 2], "step_flags": b[e + 3] & 3,
              "unknown": [[2, 1, b[e + 2]], [3, 1, b[e + 3]]]}
             for i, e in enumerate(eb + j * esz for j in range(ecn)) if u16(b, e)]
-    return section("decoded", ["cstep", "cstep-1361", "cstep-step", "mhz-2x"], version=v, note=MHZ_2X, header={"header_size": hs, "index_size": isz,
+    return section("decoded", ["cstep", "cstep-1361", "cstep-step", "mhz-2x"] + (["cstep-offset"] if own else []), version=v, note=MHZ_2X, header={"header_size": hs, "index_size": isz,
                    "index_count": icn, "entry_size": esz, "entry_count": ecn,
                    "unknown": [[k, 1, b[a + k]] for k in range(6, hs)]}, index=idx, entries=ents)

@@ -82,6 +82,26 @@ class ClockRanges(unittest.TestCase):
         self.assertEqual((r["pstates"]["P0"]["MCLK"], r["mclk_by_memory_strap"]), ([900, 1001], {"P0": [900, 1001, 900]}))
         self.assertNotIn("mclk_by_memory_strap", of([900] * 16))
 
+    def test_the_offsets_are_those_of_stock(self):
+        # Replies of stock (control 0x2080a06b, delta ranges): GTX 750, GTX 960M, Quadro K2200, GTX 950M and GTX 750 Ti images.
+        def of(own=None, board=(None, None, 0), notebook=False, mem=2505, memory=None):
+            d = maxwell(mem=mem)
+            d["bit"] = {"i": {"fields": dict(zip(("board_project", "chip_sku", "build_number"), board), notebook=notebook)}}
+            for x in d["cstep"]["index"]:
+                x.update({"offset_mhz": own[x["level"]]} if own else {})
+            for e in d["pstate"]["entries"]:
+                e.update({"memory_offset_mhz": memory} if memory else {})
+            return clockrange.ranges(d)["offsets"]
+        zero = {7: [0, 0], 15: [0, 0]}
+        low = {"GPC2CLK": [-270, 270], "MCLK": [-303.75, 405]}
+        self.assertEqual(of(), {"P0": {"GPC2CLK": [-270, 270], "MCLK": [-2100, 2505]}, "P8": low})
+        for board, wide in ((("2010-0051", "300", 0x10bb07e), True), (("2010-0051", "300", 0x111ab34), False), (("2010-0052", "300", 0x10bb07e), False)):
+            self.assertEqual(of(board=board), {"P0": {"GPC2CLK": [-2000, 2000] if wide else [-270, 270], "MCLK": [-2100, 2505]}, "P8": low})
+        self.assertEqual(of({7: [0, 0], 15: [-2000, 2000]}, mem=2700),
+                         {"P0": {"GPC2CLK": [-2000, 2000], "MCLK": [-2295, 2700]}, "P8": {"GPC2CLK": [0, 0], "MCLK": [-303.75, 405]}})
+        self.assertEqual(of(zero, memory=[0, 0]), {p: {"GPC2CLK": [0, 0], "MCLK": [0, 0]} for p in ("P0", "P8")})
+        self.assertEqual(of(zero, notebook=True)["P0"]["GPC2CLK"], [-270, 270]); self.assertEqual(of(zero, notebook=True)["P8"]["GPC2CLK"], [0, 0])
+
     def test_gp10x_p0_is_that_of_stock(self):
         gp104, ti = ("G411-0010", "200", 0x1495fdb), ("G611-0050", "350", 0x1495fdb)
         for board, p0, mhz, expected in (

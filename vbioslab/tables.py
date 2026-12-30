@@ -56,6 +56,8 @@ def pstate40(b, a, family=None, interpretation=domain_identity.R580):
         row = {"pstate_id": b[e], "p0": b[e] == 0x0f,
                "base_raw": [[k, 1, b[e + k]] for k in range(1, bs)],
                "clock_words": [u16(b, e + bs + k * cs) for k in range(cc)]}
+        if bs >= 16 and b[e + 13] & 0x10:                              # `_nv013086rm`: 2b2w1d1w2b1w2b1w1b1d1b3w from 32 bytes
+            row["memory_offset_mhz"] = [u16(b, e + 28), u16(b, e + 30)] if bs >= 32 else [0, 0]
         _perf40(row, b[e + 11] if bs >= 12 else None)
         if cc > 3 and mclk_ev:
             row["memory_clock_mhz"] = row["clock_words"][3] & 0x3fff

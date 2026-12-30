@@ -311,6 +311,19 @@ header names, each with its API key) and `rule`. MHz are those of the tables. A 
 The memory strap is a value of the card. If the straps of a P-state have different memory clocks, MCLK shows the lowest and the
 highest, and `mclk_by_memory_strap` lists the clock of each strap.
 
+For P-state 4.0 the section also has `offsets`: how far an overclocking tool may move a clock of a P-state, as the driver
+reports it (`P0`: `{clock: [lowest, highest]}`, signed MHz). A 2 in the clock name means twice the clock here too.
+
+- **GPC2CLK:** the pair of the clock step index record (`offset_mhz` in `cstep`) if the table has pairs, else plus and minus the
+  minimum clock of the P-state. The driver has two exceptions for P0. Boards `2010-0050` and `2010-0051` (GTX 750 and GTX 750 Ti)
+  with a build number below 0x0111ab34 get plus and minus 2000. A notebook board whose pair is 0 gets plus and minus 270. The
+  driver also reads a fuse of the card for this; the image has only the notebook bit (`notebook` in BIT `i`).
+- **MCLK:** the pair of the P-state entry (`memory_offset_mhz`) if the entry has one, else from the clock of the next lower P-state
+  up to twice the clock. The lowest P-state can go down by 75 %. If this depends on the memory strap, MCLK is not in `offsets`.
+
+An offset of 0 is a limit of the driver, not of the hardware. Control 0x2080a06b, run offline with 44 different VBIOS images of
+GM107 boards, gives the same offsets. Kepler, GM108 and GM20x use the same tables; they were not run.
+
 The voltage curve and the fuses of a card can lower a maximum. These are not in the image, so the section does not use them.
 `vbios_vf_curve` shows the voltage of a clock for a given fuse. A board without the necessary tables gets the status `refused` with
 the name of the table.

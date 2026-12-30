@@ -165,6 +165,13 @@ CITES = {
                        "of the strap. Stock run offline with 44 different VBIOS images of GM107 boards: controls 0x2080a06b (minimum and "
                        "maximum of each P-state) and 0x2080a026 (keys 0x200, 0x400, 0x800) give the same MHz. Kepler, GM108 and GM20x: "
                        "the same tables, not run"),
+    "clock-offsets40": ("stock-derived", "read", "R580 _nv051011rm (GPC2CLK: the pair of the clock step index record, else the minimum clock of the P-state), "
+                        "_nv050693rm (P0 of two board numbers below a build number; notebook boards), _nv015365rm (MCLK: the pair of the P-state "
+                        "entry, else the clock itself and the distance to the next lower one). Stock run offline with 44 different VBIOS images of "
+                        "GM107 boards: control 0x2080a06b gives the same offsets; the notebook rule: 4 of them again with the notebook flag of the "
+                        "card set. Kepler, GM108 and GM20x: the same tables, not run"),
+    "cstep-offset": ("stock-derived", "read", "R580 _nv000250rm: header +6 bit 0 and index records of 8 bytes or more '1w2b2w': signed MHz, "
+                     "lowest and highest offset"),
     "clock-ranges50": ("stock-derived", "read", "R580 _nv013088rm, _nv000258rm (minimum and maximum of a row), _nv050866rm, _nv012441rm, _nv012460rm "
                        "(P0 maxima of 0x2080a0a8 with the factory delta), _nv019999rm (GP102 boards with the lower SYS2CLK program): "
                        "stock run offline for GP104 and GP102 gives the same MHz. GP100 and GV100: the table alone, not run"),
