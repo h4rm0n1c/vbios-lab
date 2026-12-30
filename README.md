@@ -8,8 +8,15 @@ decodes far more; it uses envytools as one of its sources and as a reference.
 The folder [nvx/](nvx/README.md) goes one step further: what does NVIDIA's driver **do** with a value? It runs the driver's own code offline, and holds
 a map from the bytes of a GM107 VBIOS to the registers that they reach.
 
-Version 0.10.2. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
+Version 0.10.3. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
 Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
+
+## 0.10.3
+
+`vbios_profile` answers four questions about a whole board, in one form for all generations: which clocks it can run in each P-state (`clock_ranges`), its power
+and temperature limits (`limits`), which timing row each memory clock uses (`memory_clocks`), and which display ID and output resource the driver gives each
+output (`board_xref`). The answers were compared with NVIDIA's driver, run offline with up to 49 GM107 images. Details and limits:
+[docs/release-0.10.3.md](docs/release-0.10.3.md). Upgrading from 0.10.2 needs a corpus inventory rebuild.
 
 ## 0.10.2
 

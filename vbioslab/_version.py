@@ -1,3 +1,3 @@
 """Release version shared by runtime metadata and inventory stamps."""
 
-__version__ = "0.10.2"
+__version__ = "0.10.3"
