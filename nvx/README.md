@@ -137,6 +137,10 @@ of the PMU: the replies are replayed by count, and the emulated driver sends its
 recorded one. The runner releases the locks of the start and keeps what was built; `check --world` names the failed
 call. An answer of a control is the answer of that partial state: compare it with the card before you use it.
 
+Two controls were compared with the recorded GT 710: the video memory size (0x20801303, 2002 MiB, equal to `nvidia-smi` on the card) and the clocks
+(0x20801004, the values of P-state 8 in the VBIOS, for all 8 domains). `NVX_KERNEL_470` is the file `kernel/nvidia/nv-kernel.o_binary` of NVIDIA's
+470.256.02 package; `nvx/setup.sh` does not get it. The MCP tool `stock_run` does not have this option.
+
 ## Pascal: the driver with a VBIOS that you choose
 
 There is one public recording of a Pascal card, a Tesla P40 (GP102), and `--chip` makes a world of it for your VBIOS:

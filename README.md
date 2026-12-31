@@ -8,8 +8,15 @@ decodes far more; it uses envytools as one of its sources and as a reference.
 The folder [nvx/](nvx/README.md) goes one step further: what does NVIDIA's driver **do** with a value? It runs the driver's own code offline, and holds
 a map from the bytes of a GM107 VBIOS to the registers that they reach.
 
-Version 0.11.0. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
+Version 0.12.0. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
 Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
+
+## 0.12.0
+
+New: a table of what stays the same between GPU generations, from Kepler to Volta, for 117 VBIOS tables, register groups, Falcon interfaces and driver replies
+([docs/generations.md](docs/generations.md)). The Kepler clock and voltage rules are now checked on one card, a GT 710. `nvx-exec` can also run the 470 driver
+for Kepler; **this is partial: the driver's start does not complete** ([nvx/README.md](nvx/README.md#kepler-the-470-driver---driver-47025602-partial)).
+No decoder changed. Details: [docs/release-0.12.0.md](docs/release-0.12.0.md). Upgrading from 0.11.0 needs a corpus inventory rebuild.
 
 ## 0.11.0
 

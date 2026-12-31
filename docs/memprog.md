@@ -41,6 +41,21 @@ GTX 1070 Ti, GTX 1080 Ti). All 207 captured values of the derived registers are 
 - `0x..338` bits 11:10: only the GTX 1070 image has a limit (3800 MHz) for its strap, and only its 4004 MHz script sets the bits.
 - GDDR5X at 5505 MHz: MR0 and bit 28 of `0x..2a0` differ from the GDDR5 rules. They are left out.
 
+## Comparison with cards
+
+Other people read the registers of their cards under stock 580.178.04, with the strap, and compared them with the calculated words. All values are equal
+([nvdriver #5106](https://github.com/nvdriver/nvdriver/issues/5106)).
+
+| Card | Chip | Strap | Equal words |
+|---|---|---|---|
+| Quadro K2200 | GM107 | 4 | all that both have, P0 |
+| Quadro M2200 | GM206 | 1 | 20 at 405 MHz, 21 at 2754 MHz |
+| Quadro P4000 | GP104 | 2 | 20 at 405 MHz, 21 at 3802 MHz |
+| Tesla P4 | GP104 | 0 | 20 at 405 MHz, 21 at 3003 MHz |
+
+The P4 was compared with this tool. The M2200 and the P4000 were compared with the Rust version of the same rules in nvdriver #5226, which gives the same answers as
+this tool for 529,246 requests on 802 images.
+
 ## Limits
 
 - The words are an offline derivation. No board was run with words from this tool.
