@@ -8,17 +8,15 @@ decodes far more; it uses envytools as one of its sources and as a reference.
 The folder [nvx/](nvx/README.md) goes one step further: what does NVIDIA's driver **do** with a value? It runs the driver's own code offline, and holds
 a map from the bytes of a GM107 VBIOS to the registers that they reach.
 
-Version 0.10.3. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
+Version 0.11.0. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
 Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
 
-## Not yet in a release
+## 0.11.0
 
-- **Pascal offline.** `nvx-exec` and `stock_run` run the driver with a GP102, GP104 or GP106 VBIOS that you give, on the public Tesla P40 recording;
-  `nvx-pascal` compares four tables with the driver's answers: [nvx/README.md](nvx/README.md#pascal-the-driver-with-a-vbios-that-you-choose).
-  **GP107 (GTX 1050, GTX 1050 Ti) does not work yet**: 13 initialisers of the driver's start fail, and each reply says so.
-- **Power Policy 3.x.** The class is now the one that the driver takes, and entries of class 0 and 7 are marked `skipped_by_stock`, as the driver skips them.
-  No board limit changed on the corpus. Three Kepler images now give no TGP instead of 0: their limit entry is of class 0. Rebuild the corpus inventory.
-- **No file bytes in replies.** `fw_vbios_ucodes`, `fw_list` and `fw_info` with `source=vbios` returned the DMEM bytes of some firmware images.
+The driver now also runs offline for Pascal boards: `nvx-exec` and `stock_run` take a GP102, GP104 or GP106 VBIOS that you give, on the public recording of a
+Tesla P40, and `nvx-pascal` compares four tables with the driver's answers ([nvx/README.md](nvx/README.md#pascal-the-driver-with-a-vbios-that-you-choose)).
+**GP107 (GTX 1050, GTX 1050 Ti) does not work yet**: 13 initialisers of the driver's start fail, and each reply says so. The class of a Power Policy 3.x entry is
+corrected. Details and what to rerun: [docs/release-0.11.0.md](docs/release-0.11.0.md). Upgrading from 0.10.3 needs a corpus inventory rebuild.
 
 ## 0.10.3
 
