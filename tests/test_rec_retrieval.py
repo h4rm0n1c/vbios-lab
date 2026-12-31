@@ -490,7 +490,7 @@ class CorpusRetrievalTests(RetrievalCase):
         bridge = os.path.join(tempfile.gettempdir(), "vbios-lab-nvrs-bridge", "target", "release", "nvrs-bridge")
         if not os.path.isfile(bridge):
             self.skipTest("the nvrs bridge is not built in %s (this test does not build it)" % os.path.dirname(bridge))
-        client, want = self.whole("fw_vbios_ucodes", {"image": GV100[:16]})
+        client, want = self.whole("fw_vbios_ucodes", {"image": GV100[:16]}, budget=reply.MIN_BUDGET)   # about 4.5 KB
         self.assertGreater(len(want["images"]), 0)
 
     def test_corpus_lists_without_a_limit(self):

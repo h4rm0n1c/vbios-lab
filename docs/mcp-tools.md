@@ -32,8 +32,8 @@ schemas; `tests/test_docs.py` checks registered tool and input names against thi
   Code's default limit of 25,000 tokens per tool result (about 75 KB of JSON), so a client never cuts an answer
   itself, and above every focused answer measured in a 34-call first-call battery on the configured corpus
   (largest 43,840 bytes, `fw_list chip=GV100`). Whole-object answers exceed it, for example
-  `vbios_profile sections=[memory_tables]` (82 KB), `stock_fields` without arguments (67 KB), `fw_vbios_ucodes`
-  for one image (111 KB), `stock_hal object=ClockManager` (139 KB) and `stock_callsites function=_nv037826rm`
+  `vbios_profile sections=[memory_tables]` (82 KB), `stock_fields` without arguments (67 KB),
+  `stock_hal object=ClockManager` (139 KB) and `stock_callsites function=_nv037826rm`
   (12.9 MB); each is retrieved whole with `reply_part`.
 - **Errors.** A tool failure is a reply with `isError: true` whose text is `{"error": {"type", "message", ...},
   "vbios_lab": ...}`; `invalid_argument` names the valid arguments or values before the tool runs. Protocol

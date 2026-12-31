@@ -1534,7 +1534,10 @@ def _call_tool(name, args, request_id=0):
             text = exc.code if isinstance(exc.code, str) else "the tool called sys.exit(%r)" % (exc.code,)
         return _tool_error(type(exc).__name__, text)
     body = dict(result) if isinstance(result, dict) and "vbios_lab" not in result else {"result": result}
-    out = reply.text_result(dict(body, vbios_lab=stamp))
+    try:
+        out = reply.text_result(dict(body, vbios_lab=stamp))
+    except TypeError as exc:  # raw bytes in a reply (reply.dumps): an error of this call, not of the server
+        return _tool_error(type(exc).__name__, exc)
     size = reply.wire_size(out, request_id)
     if size > budget:
         return _too_large(name, size, budget, args, budget_arg, retrieval.keep(name, args, body))

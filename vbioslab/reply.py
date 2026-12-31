@@ -108,12 +108,19 @@ def _finite(x):
     return x
 
 
+def _wire_value(x):
+    """What JSON cannot hold goes as a string. Bytes are refused: a reply names file content by hash, it never carries it."""
+    if isinstance(x, (bytes, bytearray, memoryview)):
+        raise TypeError("a reply holds raw bytes")
+    return str(x)
+
+
 def dumps(obj):
     """Compact JSON, as sent on the wire: no indentation, no spaces, non-JSON values as strings."""
     try:
-        return json.dumps(obj, separators=(",", ":"), default=str, allow_nan=False)
+        return json.dumps(obj, separators=(",", ":"), default=_wire_value, allow_nan=False)
     except ValueError:  # NaN or infinity somewhere
-        return json.dumps(_finite(obj), separators=(",", ":"), default=str, allow_nan=False)
+        return json.dumps(_finite(obj), separators=(",", ":"), default=_wire_value, allow_nan=False)
 
 
 def text_result(obj, is_error=False):

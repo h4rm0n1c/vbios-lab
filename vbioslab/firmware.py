@@ -166,10 +166,14 @@ def _stock_name(chip, descriptor, bundle, tag):
                        f"descriptor 0x{descriptor:x} (bundle 0x{bundle:x}, tag 0x{tag:x})" if bundle else f"descriptor 0x{descriptor:x}"))
 
 
+def public(record):
+    """The part of a firmware record that a reply may hold: names that start with "_" hold file bytes and working data."""
+    return {k: v for k, v in record.items() if not k.startswith("_")}
+
+
 def stock_list(chip):
     rows = _stock_records(chip)
-    return {"source": "stock", "chip": chip.upper(), "count": len(rows),
-            "images": [{k: v for k, v in r.items() if not k.startswith("_")} for r in rows]}
+    return {"source": "stock", "chip": chip.upper(), "count": len(rows), "images": [public(r) for r in rows]}
 
 
 def stock_info(chip, image):
@@ -177,7 +181,7 @@ def stock_info(chip, image):
     hits = [r for r in rows if image.lower() in (r.get("id", "").lower(), r.get("name", "").lower(), r.get("descriptor", "").lower())]
     if len(hits) != 1:
         raise ValueError(f"image selector {image!r} matched {len(hits)} stock descriptors; use an id/descriptor or unique name")
-    out = {k: v for k, v in hits[0].items() if not k.startswith("_")}
+    out = public(hits[0])
     if not out.get("descriptor_fields"):
         out["descriptor_fields"] = {k: hits[0].get(k) for k in ("decoded_size", "stored_size", "flags", "bundle", "tag")}
     related = [r for r in rows if r.get("bundle") and r["bundle"] == hits[0].get("bundle") and r["id"] != hits[0]["id"]]
@@ -387,10 +391,9 @@ def _falcon_table(path, rust_devinit=True):
 def vbios_ucodes(image):
     from mcp_server import image_path
     path = image_path(image)
-    table = _falcon_table(path)
-    out = {k: v for k, v in table.items() if not k.startswith("_")}
-    for row in out.get("images", []):
-        row.pop("_data", None)
+    out = public(_falcon_table(path))
+    if "images" in out:
+        out["images"] = [public(row) for row in out["images"]]
     return out
 
 
