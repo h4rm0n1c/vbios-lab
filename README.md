@@ -11,6 +11,14 @@ a map from the bytes of a GM107 VBIOS to the registers that they reach.
 Version 0.10.3. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
 Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
 
+## Not yet in a release
+
+- **Pascal offline.** `nvx-exec` and `stock_run` run the driver with a GP102, GP104, GP106 or GP107 VBIOS that you give, on the public Tesla P40 recording;
+  `nvx-pascal` compares four tables with the driver's answers: [nvx/README.md](nvx/README.md#pascal-the-driver-with-a-vbios-that-you-choose).
+- **Power Policy 3.x.** The class is now the one that the driver takes, and entries of class 0 and 7 are marked `skipped_by_stock`, as the driver skips them.
+  No board limit changed on the corpus. Three Kepler images now give no TGP instead of 0: their limit entry is of class 0. Rebuild the corpus inventory.
+- **No file bytes in replies.** `fw_vbios_ucodes`, `fw_list` and `fw_info` with `source=vbios` returned the DMEM bytes of some firmware images.
+
 ## 0.10.3
 
 `vbios_profile` answers four questions about a whole board, in one form from Kepler to Volta: which clocks it can run in each P-state (`clock_ranges`), its power

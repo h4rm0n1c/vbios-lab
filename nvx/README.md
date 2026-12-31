@@ -24,8 +24,8 @@ You supply:
 | `nv-kernel.o_binary` | from the driver package 580.178.04 for x86-64: `sh NVIDIA-Linux-x86_64-580.178.04.run -x`, then `kernel/nvidia/nv-kernel.o_binary` | `5269a23ffba19a17fe16f076463e7ad4151254659441d1711bee6c6221ff6f4b` |
 | GTX 750 Ti VBIOS | EVGA 3842-3751, 166,912 bytes. Only for the GM107 world of `nvx-exec` and what uses it, and for `nvx-vbios` | `6c9672475620452426d2bc538cc5a05cec39eb0e52b5e28bc0a7dd87d9ee1733` |
 | Tesla V100 VBIOS, optional | V100-PCIE-32GB, 88.00.48.00.02. `nvx-replay --chip GV100` needs it, and `nvx-ctldiff` takes 9 minutes with it, else more than 30 (each run also starts a V100). After the setup: `deps/venv/bin/python3 make_v100_inputs.py deps/v100 FILE` | `df2063e981f49d8a65920599b2fd51c47cbf64d16a2da5397c5b25443c217d2d` |
-| Tesla P40 trace, optional | the public trace v2 in nvdriver issue 530, as `deps/p40/trace.txt.gz`. It lacks some fuses; `nvx-exec --assume 21c04=1 --assume 21434=1` sets the two that the driver's start code needs | `93b2a9dcb365dcaf9ed91b310ed39d2eec70fbe25c57186946413b933fc9ed67` |
-| Tesla P40 VBIOS, optional | 86.02.23.00.01, as `deps/p40/vbios.rom` | `e0a79d1f36572f7737a3a638ef292a00bbbd9fb3239f051156426290ed7bad4f` |
+| Tesla P40 trace, optional | the public trace v2 in nvdriver issue 530, as `deps/p40/trace.txt.gz`. Needed for Pascal (`nvx-exec --chip GP10x`). It lacks some fuses; `--chip GP10x` sets the two that the driver's start code needs, with `--trace` give `--assume 21c04=1 --assume 21434=1` | `93b2a9dcb365dcaf9ed91b310ed39d2eec70fbe25c57186946413b933fc9ed67` |
+| Tesla P40 VBIOS, optional | 86.02.23.00.01, as `deps/p40/vbios.rom`: what `--chip GP102` takes without `--rom` | `e0a79d1f36572f7737a3a638ef292a00bbbd9fb3239f051156426290ed7bad4f` |
 
     cd nvx; ./setup.sh /path/to/nv-kernel.o_binary /path/to/gtx750ti.rom
 
@@ -124,6 +124,56 @@ The firmware's own handler ran with a request of zeros. `--request HEX` or `--se
 
 See "The VBIOS map" below.
 
+## Pascal: the driver with a VBIOS that you choose
+
+There is one public recording of a Pascal card, a Tesla P40 (GP102), and `--chip` makes a world of it for your VBIOS:
+
+    ./nvx-exec run --chip GP104 --rom p4.rom 0x2080a618          # also GP102, GP106, GP107; MCP: stock_run with chip and rom
+
+No Pascal card and no other recording is needed. The first run for a file builds its world (4 to 6 minutes).
+
+What comes from where:
+
+- **From the VBIOS:** all its tables. The PCI device and subsystem ids are its ids.
+- **From the P40:** every register and fuse, so also the counts of GPCs and memory partitions, the PCI place and BARs, and the model of the PMU's replies.
+- **Written in:** for another board than a P40, the chip id (`PMC_BOOT_0`, `PMC_BOOT_42`) and the PCI ids. Each reply says `MIXED`.
+- **Set by hand:** two fuses that the recording lacks (`21c04`, `21434`). For another board also `10a0a4` = 0x200: after a reset of the PMU the driver waits for
+  bit 9 of this register, and the P40's start never read it. Each reply names all three.
+- **Not recorded:** a read of any other missing register returns 0. The reply lists these reads.
+
+**Boards with a fan** (most GeForce cards): the P40 has no fan, so the recording lacks its registers, and the driver's `Fan` initialiser fails. The driver then
+runs the other initialisers of that stage one by one, which is why `--patience` is 128 here. The tool does not invent the fan registers.
+
+**A reply that rests on a failed initialiser** says `NOT A NORMAL ANSWER`: when the function read an object whose initialiser failed, or when it succeeded and put
+nothing into its buffers. This does not find every effect of a failure: a value that another object should have filled in can still be wrong.
+
+**The test.** `nvx-pascal` compares what `vbios-lab` decodes with what the driver answers from the same file: power policy, temperature policy, the mask of the thermal
+channels and the INA3221 sensors. Each expected value is the driver's reply. One line for each table and image says equal, different or no answer.
+
+    ./nvx-pascal board1.rom board2.rom ...                        # at most 3 worlds are built at a time
+
+Result of 31 December 2026, one public VBIOS for each row:
+
+| Board | Chip | Initialisers that failed | Tables equal |
+|---|---|---|---|
+| Tesla P40 | GP102 | none | 4 of 4 |
+| GTX 1080 Ti | GP102 | `Fan` | 4 of 4 |
+| Tesla P4 | GP104 | none | 4 of 4 |
+| GTX 1080 | GP104 | `Fan` | 4 of 4 |
+| GTX 1060 6GB | GP106 | `Fan` | 4 of 4 |
+| GTX 1060, laptop | GP106 | none | 4 of 4 |
+| GTX 1050 Ti | GP107 | 13, with `Fan`, `Perf` and `Pmu`; the cause beyond `Fan` is not known | 4 of 4; the power policy says `NOT A NORMAL ANSWER`, and the board has no INA3221 |
+
+The public recording also lacks many fuse registers (`021000` to `022400`), on the P40 itself too. They read 0.
+
+**Not covered:**
+
+- **GP100:** there is no recording of one. In an earlier try, its chip id on a P40's registers gave no complete start (no clock objects, an empty power policy).
+  Needed: a recording of a P100.
+- **GV100 with another VBIOS:** `nvx-v100` has its own recording and its VBIOS; `--rom` for that recording is not built. Needed: the same steps as for Pascal.
+- **GM200, GM204, GM206:** there is no recording of one, and the GM107 recording with their chip id gives no power or temperature policy. Needed: a recording
+  of a GM20x card.
+
 ## The tools, and what each one cannot prove
 
 All results come from code that ran or was read on a computer without the card. None of them is a statement about hardware.
@@ -131,6 +181,7 @@ All results come from code that ran or was read on a computer without the card. 
 | Tool | Answers | Cannot prove |
 |---|---|---|
 | `nvx-exec` | what a function or RM control of the driver reads, writes and returns, in a world made from a recorded trace | what a card does; also, no access in a run does not mean that the driver never makes it |
+| `nvx-pascal` | whether four VBIOS tables, as `vbios-lab` decodes them, equal what the driver answers for a Pascal file | what a card does: the registers are a P40's. A table that neither reads is not compared |
 | `nvx-ctldiff` | which RM controls get another reply from nvdriver than from the driver | that nvdriver is wrong: a difference is a question. No difference is not parity |
 | `nvx-replay` | the same for each request that CUDA, Vulkan, OpenGL and nvidia-smi were recorded to send, and what a commit made worse | anything that needs a running engine: "changed: 0" can mean "not seen" |
 | `nvx-grcmp` | where nvdriver's graphics setup writes other values than the driver did (GM107; GP10x with the Tesla P40 trace) | that the code works on a card. The list comes from one card, and microcode words (`*`) are not compared |
