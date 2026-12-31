@@ -124,6 +124,19 @@ The firmware's own handler ran with a request of zeros. `--request HEX` or `--se
 
 See "The VBIOS map" below.
 
+## Kepler: the 470 driver (`--driver 470.256.02`, partial)
+
+The same runner starts `nv-kernel.o_binary` of 470.256.02 through its own entries (`rm_init_rm`, `rm_init_private_state`,
+`rm_init_adapter`) and sends RM controls through `rm_ioctl`. What differs between the two versions is one table,
+`nvx_profile.py`. The object is named by `NVX_KERNEL_470`; a trace of a Kepler card is needed (`--trace`).
+
+    NVX_KERNEL_470=PATH/nv-kernel.o_binary nvx/nvx-exec --driver 470.256.02 run 0x20801303 buf=0:1,4:9 --trace mmiotrace.txt
+
+**The start does not complete.** On a GT 710 recording `rm_init_adapter` faults in `_nv035175rm` while it handles a reply
+of the PMU: the replies are replayed by count, and the emulated driver sends its commands in another order than the
+recorded one. The runner releases the locks of the start and keeps what was built; `check --world` names the failed
+call. An answer of a control is the answer of that partial state: compare it with the card before you use it.
+
 ## Pascal: the driver with a VBIOS that you choose
 
 There is one public recording of a Pascal card, a Tesla P40 (GP102), and `--chip` makes a world of it for your VBIOS:
