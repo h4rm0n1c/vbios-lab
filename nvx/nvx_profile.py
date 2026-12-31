@@ -51,9 +51,39 @@ _580 = dict(
     # A trace whose fuse page (0x21000-0x21fff, it has serial numbers) was removed before publication has the reads around
     # them. GV100 reads one fuse, 0x21568.
     PREINIT_READS=[[0x21568, 0x21510, 0x2133c], [0x1373a0, 0x1074, 0x1373a0], [0x1373a0, 0x21568, 0x1373a0]],
+    STAGE_BOOL=False,  # a stage function returns NV_STATUS
+    PMU_OUT_OF_STEP=False,  # a PMU message and its words come after the same number of commands as in the trace
+    LAYOUT=None,
 )
 
-PROFILES = {"580.178.04": _580}
+# 470.256.02, the last version for Kepler. The start is the kernel module's own (nvx_entry.py): the object exports its
+# entries by name, so it needs no _nv number. Offsets are those of nv_state_t in this version's open layer (nv.h and
+# nv-linux.h of NVIDIA-Linux-x86_64-470.256.02), computed with offsetof() by gcc.
+_470 = dict(
+    DRIVER="470.256.02",
+    OBJECT_SHA256="f1a669292097e62ae6255cf5a62b5068cd5fe8a4157e5d0c38852d57d5038a43",
+    OBJECT_VARIABLES=("NVX_KERNEL_470",),
+    START="entries",
+    READ32=None, WRITE32=None, READ_ACCESS=None, WRITE_ACCESS=None,  # the accesses reach the register model by themselves
+    HELPERS=set(), BOOKKEEPING=set(),
+    THREAD_START=None, THREAD_END=None, THREAD_FLAGS=0,  # each entry does this itself
+    ALLOCATOR=None, CHANNEL_WAIT=None, PMU_SURFACE=None,
+    CARD_STATE=("nv", 0), CARD_BARS=(0x88, 0xe8), PCI_HANDLE=0x40,
+    ADAPTER_START=None, VBIOS_IMAGE=None, VBIOS_STEPS=[], PREPARE=[], VOID_CALLS=(),
+    STAGES=[("core", "rm_init_rm sp"), ("private", "rm_init_private_state sp nv"), ("load", "rm_init_adapter sp nv")],
+    STAGE_CALLS={},
+    LOCK=None, UNLOCK=None,
+    PREINIT_READS=[],
+    STAGE_BOOL=True,
+    # Here the start does not send as many commands as the trace did before it reads or waits for a message: then by message.
+    PMU_OUT_OF_STEP=True,
+    LAYOUT=dict(size=0x288, flags=0x10, os_state=0x8, handle=0x40, bars=0x88, bar_size=0x30, bar_cpu_address=0, bar_strapped=8,
+                bar_bytes=0x10, bar_offset=0x18, regs=0x118, fb=0x148, interrupt_line=0x184, dma_dev=0x238, queue=0x248,
+                NV_FLAG_CONTROL=4, domain=(0x14, 4), bus=(0x18, 1), slot=(0x19, 1), function=(0x1a, 1), vendor=(0x1c, 2),
+                device=(0x1e, 2), subsystem=(0x20, 2), subsystem_vendor=(0x22, 2)),
+)
+
+PROFILES = {"580.178.04": _580, "470.256.02": _470}
 
 
 def names(version):

@@ -162,7 +162,7 @@ KERNEL_VARIABLES = {"os_page_size": 0x1000, "os_page_mask": 0xfffffffffffff000, 
 QUIET = re.compile(r"os_(alloc|free|mem|acquire|release|cond_acquire|semaphore|is_isr|get_current|dbg)|nv_printf|"
                    r"_nv(04786[789]|04674[4-7]|05425|05424|05411|05272|05273|031447)")
 STAGE_SECONDS = 1800  # StateInit takes minutes: the heap of a 24 GB board has 370,000 checks of its bitmaps
-CHIPS = {0x117: "GM107", 0x118: "GM108", 0x120: "GM200", 0x124: "GM204", 0x126: "GM206", 0x130: "GP100", 0x132: "GP102",
+CHIPS = {0x106: "GK208B", 0x108: "GK208", 0x117: "GM107", 0x118: "GM108", 0x120: "GM200", 0x124: "GM204", 0x126: "GM206", 0x130: "GP100", 0x132: "GP102",
          0x134: "GP104", 0x136: "GP106", 0x137: "GP107", 0x138: "GP108", 0x140: "GV100"}
 # The Pascal chips that start from the public recording of a Tesla P40 (a GP102, nvdriver issue 530; README.md, "Setup"),
 # with the PMC_BOOT_0 that stock reads for each. The recording is of one card: for another one only the id words change.
@@ -195,9 +195,11 @@ def config():
 
 
 def stock_object():
-    for var in ("NV_KERNEL_O_BINARY", "NV_RS_RM_OBJECT"):
+    for var in OBJECT_VARIABLES:
         if os.environ.get(var):
             return Path(os.environ[var]).expanduser()
+    if DRIVER != nvx_profile.DEFAULT:
+        return fw.nvx_where.DEPS / DRIVER / "nv-kernel.o_binary"
     configured = config().get("stock_object")
     return Path(configured.replace("~", str(fw.HOME), 1)) if configured and not OBJECT.is_file() else OBJECT
 
@@ -223,10 +225,13 @@ def find_python():
 
 def check_files(chip):
     obj = stock_object()
-    rows = [("driver object", obj, "set NV_KERNEL_O_BINARY to nv-kernel.o_binary of 580.178.04"),
-            ("upstream world", UPSTREAM / "tools/oracle_rm_multistate.py", "set NVX_NVDRIVER to an nvdriver checkout"),
+    rows = [("driver object", obj, f"set {OBJECT_VARIABLES[0]} to nv-kernel.o_binary of {DRIVER}"),
+            ("upstream world", UPSTREAM / "tools/rmapi_binary_emulator.py" if START == "entries" else
+             UPSTREAM / "tools/oracle_rm_multistate.py", "set NVX_NVDRIVER to an nvdriver checkout"),
             ("vbios-lab", VBIOSLAB / "vbioslab/registers.py", "set NVX_VBIOSLAB to a vbios-lab checkout")]
-    if chip in PASCAL:
+    if START == "entries":
+        pass  # the recording and the VBIOS come with --trace and --rom
+    elif chip in PASCAL:
         rows.append(("P40 recording", fw.nvx_where.P40_TRACE, "put the public Tesla P40 recording there (README.md, Setup)"))
     elif chip == "GV100":
         rows.append(("GV100 trace", UPSTREAM / GV100_TRACE, "it is part of the nvdriver checkout"))
@@ -630,8 +635,9 @@ def pmu_exchange(rows):
     write, "heads": [(commands, message queue head)], "reads": {(commands, address): [memory words that the host read]},
     "commands": [{address: word written before command n}], "after": [{register: value that the trace reads
     first after n commands, if it is not the last one read or written}]}: also what the firmware's register scripts did."""
-    first, heads, reads, commands, ports, seen, started = {}, [], {}, [{}], {}, [], False
+    first, heads, reads, commands, ports, seen = {}, [], {}, [{}], {}, []
     after, known = [{}], {}
+    started = not PREINIT_READS  # a driver that starts the PMU from the first access of the trace on
     for write, off, value in rows:
         seen = (seen + [None if write else off])[-3:]
         if seen in PREINIT_READS:
@@ -733,8 +739,10 @@ def cache_path(chip, stage, trace, rom, patience, assume=None, card=None, pascal
     import unicorn
     files = [stock_object(), Path(fw.__file__), Path(cache.__file__),
              *sorted((UPSTREAM / "tools").glob("*.py")), *lab_modules("registers"),
-             VBIOSLAB / "vbioslab/nvoc_classes.json", UPSTREAM / "analysis/closed-driver-580/rmapi-userspace.json"]
-    values = dict(chip=chip, stage=stage, patience=float(patience), unicorn=unicorn.__version__, code=sorted(world_code(Path(__file__).read_text()).items()), python=sys.version_info[:2])
+             VBIOSLAB / "vbioslab/nvoc_classes.json", UPSTREAM / "analysis/closed-driver-580/rmapi-userspace.json",
+             *([HERE / "nvx_entry.py"] if START == "entries" else [])]
+    values = dict(driver=(DRIVER, sorted((k, repr(v)) for k, v in nvx_profile.names(DRIVER).items() if not isinstance(v, set))),
+                  chip=chip, stage=stage, patience=float(patience), unicorn=unicorn.__version__, code=sorted(world_code(Path(__file__).read_text()).items()), python=sys.version_info[:2])
     if trace:
         values["trace"] = Path(trace).name
         files += [Path(trace), *([Path(rom)] if rom else [])]  # the PCI identity comes from these two
@@ -818,6 +826,8 @@ class World:
         if chip in PASCAL and not trace:
             trace, rom, self.pascal = pascal_start(chip, rom)
             assume = pascal_assume(self.pascal, assume)
+        if START == "entries":
+            chip = f"R{DRIVER.split('.')[0]}"  # until the trace names it
         patience = patience or (PASCAL_PATIENCE if self.pascal else PATIENCE)
         if not light:  # a light world (sweep) has other hooks and is not stored
             path = cache_path(chip, stage, trace, rom, patience, assume, card, self.pascal)
@@ -827,6 +837,8 @@ class World:
             except (OSError, ValueError, KeyError, TypeError, RecursionError, struct.error, zlib.error) as error:
                 note = f"; {path.name} was damaged ({error})"
         self.assumed, self.card = dict(assume or {}), card
+        if START == "entries" and not trace:
+            raise Missing(f"--driver {DRIVER} has no default world: give the --trace of the board")
         if card and not trace and chip != "GV100":
             raise Missing("--card needs --trace or --chip GV100")
         if self.assumed and not trace and chip != "GM107":
@@ -881,10 +893,16 @@ class World:
 
     def construct(self, chip, light, stage, trace, rom, patience, tape, saved):
         import rmapi_binary_emulator as rbe
+        rbe.DIGEST = OBJECT_SHA256 or rbe.DIGEST
         if not rbe._matches_digest(stock_object()):
-            raise Missing(f"driver object: {stock_object()} is not the 580.178.04 file that upstream's emulator expects "
+            raise Missing(f"driver object: {stock_object()} is not the {DRIVER} file that this tool expects "
                           f"(SHA-256 {rbe.DIGEST})")
-        import check_rmapi_binary as crb
+        if START == "entries":
+            import nvx_entry
+            rbe.ORIGINAL = stock_object()
+            crb = nvx_entry.emulator(rbe)  # in the place of upstream's harness, which names functions of 580
+        else:
+            import check_rmapi_binary as crb
         self.patience = patience
         self.chip, self.E, self.crb, self.allocs = chip, crb.E, crb, []
         allocate = self.E.allocate
@@ -953,15 +971,17 @@ class World:
         if self.pascal:
             self.later = {o: v for o, v in self.later.items() if o not in self.pascal["words"]}
         tape.finish()
-        del self.E.cpu.emu_start  # upstream limits a call to 200 ms and 200,000 instructions
+        self.E.cpu.__dict__.pop("emu_start", None)  # upstream limits a call to 200 ms and 200,000 instructions
         self.allocs.sort()
         self.world = world
         self.host_pages()  # before the answers: it installs handlers, and a second one for a name would return twice
         for name, answer in KERNEL_ANSWERS.items():
-            if name not in self.E.handlers:
+            if name not in self.E.handlers and name in self.E.externals:
                 crb.HOOKS[name] = self.E.install(name, lambda _a, answer=answer: answer)
         self.config_space()
         for name, value in KERNEL_VARIABLES.items():
+            if name not in self.E.externals:
+                continue
             self.E.wq(self.E.externals[name], value)
         self.gpu, self.supplied, self.shadow = world["seq"].gpu, {}, []
         if saved:
@@ -975,7 +995,8 @@ class World:
         self.E.wq(self.card_state() + PCI_HANDLE, PCI_DEVICE)
         self.instrument(light)
         self.thread = self.E.allocate(0x400)
-        self.adapter_defaults()
+        if ADAPTER_START:
+            self.adapter_defaults()
         if rom:
             data = Path(rom).read_bytes()
             self.rom_flash = data, first_rom(data) or 0
@@ -1009,9 +1030,9 @@ class World:
 
     def containers(self):
         """{name: a dict or list of upstream's modules and world}. Hooks hold references to these, so a load fills them."""
-        seq, pages = self.world["seq"], sys.modules["check_rmapi_memory_binary"]
+        seq = self.world["seq"]
         out = {"state": self.crb.state, "gpu_state": self.crb.gpu_state, "first_reads": self.crb._first_reads,
-               "os_state": pages.os_state, "seq": seq.__dict__, "calls": self.E.calls, "continuations": self.E.continuations}
+               "os_state": self.pages, "seq": seq.__dict__, "calls": self.E.calls, "continuations": self.E.continuations}
         out.update({f"world.{k}": v for k, v in self.world.items()
                     if isinstance(v, (dict, list)) and k not in ("crb", "seq", "E")})
         return out
@@ -1092,12 +1113,14 @@ class World:
 
     def host_pages(self):
         """Host memory of the kernel module: upstream's model of page allocation, kernel mapping and user pages."""
+        if "os_state" in self.world:
+            self.pages = self.world["os_state"]
+            return
         import check_rmapi_memory_binary as pages
         self.pages = pages.os_state
 
     def board_world(self, crb, trace, rom, tape):
-        """Upstream's world with the PCI identity and the registers of the board in an mmiotrace."""
-        import oracle_rm_multistate as om
+        """Upstream's world (or nvx_entry's) with the PCI identity and the registers of the board in an mmiotrace."""
         _card, first, _state, self.later = tape.through("read_mmiotrace", read_mmiotrace)(trace)
         first = dict(first)
         for off, value in zip(TIMER, (0x1000, 0)):  # the timer model starts from a value
@@ -1117,13 +1140,19 @@ class World:
         self.identity = {**self.identity, **words}
         if self.card:
             self.pci, self.identity = other_card(self.card, self.pci, self.identity, first)
+        chip = first.get(0, 0) >> 20 & 0x1ff
+        label = CHIPS.get(chip, f"{chip:#x}")
+        if START == "entries":
+            import nvx_entry
+            self.chip, self.trace, self.narrow, self.first = label, Path(trace).name, set(), first
+            return nvx_entry.build(crb, LAYOUT, self.pci, BAR0, PCI_DEVICE)
+        import oracle_rm_multistate as om
         use_identity(crb, self.pci)
         registers = dict(first)
         for off in [*crb.UNTRACED_REGISTERS, *crb.ATTACH_REGISTERS, 0x610018]:
             registers.setdefault(off, 0)
         crb.first_reads, crb.transcript_registers = (lambda: dict(first)), (lambda overrides=None: dict(registers))
-        chip = first.get(0, 0) >> 20 & 0x1ff
-        self.chip, self.trace, self.narrow, self.first = CHIPS.get(chip, f"{chip:#x}"), Path(trace).name, set(), first
+        self.chip, self.trace, self.narrow, self.first = label, Path(trace).name, set(), first
         if not self.pascal:
             return om.build_unicorn_world()
         self.trace = "of a Tesla P40 (public)"
@@ -1146,8 +1175,8 @@ class World:
 
     def vbios(self, image, required):
         """Give stock the image through its own path for an image from the platform. The parse is part of prepare()."""
-        self.has_vbios = bool(image) and "OBJVBIOS" in self.objects
-        if not self.has_vbios:
+        self.has_vbios = bool(image) and (VBIOS_IMAGE is None or "OBJVBIOS" in self.objects)
+        if not self.has_vbios or VBIOS_IMAGE is None:  # without it the driver reads the image from the card itself
             return
         obj, start = self.objects["OBJVBIOS"], first_rom(image) or max(image.find(b"\x55\xaa"), 0)
         address = self.E.allocate(len(image) + 0x1000)
@@ -1169,6 +1198,10 @@ class World:
 
     # Objects.
     def children(self):
+        if START == "entries":  # no table of child objects for this version: the objects that the start made
+            self.objects, self.named = dict(self.world["objects"]), {}
+            self.lower = {k.lower(): v for k, v in self.objects.items()}
+            return
         rows = json.loads((VBIOSLAB / "vbioslab/nvoc_classes.json").read_text())
         offsets = sorted({r["gpu_offset"] for r in rows if r["gpu_offset"] is not None} | {0x2438 + 8})
         names = {r["gpu_offset"]: r["name"] or f"child_{r['gpu_offset']:x}" for r in rows}
@@ -1803,9 +1836,13 @@ class World:
             return pmu["sent"] % 16, pmu["set"].get(PMU_MESSAGE_TAIL, 0)
         tail = pmu["set"].get(PMU_MESSAGE_TAIL, self.pmu_trace["first"].get(PMU_MESSAGE_TAIL, 0))
         current = heads[pmu["message"] - 1][1] if pmu["message"] else tail
-        if current == tail and pmu["message"] < len(heads) and heads[pmu["message"]][0] <= pmu["commands"]:
-            current = heads[pmu["message"]][1]
-            pmu["message"] += 1
+        if current == tail and pmu["message"] < len(heads):
+            # A driver that only polls here sends nothing more: the traced PMU's next message is what it waits for.
+            pmu["waits"] = pmu.get("waits", 0) + 1
+            if heads[pmu["message"]][0] <= pmu["commands"] or PMU_OUT_OF_STEP and pmu["waits"] > POLL_PATIENCE:
+                current = heads[pmu["message"]][1]
+                pmu["message"] += 1
+                pmu["waits"] = 0
         return current, tail
 
     def pmu_access(self, kind, off, value):
@@ -1819,9 +1856,14 @@ class World:
             if kind == "W":
                 pmu["memory"][address] = pmu["new"][address] = value
                 return value, ""
-            words = trace["reads"].get((pmu["commands"], address))
+            at = pmu["commands"]
+            if PMU_OUT_OF_STEP and (at, address) not in trace["reads"] and pmu["message"]:
+                # The driver sent more commands before it read this message than the traced one did: the words of the message.
+                since = trace["heads"][pmu["message"] - 1][0]
+                at = next((n for n in range(since, at) if (n, address) in trace["reads"]), at)
+            words = trace["reads"].get((at, address))
             if words:
-                key = f"{pmu['commands']}/{address:x}"
+                key = f"{at}/{address:x}"
                 count = pmu["count"][key] = pmu["count"].get(key, 0) + 1
                 return words[min(count, len(words)) - 1], PMU_ANSWER
             return (pmu["memory"][address], "written in this world") if address in pmu["memory"] else (0, "INVENTED")
@@ -1833,7 +1875,7 @@ class World:
                 n, recorded = pmu["commands"], trace["commands"]
                 want = recorded[n] if n < len(recorded) else {}
                 pmu["other"] += [(n, a, pmu["new"].get(a), want.get(a)) for a in sorted({*want, *pmu["new"]}) if pmu["new"].get(a) != want.get(a)]
-                pmu["commands"], pmu["new"] = n + 1, {}
+                pmu["commands"], pmu["new"], pmu["waits"] = n + 1, {}, 0
                 changed = trace["after"][n + 1] if n + 1 < len(trace["after"]) else {}
                 pmu["after"].update(changed)
                 self.stored = {o: v for o, v in self.stored.items() if o not in changed}
@@ -1903,7 +1945,7 @@ class World:
         if kind == "W" or (off, value) not in rec["reads"] and off != 0x9400:
             rec["repeat"] = 0
             rec["reads"].add((off, value))
-        elif off != 0x9400:
+        elif off != 0x9400 and not PROM <= off < PROM + PROM_SIZE:  # a second pass over the ROM is not a wait loop
             rec["repeat"] += 1
         if rec["repeat"] >= LOOP_LIMIT:
             around = ", ".join(sorted({f"{a[1]:06x}={a[2]:#x}" for a in rec["access"][-50:] if a[1] != 0x9400}))
@@ -1956,12 +1998,17 @@ class World:
 
     def controls(self):
         """{control number: (parameter size, handler)} of the RM controls whose object class this world has allocated."""
-        import oracle_rm_multistate as om
         have = self.world["rm_handles"]
+        if START == "entries":
+            import nvx_entry
+            return {c: row for c, row in nvx_entry.controls(self.E).items() if c >> 16 in have}
+        import oracle_rm_multistate as om
         return {c: (size, symbol) for c, (_cls, _flags, size, symbol) in om.load_all_580_controls().items() if c >> 16 in have}
 
     def control(self, number, arg_texts=(), timeout=20.0):
         """Send one RM control through the driver's ioctl entry, on the client, device and subdevice of this world."""
+        if START == "entries" and not self.world["rm_handles"]:
+            self.world["hc"] = self.world["seq"].open(self.world["rm_handles"])
         self.allocate_class(number >> 16)
         known, client = self.controls(), self.world["hc"]
         if number not in known:
@@ -2083,10 +2130,17 @@ class World:
                 self.progress.now(f"stock {stage}")
             rec = self.call(symbol, args, STAGE_SECONDS)
             self.prepare_records.append(rec)
-            if rec["ok"] and not rec["return"] & 0xffffffff:
+            # An entry of the driver returns NvBool, a state function NV_STATUS.
+            if rec["ok"] and (rec["return"] & 0xff if STAGE_BOOL else not rec["return"] & 0xffffffff):
                 self.ran.append(text)
                 self.prepare_invented |= {a[1] for a in rec["access"] if a[3] == "INVENTED"}
                 self.prepare_pmu += len(rec.get("pmu_requests", []))
+            elif not STAGE_CALLS.get(stage):  # no smaller steps: the state stays as the failure left it
+                self.not_ran.append(f"{text} (all of {stage}): {rec['stop'] or 'returned ' + hex(rec['return'] & 0xffffffff)}"
+                                    + (" [" + " < ".join(rec.get("stack", [])) + "]" if rec.get("stack") else "")
+                                    + "".join(f"; {line}" for line in rec["diag"][-6:]))
+                self.children()
+                break
             else:
                 self.rewind()
                 self.not_ran.append(f"{text} (all of {stage}): {rec['stop'] or 'returned ' + hex(rec['return'] & 0xffffffff)}")
@@ -2362,7 +2416,7 @@ def trust(stages):
 
 
 def label(world):
-    return (f"[E] stock 580.178.04 executed offline in Unicorn, chip {world.chip}, trace {world.trace} ({world.time()}), "
+    return (f"[E] stock {DRIVER} executed offline in Unicorn, chip {world.chip}, trace {world.trace} ({world.time()}), "
             f"upstream world {revision()}; not a hardware observation")
 
 
@@ -3328,7 +3382,15 @@ def cmd_who(ns):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    argv = list(sys.argv[1:] if argv is None else argv)
+    # --driver first: the table of its version gives the choices of other options.
+    early = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    early.add_argument("--driver", choices=sorted(nvx_profile.PROFILES), default=nvx_profile.DEFAULT)
+    chosen, rest = early.parse_known_args(argv)
+    use_driver(chosen.driver)
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
+                                 epilog=f"--driver {{{','.join(sorted(nvx_profile.PROFILES))}}}: the driver version "
+                                        f"(default {nvx_profile.DEFAULT}; nvx_profile.py)")
     sub = ap.add_subparsers(dest="command", required=True)
     who = sub.add_parser("who", help="which stock functions touched a register")
     run = sub.add_parser("run", help="execute one stock function")
@@ -3408,12 +3470,13 @@ def main(argv=None):
         p.add_argument("--falcon-model", action="append", default=[], metavar="UNIT,...", help="give the requests of these units (hexadecimal) a modelled 'done, no error' and do not run their handler")
     for p in (run, mclk):
         p.add_argument("--blame", action="store_true", help="name the callee that failed first")
-    argv = list(sys.argv[1:] if argv is None else argv)
-    if argv[:1] == ["--chip"]:  # also accepted before the command
-        argv = argv[2:] + argv[:2]
-    ns = ap.parse_args(argv)
+    if rest[:1] == ["--chip"]:  # also accepted before the command
+        rest = rest[2:] + rest[:2]
+    ns = ap.parse_args(rest)
     ns.argv = list(argv)
     try:
+        if START == "entries" and ns.command not in ("run", "py", "check", "objects", "serve"):
+            raise Missing(f"`{ns.command}` needs names of functions that only the row of {nvx_profile.DEFAULT} has")
         if ns.command == "who":
             return cmd_who(ns)
         if ns.command == "serve" and ns.stop:
