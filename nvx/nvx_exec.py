@@ -2169,6 +2169,9 @@ class World:
                 self.not_ran.append(f"{text} (all of {stage}): {rec['stop'] or 'returned ' + hex(rec['return'] & 0xffffffff)}"
                                     + (" [" + " < ".join(rec.get("stack", [])) + "]" if rec.get("stack") else "")
                                     + "".join(f"; {line}" for line in rec["diag"][-6:]))
+                for release in AFTER_FAILED_START:  # its locks only: what the start built stays as it is
+                    symbol, *args = release.split()
+                    self.call(symbol, args, STAGE_SECONDS)
                 self.children()
                 break
             else:

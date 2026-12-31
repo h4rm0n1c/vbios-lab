@@ -47,6 +47,7 @@ _580 = dict(
     STAGES=[("preinit", "_nv031503rm gpu"), ("init", "_nv031501rm gpu"), ("load", "_nv031502rm gpu 0")],
     STAGE_CALLS={"preinit": slice(0, 3), "init": slice(3, 8), "load": slice(8, None)},
     LOCK="_nv054115rm 0 0x400000", UNLOCK="_nv054117rm 0 0",
+    AFTER_FAILED_START=(),
     # The first registers that stock's PreInit reads (chip branding fuses). In a trace they follow the VBIOS power-on script.
     # A trace whose fuse page (0x21000-0x21fff, it has serial numbers) was removed before publication has the reads around
     # them. GV100 reads one fuse, 0x21568.
@@ -74,6 +75,10 @@ _470 = dict(
     STAGES=[("core", "rm_init_rm sp"), ("private", "rm_init_private_state sp nv"), ("load", "rm_init_adapter sp nv")],
     STAGE_CALLS={}, LIGHT_STAGES=("load",),
     LOCK=None, UNLOCK=None,
+    # A start that stops inside rm_init_adapter leaves its locks taken. _nv036091rm 0 0 (0xda80) releases the GPU
+    # locks that _nv000712rm takes with _nv036089rm(0, 0x400000); _nv036197rm (0x82140) releases the API lock that
+    # rm_init_adapter takes with _nv036195rm(0, 0x400000).
+    AFTER_FAILED_START=("_nv036091rm 0 0", "_nv036197rm"),
     PREINIT_READS=[],
     STAGE_BOOL=True,
     # Here the start does not send as many commands as the trace did before it reads or waits for a message: then by message.
