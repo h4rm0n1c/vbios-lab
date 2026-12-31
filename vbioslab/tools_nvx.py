@@ -339,8 +339,8 @@ TOOLS = {
         "Run one function or RM control (0x2080....) of stock 580.178.04 offline, in a world made from a recorded trace: its return value, "
         "BAR0 reads and writes in order, and the object fields it wrote. mode=vector: a register-value vector for a test. change: run without "
         "and with other register values and show the difference. rom: a VBIOS file of another GM107 card, on the registers of the recorded card; the "
-        "reply is labelled MIXED. chip GP102, GP104, GP106, GP107: the public Tesla P40 recording with that rom (needed except for a P40); "
-        "for another board than a P40 the chip and PCI ids are written in and the reply is labelled MIXED. assume: values for registers that the trace does not have. stage=attach is fast but starts no object: "
+        "reply is labelled MIXED. chip GP102, GP104, GP106: the public Tesla P40 recording with that rom (needed except for a P40); "
+        "for another board than a P40 the chip and PCI ids are written in and the reply is labelled MIXED. chip GP107 (GTX 1050, 1050 Ti) DOES NOT WORK YET: no evidence. assume: values for registers that the trace does not have. stage=attach is fast but starts no object: "
         "give the initialisers in before (example in docs/mcp-tools.md), or leave stage out. change and assume "
         "are {\"0x2140\": \"0x1\"}. Needs nvx/setup.sh.",
         {"function": S, "args": {"type": "array", "items": S}, "chip": {"type": "string", "enum": list(CHIPS)},

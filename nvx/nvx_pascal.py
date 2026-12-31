@@ -8,7 +8,9 @@ RM controls of it, and the same tables as vbios-lab decodes them. One line for e
 no answer. Every expected value is stock's reply. vbios-lab's decode is what is tested, never the source of a value.
 The first run for an image builds its world (minutes); at most 3 are built at a time.
 
-Exit status: 0 all equal, 1 a table differs or stock gave no answer, 2 an image could not be run.
+GP107 (GTX 1050, 1050 Ti) does not work yet: its tables are never called equal.
+
+Exit status: 0 all equal, 1 a table differs, stock gave no answer or the chip does not work yet, 2 an image could not be run.
 """
 import argparse, concurrent.futures, json, os, struct, subprocess, sys, tempfile
 from pathlib import Path
@@ -35,7 +37,7 @@ def dump(world, x, out):
                                        why=rec["stop"] if not rec["ok"] else f"status {status:#x}" if status else "",
                                        doubt=x.start_doubt(world, rec))
         world.rewind()
-    about = dict(chip=world.chip, label=world.pascal_label() if world.pascal else world.trace)
+    about = dict(chip=world.chip, not_working=world.pascal_warning(), label=world.pascal_label() if world.pascal else world.trace)
     Path(out).write_text(json.dumps(dict(about=about, replies=replies)))
 
 
@@ -97,8 +99,9 @@ TABLES = (("power policy", POWER_POLICY, power_policy), ("temperature policy", T
           ("channel mask", THERMAL_CHANNEL, channel_mask), ("INA3221 sensors", POWER_SENSORS, ina3221))
 
 
-def compare(replies, profile):
-    """[(table, "equal" | "different" | "no answer", detail)]. A reply that stock's start makes doubtful (start_doubt) says so. A reply without one entry answers nothing: a world whose start
+def compare(replies, profile, not_working=""):
+    """[(table, "equal" | "different" | "no answer" | "not usable", detail)]. not_working: this chip's start is not good enough, so no
+    table of it counts as equal. A reply that stock's start makes doubtful (start_doubt) says so. A reply without one entry answers nothing: a world whose start
     failed gives such replies, and they must not count as agreement."""
     out = []
     for name, number, read in TABLES:
@@ -112,7 +115,7 @@ def compare(replies, profile):
         detail = "; ".join(differ) if differ else f"{len(stock)} entries, mask {sum(1 << i for i in stock):#x}"
         if reply.get("doubt"):
             detail += "\n      " + reply["doubt"]
-        out.append((name, "different" if differ else "equal", detail))
+        out.append((name, "different" if differ else "not usable" if not_working else "equal", detail))
     return out
 
 
@@ -143,12 +146,12 @@ def run(rom, chip, folder, number):
         if done.returncode or not made.is_file():
             return (done.stderr.strip() or done.stdout.strip() or f"exit status {done.returncode}").splitlines()[-1]
     got = json.loads(replies.read_text())
-    return got["about"], compare(got["replies"], json.loads(profile.read_text()))
+    return got["about"], compare(got["replies"], json.loads(profile.read_text()), got["about"]["not_working"])
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("rom", nargs="+", help="VBIOS files of GP102, GP104, GP106 or GP107 boards")
+    ap.add_argument("rom", nargs="+", help="VBIOS files of GP102, GP104 or GP106 boards (GP107 does not work yet)")
     ap.add_argument("--jobs", type=int, default=JOBS, choices=range(1, JOBS + 1))
     ns = ap.parse_args(argv)
     worst = 0
@@ -167,7 +170,8 @@ def main(argv=None):
                     worst = 2
                     continue
                 about, rows = result
-                print(f"{Path(rom).name} ({about['chip']})\n  {about['label']}")
+                label = about["label"].replace("\n", "\n  ")
+                print(f"{Path(rom).name} ({about['chip']})\n  {label}")
                 for name, verdict, detail in rows:
                     print(f"  {name:<19} {verdict:<10} {detail}")
                     worst = max(worst, 0 if verdict == "equal" else 1)

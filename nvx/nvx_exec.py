@@ -27,7 +27,8 @@ child whose method table holds the function; the reply shows the call that was m
   --latch                 a register that was written in this run reads back what was written, not the trace value
   --blame                 name the first callee that returned the failing status, or the last calls before a fault
   --chip GV100            the V100 world of upstream instead of GM107 (the card's PCI place and BARs: make_v100_inputs.py)
-  --chip GP102|GP104|GP106|GP107  Pascal: the public Tesla P40 recording (deps/p40/trace.txt.gz) with the VBIOS of --rom.
+  --chip GP102|GP104|GP106  Pascal: the public Tesla P40 recording (deps/p40/trace.txt.gz) with the VBIOS of --rom.
+                          GP107 (GTX 1050, 1050 Ti) DOES NOT WORK YET: it runs, and each reply says so.
                           For another board than the P40 the chip and PCI ids are written into the recording; each reply says
                           MIXED and what comes from where (README.md, "Pascal")
   --trace FILE            any other board: a stock mmiotrace that starts at driver load, or the compact form of our recordings (.gz, .xz)
@@ -67,8 +68,8 @@ More on what a reply does and does not show:
 - `mclk`: [E] against [O], all six captured switch scripts (750 Ti 405/2700/405 MHz, P40 405/3615/405 MHz; 627 steps) are equal word
   for word; `--trained` sets two flags that stock sets when it loads the training patterns. Not
   covered: a board without its own trace, and what the PMU and the memory then do.
-- The whole start of stock runs for a GTX 750 Ti (GM107) and a Tesla P40 (GP102; --chip GP102). With --chip GP104, GP106 or GP107
-  it also runs for boards without a fan; on a board with a fan stock's Fan initialiser fails (the P40 has none). Without --falcon pmu, the PMU firmware does not run: on GP10x each request of stock gets a modelled "done, no error" (the form of the
+- The whole start of stock runs for a GTX 750 Ti (GM107) and a Tesla P40 (GP102; --chip GP102). With --chip GP104 or GP106
+  it also runs for boards without a fan; GP107 does not work yet; on a board with a fan stock's Fan initialiser fails (the P40 has none). Without --falcon pmu, the PMU firmware does not run: on GP10x each request of stock gets a modelled "done, no error" (the form of the
   reply bytes is from a real P40, nvdriver #1186), and each reply says `PMU REPLIES ARE MODELLED`. The 52 commands that stock sends up
   to StateLoad equal those of the real card; not sent offline: 11/02. With --rom stock also sends
   0c/00, 0c/01 and the card's 83 InfoROM reads (0c/02), which the modelled PMU answers from that file.
@@ -194,6 +195,8 @@ CHIPS = {0x117: "GM107", 0x118: "GM108", 0x120: "GM200", 0x124: "GM204", 0x126: 
 # The Pascal chips that start from the public recording of a Tesla P40 (a GP102, nvdriver issue 530; README.md, "Setup"),
 # with the PMC_BOOT_0 that stock reads for each. The recording is of one card: for another one only the id words change.
 PASCAL = {"GP102": 0x132000a1, "GP104": 0x134000a1, "GP106": 0x136000a1, "GP107": 0x137000a1}
+# Chips whose start on the P40's registers is not good enough yet. Their replies are for work on the tool, not evidence.
+PASCAL_NOT_WORKING = {"GP107": "many initialisers of stock's start fail on the P40's registers (13 with a GTX 1050 Ti VBIOS), the cause is not known"}
 P40_SHA256 = "93b2a9dcb365dcaf9ed91b310ed39d2eec70fbe25c57186946413b933fc9ed67"
 P40_DEVICE = 0x1b38
 P40_ASSUME = {0x21c04: 1, 0x21434: 1}  # two fuses that stock's start reads and the recording lacks
@@ -2217,6 +2220,14 @@ class World:
 
     def pascal_label(self):
         """What in a Pascal reply comes from the P40 recording and what from the VBIOS."""
+        warning = self.pascal_warning()
+        return (warning + "\n" if warning else "") + self.pascal_sources()
+
+    def pascal_warning(self):
+        why = self.pascal and PASCAL_NOT_WORKING.get(self.pascal["chip"])
+        return f"{self.pascal['chip']} DOES NOT WORK YET: {why}. Do not use this reply as evidence" if why else ""
+
+    def pascal_sources(self):
         rom, words = self.pascal["rom"], self.pascal["words"]
         failed = [text for text in self.not_ran if " (all of " not in text]
         broken = sorted(broken_objects(self))

@@ -128,7 +128,7 @@ See "The VBIOS map" below.
 
 There is one public recording of a Pascal card, a Tesla P40 (GP102), and `--chip` makes a world of it for your VBIOS:
 
-    ./nvx-exec run --chip GP104 --rom p4.rom 0x2080a618          # also GP102, GP106, GP107; MCP: stock_run with chip and rom
+    ./nvx-exec run --chip GP104 --rom p4.rom 0x2080a618          # also GP102, GP106; MCP: stock_run with chip and rom
 
 No Pascal card and no other recording is needed. The first run for a file builds its world (4 to 6 minutes).
 
@@ -162,7 +162,12 @@ Result of 31 December 2026, one public VBIOS for each row:
 | GTX 1080 | GP104 | `Fan` | 4 of 4 |
 | GTX 1060 6GB | GP106 | `Fan` | 4 of 4 |
 | GTX 1060, laptop | GP106 | none | 4 of 4 |
-| GTX 1050 Ti | GP107 | 13, with `Fan`, `Perf` and `Pmu`; the cause beyond `Fan` is not known | 4 of 4; the power policy says `NOT A NORMAL ANSWER`, and the board has no INA3221 |
+
+### Not working yet: GP107 (GTX 1050, GTX 1050 Ti)
+
+With a GTX 1050 Ti VBIOS, 13 of the driver's initialisers fail, `Fan`, `Perf` and `Pmu` with them. The missing fan explains only `Fan`; the cause of the
+others is not known. The tables that the driver still answers have the values of the VBIOS, but the power policy reply is `NOT A NORMAL ANSWER`. So no
+GP107 result counts: each reply says `GP107 DOES NOT WORK YET`, and `nvx-pascal` calls its tables `not usable`, never `equal`. The chip stays selectable for work on the cause.
 
 The public recording also lacks many fuse registers (`021000` to `022400`), on the P40 itself too. They read 0.
 

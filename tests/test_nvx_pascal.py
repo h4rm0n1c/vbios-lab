@@ -45,6 +45,13 @@ class Comparison(unittest.TestCase):
         self.assertEqual(self.verdicts(replies(), profile()),
                          dict.fromkeys(("power policy", "temperature policy", "channel mask", "INA3221 sensors"), "equal"))
 
+    def test_a_chip_that_does_not_work_yet_is_never_equal(self):
+        rows = pascal.compare(replies(), profile(), "GP107 DOES NOT WORK YET: x")
+        self.assertEqual({verdict for _name, verdict, _detail in rows}, {"not usable"})
+        changed = profile()
+        changed["power"]["entries"][2].update(max=3001)
+        self.assertEqual(pascal.compare(replies(), changed, "x")[0][1], "different")
+
     def test_each_table_sees_a_difference(self):
         for table, change in (("power policy", lambda p: p["power"]["entries"][2].update(max=3001)),
                               ("power policy", lambda p: p["power"]["entries"][0].clear()

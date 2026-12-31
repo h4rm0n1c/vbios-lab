@@ -194,6 +194,19 @@ class OtherRom(Files):
         self.assertEqual(set(world.failed_objects()), {"gpu", "OBJINFOROM"})
 
 
+class PascalLabel(unittest.TestCase):
+    def test_only_gp107_says_that_it_does_not_work_yet(self):
+        for chip in nx.PASCAL:
+            world = nx.World.__new__(nx.World)
+            for name, value in dict(chip=chip, pascal={"chip": chip, "rom": "k.rom", "words": {0: 1}, "subsystem": True}, not_ran=[], trace="t",
+                                    trace_time=None, ran=[], other_rom="", has_vbios=True, assumed={}, answered={}, card=None,
+                                    prepare_invented=set(), prepare_pmu=0, how="loaded").items():
+                setattr(world, name, value)
+            text = world.short([])
+            self.assertIn("MIXED: the registers of a Tesla P40", text)
+            self.assertEqual("GP107 DOES NOT WORK YET" in text, chip == "GP107", chip)
+
+
 class RomWindow(unittest.TestCase):
     def test_a_value_by_hand_wins_over_the_rom_file(self):
         world = nx.World.__new__(nx.World)
