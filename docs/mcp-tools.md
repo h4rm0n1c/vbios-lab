@@ -533,11 +533,11 @@ Starts the stock driver offline in a world made from a recorded trace, calls the
 fields that it wrote, and which reads had no recorded value. `change` (`{"0x2140": "0x1"}`) runs it twice and prints the difference. The first run on a chip builds
 the world (about 5 minutes for GM107, 10 for GV100, then kept in `~/.cache/nvx`); a second call in that time gets the id of the running job. All results are `[E]`.
 `rom` puts the VBIOS file of another GM107 card on the registers of the recorded one; the reply is labelled MIXED.
+`assume` (`{"0x21c04": "0x1"}`) gives a value to a register that the trace does not have.
 
 **Pascal** (`chip` `GP102`, `GP104`, `GP106`, `GP107`; not with `mode: "vector"`): the world is the public Tesla P40 recording with the VBIOS of `rom`, which every chip
 but a P40's needs. For another board than a P40 the chip and PCI ids are written in and the reply says MIXED, with what comes from the P40 and what from the VBIOS. It needs
-`deps/p40/trace.txt.gz` ([nvx/README.md](../nvx/README.md#pascal-the-driver-with-a-vbios-that-you-choose)). A reply that rests on a failed initialiser says `NOT A NORMAL ANSWER`. `assume` (`{"0x21c04": "0x1"}`) gives a value to a
-register that the trace does not have.
+`deps/p40/trace.txt.gz` ([nvx/README.md](../nvx/README.md#pascal-the-driver-with-a-vbios-that-you-choose)). A reply that rests on a failed initialiser says `NOT A NORMAL ANSWER`.
 
 The whole start is the evidence for a refusal: leave `stage` out. `stage: "attach"` with `before` is the fast way (about 15 seconds) for a control that needs only
 a few objects, but you must name their initialisers. For the InfoROM controls:
