@@ -7,6 +7,7 @@ import mcp_server
 import vfcurve
 
 GTX_750_TI = "5e55a984f66f"      # public image with the voltage tables of the measured card
+GT_710 = "b43c10f43880"          # the same for a GT 710 (GK208)
 
 
 def board():
@@ -258,6 +259,30 @@ class Gtx750Ti(unittest.TestCase):
         for pstate, mhz, duty in self.STOCK:
             lo, hi = vfcurve.vf_curve(self.decoded, mhz=mhz, pstate=pstate)["rail"]["rail_mv"]
             self.assertTrue(lo <= 600 + 6.25 * duty <= hi)
+
+
+class GT710(unittest.TestCase):
+    """The voltage select pins of a GT 710 under stock 470.256.02: level 8 at idle (270 MHz, 32 C), level 24 under load (1908 MHz, 38 C)."""
+
+    def setUp(self):
+        try:
+            path = mcp_server.image_path(GT_710)
+        except (ValueError, OSError, SystemExit) as exc:
+            raise unittest.SkipTest("image not available: %s" % str(exc)[:80])
+        with open(path, "rb") as f:
+            self.decoded = inventory.describe_bytes(f.read(), path)["decoded"]
+
+    def test_idle_needs_no_fuse(self):
+        for t in (31, 32, 34):
+            r = vfcurve.vf_curve(self.decoded, mhz=270, pstate=7, temperature_c=t)
+            self.assertEqual(r["rail"]["rail_mv"], 800 + 12.5 * 8, t)
+
+    def test_load(self):
+        # The speed fuse is not in the capture. A trace of stock on the same card has it, and it is in this range.
+        r = vfcurve.vf_curve(self.decoded, mhz=1908, pstate=15, temperature_c=38, fuses={"speedo": 1489})
+        self.assertEqual(r["rail"]["rail_mv"], 800 + 12.5 * 24)
+        fit = vfcurve.vf_curve(self.decoded, pairs=[[800 + 12.5 * 24, 1908]], temperature_c=38)["fit"]["compatible"]
+        self.assertTrue(any(lo <= 1489 <= hi for lo, hi in fit), fit)
 
 
 if __name__ == "__main__":

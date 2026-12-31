@@ -32,7 +32,9 @@ CHECKED = {"GM107": "GM107: four voltages of one GTX 750 Ti under stock (P-state
                     "stock's own code on 40 distinct Maxwell tables. No other board was checked on hardware",
            "Maxwell": "The map arithmetic equals stock's own code on 40 distinct Maxwell tables (GM107, GM108, GM200, GM204, "
                       "GM206). No voltage of this chip was checked on hardware",
-           "Kepler": "No Kepler voltage was checked on hardware"}
+           "GK208": "GK208: two voltages of one GT 710 under stock 470.256.02, read at the voltage select pins (idle, and 1908 MHz under "
+                    "load); image b43c10f43880 has the voltage tables of that card. No other board was checked on hardware",
+           "Kepler": "No voltage of this chip was checked on hardware; two voltages of one GK208 were"}
 
 
 class Refused(ValueError):

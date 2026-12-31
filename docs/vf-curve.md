@@ -103,8 +103,9 @@ An entry of mode 2 depends on a switch that stock sets at run time; its range is
 **Checked:** one GTX 750 Ti under stock (speed fuse 1609, 28 to 32 C): 810 MHz in P8 gives 962.5 mV; 2039, 2248 and
 2300 MHz in P0 give 1050, 1150 and 1200 mV. These are the PWM duties 58, 72, 88 and 96 that stock wrote. The three P0
 values alone fit the fuse to 1606..1612. The map arithmetic equals stock's own code, run offline, on 40 distinct
-Maxwell tables. **Not checked:** every other board, and every Kepler voltage. The Kepler table readers were compared
-with the 470 driver, but how that driver selects and combines the requests was not read: the rules are those of the 580
-driver for Maxwell.
+Maxwell tables. One GT 710 (GK208) under stock 470.256.02, read at its voltage select pins: 900 mV at idle (270 MHz,
+32 C) and 1100 mV under load (1908 MHz, 38 C). Both agree with the tables, the second one with the speed fuse of the
+card. **Not checked:** every other board. The Kepler table readers were compared with the 470 driver, but how that
+driver selects and combines the requests was not read: the rules are those of the 580 driver for Maxwell.
 
 On the corpus (632 distinct images): 615 answer; 16 have no BIT 'P' tables and 1 has no core clock steps.
