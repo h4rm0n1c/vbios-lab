@@ -88,6 +88,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import nvx_fieldwatch as fw
+import nvx_profile
 import nvx_worldcache as cache
 os.environ["HOME"] = str(fw.HOME)  # ~ in configurations
 
@@ -97,48 +98,37 @@ OBJECT = fw.nvx_where.OBJECT
 PYTHON = fw.nvx_where.DEPS / "venv/bin/python3"
 sys.path += map(str, sorted(PYTHON.parent.parent.glob("lib/python3*/site-packages")))
 GV100_TRACE = "reports/original-mmiotrace-b3-first/b3-bar0.txt"
+def use_driver(version):
+    """Make the row of nvx_profile.py for this driver version the names that the code below uses."""
+    globals().update(nvx_profile.names(version))
+
+
+use_driver(nvx_profile.DEFAULT)
 BAR0, BAR0_SIZE, HEAP, PLACEHOLDER = 0x7000000000, 0x1000000, 0x40000000, 0x3F001000
-READ32, WRITE32 = "_nv049612rm", "_nv049615rm"
 # BAR0 window into video memory (PRAMIN) and the register with its base. Stock clears and checks memory through it.
 WINDOW, WINDOW_SIZE, WINDOW_BASE = 0x700000, 0x100000, 0x1700
 BAR2, BAR2_SIZE = 0x7100000000, 0x2000000  # the CPU mapping of BAR2; each access goes through the page tables that stock built
 BAR2_BLOCK = 0x1714  # the instance block of BAR2: bits 27:0 address >> 12, bit 31: virtual
-READ_ACCESS, WRITE_ACCESS = "_nv053907rm", "_nv053912rm"  # (io, 0, 0, offset, value): about 60 blocks around each access
 BLOCKS_PER_SECOND = 60000  # of stock code with the instruments: the limit of an initialiser is counted, so load cannot change a world
-# Register access helpers: the function that "did" an access is the first caller that is not one of these.
-HELPERS = {READ32, WRITE32, "_nv049610rm", "_nv049611rm", "_nv049613rm", "_nv049614rm", "_nv053907rm", "_nv053912rm",
-           "_nv053913rm", "_nv021029rm", "_nv015884rm", "_nv015885rm", "_nv013539rm", "_nv013540rm", "_nv003744rm",
-           "_nv003747rm", "_nv037843rm", "_nv037846rm", "_nv037850rm", "_nv037851rm", "_nv021381rm"}
-# Writers of bookkeeping that every register access or allocation does: counters, lock state, allocator, log.
-BOOKKEEPING = {"_nv015884rm", "_nv015885rm", "_nv052743rm", "_nv013539rm", "_nv013540rm", "_nv052687rm",
-               "_nv037843rm", "_nv037851rm"}
 POLL_LIMIT = 2000
 LOOP_LIMIT = 10000  # reads in a row that this call already made with the same value, with no write between them
 POLL_PATIENCE = 100  # reads of one register in one call before it gets the next different value that the trace recorded for it
 POLL_GAP = 200
-# The first registers that stock's PreInit reads (chip branding fuses). In a trace they follow the VBIOS power-on script.
-# A trace whose fuse page (0x21000-0x21fff, it has serial numbers) was removed before publication has the reads around them.
-# GV100 reads one fuse, 0x21568.
-PREINIT_READS = [[0x21568, 0x21510, 0x2133c], [0x1373a0, 0x1074, 0x1373a0], [0x1373a0, 0x21568, 0x1373a0]]
 # The PMU: interrupt status, start, memory ports (control, data), command queue heads and tails, message queue head and tail.
 PMU_STATUS, PMU_START, PMU_MESSAGE_HEAD, PMU_MESSAGE_TAIL = 0x10a008, 0x10a100, 0x10a4c8, 0x10a4cc
 # Volta has eight command queues at other addresses; the tail of a queue is 0x10 (0x20 on Volta) above its head.
 PMU_PORTS, PMU_COMMAND_HEADS = range(0x10a1c4, 0x10a204, 8), [*range(0x10a4a0, 0x10a4b0, 4), *range(0x10a800, 0x10a820, 4)]
 PMU_TAILS = {h + (0x20 if h >= 0x10a800 else 0x10): h for h in PMU_COMMAND_HEADS}
 PMU_REGISTERS = {PMU_STATUS, PMU_MESSAGE_HEAD, PMU_MESSAGE_TAIL, *range(0x10a1c0, 0x10a200, 4), *PMU_COMMAND_HEADS, *PMU_TAILS}
-# threadStateInit(record, flags) and threadStateFree(record, flags): each entry of the driver registers its thread, and stock
-# code looks this record up (timeouts, power gating). rm_init_adapter gives the flag 0x80 (device start).
-THREAD_START, THREAD_END, THREAD_FLAGS = "_nv059482rm", "_nv059473rm", 0x80
 # PCIe link: a write with bit 0 starts a training to the speed in bits 19:18; bits 19:16 of 0x088088 then show the speed.
 LINK_CONFIG, LINK_STATUS, LINK_SPEED = 0x8c040, 0x88088, {2: 1, 1: 2, 0: 3}
 LINK = "PCIe link model: the speed that stock trained"
 LINK_MEASURED = "PCIe link speed as this card reports it after the same request"
 # {PCI device id: link status speeds that a stock mmiotrace of the card shows after stock's request for that speed}
 LINK_SEEN = {0x1380: (1, 2)}
-ALLOCATOR = "_nv052687rm"  # stock's memory allocator (portMemAllocNonPaged): each call site makes its own kind of block
 SEEN_CALLS = 6  # argument registers are kept for the first calls of a function, one for each place that calls it
-CHANNEL_WAIT = "_nv019373rm"  # (tracker, number): waits for work that stock itself gave to the copy engine
 PMU_ANSWER = "PMU answer from the trace"
+PMU_REQUESTS, PMU_MESSAGES = (0x200, 0x800), (0x10200, 0x40)  # (first, size) of the elements
 # On GP10x and GV100 the PMU's queues are in video memory, which a register trace does not show. The replies are MODELLED then: the
 # first message is what the firmware's own code writes in a Falcon model, and the others
 # have the header that the firmware makes from the request (GP102 code 0x2b18). What a command answers as data is NOT known:
@@ -148,7 +138,6 @@ PMU_FIRST_MESSAGE = {"GP102": "0f3c00000" "00f00000000380000" "00ad8ce8030000" +
                      # GV100: read from the card of the V100 trace, but in another run, of nvidia_rs with this firmware
                      # (reports/hardware-first-open-b3-20261120T074603Z.json, notes 504d0100 to 504d010e; its sum is 0).
                      "GV100": "0f3c0000000f0000000038000000510f009ef3df" + "00" * 12 + "00000008741d000001020000"}
-PMU_SURFACE, PMU_REQUESTS, PMU_MESSAGES = "_nv052565rm", (0x200, 0x800), (0x10200, 0x40)  # (first, size) of the elements
 # 0c/02 reads the SPI flash (stock _nv057344rm): device at 0x24, length at 0x28, offset at 0x2c of the request. Stock takes the
 # bytes from this place of the surface, at most 0x1000 for one request. The offset counts from the start of the range that 0c/01
 # gave before (device at 0x24, first and end flash offset at 0x28): on the P40 the file has the InfoROM objects OBD, OEM and ECC
@@ -163,33 +152,16 @@ ACR_MODELLED = "MODELLED ACR answer: the region that stock asked for"
 # Kernel services that upstream's world does not model, with the answer of a usual x86-64 Linux host. Replies name them.
 KERNEL_ANSWERS = {"os_pat_supported": 1, "os_flush_cpu_write_combine_buffer": 0, "nv_get_device_memory_config": 0x56,  # 0x56: not supported, as nv.c on x86-64
                   }
-# The kernel module's state of the card, and its PCI device: Linux always sets it. Without it stock takes the GPU for lost.
-OS_GPU, PCI_HANDLE, PCI_DEVICE = 0x9d8, 0x48, 0x5043490000000000
+# The handle of the kernel's PCI device: Linux always sets it in nv_state_t. Without it stock takes the GPU for lost.
+PCI_DEVICE = 0x5043490000000000
 CONFIG_MIRROR = 0x88000  # the GPU shows its PCI configuration space in its registers from here on
-# Stock's adapter start (rm_init_adapter) gives the new GPU object its defaults right after the attach, in this part of its
-# code: for example gpu+0x911, with which the graphics load enables the interrupt that does not stall. The part before it is
-# the attach that upstream's world runs; the part after it starts the GPU, which the stages do. (offsets, object registers)
-ADAPTER_START = ("_nv000790rm", 0x847, 0x919, {"r15": "gpu", "r12": "os"})
 # Variables of the kernel module that stock reads directly. Upstream leaves them 0, and with a page size of 0 every memory
 # descriptor is refused, which stops the video-memory heap and most engines.
 KERNEL_VARIABLES = {"os_page_size": 0x1000, "os_page_mask": 0xfffffffffffff000, "os_page_shift": 12, "os_max_page_size": 0x400000}
 # Stubs of upstream's harness that only supply memory, locks or logging; every other one is named in the reply.
 QUIET = re.compile(r"os_(alloc|free|mem|acquire|release|cond_acquire|semaphore|is_isr|get_current|dbg)|nv_printf|"
                    r"_nv(04786[789]|04674[4-7]|05425|05424|05411|05272|05273|031447)")
-# Stock code that prepares the world, in this order. gpu+0x4118 is the event queue that _nv031220rm (GPU PreInit) creates;
-# without it most engine initialisers fault. A stage name is that state initialiser or loader of every GPU child object.
-# OBJECT@SLOT is the function in that field of the object (it differs by chip). "locked" steps run with the GPU lock held.
-VBIOS_STEPS = ["_nv060116rm gpu OBJVBIOS", "_nv059940rm gpu OBJVBIOS"]  # after the image: parse it, GPIO table (_nv000790rm)
-PREPARE = [("", "_nv006750rm gpu+0x4118 gpu 0 gpu"), ("locked", "PreInitLocked"), ("", "PreInitUnlocked"),
-           ("locked", "_nv045275rm gpu MemorySystem"), ("locked", "MemorySystem@0xef0"), ("locked", "MemoryManager@0x340"),
-           ("locked", "InitLocked"), ("", "InitUnlocked"), ("locked", "PreLoad"), ("locked", "Load"), ("locked", "PostLoad")]
-# The GPU manager's own steps, as in RmInitAdapter: each takes the GPU lock and walks the engines in stock's order for the
-# chip. A step that fails is undone, and the calls of PREPARE for that step run one by one instead.
-STAGES = [("preinit", "_nv031503rm gpu"), ("init", "_nv031501rm gpu"), ("load", "_nv031502rm gpu 0")]
-STAGE_CALLS = {"preinit": PREPARE[:3], "init": PREPARE[3:8], "load": PREPARE[8:]}
 STAGE_SECONDS = 1800  # StateInit takes minutes: the heap of a 24 GB board has 370,000 checks of its bitmaps
-LOCK, UNLOCK = "_nv054115rm 0 0x400000", "_nv054117rm 0 0"
-GPU_LOCK = {LOCK.split()[0], UNLOCK.split()[0]}  # they read and write the interrupt enables; that is not part of the work of a control
 CHIPS = {0x117: "GM107", 0x118: "GM108", 0x120: "GM200", 0x124: "GM204", 0x126: "GM206", 0x130: "GP100", 0x132: "GP102",
          0x134: "GP104", 0x136: "GP106", 0x137: "GP107", 0x138: "GP108", 0x140: "GV100"}
 # The Pascal chips that start from the public recording of a Tesla P40 (a GP102, nvdriver issue 530; README.md, "Setup"),
@@ -1000,7 +972,7 @@ class World:
             return
         self.children()
         self.attached = tuple(self.objects)
-        self.E.wq(self.E.q(self.gpu + OS_GPU) + PCI_HANDLE, PCI_DEVICE)
+        self.E.wq(self.card_state() + PCI_HANDLE, PCI_DEVICE)
         self.instrument(light)
         self.thread = self.E.allocate(0x400)
         self.adapter_defaults()
@@ -1181,7 +1153,7 @@ class World:
         address = self.E.allocate(len(image) + 0x1000)
         self.E.cpu.mem_write(address, image[start:])
         self.E.cpu.mem_write(obj + 0x2e7, b"\0")  # upstream marks the image as loaded, without an image
-        rec = self.call("_nv059933rm", ["gpu", "OBJVBIOS", hex(address), hex(len(image) - start)])
+        rec = self.call(VBIOS_IMAGE, ["gpu", "OBJVBIOS", hex(address), hex(len(image) - start)])
         self.has_vbios = rec["ok"] and not rec["return"] & 0xffffffff
         if not self.has_vbios and required:
             raise Missing(f"stock did not accept the VBIOS image: {rec['stop'] or hex(rec['return'])}")
@@ -1401,8 +1373,8 @@ class World:
         cpu.hook_add(UC_HOOK_MEM_READ | UC_HOOK_MEM_WRITE, bar2_direct, begin=BAR2, end=BAR2 + BAR2_SIZE - 1)
 
         def map_kernel_space(a):
-            card = E.q(self.gpu + OS_GPU)  # nv_state_t: the bus addresses of BAR0 and BAR2 of this card
-            registers, bar2 = E.q(card + 0x90), E.q(card + 0xe0)
+            card = self.card_state()  # nv_state_t: the bus addresses of BAR0 and BAR2 of this card
+            registers, bar2 = (E.q(card + at) for at in CARD_BARS)
             if bar2 <= a[0] < bar2 + BAR2_SIZE:
                 return BAR2 + a[0] - bar2
             if registers <= a[0] < registers + BAR0_SIZE:
@@ -1415,14 +1387,19 @@ class World:
         cpu.hook_add(UC_HOOK_MEM_READ | UC_HOOK_MEM_WRITE, bar0_direct, begin=BAR0, end=BAR0 + BAR0_SIZE - 1)
         for name, handler in ((READ32, lambda a: self.access("R", a[2] & 0xffffffff, None, 4)),
                               (WRITE32, lambda a: self.access("W", a[2] & 0xffffffff, a[3] & 0xffffffff, 4) and 0)):
+            if not name:  # this version's accesses reach bar0_direct
+                continue
             cpu.hook_del(crb.HOOKS.pop(name))
             crb.HOOKS[name] = E.install(name, handler)
         # A window access is data, not a register: it goes to the memory model without the lock and log calls around it.
         for name, kind in ((READ_ACCESS, "R"), (WRITE_ACCESS, "W")):
+            if not name:
+                continue
             E.install(E.by_name[name], lambda a, kind=kind: self.memory_access(kind, a[3] & 0xffffffff, a[4] & 0xffffffff, 4, 2)
                       if WINDOW <= a[3] & 0xffffffff < WINDOW + WINDOW_SIZE else None)
-        self.at_entry(CHANNEL_WAIT, self.finish_channel_work)
-        self.at_entry(PMU_SURFACE, self.pmu_surface)
+        for name, action in ((CHANNEL_WAIT, self.finish_channel_work), (PMU_SURFACE, self.pmu_surface)):
+            if name:
+                self.at_entry(name, action)
         cpu.ctl_flush_tb()  # code that was translated before this point does not call the new hooks
 
     def answer(self, symbol, value, why):
@@ -1443,11 +1420,16 @@ class World:
             self.E.cpu.hook_del(self.heavy.pop())
         self.E.cpu.ctl_flush_tb()
 
+    def card_state(self):
+        """The nv_state_t of the card."""
+        where, offset = CARD_STATE
+        return self.E.q(self.gpu + offset) if where == "gpu" else self.world["nv"] + offset
+
     def adapter_defaults(self):
         """Run the part of stock's adapter start that fills in the GPU object after the attach."""
         from unicorn import x86_const as x86
         symbol, begin, end, registers = ADAPTER_START
-        cpu, start, values = self.E.cpu, self.E.by_name[symbol], {"gpu": self.gpu, "os": self.E.q(self.gpu + OS_GPU)}
+        cpu, start, values = self.E.cpu, self.E.by_name[symbol], {"gpu": self.gpu, "os": self.card_state()}
         context, self.buffers = cpu.context_save(), []
 
         def part():
@@ -1953,7 +1935,7 @@ class World:
             if len(owners) > 1:
                 note += f"; also in {', '.join(o[0] for o in owners[1:4])}"
         args = [self.argument(a) for a in arg_texts]
-        if symbol in (THREAD_START, THREAD_END) or symbol.startswith("rm_"):  # an entry of the driver registers its thread itself
+        if not THREAD_START or symbol in (THREAD_START, THREAD_END) or symbol.startswith("rm_"):  # an entry of the driver registers its thread itself
             return self.observe(symbol, arg_texts, note, lambda: E.call(symbol, *args[:6], stack=args[6:]), timeout)
         self.thread_record(THREAD_START, THREAD_FLAGS)
         try:
@@ -2124,7 +2106,7 @@ class World:
             for call in ([self.slot(text)] if "@" in text else [text] if " " in text else self.stage_calls([text])):
                 if call:
                     todo.setdefault(call, lock)
-        void = {self.slot(t) for _, t in steps if "@" in t} | {"_nv045275rm gpu MemorySystem"}
+        void = {self.slot(t) for _, t in steps if "@" in t} | set(VOID_CALLS)
         # Stock starts some engines on demand from another engine, so one that failed can pass after the others ran.
         failed = {}
         for _pass in range(4):
