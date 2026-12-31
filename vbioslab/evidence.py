@@ -204,6 +204,12 @@ CITES = {
                     "sensor (0x6409160), 2 = sensor type from byte +1 & 0xf (0x64093f8), 3 = own layout (0x6409280). Class 1 "
                     "switches again on the I2C device type: INA3221 has three shunt words (0x64091f9), INA219 one (0x640a3b0). "
                     "Shunt, config and device names hold for class 1 only"),
+    "psens-counter": ("stock-derived", "read", "R580 _nv013043rm, class 2: +1 type index (bits 3:0, by a table) and instance (7:4), +2 bit 0 the "
+                      "value is a current, +5 window, +9 bits 7:4 mode, +11 / +12 entry of the Power Leakage table for leakage / scale, dwords +13 / +17 "
+                      "for types 7 and 8. The Therm HAL writes them (slot 392)"),
+    "power-sensing": ("stock-derived", "read", "R580 _nv013043rm: class 1 = I2C sensor chip, class 2 = counter in the GPU. The answer is what the VBIOS lists"),
+    "power-counter": ("stock-derived", "read", "configuration _nv059271rm (GM10x), _nv059272rm (GM20x), _nv059273rm (GP10x); scale _nv015562rm and the "
+                      "PMU firmware, run offline; compared with a GTX 750 Ti (docs/power-counter.md)"),
     "psens-config": ("public layout", "n/a", "envytools: u16 at +11 'config' of an INA3221 sensor entry; nouveau "
                      "nvkm/subdev/bios/iccsense.c: the config word follows the shunt words, so +7 for an INA219"),
     "ina3221": ("stock-derived", "pending", "#1419 (_nv060134rm): DCB+0x12 I2C devices table, entry +0 type (0x4e INA3221; "
@@ -411,8 +417,9 @@ CITES = {
               "relationship entry size / count, relationships after the channels; channel '2b4d' / '2b5d' / '2b6d', "
               "relationship '2b1d' / '2b6d1b' / '2b11d'; <= 32 of each; 0x2X channels: type 0 skipped, byte 1 in "
               "0..0x37 or 0xa4..0xff, selector (+0 >> 4) & 3 <= 1 for types 1, 2, 3, 5 only, dwords not read hold 0"),
-    "ptopo-names": ("public layout", "n/a", "nvgpu pwrmonitor.c: volt_fixed_uv, curr_corr_slope, curr_corr_offset_ma; stock _nv013044rm stores "
-                    "these three dwords as they are"),
+    "ptopo-names": ("stock-derived", "read", "0x1X: _nv013044rm stores the three dwords as they are; the GM107 PMU (0x13b67) applies the slope and the "
+                    "signed offset in mW to the power of the channel, result >= 0; a Tesla M10 agrees (nvdriver #5322); Kepler firmware not read; "
+                    "fixed_voltage_uv: nvgpu pwrmonitor.c"),
     "pleak": ("stock-derived", "read", "_nv000253rm: header >= 5 (byte 4 & 7 stored), <= 32 entries; 0x1X entry >= 0x15 "
               "'1b2w4d' / '5d' / '6d', types 1, 2, 3, 5..8, type 1 dwords 5 / 9 / 13 are IEEE-754 floats; 0x2X entry "
               ">= 0x19 '1b6d', types 1..3"),

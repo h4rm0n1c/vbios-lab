@@ -130,6 +130,12 @@ CATALOGUE = {
         space="Coordinates of offset: pointer (value stored in the ROM, default), image or file.")},
     "vbios_memprog": {"effects": READ, "narrow": None, "params": _p(
         image=IMAGE, strap="Strap value read on the board (0..31).")},
+    "vbios_power_counter": {"effects": READ, "narrow": None, "params": _p(
+        image=IMAGE,
+        mv="Core voltage in mV, 300..2000.",
+        temperature_c="GPU temperature in degrees C, -40..150.",
+        leakage_ma="Leakage current of the chip in mA (IDDQ). A value of one chip: the reply does not repeat it.",
+        fuses="Instead of leakage_ma: raw values of the fuse fields {VBIOS field id: value}; without them the reply names the fields.")},
     "vbios_vf_curve": {"effects": READ,
                        "narrow": "ask for one mhz, mv or clocks instead of the short curve", "params": _p(
         image=IMAGE,
@@ -253,6 +259,8 @@ CATALOGUE = {
         space="Space of a code address: payload (default) or imem.",
         start="First DMEM byte address of the range (inclusive).",
         end="End DMEM byte address of the range (exclusive).",
+        register="PMU images: a BAR0 register or port (0x020330, 0x10b330 or 0x1330) to find the code that reads or writes it. "
+                 "Give register alone.",
         isa="fuc5 or fuc6, as in fw_index.")},
     "nvgpu_hw": {"effects": READ, "narrow": "lower limit, or give chip or unit", "params": _p(
         name="Macro name text (case-insensitive substring). Give one of name, address, value.",

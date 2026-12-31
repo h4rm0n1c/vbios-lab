@@ -33,7 +33,11 @@ class PowerSensorClasses(unittest.TestCase):
         self.assertEqual((row["class"], row["sensor_type_index"]), (2, 5))
         for name in ("shunt_raw", "shunt_mohm", "shunt_fx8_8", "config", "i2c_device_index", "device", "flag"):
             self.assertNotIn(name, row)
-        self.assertEqual(bytes(v for _, _, v in row["unknown"]), self.BOARD[1:])      # no byte is lost
+        # No byte is lost: 0.13.0 names bytes 1, 5, 11, 12, bit 0 of byte 2 and bits 7:4 of byte 9; the rest stays raw.
+        self.assertEqual((row["instance"], row["reports"], row["window_code"], row["mode"], row["leakage_equation"], row["scale_equation"]),
+                         (0, "power", 20, 3, 0, 1))
+        self.assertEqual([k for k, _, _ in row["unknown"]], [2, 3, 4, 6, 7, 8, 9, 10] + list(range(13, 21)))
+        self.assertFalse(any(v for _, _, v in row["unknown"]))
 
     def test_class_3_and_class_0(self):
         three, none = sensors(bytes([3, 1, 0, 0, 0, 5, 0, 5, 0]), bytes(21))

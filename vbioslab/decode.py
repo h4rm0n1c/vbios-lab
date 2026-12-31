@@ -3,7 +3,7 @@ import os
 import bit, display, tables, perf, power, catalogue, clocks as clk
 import kepler as k470
 import memory
-import gpio, therm, pwrtables, boardext, initscript, dcb43, clockrange, limits, memclock
+import gpio, therm, pwrtables, boardext, initscript, dcb43, clockrange, limits, memclock, power_counter
 from container import inforom, resolve, u16, u32
 from evidence import section
 
@@ -68,7 +68,7 @@ NOT_DECODED = {
     "Boost / CSTEP on Pascal and later, other versions than 0x11 / 0x10": "not established",
     "Power Policy 0x4X": "stock has a separate parser (_nv013041rm), not derived",
     "Voltage Device Table 0x50 mode 1 GPIO pins (entry bytes 0, 1)": "R470 looks the GPIO up from them; meaning not derived",
-    "Power Sensors version 0x20 sensor bytes 13 and on, header bytes 4 and on": "not established (R470 reads INA3221 "
+    "Power Sensors version 0x20: bytes 13 and on of a sensor chip entry, header bytes 4 and on": "not established (R470 reads INA3221 "
         "words at +13, +17, +19 on Kepler; meanings not derived)",
     "BIT 'M' version 3": "stock needs 33 bytes; layout not derived (no image Fermi to Volta has it)",
     "InfoROM contents (JFFS objects)": "location only",
@@ -256,6 +256,7 @@ def decode(b, base, exp, bitdir, family):
     scripts = initscript.registers_in(b, base, exp, bitdir, len(b))["records"] if bitdir and generation in limits.PROTECTED else ()
     out["limits"] = limits.limits(out, scripts, generation)
     out["memory_clocks"] = memclock.memory_clocks(out, generation)
+    out["power_sensing"] = power_counter.power_sensing(out, generation)
     return out
 
 def with_inforom(out, b, base, images):

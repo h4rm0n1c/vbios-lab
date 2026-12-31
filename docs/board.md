@@ -80,8 +80,11 @@ not checked), dwords at 2, 6, 10, 14 (18, 22; a 0x2X entry below 0x16 bytes does
 (x < 0x10 -> 0xf - x, 0x10, 0xff -> 0x81, else 0xff) from d14 / d18, d22 bit 0. Type 6: byte 0 and bits 8..11 of
 d2. Type 7 reads a third table (header byte 14 = entry size >= 9, byte 15 = count) after the relationships
 (`"1b2d"`). Relationship: types 1, 2, 3 (0x1X and 0x2X), 4, 6, 7 (0x2X).
-0x1X channels also have `fixed_voltage_uv` (+2; 0 = none), `current_slope` (+6, 4.12) and `current_offset_ma` (+10,
-signed). The names and units are those of nvgpu (`ptopo-names`); stock stores the three dwords as they are.
+0x1X channels also have `fixed_voltage_uv` (+2; 0 = none), `power_slope` (+6, 4.12) and `power_offset_mw` (+10,
+signed). The host stores the three dwords as they are; the PMU of GM107 multiplies the power of the channel by the slope, rounds to nearest,
+adds the offset in mW and turns a result below 0 into 0 (0x13b67). A Tesla M10 agrees: -460 mW for each of two inputs, +6 W for the board
+([nvdriver #5322](https://github.com/nvdriver/nvdriver/pull/5322)). Before 0.13.0 these fields had the names of nvgpu, `current_slope` and
+`current_offset_ma`; nvgpu corrects a current on later chips. The firmware of Kepler, which has the same table version, was not read for this.
 
 ## 5. Power Leakage (`power_leakage`, P+0x40)
 
@@ -93,8 +96,8 @@ Types 4 and 9..15 fail the parse. 0x2X: entry >= 0x19 `"1b6d"`, types 1..3.
 
 **Type 3 is not leakage.** Stock scales a value with clock and voltage (`_nv015562rm`): value (+9) x target clock (+15) / reference clock
 (+13) x (1 V / reference voltage (+5)) squared. `reference` gives these four numbers. That the value is
-a power is an inference from the formula; its unit is not known.
-Type 7 has the same four fields; its use was not read.
+a power was an inference from the formula. From 0.13.0 it is read: on Maxwell and Pascal types 3 (scale), 2 and 5 (leakage) feed the
+power counter in the GPU, in mW or mA ([power-counter.md](power-counter.md)). Type 7 has the same four fields; its use was not read.
 
 ## 6. DCB 4.3 header (`display`, module `dcb43.py`)
 

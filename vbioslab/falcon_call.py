@@ -7,6 +7,9 @@
     ... --stub ADDR[=VALUE]                         return at once from a function (r10 = VALUE), for OS services
     ... --until ADDR                                stop with success when this PC is reached
 
+The PMU images of GM107 to GV100 and two SEC2 images fit (table: pmu_images.py). Without --image: the PMU image of the chip.
+Each port of the PMU in the reply carries the BAR0 register behind it, None where no source gives it.
+
 Addresses are IMEM (payload - app_start_offset). Several --call run in order on the same DMEM. Code address prefixes:
 a plain number is IMEM, p:0x... is a payload offset.
 
@@ -191,10 +194,10 @@ def load(chip, image):
         raise ValueError("only the stock PMU and SEC2 LS images have a known IMEM and DMEM layout")
     key = firmware.LS_IMAGE_LAYOUT[(row["chip"], row["descriptor"].lower())]
     layout = next(r for r in rows if r["descriptor"].lower() == key)
-    fields = ls_layout.decode(layout["_data"], "v2" if key in ("0x114f680", "0x114f6e0") else "v1")["fields"]
+    fields = ls_layout.decode(layout["_data"], firmware.LS_LAYOUT_DESCRIPTORS[key])["fields"]
     app, data_at = fields["app_start_offset"], fields["app_resident_data_offset"]
     code = row["_data"][app:app + data_at]
-    isa = "fuc5" if row["chip"] == "GP104" else "fuc6"
+    isa = "fuc6" if row["chip"] == "GV100" else "fuc5"
     return {"rows": firmware._parse_falcon_listing(firmware._envydis(isa, code, 0, len(code))),
             "dmem": row["_data"][app + data_at:app + fields["app_size"]], "app": app,
             "resident_data": fields["app_resident_data_size"],
@@ -259,6 +262,9 @@ def run(loaded, calls, *, memory=(), io=None, bar0=None, stubs=None, until=(), s
             shown = "".join("%02x" % b if k else "??" for b, k in zip(new, cpu.known[at:at + 4]))
             changed.append(f"D[0x{at:x}] bytes {shown}")
     unsupported = {op: f"0x{pc:x}" for op, pc in cpu.used.items() if op not in DOCUMENTED | ARITHMETIC_CHECK}
+    if loaded["identity"].get("image", "").lower() in firmware.pmu_images.IMAGES:
+        for x in cpu.trace["io"]:
+            x["register"] = firmware.pmu_images.register(x["port"], loaded["identity"]["chip"])["register"]
     assumptions = {
         "initial_dmem": _limited([f"D[0x{a:x}] {w // 8} byte(s) = 0x{v:x}, read at 0x{pc:x}"
                                   for (a, w), (v, pc) in cpu.initial_reads.items()]),
@@ -277,7 +283,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(prog="python3 -m vbioslab falcon-call", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--chip", required=True)
-    p.add_argument("--image", required=True, help="stock descriptor, e.g. 0x114f6f8 (GV100 PMU)")
+    p.add_argument("--image", help="stock descriptor, e.g. 0x114f6f8 (GV100 PMU); default: the PMU image of the chip")
     p.add_argument("--call", action="append", required=True, metavar="ADDR[,rN=VALUE...]")
     for name in ("w32", "mem", "io", "bar0", "stub", "until"):
         p.add_argument("--" + name, action="append", default=[])
@@ -290,7 +296,7 @@ def main(argv=None):
             raise ValueError(f"{text!r}: write KEY=VALUE")
         return key, value
 
-    loaded = load(a.chip, a.image)
+    loaded = load(a.chip, a.image or firmware.pmu_images.image_of(a.chip))
     calls = []
     for text in a.call:
         at, *regs = text.split(",")

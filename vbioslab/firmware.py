@@ -15,12 +15,17 @@ import zlib
 import json
 import re
 
+import pmu_images
+
 ROOT = Path(__file__).resolve().parent
 MAX_DISASM = 512
-LS_LAYOUT_DESCRIPTORS = {"0x114f680", "0x114f6e0", "0x1153b08", "0x1153b50"}
+# Layout records and the form of their header: v2 for the PMU images (pmu_images), v1 for SEC2.
+LS_LAYOUT_DESCRIPTORS = {**dict.fromkeys(pmu_images.LAYOUTS, "v2"), "0x1153b08": "v1", "0x1153b50": "v1"}
 # Stock LS image record -> the layout descriptor record that describes it (same pairs as program_census and fw_dmem).
-LS_IMAGE_LAYOUT = {("GP104", "0x114f698"): "0x114f680", ("GP104", "0x1153af0"): "0x1153b08",
-                   ("GV100", "0x114f6f8"): "0x114f6e0", ("GV100", "0x1153b38"): "0x1153b50"}
+LS_IMAGE_LAYOUT = {**{(chip, image): pmu_images.IMAGES[image]["layout"] for chip, image in pmu_images.CHIPS.items()},
+                   ("GP104", "0x1153af0"): "0x1153b08", ("GV100", "0x1153b38"): "0x1153b50"}
+STOCK_CHIPS = (f"GV100/GP104, the PMU image of {'/'.join(c for c in pmu_images.CHIPS if c not in ('GV100', 'GP104'))}, "
+               "and checked-in GSP payloads for TU102/TU116/GA100/GA102")
 ADDRESS_SPACES = ("payload", "imem")
 APP_IDS = {1: "PRE_OS", 4: "DEVINIT", 5: "FWSEC"}
 TARGET_IDS = {1: "PMU"}
@@ -49,7 +54,9 @@ def _stock_records(chip):
         return _gsp_records(chip)
     choices = {"GV100": ("gv100", "gv100.fw"), "GP104": ("gp104-runtime", "gp104-runtime.fw")}
     if chip not in choices:
-        raise ValueError("stock extraction supports GV100/GP104; checked-in GSP payloads support TU102/TU116/GA100/GA102")
+        if chip in pmu_images.CHIPS:
+            return pmu_images.records(chip, _cfg_path("VBIOSLAB_STOCK_OBJECT", "stock_object"))
+        raise ValueError(f"stock extraction supports {STOCK_CHIPS}")
     family, outname = choices[chip]
     obj = _cfg_path("VBIOSLAB_STOCK_OBJECT", "stock_object")
     script = _cfg_path("VBIOSLAB_NVDRIVER_SRC", "nvdriver_src") / "tools/extract_gv100_firmware.py"
@@ -498,7 +505,7 @@ def _envydis(isa, code, offset, length):
 
 
 # Part of the index cache name. Raise it with every change of what an index says, not only of its fields.
-INDEX_FORMAT = 5
+INDEX_FORMAT = 6
 
 
 # Mnemonics that do not write their first operand when it is a register. A mnemonic that is not here is taken to write it.
@@ -553,7 +560,7 @@ def _ls_address_space(row, rows):
         return {"status": "unknown", "evidence": "no descriptor read by this tool gives this record's IMEM load address"}
     import ls_layout
     record = next(r for r in rows if r["descriptor"].lower() == layout)
-    fields = ls_layout.decode(record["_data"], "v2" if layout in ("0x114f680", "0x114f6e0") else "v1")["fields"]
+    fields = ls_layout.decode(record["_data"], LS_LAYOUT_DESCRIPTORS[layout])["fields"]
     app = fields["app_start_offset"]
     boot = fields["bootloader_start_offset"]
     if app + fields["app_size"] != len(row["_data"]) or boot + fields["bootloader_size"] > app:
@@ -588,10 +595,11 @@ def _payload_of(space, imem, origin):
     return imem + app
 
 
-def _falcon_index_data(data, sha256, isa="fuc5", space=None):
+def _falcon_index_data(data, sha256, isa="fuc5", space=None, chip=None):
     """Build static xrefs for one whole Falcon image. PCs, targets and function starts are payload byte offsets.
     `space` (_ls_address_space) converts the absolute operands of call, lcall and lbra, which are IMEM addresses;
-    with an unknown load address they are taken as payload offsets."""
+    with an unknown load address they are taken as payload offsets. `chip` is given for a PMU image: only there are the
+    registers behind the ports known."""
     space = space or {"status": "unknown", "evidence": "no address space given"}
     known = space["status"] != "unknown"
     listing = _envydis(isa, data, 0, len(data))
@@ -683,7 +691,11 @@ def _falcon_index_data(data, sha256, isa="fuc5", space=None):
         ci=bisect_right(calls,c["pc"]); ti=bisect_right(terms,c["pc"])
         c["next_call"]=(f"0x{calls[ci]:x}" if ci<len(calls) and
                         (ti==len(terms) or terms[ti]>calls[ci]) else None)
-    return {"schema":INDEX_FORMAT,"sha256":sha256,"isa":isa,"address_unit":"hex byte offset into decoded image",
+    ports = pmu_images.port_accesses(ins, chip) if chip else []
+    for p in ports:
+        idx = __import__('bisect').bisect_right(starts, p["pc"]) - 1
+        p["function"] = starts[idx] if idx >= 0 else None
+    return {"schema":INDEX_FORMAT,"port_accesses":ports,"sha256":sha256,"isa":isa,"address_unit":"hex byte offset into decoded image",
         "address_space":space,"starts_not_decoded":[f"0x{x:x}" for x in starts if x not in bypc],
         "size":len(data),"instruction_count":len(ins),"functions":[f"0x{x:x}" for x in starts],
         "edges":edges,"references":refs,"constants":consts,"dmem_accesses":accesses,"pointer_words":tables}
@@ -756,21 +768,40 @@ def falcon_index(chip, image, isa=None):
     if row.get("isa")=="riscv":
         raise ValueError("this record is RISC-V code; fw_index and fw_xref decode Falcon code only (use fw_disasm)")
     _require_code_image(row)
-    variant=isa or ("fuc5" if row["chip"]=="GP104" else "fuc6")
+    variant=isa or ("fuc6" if row["chip"]=="GV100" else "fuc5")
     if variant not in ("fuc5","fuc6"): raise ValueError("isa must be fuc5 or fuc6")
     space=_ls_address_space(row,rows)
-    # The index depends on every layout field, not only on the image bytes.
-    base=hashlib.sha256(json.dumps(space,sort_keys=True).encode()).hexdigest()[:16]
+    pmu=row["chip"] if row.get("descriptor","").lower() in pmu_images.IMAGES else None
+    # The index depends on every layout field, not only on the image bytes. The chip gives the basis of a register.
+    base=hashlib.sha256(json.dumps([space,pmu],sort_keys=True).encode()).hexdigest()[:16]
     cache=Path(tempfile.gettempdir())/"vbios-lab-firmware"/"index"/f"{row['sha256']}-{variant}-{base}-v{INDEX_FORMAT}.json"
     if cache.is_file():
         result=json.loads(cache.read_text())
     else:
-        result=_falcon_index_data(row["_data"],row["sha256"],variant,space)
+        result=_falcon_index_data(row["_data"],row["sha256"],variant,space,pmu)
         cache.parent.mkdir(parents=True,exist_ok=True); cache.write_text(json.dumps(result,separators=(",",":")))
     return {**result, "address_note": address_note(space)}
 
 
-def falcon_xref(chip,image,address=None,start=None,end=None,isa=None,space="payload"):
+def register_accesses(ports,register):
+    """The port accesses that can be one of `register`: the same register, or a later unit of an array of registers. An
+    array ends where the next one of the image starts, and after eight units."""
+    bases=sorted({int(x["register"],16) for x in ports if x["register"] and x["step"]})
+    out=[]
+    for x in ports:
+        if x["register"] is None:
+            continue
+        first,at=int(x["register"],16),int(register,16)
+        if at==first:
+            out.append({**x,**({"unit":0} if x["step"] else {})})
+        elif x["step"] and 0<at-first<8*x["step"] and (at-first)%x["step"]==0 and not any(first<b<=at for b in bases):
+            out.append({**x,"unit":(at-first)//x["step"]})
+    return out
+
+
+def falcon_xref(chip,image,address=None,start=None,end=None,isa=None,space="payload",register=None):
+    if register is not None and (address is not None or start is not None or end is not None):
+        raise ValueError("register is a query of its own: give no address, start or end with it")
     idx=falcon_index(chip,image,isa)
     where={**idx["address_space"],"size":idx["size"]}
     _check_space(space,where)
@@ -785,6 +816,16 @@ def falcon_xref(chip,image,address=None,start=None,end=None,isa=None,space="payl
         return {**x,"pc_imem":imem(x["pc"]),"function_imem":imem(x["function"])} if known else x
     def constant(x):
         return {**x,"pc_imem":imem(x["pc"])} if known else x
+    if register is not None:
+        if image.lower() not in pmu_images.IMAGES and not idx["port_accesses"]:
+            raise ValueError("register works for PMU images only: the ports of another Falcon are not mapped here")
+        place=pmu_images.register(register,chip)
+        if place["register"] is None:
+            raise ValueError(f"{place['address']}: {place['evidence']}")
+        ports=idx["port_accesses"]
+        return {**common,"register":place,"accesses":[access(x) for x in register_accesses(ports,place["register"])],
+                "ports_not_resolved":sum(x["register"] is None for x in ports),
+                "note":"an access with a step belongs to an array: its register is that of unit 0, and unit i is at register + i * step"}
     if a is not None:
         code,other=_input_payload(where,a) if space=="imem" else (a,None)
         inside=0<=code<idx["size"]

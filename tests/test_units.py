@@ -33,7 +33,7 @@ class Power(unittest.TestCase):
         one = H("0101") + struct.pack("<IIiI", 12000000, 0xfe0, -1200, 0)
         s = pwrtables.power_topology(bytes([0x10, 6, 18, 2, 6, 0]) + one + H("0000") + struct.pack("<4I", 0, 0x1000, 0, 0), 0)
         a, b = s["channels"]
-        self.assertEqual((a["fixed_voltage_uv"], a["current_slope"], a["current_offset_ma"]), (12000000, 0.9921875, -1200))
+        self.assertEqual((a["fixed_voltage_uv"], a["power_slope"], a["power_offset_mw"]), (12000000, 0.9921875, -1200))
         self.assertEqual((a["d2"], a["d6"], a["d10"]), (12000000, 0xfe0, 0xfffffb50))
         self.assertNotIn("fixed_voltage_uv", b)                                       # type 0: stock skips it
 

@@ -5,7 +5,7 @@ Version-checked, bounded by the table header and the file; unknown fields stay r
 """
 from container import u8, u16, u32
 from evidence import section, unsupported
-import display
+import display, power_counter
 
 def _end(b, a, n):
     return 0 <= a and a + n <= len(b)
@@ -288,10 +288,12 @@ def power_sensors(b, a, base=None):
             else:
                 row["note"] = "no shunts named: the I2C device is not an INA3221 or INA219, or it was not found"
         elif row["class"] == 2:
-            row["sensor_type_index"] = b[e + 1] & 0x0f      # no I2C device and no shunt; the other fields are raw
-        row["unknown"] = [[k, 1, b[e + k] & 0xfe if k == 2 and "shunt_raw" in row else b[e + k]]
+            row.update(power_counter.sensor(b[e:e + es]))   # a counter in the GPU: no I2C device and no shunt
+            named |= {1, 5, 11, 12} | ({13, 14, 15, 16, 17, 18, 19, 20} if "extra_words" in row else set())
+        row["unknown"] = [[k, 1, b[e + k] & (0xfe if k == 2 and ("shunt_raw" in row or row["class"] == 2) else
+                                    0xf if k == 9 and row["class"] == 2 else 0xff)]
                           for k in range(1, es) if k not in named]
         rows.append(row)
-    ev = ["psens", "psens-class", "psens-config"] + (["ina3221"] if any("device" in r for r in rows) else [])
+    ev = ["psens", "psens-class", "psens-config"] + (["ina3221"] if any("device" in r for r in rows) else []) + ["psens-counter"] * any(r["class"] == 2 for r in rows)
     return section(status, ev, version=v, header={"header_size": hs, "entry_size": es, "entry_count": n,
                    "unknown": [[k, 1, b[a + k]] for k in range(4, hs)]}, entries=rows)

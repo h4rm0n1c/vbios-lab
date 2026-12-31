@@ -60,7 +60,7 @@ schemas; `tests/test_docs.py` checks registered tool and input names against thi
 
 | Tier | Tools |
 |---|---|
-| Image only (a path works unconfigured) | `vbios_profile`, `vbios_locate`, `vbios_read`, `vbios_vf_curve`, `vbios_memprog`, `vbios_initregs`, `vbios_objvbios` with `image` |
+| Image only (a path works unconfigured) | `vbios_profile`, `vbios_locate`, `vbios_read`, `vbios_vf_curve`, `vbios_memprog`, `vbios_power_counter`, `vbios_initregs`, `vbios_objvbios` with `image` |
 | Corpus index | `vbios_find`, `vbios_census`, `vbios_select`, `vbios_pairwise`, `vbios_coverage`, `nvrs_diff`, `fw_vbios_ucodes` with `census`, and every image tool given a SHA-256 prefix |
 | Stock object and Unicorn Python | `stock_hal`, `stock_gpu_children`, `stock_gpu_hal_slot` |
 | Stock object (and nvdriver tools) | `stock_control`, `stock_address`, `stock_callsites`, `stock_field_writers`, `stock_register_refs`, `fw_index`, `fw_xref`, `fw_list`/`fw_info`/`fw_disasm` with `source=stock` |
@@ -143,7 +143,7 @@ BIT tokens, every table pointer in stored, image and file coordinates, and the l
 status (`absent` for a section that is null for this image, for example `pstate40_domains` on a P-state 5.0 image), and `census_names` (the profile sections that `vbios_census`/`vbios_select` know under another name, e.g.
 `memory_tables` is `memory` there). Every decoded table is a section, including `power_topology`,
 `voltage_policy`, `power_leakage`, `pstate_memory_clock`, `fan_cooler`, `fan_policy`, `fan_test`, `didt`, `noise_aware_pll`,
-`virtual_straps`, `dp_info`, `init_scripts`, `gpio`, `clock_programming`, `clock_ranges` (minimum and maximum clock of each P-state), `limits` (power and temperature limits, [board.md](board.md)), `memory_clocks` (the timing row that each memory clock uses, [memory.md](memory.md)), `fll_table` (public-source layout, [clocks.md](clocks.md)) and the `thermal_*` tables. An unknown
+`virtual_straps`, `dp_info`, `init_scripts`, `gpio`, `clock_programming`, `clock_ranges` (minimum and maximum clock of each P-state), `limits` (power and temperature limits, [board.md](board.md)), `memory_clocks` (the timing row that each memory clock uses, [memory.md](memory.md)), `power_sensing` (sensor chip, counter in the GPU or both, [power-counter.md](power-counter.md)), `fll_table` (public-source layout, [clocks.md](clocks.md)) and the `thermal_*` tables. An unknown
 name in `sections` is an error listing the valid names. An image named by SHA-256 prefix adds `image_ref` (the
 index it was resolved through). The identity block carries `identity_conflict` (null, or the claimed family, the structural generation and
 the evidence; see [identity-conflict.md](identity-conflict.md)). Each decoded section carries evidence keys. Limit: sections for tables whose layout is not
@@ -168,6 +168,12 @@ Inputs: `image`, `strap` (0 to 31, read on the board), `mhz` (memory clock). Ret
 source), `frequency`, `strap_register` and `not_derived`. GM107 to GM206 and GP102 to GP108 with GDDR5, and GDDR5X without
 MR0; other images give `evidence_status` `not_available` with a `reason`. Rules, comparison and limits:
 [memprog.md](memprog.md).
+
+### `vbios_power_counter`
+Inputs: `image`, `mv` (core voltage), `temperature_c`, and `leakage_ma` or `fuses` (`{"9": N}`: raw values of the fuse fields). Returns for each
+power counter of the image `registers` (address, mask, value, source), `value_register` with its unit, and the `leakage_fuse_fields`; without a
+leakage current all other words. Maxwell and Pascal; other chips give `evidence_status` `not_available` with a `reason`. The reply does not repeat the
+leakage current, but the leakage word with the voltage and the temperature gives it away. Rules, comparison and limits: [power-counter.md](power-counter.md).
 
 ### `vbios_vf_curve`
 The voltage an image asks for at a clock, or the clock it asks for at a voltage. Kepler, Maxwell, GP102..GP108 and
@@ -216,7 +222,8 @@ distinct files by SHA-256. Needs the corpus index. P-state 4.0 domain-identity f
 `pstate40_public_or`, `pstate40_present_or`, `pstate40_present_clear`, `pstate40_lookup_failed`
 (for an index older than the layer they are computed from each image's own P-state 4.0 header under
 `r580-178.04`; see docs/kepler.md). Example: `group_by=["pstate40_selector", "pstate40_order_linear",
-"pstate40_presence_mask"]`.
+"pstate40_presence_mask"]`. A path may start at a decoded section: `power_sensing.kind` is `decoded.power_sensing.kind`.
+Example: `group_by=["family", "power_sensing.kind"]` counts the boards with a sensor chip, a counter in the GPU, or both.
 
 ### Corpus replies
 `vbios_find`, `vbios_census`, `vbios_select`, `vbios_coverage` and `fw_vbios_ucodes` with `census` carry `index`:
@@ -395,9 +402,10 @@ Builds or reads the sha256-cached full-image Falcon index: direct call and branc
 DMEM accesses with literal bases resolved within a basic block (unresolved expressions are kept), immediate
 loads and data words equal to function starts. PCs, targets and function starts are payload byte offsets. `fw_xref`
 inputs: `chip`, `image`, `isa`, and `address` (with `space`: `payload`, the default, or `imem`) or `start` and
-`end` (DMEM): references, constants and data words at an address, or DMEM accesses in `[start, end)`. Both need the
+`end` (DMEM): references, constants and data words at an address, or DMEM accesses in `[start, end)`; or `register` alone (PMU images): the code that
+reads or writes a register, given as the card's address, as the firmware's port or as 0x10a000 + port ([firmware.md](firmware.md#the-registers-behind-the-firmwares-addresses)). Both need the
 stock object. Every reply carries `address_space` and `address_note`: call targets are converted from IMEM with
-the LS descriptor on the four stock LS images; for other images the load address is `unknown` and operands are used
+the LS descriptor on the stock PMU and SEC2 LS images; for other images the load address is `unknown` and operands are used
 unconverted ([firmware.md](firmware.md), "Address spaces").
 
 ## nvdriver, registers and evidence
@@ -407,7 +415,8 @@ Inputs: `address` or `addresses` (at most 256); `chip` or `image`; `value`; `sou
 `nvdriver`, `traces`, `stock_static`); `trace`; `query` (`all`, `first_read`, `all_access`); `include_tools_tests`;
 `nvdriver_offset` and `nvdriver_limit` (1 to 1000, default 40); `format` (`json` or `tsv`). `stock_static` is
 selected explicitly in `sources`; other sources are only run when selected. Each selected source reports `found`,
-`not_found` (with scope), `not_available` (with reason) or `partial` (with coverage).
+`not_found` (with scope), `not_available` (with reason) or `partial` (with coverage). For 0x10b000 to 0x10b7ff on a chip from GM107 to GV100, `pmu_port` gives the
+register that the host sees elsewhere.
 
 - **Chip.** Valid chips are the union of the envytools rnndb chipset variants (`build/rnndb-generated/nvchipsets.xml`),
   the NVIDIA swref chip directories (`maxwell/gm107` -> `GM107`) and the chips of configured traces. Any other chip

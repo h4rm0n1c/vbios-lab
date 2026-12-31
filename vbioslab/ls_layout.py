@@ -204,10 +204,9 @@ def stock(chip, selector):
         raise ValueError(f"layout selector {selector!r} matched {len(hits)} stock records")
     row = hits[0]
     descriptor = row["descriptor"].lower()
-    if descriptor not in ("0x114f680", "0x114f6e0", "0x1153b08", "0x1153b50"):
+    if descriptor not in firmware.LS_LAYOUT_DESCRIPTORS:
         raise ValueError("selected stock record is not a supported LS layout descriptor")
-    layout = "v2" if descriptor in ("0x114f680", "0x114f6e0") else "v1"
-    desc = decode(row["_data"], layout, source="stock-derived: nvdriver extractor", name=row["name"], sha256=row["sha256"])
+    desc = decode(row["_data"], firmware.LS_LAYOUT_DESCRIPTORS[descriptor], source="stock-derived: nvdriver extractor", name=row["name"], sha256=row["sha256"])
     desc["chip"] = chip.upper(); desc["descriptor"] = row["descriptor"]
     desc["layout_basis"] = "stock record table"
     return desc
@@ -277,7 +276,7 @@ def fingerprint(chip, kind, index, start, size, listing, blob):
 def stock_fingerprints(chip, kind):
     """Extract and fingerprint all descriptor rows from a stock LS image."""
     import firmware
-    ids = {("GP104", "PMU"): ("0x114f698", "0x114f680"), ("GV100", "PMU"): ("0x114f6f8", "0x114f6e0"),
+    ids = {**{(c, "PMU"): (i, firmware.pmu_images.IMAGES[i]["layout"]) for c, i in firmware.pmu_images.CHIPS.items()},
            ("GP104", "SEC2"): ("0x1153af0", "0x1153b08"), ("GV100", "SEC2"): ("0x1153b38", "0x1153b50")}
     image_id, desc_id = ids[(chip.upper(), kind.upper())]
     records = firmware._stock_records(chip)

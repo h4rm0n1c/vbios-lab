@@ -115,7 +115,7 @@ def power_topology(b, a):
         t, sel = f[0] & 0xf, f[0] >> 4 & 3
         r = {"type": t, "byte1": f[1], "d2": f[2], "d6": f[6], "d10": f[10], "d14": f[14]}
         if not v2 and t:
-            r.update(fixed_voltage_uv=f[2], current_slope=(f[6] & 0xffff) / 4096, current_offset_ma=f[10] - (f[10] >> 31 << 32))
+            r.update(fixed_voltage_uv=f[2], power_slope=(f[6] & 0xffff) / 4096, power_offset_mw=f[10] - (f[10] >> 31 << 32))
         for k in (18, 22):
             if k in f:
                 r["d%d" % k] = f[k]

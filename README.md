@@ -8,8 +8,16 @@ decodes far more; it uses envytools as one of its sources and as a reference.
 The folder [nvx/](nvx/README.md) goes one step further: what does NVIDIA's driver **do** with a value? It runs the driver's own code offline, and holds
 a map from the bytes of a GM107 VBIOS to the registers that they reach.
 
-Version 0.12.0. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
+Version 0.13.0. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
 Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
+
+## 0.13.0
+
+Power measurement. **Which boards have a sensor chip, a power counter in the GPU, or both** is now a normal field for the whole corpus (`power_sensing.kind`), and
+`vbios_power_counter` computes the register words of the counter from the VBIOS, the voltage, the temperature and the leakage fuse (Maxwell, Pascal;
+compared with 1,399 samples of a GTX 750 Ti). The firmware tools take the PMU images of all chips from GM107 to GV100, and translate the firmware's
+register addresses to those of the card: 0x10b330 is 0x020330. Details and limits: [docs/release-0.13.0.md](docs/release-0.13.0.md).
+Upgrading from 0.12.0 needs a corpus inventory rebuild.
 
 ## 0.12.0
 
@@ -493,6 +501,8 @@ vbioslab/semantic.py           computed nvdriver register references
 vbioslab/regress.py            known-answer regression runner
 vbioslab/memseq.py             PMU memory scripts: read, label, compare, run offline (command only, docs/memseq.md)
 vbioslab/memprog.py            memory switch register words and their MCP tool (tools_memprog.py, docs/memprog.md)
+vbioslab/power_counter.py      power counter words, sensor chip or counter, and the MCP tool (tools_power_counter.py, docs/power-counter.md)
+vbioslab/pmu_images.py         one profile per PMU firmware image, and the registers behind its ports (docs/firmware.md)
 vbioslab/vfcurve.py            voltage/frequency evaluator and its MCP tool (tools_vfcurve.py, docs/vf-curve.md)
 vbioslab/mapvolt.py            the same for Kepler and Maxwell: clock steps, P-states and voltage map 0x20
 vbioslab/stockhal.py           bounded stock object execution and HAL binding cache (docs/stock-hal.md)
@@ -535,6 +545,8 @@ parts with the `reply_part` argument every tool takes (docs/mcp-tools.md, "Retri
 - `vbios_read`: up to 256 bytes at an address, in the same coordinates.
 - `vbios_memprog`: the timing, mode register and PLL words of stock's GDDR5 memory switch for one strap and clock,
   derived from the image (Maxwell, Pascal). Not a proof that a clock is safe. See [docs/memprog.md](docs/memprog.md).
+- `vbios_power_counter`: the register words of the power counter in the GPU for one voltage, temperature and leakage current, and the register to
+  read (Maxwell, Pascal). See [docs/power-counter.md](docs/power-counter.md).
 - `vbios_vf_curve`: the rail voltage an image asks for at a clock, or the clock it asks for at a voltage, also for
   clocks above stock, against the VBIOS voltage limits (Kepler, Maxwell, GP102..GP108, GV100). Unread fuses and temperature give
   ranges; measured pairs can fit a fuse. A curve voltage is not a proof of stability. See [docs/vf-curve.md](docs/vf-curve.md).

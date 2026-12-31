@@ -34,7 +34,8 @@ def lookup(r, key, s):
     key = ALIAS.get(key, key)
     if key in s:
         return s[key] if s[key] is not None else MISSING
-    x = r
+    # Short form: a path may start at a decoded section (power_sensing.kind is decoded.power_sensing.kind).
+    x = r if re.split(r"[.\[]", key)[0] in r else r.get("decoded") or {}
     for part in re.findall(r"[^.\[\]]+|\[\d+\]", key):
         if part.startswith("["):
             i = int(part[1:-1])

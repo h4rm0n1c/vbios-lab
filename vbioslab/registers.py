@@ -40,6 +40,7 @@ configured is reported as such; nothing else fails.
 """
 import collections, gzip, hashlib, json, os, re, subprocess, sys
 import falcon_registers
+import pmu_images
 
 HOME = os.path.expanduser("~")
 CONFIG_FILE = os.environ.get("VBIOSLAB_CONFIG", os.path.join(HOME, ".config", "vbios-lab", "config.json"))
@@ -838,6 +839,8 @@ def register(chip, address, value=None, sources=("name", "nvdriver", "traces"), 
     r = {"chip": chip, "address": "0x%x" % a}
     if unchecked:
         r["chip_check"] = unchecked
+    if pmu_images.BLOCK + 0x1000 <= a < pmu_images.BLOCK + 0x1800 and str(chip).upper() in pmu_images.CHIPS:
+        r["pmu_port"] = pmu_images.register(a, chip)      # the firmware's address of a register that the host sees elsewhere
     if "name" in sources:
         try:
             found = name(chip, a, value)

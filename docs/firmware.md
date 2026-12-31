@@ -6,6 +6,7 @@ caller-selected source range of at most 512 bytes.
 
 ## MCP tools
 
+- `fw_list(source="stock", chip=...)` with a chip from GM107 to GP108 lists its PMU image ([below](#the-pmu-images)).
 - `fw_list(source="stock", chip="GV100"|"GP104")` inventories packed stock
   firmware carried by the configured 580.178.04 kernel object. The existing
   `tools/extract_gv100_firmware.py` performs object hash validation and selects
@@ -57,11 +58,40 @@ Configure `stock_object`, `nvdriver_src`, `envytools`, and `VBIOSLAB_INDEX` as
 for the other local-source tools. Missing local sources produce actionable tool
 errors; synthetic parser tests do not need any of them.
 
+## The PMU images
+
+One table (`vbioslab/pmu_images.py`) holds a profile for each PMU image of stock 580.178.04. `fw_list`, `fw_disasm`, `fw_index`, `fw_xref`, `fw_layout` and
+`falcon-call` use it; `falcon-call` takes the image of the chip when you name none.
+
+| Chips | Image | Layout record | ISA |
+|---|---|---|---|
+| GM107, GM108 | `0x114f638` | `0x114f620` | fuc5 |
+| GM200, GM204, GM206 | `0x114f668` | `0x114f650` | fuc5 |
+| GP100 | `0x114f6c8` | `0x114f6b0` | fuc5 |
+| GP102, GP104, GP106, GP107, GP108 | `0x114f698` | `0x114f680` | fuc5 |
+| GV100 | `0x114f6f8` | `0x114f6e0` | fuc6 |
+
+Stock chooses the image with slot 0x318 of its Pmu HAL. A test checks each profile against the driver object. The repository has no image.
+Not covered: SEC2 of other chips than GP104 and GV100, and the request runner `nvx-pmureq`, which has profiles for GP102 to GP108 and GV100 only.
+
+## The registers behind the firmware's addresses
+
+PMU code reaches registers through I/O ports. Ports 0 to 0xfff are the PMU's own registers: `0x10a000 + port`. Ports 0x1000 to 0x17ff are the thermal and power
+block, and the host sees them at **`0x020000 + (port - 0x1000)`**. `0x10b330` in a listing is therefore `0x020330` on the card. An external address
+`0x14RRRRRR` is register `0xRRRRRR`.
+
+`fw_xref(register=...)`, `fw_index`, `falcon-call` and `nv_register` give the translation with a `basis`:
+
+- `captured`: read on a card beside the running firmware (GTX 750 Ti: 11 ports; the same address at 0x10bxxx answered 0xbadf1100);
+- `documented`: envytools `docs/hw/pm/pdaemon`, `io.rst` and `therm.rst` (GF119 and later);
+- `code`: the external form;
+- `unknown`: no source. The register is then empty. This is also the answer when the code computes a port from something that is not constant.
+
 ## Address spaces
 
 On an LS image the payload is the bootloader followed by the application, and the descriptor's `app_start_offset`
 gives the application's position: **IMEM = payload - app_start_offset**. It is 0x100 in the stock GV100 and GP104
-PMU images and 0x200 in their SEC2 images. The bootloader, below that offset, has its own address: IMEM = payload -
+PMU images, 0x200 in the Maxwell PMU images and 0x200 in the SEC2 images. The bootloader, below that offset, has its own address: IMEM = payload -
 `bootloader_start_offset` + `bootloader_imem_offset`. Tools and library modules do not all use the same space:
 
 | Where | Instruction addresses | `call` / `lcall` / `lbra` operands |

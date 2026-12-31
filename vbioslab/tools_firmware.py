@@ -8,7 +8,7 @@ I = {"type": ["integer", "string"]}
 def fw_list(source="stock", chip=None, image=None):
     if source == "stock":
         if not chip:
-            raise ValueError("stock source requires chip (GV100/GP104 or TU102/TU116/GA100/GA102)")
+            raise ValueError(f"stock source requires chip ({firmware.STOCK_CHIPS})")
         return firmware.stock_list(chip)
     if source == "vbios":
         if not image:
@@ -101,12 +101,12 @@ def fw_index(chip, image, isa=None):
     return firmware.falcon_index(chip, image, isa)
 
 
-def fw_xref(chip, image, address=None, start=None, end=None, isa=None, space="payload"):
-    return firmware.falcon_xref(chip, image, address, start, end, isa, space)
+def fw_xref(chip, image, address=None, start=None, end=None, isa=None, space="payload", register=None):
+    return firmware.falcon_xref(chip, image, address, start, end, isa, space, register)
 
 
 TOOLS = {
-    "fw_list": (fw_list, "List stock 580.178.04 packed firmware descriptors for GV100/GP104, checked-in GSP boot/booter payloads for TU102/TU116/GA100/GA102, or BIT 'p' Falcon images in one VBIOS. Replies contain metadata and SHA-256 hashes, never firmware bytes.",
+    "fw_list": (fw_list, "List stock 580.178.04 packed firmware descriptors for GV100/GP104, the PMU image of GM107 to GP108, checked-in GSP boot/booter payloads for TU102/TU116/GA100/GA102, or BIT 'p' Falcon images in one VBIOS. Replies contain metadata and SHA-256 hashes, never firmware bytes.",
                 {"source": {"type": "string", "enum": ["stock", "vbios"]}, "chip": S, "image": S}, []),
     "fw_info": (fw_info, "Descriptor metadata for one stock firmware image (select by descriptor hex/name with chip), or Falcon ucode table metadata for a VBIOS. Evidence distinguishes stock-derived nvdriver fields from public BIT 'p' layout.",
                 {"source": {"type": "string", "enum": ["stock", "vbios"]}, "image": S, "chip": S, "ucode": S}, ["image"]),
@@ -117,7 +117,7 @@ TOOLS = {
                          {"image": S, "census": {"type": "boolean"}, "include_identity_conflicts": {"type": "boolean"}, "offset": {"type": "integer"}, "limit": {"type": "integer"}}, []),
     "fw_index": (fw_index, "Build/read a sha256-cached static full-image Falcon code index: direct call/branch graph, function starts, DMEM accesses (literal bases resolved within a basic block; unresolved expressions and known base values retained), immediate loads and data words equal to code starts. This describes linear decoding, not observed execution. PCs, targets and functions are hex payload byte offsets; on stock PMU/SEC2 LS images call targets are converted from IMEM with the LS descriptor (address_space); elsewhere the load address is unknown. GP104 defaults explicitly to fuc5; isa may be fuc5 or fuc6.",
                  {"chip": S, "image": S, "isa": S}, ["chip", "image"]),
-    "fw_xref": (fw_xref, "Query a static Falcon index for references/constants/data words at an address, or DMEM accesses in [start,end), including unresolved indexed operands with a known base in range. These are decoded static references, not observed execution. address is a code address (payload offset, or IMEM with space=imem) or a DMEM byte address; start/end are DMEM.",
-                {"chip": S, "image": S, "address": I, "start": I, "end": I, "isa": S,
+    "fw_xref": (fw_xref, "Query a static Falcon index for references/constants/data words at an address, or DMEM accesses in [start,end), including unresolved indexed operands with a known base in range. These are decoded static references, not observed execution. address is a code address (payload offset, or IMEM with space=imem) or a DMEM byte address; start/end are DMEM. register (PMU images): the code that reads or writes a BAR0 register such as 0x020330 through its port; 0x10b330 or port 0x1330 names the same one.",
+                {"chip": S, "image": S, "address": I, "start": I, "end": I, "isa": S, "register": I,
                  "space": {"type": "string", "enum": ["payload", "imem"]}}, ["chip", "image"]),
 }

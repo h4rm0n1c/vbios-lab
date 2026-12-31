@@ -49,12 +49,15 @@ Other people read the registers of their cards under stock 580.178.04, with the 
 | Card | Chip | Strap | Equal words |
 |---|---|---|---|
 | Quadro K2200 | GM107 | 4 | all that both have, P0 |
+| Tesla M10 | GM107 | 7 | 20 at 405 MHz, 21 at 2600 MHz |
 | Quadro M2200 | GM206 | 1 | 20 at 405 MHz, 21 at 2754 MHz |
 | Quadro P4000 | GP104 | 2 | 20 at 405 MHz, 21 at 3802 MHz |
 | Tesla P4 | GP104 | 0 | 20 at 405 MHz, 21 at 3003 MHz |
 
-The P4 was compared with this tool. The M2200 and the P4000 were compared with the Rust version of the same rules in nvdriver #5226, which gives the same answers as
+The P4 was compared with this tool. The M2200, the P4000 and the M10 were compared with the Rust version of the same rules in nvdriver #5226, which gives the same answers as
 this tool for 529,246 requests on 802 images.
+
+The M10 values come from one card, and the VBIOS of the same version from two others.
 
 ## Limits
 

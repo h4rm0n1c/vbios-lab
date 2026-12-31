@@ -244,10 +244,13 @@ def text(p):
         if e.get("class"):
             dv = e.get("device")
             L.append(f"  {i}: class {e['class']}"
+                     + (f" counter {e.get('device_name') or e['device_type']}, reports {e['reports']}" if "reports" in e else "")
                      + (f" I2C device {e['i2c_device_index']}" if "i2c_device_index" in e else "")
                      + (f", shunts {e['shunt_mohm']} mOhm" if "shunt_mohm" in e else "")
                      + (f"; {dv.get('type_name') or hex(dv['type'])} at 0x{dv['address_7bit']:02x}, port {dv.get('logical_port')}"
                         if isinstance(dv, dict) else f"; {dv}" if dv else ""))
+    how = p["power_sensing"]
+    if how["status"] == "decoded": L.append("  board power by: " + how["kind"])
     if "voltage_map_evaluation" in p:
         e = p["voltage_map_evaluation"]
         L.append(f"  evaluation (caller inputs {e.get('inputs')}; not a physical limit): "
