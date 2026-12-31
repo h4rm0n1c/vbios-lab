@@ -1,6 +1,7 @@
 """The parts of nvx-exec that need neither Unicorn nor a file of NVIDIA."""
-import lzma, os, struct, sys, tempfile, types, unittest
+import hashlib, lzma, os, struct, sys, tempfile, types, unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 _environ, _path = dict(os.environ), list(sys.path)
@@ -91,6 +92,56 @@ class Values(unittest.TestCase):
         for text in ("e208=600", "e208=10", "e208=6ff", "e208=", "e208=-1", "e208=+10", "e208=0x100000000", "e208", "zz=1"):
             with self.assertRaises(nx.Missing):
                 nx.pairs([text])
+
+
+class PascalStart(Files):
+    """pascal_start() and start_doubt(), with a file in the place of the public P40 recording."""
+
+    def setUp(self):
+        super().setUp()
+        trace = Path(self.file("trace.txt.gz", b"not the recording"))
+        for target, name, value in ((nx.fw.nvx_where, "P40_TRACE", trace), (nx.fw.nvx_where, "P40_ROM", trace.parent / "vbios.rom"),
+                                    (nx, "P40_SHA256", hashlib.sha256(b"not the recording").hexdigest())):
+            patcher = mock.patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_the_recorded_card_is_as_recorded(self):
+        _trace, _rom, plan = nx.pascal_start("GP102", self.file("p40.rom", expansion_rom(0x1b38)))
+        self.assertEqual(plan["words"], {})
+        self.assertEqual(nx.pascal_assume(plan, {}), nx.P40_ASSUME)
+
+    def test_another_card_gets_its_ids_and_nothing_else(self):
+        _trace, _rom, plan = nx.pascal_start("GP104", self.file("p4.rom", expansion_rom(0x1bb3)))
+        self.assertEqual({o: v for o, v in plan["words"].items() if o in (0, 0xa00, 0x88000)},
+                         {0: 0x134000a1, 0xa00: 0x134a1000, 0x88000: 0x1bb310de})
+        self.assertTrue(set(plan["words"]) <= {0, 0xa00, 0x88000, 0x88008, 0x8802c, 0x88040})
+        self.assertEqual(nx.pascal_assume(plan, {0x10a0a4: 1, 5: 2}), {**nx.P40_ASSUME, 0x10a0a4: 1, 5: 2})
+        _trace, _rom, plan = nx.pascal_start("GP102", self.file("ti.rom", expansion_rom(0x1b06)))
+        self.assertNotIn(0, plan["words"])                                # the chip is the recorded one
+        self.assertEqual(plan["words"][0x88000], 0x1b0610de)
+
+    def test_what_is_refused(self):
+        with self.assertRaisesRegex(nx.Missing, "needs --rom"):
+            nx.pascal_start("GP104", None)
+        with self.assertRaisesRegex(nx.Missing, "needs --rom"):
+            nx.pascal_start("GP102", None)                                # and there is no deps/p40/vbios.rom
+        with self.assertRaisesRegex(nx.Missing, "--chip is GP106"):
+            nx.pascal_start("GP106", self.file("p4.rom", expansion_rom(0x1bb3)))
+        with mock.patch.object(nx, "P40_SHA256", "0" * 64), self.assertRaisesRegex(nx.Missing, "not the public Tesla P40 recording"):
+            nx.pascal_start("GP102", self.file("p40.rom", expansion_rom(0x1b38)))
+
+    def test_a_success_on_a_failed_initialiser_is_marked(self):
+        world = nx.World.__new__(nx.World)
+        world.not_ran = ["_nv031502rm gpu 0 (all of load): fault", "_nv051860rm gpu Pmu-0x8 0: fault"]
+        self.assertEqual(nx.broken_objects(world), {"Pmu"})               # a stage is not an object
+        rec = dict(ok=True, **{"return": 0}, given=[bytes(4)], buffers=[(1, b"\1\0\0\0")], read_objects=["Pmgr"])
+        self.assertEqual(nx.start_doubt(world, rec), "")
+        self.assertIn("it read Pmu", nx.start_doubt(world, {**rec, "read_objects": ["Pmgr", "Pmu"]}))
+        self.assertIn("nothing into its buffers", nx.start_doubt(world, {**rec, "buffers": [(1, bytes(4))]}))
+        self.assertEqual(nx.start_doubt(world, {**rec, "return": 0x40, "buffers": [(1, bytes(4))]}), "")    # refusal_doubt
+        world.not_ran = []
+        self.assertEqual(nx.start_doubt(world, {**rec, "buffers": [(1, bytes(4))]}), "")
 
 
 class OtherRom(Files):

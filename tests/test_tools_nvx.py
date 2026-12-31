@@ -172,6 +172,24 @@ class Commands(Folder):
             err, _d = self.call("stock_run", function="0x20800156", **bad)
             self.assertTrue(err)
 
+    def test_stock_run_on_pascal(self):
+        os.makedirs(os.path.join(self.deps, "p40"), exist_ok=True)
+        open(os.path.join(self.deps, "p40/trace.txt.gz"), "w").close()
+        self.call("stock_run", function="0x2080a618", chip="GP104", rom=__file__)
+        _kind, (command,), _env = self.seen[0]
+        self.assertEqual([os.path.basename(command[0]), *command[1:]],
+                         ["nvx-exec", "run", "0x2080a618", "--chip", "GP104", "--rom", os.path.abspath(__file__)])
+        self.call("stock_run", function="0x2080a618", chip="GP102")
+        self.assertEqual(self.seen[1][1][0][1:], ["run", "0x2080a618", "--chip", "GP102"])
+        for bad in ({"chip": "GP104"}, {"chip": "GP100", "rom": __file__}, {"chip": "GP102", "mode": "vector"}):
+            err, _d = self.call("stock_run", function="0x2080a618", **bad)
+            self.assertTrue(err, bad)
+        os.unlink(os.path.join(self.deps, "p40/trace.txt.gz"))
+        _err, d = self.call("stock_run", function="0x2080a618", chip="GP102")
+        self.assertEqual(d["evidence_status"], "not_available")
+        self.assertIn("p40/trace.txt.gz", d["how"])
+        self.assertEqual(len(self.seen), 2)
+
     def test_a_value_that_can_be_read_two_ways_is_refused_before_a_run(self):
         for name in ("change", "assume"):
             for bad in ("600", " 10", "99999999", "zz", "", "0x100000000", "-1", "+10", "1_0", -1, None, True, 1.5):

@@ -27,6 +27,9 @@ child whose method table holds the function; the reply shows the call that was m
   --latch                 a register that was written in this run reads back what was written, not the trace value
   --blame                 name the first callee that returned the failing status, or the last calls before a fault
   --chip GV100            the V100 world of upstream instead of GM107 (the card's PCI place and BARs: make_v100_inputs.py)
+  --chip GP102|GP104|GP106|GP107  Pascal: the public Tesla P40 recording (deps/p40/trace.txt.gz) with the VBIOS of --rom.
+                          For another board than the P40 the chip and PCI ids are written into the recording; each reply says
+                          MIXED and what comes from where (README.md, "Pascal")
   --trace FILE            any other board: a stock mmiotrace that starts at driver load, or the compact form of our recordings (.gz, .xz)
   --rom FILE              its VBIOS; not needed when the trace has the driver's reads of the PROM. Without --trace: the VBIOS of another
                           GM107 card on the registers of the recorded one; each reply says MIXED
@@ -64,8 +67,8 @@ More on what a reply does and does not show:
 - `mclk`: [E] against [O], all six captured switch scripts (750 Ti 405/2700/405 MHz, P40 405/3615/405 MHz; 627 steps) are equal word
   for word; `--trained` sets two flags that stock sets when it loads the training patterns. Not
   covered: a board without its own trace, and what the PMU and the memory then do.
-- The whole start of stock runs for a GTX 750 Ti (GM107) and a Tesla P40 (GP102; its trace, its ROM and --assume 21c04=1
-  --assume 21434=1). Without --falcon pmu, the PMU firmware does not run: on GP10x each request of stock gets a modelled "done, no error" (the form of the
+- The whole start of stock runs for a GTX 750 Ti (GM107) and a Tesla P40 (GP102; --chip GP102). With --chip GP104, GP106 or GP107
+  it also runs for boards without a fan; on a board with a fan stock's Fan initialiser fails (the P40 has none). Without --falcon pmu, the PMU firmware does not run: on GP10x each request of stock gets a modelled "done, no error" (the form of the
   reply bytes is from a real P40, nvdriver #1186), and each reply says `PMU REPLIES ARE MODELLED`. The 52 commands that stock sends up
   to StateLoad equal those of the real card; not sent offline: 11/02. With --rom stock also sends
   0c/00, 0c/01 and the card's 83 InfoROM reads (0c/02), which the modelled PMU answers from that file.
@@ -78,7 +81,7 @@ More on what a reply does and does not show:
   generated: run `nvx-exec sweep [--chip GV100]` after a change of the driver object, trace, upstream world or this tool.
 - `--blame`: try it on several failing functions; a callee that they share is the cause to fix.
 """
-import argparse, bisect, collections, contextlib, copy, gzip, itertools, json, lzma, multiprocessing, os, re, socket, struct, subprocess, sys, tempfile, threading, time, traceback, zlib
+import argparse, bisect, collections, contextlib, copy, gzip, hashlib, itertools, json, lzma, multiprocessing, os, re, socket, struct, subprocess, sys, tempfile, threading, time, traceback, zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -188,6 +191,18 @@ LOCK, UNLOCK = "_nv054115rm 0 0x400000", "_nv054117rm 0 0"
 GPU_LOCK = {LOCK.split()[0], UNLOCK.split()[0]}  # they read and write the interrupt enables; that is not part of the work of a control
 CHIPS = {0x117: "GM107", 0x118: "GM108", 0x120: "GM200", 0x124: "GM204", 0x126: "GM206", 0x130: "GP100", 0x132: "GP102",
          0x134: "GP104", 0x136: "GP106", 0x137: "GP107", 0x138: "GP108", 0x140: "GV100"}
+# The Pascal chips that start from the public recording of a Tesla P40 (a GP102, nvdriver issue 530; README.md, "Setup"),
+# with the PMC_BOOT_0 that stock reads for each. The recording is of one card: for another one only the id words change.
+PASCAL = {"GP102": 0x132000a1, "GP104": 0x134000a1, "GP106": 0x136000a1, "GP107": 0x137000a1}
+P40_SHA256 = "93b2a9dcb365dcaf9ed91b310ed39d2eec70fbe25c57186946413b933fc9ed67"
+P40_DEVICE = 0x1b38
+P40_ASSUME = {0x21c04: 1, 0x21434: 1}  # two fuses that stock's start reads and the recording lacks
+# Also set when the card is not the recorded one. PDAEMON.ENG_CONTROL bit 9: after a reset of the PMU stock waits for this
+# bit and tests no other (make_v100_inputs.py); the start of the recorded card does not read the register.
+P40_OTHER_ASSUME = {0x10a0a4: 0x200}
+# The --patience of a start: 8 s for each initialiser that runs alone. A board with a fan fails StateInit on the P40's
+# registers (the P40 has no fan), then its long initialisers run alone and need more, as those of a V100.
+PATIENCE, PASCAL_PATIENCE = 8.0, 128.0
 TIMER = (0x9400, 0x9410)
 PROM, PROM_SIZE = 0x300000, 0x100000
 FROM_ROM = "the ROM file (--rom)"
@@ -236,7 +251,9 @@ def check_files(chip):
     rows = [("driver object", obj, "set NV_KERNEL_O_BINARY to nv-kernel.o_binary of 580.178.04"),
             ("upstream world", UPSTREAM / "tools/oracle_rm_multistate.py", "set NVX_NVDRIVER to an nvdriver checkout"),
             ("vbios-lab", VBIOSLAB / "vbioslab/registers.py", "set NVX_VBIOSLAB to a vbios-lab checkout")]
-    if chip == "GV100":
+    if chip in PASCAL:
+        rows.append(("P40 recording", fw.nvx_where.P40_TRACE, "put the public Tesla P40 recording there (README.md, Setup)"))
+    elif chip == "GV100":
         rows.append(("GV100 trace", UPSTREAM / GV100_TRACE, "it is part of the nvdriver checkout"))
         rows.append(("V100 card description", v100_description(), "run make_v100_inputs.py"))
     else:
@@ -450,6 +467,77 @@ def card_ids(text):
     return ids
 
 
+def lab(name):
+    """A module of vbios-lab that the start itself asks (catalogue, inventory)."""
+    sys.path.insert(0, str(VBIOSLAB / "vbioslab"))
+    try:
+        return __import__(name)
+    finally:
+        sys.path.remove(str(VBIOSLAB / "vbioslab"))
+
+
+def read_rom(rom, chip):
+    """(what a label says of this VBIOS, the file, where its first expansion ROM starts, its PCI device id) for a world of
+    `chip`. A file that cannot be one of such a card is refused: the reply would look like any other."""
+    try:
+        data = Path(rom).read_bytes()
+    except OSError as error:
+        raise Missing(f"--rom {rom}: {error.strerror}") from None
+    start = first_rom(data)
+    if start is None:
+        raise Missing(f"--rom {rom}: no expansion ROM (55 AA with its PCIR header) in this file")
+    if len(data) > PROM_SIZE:
+        raise Missing(f"--rom {rom}: {len(data):#x} bytes, and the PROM window has {PROM_SIZE:#x}. Give the VBIOS part alone")
+    pcir = start + struct.unpack_from("<H", data, start + 0x18)[0]
+    first, last = rom_ends(data, start)
+    if first is None or first > len(data):
+        raise Missing(f"--rom {rom}: cut off inside its first image: the file has {len(data):#x} bytes")
+    vendor, device = struct.unpack_from("<2H", data, pcir + 4)
+    known = lab("catalogue").lookup(device) if vendor == 0x10de else {}
+    found = known.get("chip", "").replace("unknown", "")
+    if vendor != 0x10de or found and not found.startswith(chip):
+        why = ("and the registers are those of a GM107 card. Give a trace of such a card with --trace" if chip == "GM107"
+               else f"and --chip is {chip}")
+        raise Missing(f"--rom {rom}: the VBIOS of a {found or 'card of another maker'} ({vendor:04x}:{device:04x}), {why}")
+    name = f"{Path(rom).name} ({vendor:04x}:{device:04x}{'' if found else ', CHIP NOT KNOWN'}{'' if last else ', INCOMPLETE: its chain of images goes past the end of the file'})"
+    return name, data, start, device
+
+
+def pascal_start(chip, rom):
+    """The inputs of a Pascal start from the P40 recording: (trace, rom, plan). The plan says which words of the recording
+    change for this card: none for a P40 VBIOS on GP102; else the chip id in PMC_BOOT_0 and _42 and the PCI ids of the VBIOS
+    in the mirror of the configuration space. Every other value stays that of the P40."""
+    trace = fw.nvx_where.P40_TRACE
+    try:
+        digest = hashlib.sha256(trace.read_bytes()).hexdigest()
+    except OSError as error:
+        raise Missing(f"--chip {chip}: {trace}: {error.strerror}. It is the public Tesla P40 recording (README.md, Setup)") from None
+    if digest != P40_SHA256:
+        raise Missing(f"--chip {chip}: {trace} is not the public Tesla P40 recording (SHA-256 {P40_SHA256}); give another trace with --trace")
+    if not rom:
+        if chip != "GP102" or not fw.nvx_where.P40_ROM.is_file():
+            raise Missing(f"--chip {chip} needs --rom: the VBIOS of a {chip} board (the P40 recording holds no VBIOS)")
+        rom = str(fw.nvx_where.P40_ROM)
+    name, data, start, device = read_rom(rom, chip)
+    words, subsystem = {}, None
+    if PASCAL[chip] != PASCAL["GP102"]:
+        words.update({0: PASCAL[chip], 0xa00: PASCAL[chip] & 0x1ff00000 | 0x000a1000})
+    if device != P40_DEVICE:
+        pcir = start + struct.unpack_from("<H", data, start + 0x18)[0]
+        words[CONFIG_MIRROR] = device << 16 | 0x10de
+        words[CONFIG_MIRROR + 8] = int.from_bytes(data[pcir + 13:pcir + 16], "little") << 8 | PASCAL[chip] & 0xff
+        subsystem = (lab("inventory").describe_bytes(data).get("subsystem") or {}).get("value")
+        if subsystem:
+            vendor, board = (int(x, 16) for x in subsystem.split(":"))
+            words[CONFIG_MIRROR + 0x2c] = words[CONFIG_MIRROR + 0x40] = board << 16 | vendor
+    return str(trace), rom, {"chip": chip, "device": device, "words": words, "rom": name, "subsystem": subsystem}
+
+
+def pascal_assume(plan, assume):
+    """The registers set by hand in a Pascal start: those of the recording, and what --assume gives."""
+    return {**P40_ASSUME, **(P40_OTHER_ASSUME if plan["words"] else {}), **(assume or {})}
+
+
 def other_card(card, pci, identity, first):
     """pci, identity and first registers of the traced card with the ids of --card, in the PCI record and in the mirror that
     stock reads them from."""
@@ -661,7 +749,7 @@ def lab_modules(first):
     return [seen[n] for n in sorted(seen)]
 
 
-def cache_path(chip, stage, trace, rom, patience, assume=None, card=None):
+def cache_path(chip, stage, trace, rom, patience, assume=None, card=None, pascal=None):
     """The file of the world with these inputs, or None: the cache is off or an input is not a readable file."""
     folder = cache.folder(fw.HOME)
     if not folder:
@@ -692,6 +780,8 @@ def cache_path(chip, stage, trace, rom, patience, assume=None, card=None):
             values["rom"], files = True, [*files, Path(rom)]
     if card:
         values["card"] = card
+    if pascal:
+        values["pascal"] = sorted(pascal["words"].items()), pascal["rom"]
     try:
         return folder / f"{chip.lower()}-{cache.key(values, files)[:32]}.world"
     except OSError:  # a missing input: the build reports it
@@ -743,14 +833,19 @@ class World:
     answered, assumed, pmu_trace, pmu, trace_time, link, channels = {}, {}, None, {"after": {}}, None, 0, {}  # defaults, replaced and never changed
     card = None  # --card: (device, subsystem or None)
     pci, identity = None, {}  # the PCI identity of the traced card, and the mirror registers that it fills
+    pascal, attach_invented = None, ()  # pascal_start()'s plan; registers that the attach read without a recorded value
 
-    def __init__(self, chip="GM107", light=False, stage="load", trace=None, rom=None, patience=8.0, assume=None, card=None):
+    def __init__(self, chip="GM107", light=False, stage="load", trace=None, rom=None, patience=None, assume=None, card=None):
         """Build the world, or load the one that an earlier build with the same inputs stored (nvx_worldcache.py)."""
         started, path, saved, note = time.time(), None, None, ""
         os.environ["NV_KERNEL_O_BINARY"] = str(stock_object())
         upstream_paths()
+        if chip in PASCAL and not trace:
+            trace, rom, self.pascal = pascal_start(chip, rom)
+            assume = pascal_assume(self.pascal, assume)
+        patience = patience or (PASCAL_PATIENCE if self.pascal else PATIENCE)
         if not light:  # a light world (sweep) has other hooks and is not stored
-            path = cache_path(chip, stage, trace, rom, patience, assume, card)
+            path = cache_path(chip, stage, trace, rom, patience, assume, card, self.pascal)
         if path:
             try:
                 saved = cache.read(path)
@@ -796,33 +891,8 @@ class World:
             print(f"nvx-exec: world {self.origin}", file=sys.stderr)
 
     def describe_rom(self, rom):
-        """What the label says of a VBIOS that is not the one of the recorded card. A file that cannot be one of a GM107 card is refused:
-        the reply would look like any other."""
-        try:
-            data = Path(rom).read_bytes()
-        except OSError as error:
-            raise Missing(f"--rom {rom}: {error.strerror}") from None
-        start = first_rom(data)
-        if start is None:
-            raise Missing(f"--rom {rom}: no expansion ROM (55 AA with its PCIR header) in this file")
-        if len(data) > PROM_SIZE:
-            raise Missing(f"--rom {rom}: {len(data):#x} bytes, and the PROM window has {PROM_SIZE:#x}. Give the VBIOS part alone")
-        pcir = start + struct.unpack_from("<H", data, start + 0x18)[0]
-        first, last = rom_ends(data, start)
-        if first is None or first > len(data):
-            raise Missing(f"--rom {rom}: cut off inside its first image: the file has {len(data):#x} bytes")
-        vendor, device = struct.unpack_from("<2H", data, pcir + 4)
-        sys.path.insert(0, str(VBIOSLAB))
-        try:
-            from vbioslab import catalogue
-        finally:
-            sys.path.pop(0)
-        known = catalogue.lookup(device) if vendor == 0x10de else {}
-        chip = known.get("chip", "").replace("unknown", "")
-        if vendor != 0x10de or chip and not chip.startswith("GM107"):
-            raise Missing(f"--rom {rom}: the VBIOS of a {chip or 'card of another maker'} ({vendor:04x}:{device:04x}), and the registers are those of a GM107 card. "
-                          "Give a trace of such a card with --trace")
-        return f"{Path(rom).name} ({vendor:04x}:{device:04x}{'' if chip else ', CHIP NOT KNOWN'}{'' if last else ', INCOMPLETE: its chain of images goes past the end of the file'})"
+        """What the label says of a VBIOS that is not the one of the recorded GM107."""
+        return read_rom(rom, "GM107")[0]
 
     def swap_rom(self, rom):
         """The recorded card with the VBIOS of another card: no word of the recorded PROM stays, and e208, which holds the place of
@@ -903,8 +973,10 @@ class World:
                 self.first.update(self.assumed)
         if self.other_rom:
             self.swap_rom(rom)
-        if self.card:  # the trace's values at PreInit must not bring the traced ids back
+        if self.card or self.pascal:  # the trace's values at PreInit must not bring the traced ids back
             self.first.update(self.identity)
+        if self.pascal:
+            self.later = {o: v for o, v in self.later.items() if o not in self.pascal["words"]}
         tape.finish()
         del self.E.cpu.emu_start  # upstream limits a call to 200 ms and 200,000 instructions
         self.allocs.sort()
@@ -934,7 +1006,7 @@ class World:
             self.rom_flash = data, first_rom(data) or 0
         self.vbios(Path(rom).read_bytes() if rom else prom_image(self.first), required=bool(trace or rom))
         self.context = self.E.cpu.context_save()
-        self.ran, self.not_ran, self.prepare_invented, self.prepare_records, self.prepare_pmu = [], [], set(), [], 0
+        self.ran, self.not_ran, self.prepare_invented, self.prepare_records, self.prepare_pmu = [], [], set(self.attach_invented), [], 0
         if stage != "attach":
             self.prepare(stage)
 
@@ -947,7 +1019,7 @@ class World:
     ATTRIBUTES = ("allocs", "objects", "lower", "named", "gpu", "chip", "trace", "first", "narrow", "later", "polls",
                   "trace_time", "has_vbios", "ran", "not_ran", "prepare_invented", "prepare_pmu", "shadow", "supplied",
                   "quiet", "blaming", "calls", "timer", "latch", "latched", "fault", "running", "previous",
-                  "pci", "identity", "rom_flash", "attached", "other_rom", "buffers", "saved", "undo", "memory", "window", "touched", "holds", "answers", "stored", "asked", "pmu_trace", "pmu", "link", "channels", "thread", "seen", "pairs", "sites")
+                  "pci", "identity", "rom_flash", "attached", "other_rom", "pascal", "attach_invented", "buffers", "saved", "undo", "memory", "window", "touched", "holds", "answers", "stored", "asked", "pmu_trace", "pmu", "link", "channels", "thread", "seen", "pairs", "sites")
 
     @property
     def prepare_records(self):
@@ -1061,8 +1133,13 @@ class World:
         image = Path(rom).read_bytes() if rom else prom_image(first)
         if not image:
             raise Missing(f"--trace {trace} has no reads of the PROM: give the VBIOS of this board with --rom")
-        self.pci, self.identity = pci_identity(first, image, mmiotrace_card(trace))
+        card, words = mmiotrace_card(trace), {}
+        if self.pascal:  # the card is that of the VBIOS
+            card["device"], words = self.pascal["device"], self.pascal["words"]
+            first.update(words)
+        self.pci, self.identity = pci_identity(first, image, card)
         first.update(self.identity)
+        self.identity = {**self.identity, **words}
         if self.card:
             self.pci, self.identity = other_card(self.card, self.pci, self.identity, first)
         use_identity(crb, self.pci)
@@ -1072,7 +1149,25 @@ class World:
         crb.first_reads, crb.transcript_registers = (lambda: dict(first)), (lambda overrides=None: dict(registers))
         chip = first.get(0, 0) >> 20 & 0x1ff
         self.chip, self.trace, self.narrow, self.first = CHIPS.get(chip, f"{chip:#x}"), Path(trace).name, set(), first
-        return om.build_unicorn_world()
+        if not self.pascal:
+            return om.build_unicorn_world()
+        self.trace = "of a Tesla P40 (public)"
+        # Another chip's attach can read a register that the P40's driver never read. As every read without a recorded
+        # value, it returns 0 and the reply names it. (After the attach, access() answers the reads and does the same.)
+        recorded, missing = crb.GPU_FIXTURES[READ32], set()
+
+        def attach_read(a):
+            off = a[2] & 0xffffffff
+            if off not in crb.gpu_state["registers"]:
+                missing.add(off)
+                crb.gpu_state["registers"][off] = 0
+            return recorded(a)
+        crb.GPU_FIXTURES[READ32] = attach_read
+        try:
+            return om.build_unicorn_world()
+        finally:
+            crb.GPU_FIXTURES[READ32] = recorded
+            self.attach_invented = tuple(sorted(missing))
 
     def vbios(self, image, required):
         """Give stock the image through its own path for an image from the platform. The parse is part of prepare()."""
@@ -1650,10 +1745,14 @@ class World:
         if self.pmu_modelled() and not pmu["sent"] and pmu["started"] and cpu.reg_read(UC_X86_REG_RDX) == PMU_MESSAGES[0]:
             memory = self.E.q(cpu.reg_read(UC_X86_REG_RSI) + 0x38)
             pmu["surface"] = self.E.q(memory + 0x178) + self.E.d(memory + 0x68)
-            self.pmu_place(bytes.fromhex(PMU_FIRST_MESSAGE[self.chip]))
+            self.pmu_place(bytes.fromhex(PMU_FIRST_MESSAGE[self.pmu_card()]))
+
+    def pmu_card(self):
+        """The chip whose PMU answers are modelled: a Pascal start has the recording, and with it the PMU, of the P40."""
+        return "GP102" if self.pascal else self.chip
 
     def pmu_modelled(self):
-        return bool(self.pmu_trace) and not self.pmu_trace["reads"] and self.chip in PMU_FIRST_MESSAGE
+        return bool(self.pmu_trace) and not self.pmu_trace["reads"] and self.pmu_card() in PMU_FIRST_MESSAGE
 
     def pmu_request(self, queue, head):
         """The request that stock just gave to the PMU gets its modelled reply."""
@@ -1984,7 +2083,7 @@ class World:
 
     def prepare(self, until):
         """Run stock's own initialisation up to this stage."""
-        self.ran, self.not_ran, self.prepare_invented, self.prepare_pmu = [], [], set(), 0
+        self.ran, self.not_ran, self.prepare_invented, self.prepare_pmu = [], [], set(self.attach_invented), 0
         self.prepare_stages(until)
 
     progress = None
@@ -2105,6 +2204,8 @@ class World:
         if self.prepare_pmu:
             line += f", {self.prepare_pmu} PMU REPLIES ARE MODELLED"
         line += f"; world {self.how}"
+        if self.pascal:
+            line += "\n" + self.pascal_label()
         used = {re.split(r"[-+*]", a.lstrip("*"))[0].lower() for r in stages for a in r["args"]}
         used |= {self.place(address)[0].lower() for r in stages for address in r["object_reads"].values()}
         failed = [f"{obj} ({why[0][:80]}" + (f"; +{len(why) - 1} more)" if why[1:] else ")")
@@ -2113,6 +2214,23 @@ class World:
             line += "\nNOT FULLY INITIALISED, used here: " + ", ".join(failed[:3]) + \
                     (f", +{len(failed) - 3} more" if failed[3:] else "") + "; all reasons: check --world"
         return line
+
+    def pascal_label(self):
+        """What in a Pascal reply comes from the P40 recording and what from the VBIOS."""
+        rom, words = self.pascal["rom"], self.pascal["words"]
+        failed = [text for text in self.not_ran if " (all of " not in text]
+        broken = sorted(broken_objects(self))
+        invented = sorted(self.prepare_invented)
+        rest = (f"Failed initialisers: {len(failed)}" + (f" ({', '.join(broken)})" if broken else "")
+                + f". Reads of the start without a recorded value, answered with 0: {len(invented)}"
+                + (": " + ", ".join(f"{o:06x}" for o in invented[:12]) + (", ..." if invented[12:] else "") if invented else ""))
+        if not words:
+            return f"Tesla P40: the recorded registers and PCI ids, and the VBIOS {rom}. {rest}"
+        ids = ["the PCI ids of the VBIOS" + ("" if self.pascal["subsystem"] else " (the subsystem id stays the P40's)")] if CONFIG_MIRROR in words else []
+        written = " and ".join(([f"the chip id of a {self.pascal['chip']}"] if 0 in words else []) + ids)
+        return (f"MIXED: the registers of a Tesla P40 (GP102) with {written} written in, and the VBIOS {rom}. From the P40: every other "
+                f"register and fuse (also its counts of GPCs and memory partitions), PCI place and BARs, the model of the PMU's replies. "
+                f"From the VBIOS: its tables. {rest}")
 
     def checkpoint(self):
         self.undo, self.saved, self.touched = [], (self.E.heap, list(self.allocs), self.window, dict(self.stored), copy.deepcopy(self.pmu), dict(self.asked), self.link, dict(self.channels)), set()
@@ -2300,7 +2418,7 @@ def execute(world, ns):
         stages.append(send(world, name, args, ns.timeout))
         if not stages[-1]["ok"]:
             return stages, False
-    stages.append(send(world, ns.symbol, ns.args, ns.timeout))
+    stages.append(send_watched(world, ns.symbol, ns.args, ns.timeout))
     return stages, True
 
 
@@ -2356,7 +2474,7 @@ def refusal_doubt(world, rec):
     reasons = []
     if not world.has_vbios:
         reasons.append("stock has no VBIOS image in this world")
-    if "INCOMPLETE" in world.other_rom:
+    if "INCOMPLETE" in world.other_rom + (getattr(world, "pascal", None) or {}).get("rom", ""):
         reasons.append("the --rom file is cut off, and what stock looked for can be in the missing part")
     begun = [n for n, t in STAGES if t in world.ran or any(f"(all of {n})" in why for why in world.not_ran)]
     if len(begun) < len(STAGES):
@@ -2367,6 +2485,54 @@ def refusal_doubt(world, rec):
         reasons.append(f"{len(world.not_ran)} of stock's initialisers failed (objects {', '.join(sorted(world.failed_objects()))}; all reasons: check --world)"
                        + (f"; objects that stock deleted during its start: {', '.join(gone)}" if gone else ""))
     return "NOT EVIDENCE OF A REFUSAL: the status can come from this world. " + ". ".join(r[0].upper() + r[1:] for r in reasons) if reasons else ""
+
+
+def broken_objects(world):
+    """The objects whose own initialiser failed. A stage that failed is not one of them: its initialisers then ran one by
+    one, and each that failed is listed."""
+    return {name for name, why in world.failed_objects().items() if any(" (all of " not in text for text in why)}
+
+
+def send_watched(world, name, args, timeout):
+    """send(), and in a world with failures the record also names the objects that the function read (read_objects). For an
+    RM control: that its handler read, not what the driver's dispatch reads for every control."""
+    if not world.not_ran:
+        return send(world, name, args, timeout)
+    from unicorn import UC_HOOK_MEM_READ
+    handler = name
+    if name.lower().startswith("0x"):
+        world.allocate_class(int(name, 16) >> 16)
+        handler = world.controls().get(int(name, 16), (0, name))[1]
+    inside, outside = set(), set()
+
+    def read(_uc, _access, address, *_):
+        (inside if any(f[1] == handler for f in world.shadow) else outside).add(address & ~7)
+    cpu = world.E.cpu
+    hook = cpu.hook_add(UC_HOOK_MEM_READ, read, begin=HEAP, end=HEAP + 0xb000000)
+    cpu.ctl_flush_tb()  # code that was translated before this point does not call the new hook
+    try:
+        rec = send(world, name, args, timeout)
+    finally:
+        cpu.hook_del(hook)
+    rec["read_objects"] = sorted({world.place(a)[0] for a in inside or outside if world.extent(a)})
+    return rec
+
+
+def start_doubt(world, rec):
+    """A success can be as wrong as a refusal: a function that reads an object whose initialiser failed, or that gives back
+    nothing in a world with failures, must not read as the answer of the card."""
+    if not world.not_ran or not rec["ok"] or rec.get("return", 0) & 0xffffffff:
+        return ""
+    reasons = []
+    if used := sorted(broken_objects(world) & set(rec.get("read_objects", ()))):
+        reasons.append("it read " + ", ".join(used) + ", whose initialiser failed")
+    given = rec.get("given", [])
+    if rec["buffers"] and all(not any(data) or i < len(given) and data == given[i] for i, (_a, data) in enumerate(rec["buffers"])):
+        reasons.append("it put nothing into its buffers")
+    if not reasons:
+        return ""
+    return (f"NOT A NORMAL ANSWER: {'; '.join(reasons)} ({len(world.not_ran)} failures in stock's start of this world: check --world). "
+            "What is missing or zero here can be different on a card")
 
 
 def cmd_run(ns):
@@ -2393,7 +2559,8 @@ def cmd_run(ns):
     for r in stages[:-1]:
         print("before: " + summary(r))
     print(("call: " if done else "a --before function did not complete, so the function was not run: ") + summary(rec))
-    if done and (doubt := refusal_doubt(world, rec)):
+    doubt = done and (refusal_doubt(world, rec) or start_doubt(world, rec))
+    if doubt:
         print("  " + doubt)
     if rec["note"]:
         print("  " + ("" if rec["symbol"].startswith("0x") else "arguments chosen by nvx-exec: ") + rec["note"])
@@ -2405,7 +2572,7 @@ def cmd_run(ns):
     if base:
         before, b_acc, b_fields = base
         print("without --perturb: " + summary(before[-1]))
-        if doubt := refusal_doubt(world, before[-1]):
+        if doubt := refusal_doubt(world, before[-1]) or start_doubt(world, before[-1]):
             print("  " + doubt)
         for title, a, b in (("BAR0", b_acc, acc), ("fields", b_fields, fields)):
             import difflib
@@ -2885,7 +3052,7 @@ def cmd_mclk(ns):
 
 def cmd_py(ns):
     sys.argv = [ns.file, *ns.args]
-    exec(compile(Path(ns.file).read_text(), ns.file, "exec"), {"w": open_world(ns), "X": sys.modules[__name__], "ROM": ns.rom, "__name__": "__main__"})
+    exec(compile(Path(ns.file).read_text(), ns.file, "exec"), {"w": open_world(ns), "X": sys.modules[__name__], "ROM": ns.rom, "__name__": "__main__", "__file__": ns.file})
     return 0
 
 
@@ -2924,7 +3091,7 @@ _warm = None
 
 def open_world(ns):
     world = _warm or World(ns.chip, stage=getattr(ns, "stage", "load"), trace=ns.trace, rom=ns.rom, assume=pairs(ns.assume),
-                           patience=getattr(ns, "patience", 8.0), card=getattr(ns, "card", None))
+                           patience=getattr(ns, "patience", None), card=getattr(ns, "card", None))
     if ns.at is not None:
         if not (ns.trace or getattr(world, "trace_path", None)):
             raise Missing("--at needs --trace")
@@ -3210,8 +3377,8 @@ def main(argv=None):
     objects = sub.add_parser("objects", help="the objects of the offline GPU, and those that stock deleted during its start")
     objects.add_argument("--stage", choices=["attach", *(n for n, _ in STAGES)], default="load", help="how far stock\'s own initialisation runs first (default load)")
     for p in (serve, run, py, check, objects):
-        p.add_argument("--patience", type=float, default=8, metavar="SECONDS", help="limit for each initialiser that runs alone after a "
-                       "failed stage (default 8). A V100 needs 128: MemoryManager, Graphics and KernelBif have long loops")
+        p.add_argument("--patience", type=float, metavar="SECONDS", help="limit for each initialiser that runs alone after a failed stage "
+                       "(default 8, with --chip GP10x 128). A V100 needs 128: MemoryManager, Graphics and KernelBif have long loops")
     vector = sub.add_parser("vector", help="a register-value vector for a test, from two runs")
     vector.add_argument("symbol")
     vector.add_argument("args", nargs="*")
@@ -3228,7 +3395,8 @@ def main(argv=None):
     vector.add_argument("--rom", help="VBIOS of that board; without --trace as in `run`")
     vector.add_argument("--at", type=float, metavar="SECONDS", help="register values just before this time in the trace")
     for p in (run, who, sweep, objects, check, mclk, py, serve):
-        p.add_argument("--chip", type=str.upper, choices=("GM107", "GV100"), default="GM107")
+        p.add_argument("--chip", type=str.upper, choices=("GM107", "GV100") if p in (who, sweep) else ("GM107", "GV100", *PASCAL),
+                       default="GM107")
     for p in (run, objects, check, mclk, py, serve):
         p.add_argument("--trace", help="trace of another board: an mmiotrace, or our compact form (r OFFSET VALUE) after a PCIDEV line; plain, .gz or .xz")
         p.add_argument("--rom", help="VBIOS of that board. Without --trace: this VBIOS on the registers of the recorded GM107; the reply is labelled MIXED")
@@ -3270,7 +3438,11 @@ def main(argv=None):
         if ns.command == "check":
             print("\n".join([f"python: {python}"] + [f"{w}: {p}" for w, p, _ in rows] + [f"upstream revision: {revision()}"]))
             if not ns.world:
-                path = cache_path(ns.chip, "load", ns.trace, ns.rom, ns.patience, pairs(ns.assume), ns.card)
+                trace, rom, assume, plan = ns.trace, ns.rom, pairs(ns.assume), None
+                if ns.chip in PASCAL and not trace:
+                    trace, rom, plan = pascal_start(ns.chip, rom)
+                    assume = pascal_assume(plan, assume)
+                path = cache_path(ns.chip, "load", trace, rom, ns.patience or (PASCAL_PATIENCE if plan else PATIENCE), assume, ns.card, plan)
                 print("world cache: " + ("off" if not path else f"{path} " + (
                     "is there: the next command loads it" if path.is_file() else "is not there: the next command builds it")))
                 return 0
