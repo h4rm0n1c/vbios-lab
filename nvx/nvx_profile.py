@@ -54,6 +54,7 @@ _580 = dict(
     STAGE_BOOL=False,  # a stage function returns NV_STATUS
     PMU_OUT_OF_STEP=False,  # a PMU message and its words come after the same number of commands as in the trace
     LAYOUT=None,
+    LIGHT_STAGES=(),  # stages that run without the heavy instruments
 )
 
 # 470.256.02, the last version for Kepler. The start is the kernel module's own (nvx_entry.py): the object exports its
@@ -71,7 +72,7 @@ _470 = dict(
     CARD_STATE=("nv", 0), CARD_BARS=(0x88, 0xe8), PCI_HANDLE=0x40,
     ADAPTER_START=None, VBIOS_IMAGE=None, VBIOS_STEPS=[], PREPARE=[], VOID_CALLS=(),
     STAGES=[("core", "rm_init_rm sp"), ("private", "rm_init_private_state sp nv"), ("load", "rm_init_adapter sp nv")],
-    STAGE_CALLS={},
+    STAGE_CALLS={}, LIGHT_STAGES=("load",),
     LOCK=None, UNLOCK=None,
     PREINIT_READS=[],
     STAGE_BOOL=True,

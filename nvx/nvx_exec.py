@@ -1380,11 +1380,11 @@ class World:
         self.running, self.fault, self.timer = False, None, 0
         self.latch, self.latched = False, {}
         text = (0x10000000, 0x10000000 + E._text_size - 1)
-        self.heavy = [cpu.hook_add(UC_HOOK_BLOCK, block, begin=text[0], end=text[1])]
+        self.heavy_hooks = [(UC_HOOK_BLOCK, block, *text)]
         cpu.hook_add(UC_HOOK_CODE, external, begin=0x08000000, end=0x0800ffff)
         for begin, end in ((0x20000000, 0x20000000 + len(E.pristine[".data"])), (0x38000000, 0x381fffff),
                            (HEAP, HEAP + 0xb000000)):
-            self.heavy.append(cpu.hook_add(UC_HOOK_MEM_WRITE, write, begin=begin, end=end))
+            self.heavy_hooks.append((UC_HOOK_MEM_WRITE, write, begin, end))
         # Upstream's world writes pointers to dummy objects into empty ClockManager fields, some of which are masks.
         # Stock did not build them, so they are cleared: a function that needs one then stops and names the field.
         clk = self.objects.get("ClockManager")
@@ -1393,7 +1393,8 @@ class World:
             if (e := self.extent(p)) and e[1] == 0x1000 and E.q(E.q(p)) == PLACEHOLDER:
                 E.wq(clk + off, 0)
         if not light:
-            self.heavy.append(cpu.hook_add(UC_HOOK_MEM_READ, heap_read, begin=HEAP, end=HEAP + 0xb000000))
+            self.heavy_hooks.append((UC_HOOK_MEM_READ, heap_read, HEAP, HEAP + 0xb000000))
+        self.instrument_heavy()
         cpu.hook_add(UC_HOOK_MEM_INVALID, invalid)
         cpu.mem_map(BAR0 + 0x1000, BAR0_SIZE - 0x1000)
         cpu.mem_map(BAR2, BAR2_SIZE)
@@ -1445,6 +1446,11 @@ class World:
                 self.rec["stubs"][name] += 1
             return value
         self.E.install(self.E.by_name[symbol], reply)
+        self.E.cpu.ctl_flush_tb()
+
+    def instrument_heavy(self):
+        """Hooks for callers, written fields and rewind()."""
+        self.heavy = [self.E.cpu.hook_add(kind, hook, begin=begin, end=end) for kind, hook, begin, end in self.heavy_hooks]
         self.E.cpu.ctl_flush_tb()
 
     def lighten(self):
@@ -1857,10 +1863,11 @@ class World:
                 pmu["memory"][address] = pmu["new"][address] = value
                 return value, ""
             at = pmu["commands"]
-            if PMU_OUT_OF_STEP and (at, address) not in trace["reads"] and pmu["message"]:
-                # The driver sent more commands before it read this message than the traced one did: the words of the message.
-                since = trace["heads"][pmu["message"] - 1][0]
-                at = next((n for n in range(since, at) if (n, address) in trace["reads"]), at)
+            heads = trace["heads"]
+            if PMU_OUT_OF_STEP and pmu["message"] and min(h for _n, h in heads) - 0x40 <= address < max(h for _n, h in heads) + 0x40:
+                # A word of the message queue: the word of the current message, which the trace read after its own count of commands.
+                since = heads[pmu["message"] - 1][0]
+                at = next((n for n in range(since, len(trace["commands"]) + 1) if (n, address) in trace["reads"]), at)
             words = trace["reads"].get((at, address))
             if words:
                 key = f"{at}/{address:x}"
@@ -2056,8 +2063,23 @@ class World:
         rec["diag"] = list(self.crb.state["diag"])
         rec["buffers"] = [(a, bytes(cpu.mem_read(a, n))) for a, n in self.buffers if a]
         if not rec["ok"]:
-            rec["stack"] = [n for r, n in reversed(self.shadow) if r >= self.rsp()][:8]
+            rec["stack"] = [n for r, n in reversed(self.shadow) if r >= self.rsp()][:8] or self.machine_stack()
         return rec
+
+    def machine_stack(self, limit=8):
+        """Return addresses on the machine stack that follow a call: an approximation when no hook kept the callers."""
+        E, rsp, out = self.E, self.rsp(), []
+        for at in range(rsp, rsp + 0x3000, 8):
+            try:
+                value = E.q(at)
+                code = E.read(value - 8, 8) if 0x10000000 <= value < 0x10000000 + E._text_size else b""
+            except Exception:
+                break
+            if code and (code[3] == 0xe8 or 0xff in (code[1], code[2], code[5], code[6])):
+                out.append(self.where(value))
+                if len(out) == limit:
+                    break
+        return out
 
     def where(self, pc):
         name = self.E.function_at(pc)
@@ -2128,7 +2150,15 @@ class World:
             self.checkpoint()
             if self.progress:
                 self.progress.now(f"stock {stage}")
-            rec = self.call(symbol, args, STAGE_SECONDS)
+            light = stage in LIGHT_STAGES
+            if light:  # too long with the heavy instruments: its record names no callers, and it cannot be undone
+                self.lighten()
+                self.undo = None
+            try:
+                rec = self.call(symbol, args, STAGE_SECONDS)
+            finally:
+                if light:
+                    self.instrument_heavy()
             self.prepare_records.append(rec)
             # An entry of the driver returns NvBool, a state function NV_STATUS.
             if rec["ok"] and (rec["return"] & 0xff if STAGE_BOOL else not rec["return"] & 0xffffffff):
