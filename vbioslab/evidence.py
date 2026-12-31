@@ -121,7 +121,10 @@ CITES = {
     "vmap20": ("stock-derived", "merged", "#1374, nvdriver master vbios_voltage_map.rs (_nv000274rm)"),
     "vmap20-eval": ("stock-derived", "pending", "#1444, reports/vbios-voltage-map-rea/evaluation.md; caller-supplied inputs only"),
     "thermal": ("stock-derived", "merged", "#1375, nvdriver master thermal_vbios_table.rs (_nv059504rm)"),
-    "pp3x": ("stock-derived", "pending", "#1413: Power Policy 3.x, header +0x0a TGP index, entry +2/+6/+10 min/rated/max"),
+    "pp3x": ("stock-derived", "pending", "#1413: Power Policy 3.x, header +0x0a TGP index, entry +2/+6/+10 min/rated/max. Class (stock "
+             "_nv013040rm): entry byte 0x42 << 4 | byte 0 & 0xf, byte 0x42 only in entries of 0x43 bytes and more; 0 and 7 are "
+             "skipped, and a class other than 1..6, 8..10, 0x10..0x13 rejects the table. Stock run offline on 7 Pascal images, "
+             "control 0x2080a618: the same policies and limits"),
     "pp20": ("stock-derived", "pending", "research record on #1413 (comment 7681902037): Power Policy 0x2X, header +0x09 index, "
              "entry +2/+6/+0x0a; header < 7 or entry < 22 or class 10..15 rejects the table. Stock run offline with 49 different "
              "VBIOS images of GM107 boards, control 0x2080a61c: the same minimum, default and maximum for the 28 boards with an index; "

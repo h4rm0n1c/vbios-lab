@@ -273,6 +273,11 @@ def thermal(b, a):
 
 # ---------------------------------------------------------------- Power policy (P+0x2c)
 
+# 3.x, stock _nv013040rm: the class is (entry byte 0x42 << 4 | byte 0 & 0xf), cut to 8 bits; entries of fewer than 0x43 bytes
+# have no byte 0x42. Stock skips classes 0 and 7, builds the classes below and rejects the whole table for any other.
+PP3_CLASS_HIGH = 0x42
+PP3_CLASSES = frozenset((1, 2, 3, 4, 5, 6, 8, 9, 10, 0x10, 0x11, 0x12, 0x13))
+
 def power_policy(b, a):
     v = u8(b, a)
     if v is None:
@@ -306,12 +311,18 @@ def power_policy(b, a):
         if not _end(b, e, es):
             status = "truncated"; break
         cls = b[e] & 0xf
-        if fam == 0x20 and cls >= 10:
+        if fam == 0x30 and es > PP3_CLASS_HIGH:
+            cls = (b[e + PP3_CLASS_HIGH] << 4 | cls) & 0xff
+        skipped = cls in (0, 7)
+        if (cls >= 10 if fam == 0x20 else not (skipped or cls in PP3_CLASSES)):
             return section("refused", [key], version=v, header=hdr, reason="entry %d class %d (stock rejects the table)" % (i, cls))
         rows.append({"class": cls, "flag_bit4": b[e] >> 4 & 1, "byte1": b[e + 1], "min": u32(b, e + 2),
-                     "rated": u32(b, e + 6), "max": u32(b, e + 10), "skipped_by_stock": fam == 0x20 and cls in (0, 7)})
+                     "rated": u32(b, e + 6), "max": u32(b, e + 10), "skipped_by_stock": skipped})
     out = section(status, [key, "pp-unit"], version=v, header=hdr, entries=rows)
-    if idx is not None and idx < len(rows):
+    if idx is not None and idx < len(rows) and rows[idx]["skipped_by_stock"]:
+        out["tgp_mw"] = None
+        out["note"] = "TGP index 0x%02x names an entry of class %d, which stock skips: no TGP policy" % (idx, rows[idx]["class"])
+    elif idx is not None and idx < len(rows):
         t = rows[idx]
         out["tgp_mw"] = {"min": t["min"], "rated": t["rated"], "max": t["max"], "class": t["class"]}
         if not t["min"] <= t["rated"] <= t["max"]:

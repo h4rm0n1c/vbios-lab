@@ -25,8 +25,12 @@ def _power(p):
     i = p.get("header", {}).get("tgp_index")
     if i is None:
         return None, "the power policy header has no field for the board limit entry"
-    return None, "the table names no board limit entry (0xff): stock answers not supported" if i == NO_POWER else \
-        "board limit entry %s is not in the table" % i
+    if i == NO_POWER:
+        return None, "the table names no board limit entry (0xff): stock answers not supported"
+    rows = p.get("entries", [])
+    if i < len(rows) and rows[i].get("skipped_by_stock"):
+        return None, "board limit entry %d has class %d, which stock skips" % (i, rows[i]["class"])
+    return None, "board limit entry %s is not in the table" % i
 
 def _temperature(t):
     if (t or {}).get("status") != "decoded":

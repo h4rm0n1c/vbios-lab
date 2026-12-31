@@ -2,7 +2,7 @@
 import json, os, struct, subprocess, sys, tempfile, unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "vbioslab"))
-import synth, inventory, container, bit, tables, display, corpuslib, views, catalogue, perf, power, profile   # noqa: E402
+import synth, inventory, container, bit, tables, display, corpuslib, views, catalogue, perf, power, profile, limits   # noqa: E402
 import random   # noqa: E402
 import stock_fields   # noqa: E402
 
@@ -523,6 +523,36 @@ class PascalTables(unittest.TestCase):
         self.assertEqual(self.d["voltage_rail"]["entries"][0]["alt_rel_limit_vfe"], None)
         self.assertEqual(power.voltage_device(bytes([0x10, 4, 20, 1]) + bytes(20), 0)["status"], "refused")
         self.assertEqual(power.voltage_rail(bytes([0x30, 5, 11, 1]) + bytes(20), 0)["status"], "unsupported")
+
+    def test_power_policy_3x_class(self):
+        # _nv013040rm: class = byte 0x42 of the entry << 4 | byte 0 & 0xf, for entries of 0x43 bytes and more
+        def table(entry_size, classes, index=0):
+            head = bytearray(0x22)
+            head[:4] = bytes((0x30, len(head), entry_size, len(classes)))
+            head[0x0a] = index
+            for low, high in classes:
+                entry = bytearray(entry_size)
+                entry[0] = 0x30 | low                      # the high nibble of byte 0 is not part of the class
+                entry[2:14] = struct.pack("<3I", 1, 2, 3)
+                if entry_size > 0x42:
+                    entry[0x42] = high
+                head += entry
+            return bytes(head)
+        rows = [(1, 0), (0, 0), (7, 0), (0, 1), (3, 1)]     # 1, 0, 7, 0x10, 0x13
+        s = tables.power_policy(table(0x43, rows), 0)
+        self.assertEqual([(e["class"], e["skipped_by_stock"]) for e in s["entries"]],
+                         [(1, False), (0, True), (7, True), (0x10, False), (0x13, False)])
+        self.assertEqual(s["tgp_mw"], {"min": 1, "rated": 2, "max": 3, "class": 1})
+        for size in (46, 54, 0x42):                         # no byte 0x42: the low nibble alone
+            s = tables.power_policy(table(size, rows[:3] + [(3, 0)]), 0)
+            self.assertEqual([(e["class"], e["skipped_by_stock"]) for e in s["entries"]],
+                             [(1, False), (0, True), (7, True), (3, False)])
+        for bad in ((0xb, 0), (7, 1), (4, 1), (0, 2)):      # 0xb, 0x17, 0x14, 0x20: stock rejects the whole table
+            self.assertEqual(tables.power_policy(table(0x43, [(1, 0), bad]), 0)["status"], "refused", bad)
+        s = tables.power_policy(table(46, [(1, 0), (0, 0)], index=1), 0)   # the board limit entry is one that stock skips
+        self.assertIsNone(s["tgp_mw"])
+        self.assertIn("stock skips", s["note"])
+        self.assertIn("stock skips", limits.limits({"power_policy": s}, generation="Pascal")["power_note"])
 
     def test_power_sensors_and_ina3221(self):
         e = self.d["power_sensors"]["entries"]
