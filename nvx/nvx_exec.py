@@ -181,6 +181,7 @@ P40_OTHER_ASSUME = {0x10a0a4: 0x200}
 PATIENCE, PASCAL_PATIENCE = 8.0, 128.0
 TIMER = (0x9400, 0x9410)
 PROM, PROM_SIZE = 0x300000, 0x100000
+MEMORY_STRAP = 0x10ebb0  # GP10x: the strap of the memory; another value picks other rows of the same image
 FROM_ROM = "the ROM file (--rom)"
 CHILD_CLASSES = {0x2081: 4}  # {class that World.control allocates when first used: size of its allocation parameters}
 
@@ -962,7 +963,7 @@ class World:
                 self.narrow -= set(start or ())
                 self.later = self.later or later
             if self.assumed and not trace:  # the GM107 world of the configured trace (board_world does this for --trace)
-                if known := sorted(set(self.assumed) & set(self.first)):
+                if known := sorted(set(self.assumed) & set(self.first) - {MEMORY_STRAP}):
                     raise Missing("--assume is for a register that the trace does not have; it has " + ", ".join(f"{o:06x}" for o in known))
                 self.first.update(self.assumed)
         if self.other_rom:
@@ -1126,7 +1127,7 @@ class World:
         first = dict(first)
         for off, value in zip(TIMER, (0x1000, 0)):  # the timer model starts from a value
             first.setdefault(off, value)
-        if known := sorted(set(self.assumed) & set(first)):
+        if known := sorted(set(self.assumed) & set(first) - {MEMORY_STRAP}):
             raise Missing("--assume is for a register that the trace does not have; it has " + ", ".join(f"{o:06x}" for o in known))
         first.update(self.assumed)
         image = Path(rom).read_bytes() if rom else prom_image(first)
@@ -3500,7 +3501,7 @@ def main(argv=None):
         p.add_argument("--trace", help="trace of another board: an mmiotrace, or our compact form (r OFFSET VALUE) after a PCIDEV line; plain, .gz or .xz")
         p.add_argument("--rom", help="VBIOS of that board. Without --trace: this VBIOS on the registers of the recorded GM107; the reply is labelled MIXED")
     for p in (run, objects, check, mclk, py, serve, vector):
-        p.add_argument("--assume", action="append", default=[], metavar="REG=VALUE", help="a register that the trace does not have")
+        p.add_argument("--assume", action="append", default=[], metavar="REG=VALUE", help="a register that the trace does not have, or the memory strap 0x10ebb0 of a Pascal card")
     for p in (run, objects, check, mclk, py, serve):
         p.add_argument("--card", type=card_ids, metavar="DEVICE[:SUBSYSTEM]", help="other PCI ids for the traced card")
     for p in (run, mclk, py):

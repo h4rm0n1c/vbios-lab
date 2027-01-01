@@ -101,6 +101,17 @@ class Timing(unittest.TestCase):
                          [(0xc00, 0xc00), (0xc00, 0), (0xc00, 0), (0xc00, 0)])
         self.assertNotIn(0x338, self.rows())
 
+    def test_top_byte_up_to_the_limit(self):                # words of stock 580.178.04: GTX 1060 strap 2 (limit 3999), Tesla P40 strap 1 (3800)
+        import struct
+        def word(value, **more):
+            d = bytearray(52); struct.pack_into("<I", d, 12, value)
+            return {o: v & m for o, m, v, _, _ in memprog.timing_rows(bytes(d), bytes(11), 3, False, **more)}[0x29c]
+        self.assertEqual([word(w, limit=3999, mhz=m, pascal=True) for w, m in ((0x220018ec, 405), (0x220010ea, 810), (0x230049f8, 3802), (0x230049f8, 4004))],
+                         [0x220018ec, 0x10ea, 0x49f8, 0x230049f8])
+        self.assertEqual(word(0x230040ec, limit=3800, mhz=3615, pascal=True), 0x40ec)
+        self.assertEqual(word(0x220018ac, limit=0, mhz=810, pascal=True), 0x220018ac)
+        self.assertEqual(word(0x330018ac, limit=3800, mhz=810, gm10x=True), 0x220018ac)     # _nv044290rm, read only
+
 
 class Control(unittest.TestCase):
     """control_rows against stock's own scripts, for the tables of two boards and for each single changed table bit."""
@@ -198,7 +209,7 @@ class Captures(unittest.TestCase):
             path = image(c["rom_sha256_prefix"])
         except (OSError, ValueError):
             self.skipTest("GTX 750 Ti image not in VBIOSLAB_INDEX")
-        rows = {x["address"]: x["value"] for x in memprog.build(path, 5, 2700)["registers"]}
+        rows = {x["address"]: x["value"] for x in memprog.build(path, 4, 2700)["registers"]}
         self.assertNotEqual(rows["0x10f290"], c["writes"]["0x10f290"])
         with self.assertRaisesRegex(memprog.Refused, "no Memory Clock Table entry"):
             memprog.build(path, 3, 2700)
@@ -208,6 +219,15 @@ class Captures(unittest.TestCase):
         self.assertEqual((top["timing_index"], top["range_mhz"]), (above["timing_index"], above["range_mhz"]))
         for strap, mhz in ((-10, 2700), (16, 2700), (6, 0)):
             with self.assertRaises(memprog.Refused): memprog.build(path, strap, mhz)
+
+    def test_empty_timing_entry_is_refused(self):
+        try:
+            path = image("a613efc82e8b49fe")
+        except (OSError, ValueError):
+            self.skipTest("GTX 1050 Ti image not in VBIOSLAB_INDEX")
+        with self.assertRaisesRegex(memprog.Refused, "empty"):       # stock's builder returned 0xffff, from 12 of 12 start states
+            memprog.build(path, 2, 2505)
+        self.assertEqual(memprog.build(path, 2, 3504)["mhz"], 3504)  # stock builds this one
 
 
 if __name__ == "__main__":

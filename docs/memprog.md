@@ -12,6 +12,7 @@ Families: GM107, GM108, GM200, GM204, GM206, GP102, GP104, GP106, GP107, GP108. 
 | Output | Source |
 |---|---|
 | timing registers `0x..290`, 294, 298, 29c, 2a0, 2a4, 2a8, 2ac, 2cc, 2e8, 248 | dwords 0 to 10 of the Memory Tweak Table (0x20) entry that byte 0 of the strap entry names, in the Memory Clock Table (0x11) range that holds the clock |
+| `0x..29c` bits 31:24 | If the Memory Information Table entry has a clock limit: 0 above 500 MHz up to that limit (`_nv044291rm`; GM107 and GM108 `0x22`, `_nv044290rm`). Above the limit, at 500 MHz or less, and without a limit: timing dword 3 |
 | MR0 bits 11:0 | `WL & 7`, `(CL - 5) << 3 & 0x78`, `(WR - 4) << 8 & 0xf00`; GDDR5X with WR above 19: `(WR - 20) / 2 << 8` |
 | GDDR5X: `0x..340` bits 11:6 | timing dword 0 bits 22:17 |
 | Pascal: `0x..390`, `0x..394`, `0x..508`, `0x..2f4` | timing dwords 13, 14, 15, and 16 if the entry has it (`_nv044294rm`) |
@@ -172,5 +173,8 @@ The M10 values come from one card, and the VBIOS of the same version from two ot
   and reports an error (0x4a, `_nv000180rm`), so the tool refuses that strap.
 - `_nv020814rm` can skip the `0x..338` limit rule by a flag of ClockManager. The tool does not model that flag.
 - A clock inside a Memory Clock Table range is not shown to be stable.
+- Some boards have an empty timing entry (all bytes 0) for a clock range, for example GTX 1050 Ti images with strap 2 or 7.
+  Stock builds no script for such a clock, and the tool refuses it. `_nv045776rm` asks for a CL only if another row of the
+  strap has one; all 2,213 pairs of image and strap of the corpus that the tool can read have one, and 36 have an empty row.
 - Refused: a clock between the reference PLL maximum and the DRAM PLL minimum, and boards with an integer-only reference PLL.
   No capture shows those paths.

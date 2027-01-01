@@ -582,6 +582,8 @@ CITES.update({
                    "run offline with a GTX 1080 VBIOS (881 changed tables), equal to a recorded GTX 1080 Ti switch"),
     "memprog-gpio": ("stock-derived", "read", "stock run offline: strap byte 0x02 bit 2 moves the DCB GPIO line of function 0x18 (FBVDDQ), bit 3 that of 0x2e (FBVREF); register 0xd610 + 4 * pin, "
                      "bit 12 data, bit 13 output off"),
+    "memprog-top-byte": ("stock-derived", "read", "_nv044293rm: above 500 MHz for GDDR5 / GDDR5X, MemorySystem+0x5e0: _nv044290rm (GM107, GM108) or "
+                         "_nv044291rm (GM20x, GP10x) changes bits 31:24 of dword 3 if the clock is not above the limit of the Memory Information Table entry"),
     "memprog-limit": ("stock-derived", "read", "_nv000180rm: bytes 5 and 6, bits 12:0, of the Memory Information Table entry, in MHz; "
                       "_nv020814rm sets 0x..338 bits 11:10 when it is not 0 and below the target clock"),
     "memprog-flag": ("stock-derived", "read", "_nv000234rm, _nv020814rm: 0x10fd40 / 0x9a0d40 bit 5 = strap entry byte 8 bit 6"),

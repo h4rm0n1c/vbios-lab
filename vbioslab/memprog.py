@@ -133,9 +133,12 @@ def pll_rows(pll, entry, mhz, exact=False):
 
 # ---------------------------------------------------------------- timing table, mode registers
 
-def timing_rows(d, strap, info3, x5, limit=None, mhz=0, fast=0, pascal=False):
+def timing_rows(d, strap, info3, x5, limit=None, mhz=0, fast=0, pascal=False, gm10x=False):
     w = [u32(d, 4 * i) for i in range(11)]
     rows = [(o, ALL, w[i], "timing table dword %d" % i, "memprog-timing") for i, o in TIMING]
+    if limit and 500 < mhz <= limit:    # stock _nv044293rm calls _nv044290rm (GM107, GM108) or _nv044291rm (GM20x, GP10x)
+        rows[3] = (0x29c, ALL, w[3] & 0xffffff | (0x22000000 if gm10x else 0), "timing table dword 3, but bits 31:24 are %s "
+                   "above 500 MHz up to the clock limit %d MHz of the memory information entry" % ("0x22" if gm10x else "0", limit), "memprog-top-byte")
     cl, wl, wr = w[1] & 0x7f, w[1] >> 7 & 0x7f, w[2] >> 16 & 0x7f
     rows += [(0x300, 0xfff, wl & 7 | (cl - 5) << 3 & 0x78 | ((wr - 20) // 2 if x5 and wr > 19 else wr - 4) << 8 & 0xf00, "MR0 from CL %d, WL %d, WR %d" % (cl, wl, wr), "memprog-mode"),
              (0x354, 3, (cl > 20) | (wr > 19) << 1, "MR8 from CL, WR", "memprog-mode"),
@@ -309,7 +312,8 @@ NOT_DERIVED = {
     "PLL control": "0x132000, 0x132020, 0x132028, 0x13202c, 0x137320, 0x1373f0, 0x1373f4: bits of the current value",
     "voltage": "the lines of FBVDDQ and FBVREF are given. The level in volts is not in the file"}
 
-def build(path, strap, mhz):
+def tables(path, strap, mhz):
+    """The rows of the tables that one switch uses, after each refusal. Also used by memorder."""
     if type(mhz) is not int or type(strap) is not int:
         raise Refused("strap and mhz must be whole numbers")
     with open(path, "rb") as f:
@@ -357,15 +361,27 @@ def build(path, strap, mhz):
     entry, sub, times = parts(e)
     if sub[0] >= len(tweak["entries"]):
         raise Refused("timing index %d is not in the Memory Tweak Table" % sub[0])
+    # Some boards have an empty timing entry. _nv045776rm stops the switch when the row has no CL but another row of the strap has one
+    if not times[4] & 0x7f:
+        raise Refused("timing entry %d, for %d MHz on strap index %d, is empty (CL 0): stock refuses this switch" % (sub[0], mhz, g))
+    return dict(bytes=b, image=r, family=fam, decoded=dec, memory=mem, types=types, clock=clock, base=base, info3=info3, limit=limit,
+                ramcfg_index=g, entry=e, above=above, parts=parts, row=(entry, sub, times),
+                used=[parts(x) for x in clock["entries"] if not x["unused"] and x["straps"][g]["timing_index"] < len(tweak["entries"])],
+                info_index=None if not sel["info_entries"] else min(sel["info_entries"], key=lambda e: (e["slot"], e["index"]))["index"],
+                info_entries=sel["info_entries"])
+
+def build(path, strap, mhz):
+    t = tables(path, strap, mhz)
+    b, fam, dec, types, base, info3, limit = (t[k] for k in ("bytes", "family", "decoded", "types", "base", "info3", "limit"))
+    g, e, above, used, (entry, sub, times) = (t[k] for k in ("ramcfg_index", "entry", "above", "used", "row"))
     fb = 0x10f000 if fam.startswith("GM") else 0x9a0000
     ptr = dec["bit"].get("C", {}).get("fields", {}).get("pll_info_ptr")
     if not ptr:
         raise Refused("no PLL info pointer in BIT 'C'")
     rows, freq = pll_rows(decode.pll_table(b, base, container.expansion(b, base), ptr), entry, mhz, fam in ("GP107", "GP108"))
-    used = [parts(x) for x in clock["entries"] if not x["unused"] and x["straps"][g]["timing_index"] < len(tweak["entries"])]
     control, kept = control_rows((entry, sub, times), used, "M" if fam.startswith("GM") else "X" if "GDDR5X" in types else "P", freq["path"] == "DRAM PLL")
     def full(o): return o if o > 0xffff else 0x9a0000 + o if o > 0xfff else fb + o
-    rows = [(full(o), m, v & m, w, k) for o, m, v, w, k in merged(timing_rows(times, sub, info3, "GDDR5X" in types, limit, mhz, entry[17] >> 7, fam.startswith("GP")) + control)] + rows + voltage_rows(sub, used, dec.get("gpio") or {}, fam.startswith("GP"))
+    rows = [(full(o), m, v & m, w, k) for o, m, v, w, k in merged(timing_rows(times, sub, info3, "GDDR5X" in types, limit, mhz, entry[17] >> 7, fam.startswith("GP"), fam in ("GM107", "GM108")) + control)] + rows + voltage_rows(sub, used, dec.get("gpio") or {}, fam.startswith("GP"))
     reg, sh, mask = STRAP[fam[:2]]
     return section("decoded", sorted({k for *_, k in rows} | {"memprog-strap"}), evidence_class="offline derivation; not run on hardware",
                    family=fam, strap=strap, ramcfg_index=g, memory_types=types, mhz=mhz,

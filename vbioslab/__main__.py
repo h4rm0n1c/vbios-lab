@@ -11,6 +11,8 @@
     python3 -m vbioslab unpack FILE [--out DIR]                 VBIOS images in an NVIDIA update program, also those stored as differences
     python3 -m vbioslab memprog FILE --strap N --mhz M [--json OUT]
                                                                 memory switch register words for one strap and clock (GDDR5)
+    python3 -m vbioslab memorder FILE --strap N --to MHZ [--from MHZ] [--regs JSON] [--trained] [--json OUT]
+                                                                the whole memory switch script, step by step (Pascal; docs/memorder.md)
     python3 -m vbioslab board-power FILE [--reading SENSOR.INPUT=MW[,MA,MV] ...] [--pstate P0] [--json OUT]
     python3 -m vbioslab power-counter FILE --mv MV --temperature C (--leakage-ma MA | --fuse ID=VALUE ...) [--json OUT]
                                                                 register words of the power counter in the GPU (Maxwell, Pascal)
@@ -47,7 +49,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 COMMANDS = {"inventory": "inventory.py", "population": "population.py", "pairwise": "pairwise.py", "profile": "profile.py",
             "envytools": "envytools_adapter.py", "synth": "synth.py", "coverage": "coverage.py", "provenance": "provenance.py",
             "select": "selection.py", "initscripts": "initscript.py", "initregs": "initscript.py", "register": "registers.py",
-            "objvbios": "objvbios.py", "memprog": "memprog.py", "power-counter": "power_counter.py", "board-power": "board_power.py", "memseq": "memseq.py", "regrefs": "semantic.py", "nvrs-diff": "nvrs_diff.py",
+            "objvbios": "objvbios.py", "memprog": "memprog.py", "memorder": "memorder.py", "power-counter": "power_counter.py", "board-power": "board_power.py", "memseq": "memseq.py", "regrefs": "semantic.py", "nvrs-diff": "nvrs_diff.py",
     "nvoc": "nvoc.py", "regress": "regress.py", "program-census": "program_census.py",
     "pstate40-domains": "domain_identity.py", "falcon-call": "falcon_call.py",
     "unpack": "unpack.py", "compare": "compare.py"}

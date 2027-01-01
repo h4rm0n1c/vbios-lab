@@ -8,8 +8,17 @@ decodes far more; it uses envytools as one of its sources and as a reference.
 The folder [nvx/](nvx/README.md) goes one step further: what does NVIDIA's driver **do** with a value? It runs the driver's own code offline, and holds
 a map from the bytes of a GM107 VBIOS to the registers that they reach.
 
-Version 0.16.0. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
+Version 0.17.0. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
 Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
+
+## 0.17.0
+
+- **`memorder`**, a new command: the whole memory clock switch of a Pascal board or a GTX 750 Ti, in the order of NVIDIA's driver: each register write, wait and poll, with
+  its reason. Equal to the script of NVIDIA's own code, run offline, in all 1,613 switches of 34 pairs of board and memory strap, and on a GTX 750 Ti.
+- **Corrected:** `vbios_memprog` gave a wrong top byte of the timing word `0x..29c` for memory with a clock limit, which includes many boards with Micron or Hynix memory. Please run
+  those again. It now also refuses a clock whose timing entry is empty, as the driver does.
+
+Rules, comparison and limits: [docs/memorder.md](docs/memorder.md); changes: [docs/release-0.17.0.md](docs/release-0.17.0.md).
 
 ## 0.16.0
 
@@ -529,6 +538,7 @@ vbioslab/semantic.py           computed nvdriver register references
 vbioslab/regress.py            known-answer regression runner
 vbioslab/memseq.py             PMU memory scripts: read, label, compare, run offline (command only, docs/memseq.md)
 vbioslab/memprog.py            memory switch register words and their MCP tool (tools_memprog.py, docs/memprog.md)
+vbioslab/memorder.py           the memory switch script, step by step (command only, docs/memorder.md)
 vbioslab/power_counter.py      power counter words, sensor chip or counter, and the MCP tool (tools_power_counter.py, docs/power-counter.md)
 vbioslab/board_power.py        board power from sensor readings, and if nvidia-smi shows it, and the MCP tool (tools_board_power.py, docs/board-power.md)
 vbioslab/pmu_images.py         one profile per PMU firmware image, and the registers behind its ports (docs/firmware.md)
