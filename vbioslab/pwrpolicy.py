@@ -225,10 +225,10 @@ def power_policy(b, a):
 
 def added_by_stock(policy, bit_i):
     """{"policy": N, "copy_of": I}: on three old Pascal boards stock makes policy N, a copy of the power target policy I, and uses it as the power target."""
-    target, rows = (policy.get("header") or {}).get("power_target_index"), policy.get("entries") or []
-    used = [i for i, r in enumerate(rows) if not r["skipped_by_stock"]]
-    if policy.get("status") != "decoded" or target not in used or used[-1] > 30:
-        return None
     if bit_i.get("board_project") not in DOUBLED or not (bit_i.get("build_number") or DOUBLED_BEFORE) < DOUBLED_BEFORE:
+        return None
+    target, rows = (policy.get("header") or {}).get("power_target_index"), policy.get("entries") or []
+    used = [i for i, r in enumerate(rows) if not r.get("skipped_by_stock")]           # a Fermi row does not have the key
+    if policy.get("status") != "decoded" or target not in used or used[-1] > 30:
         return None
     return {"policy": used[-1] + 1, "copy_of": target}

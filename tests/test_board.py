@@ -587,6 +587,9 @@ class Limits(unittest.TestCase):
         for index in [255] + skipped:
             self.assertIsNone(pwrpolicy.added_by_stock(dict(policy, header={"power_target_index": index}), old))
         self.assertIsNone(pwrpolicy.added_by_stock({}, old))
+        fermi = {"status": "decoded", "header": {}, "entries": [{"index": 0}]}            # its rows have no "skipped_by_stock"
+        for bit_i in ({}, old):
+            self.assertIsNone(pwrpolicy.added_by_stock(fermi, bit_i))
 
     def test_no_power_limit(self):
         for table, text in (({"status": "decoded", "header": {"tgp_index": 255}, "tgp_mw": None}, "not supported"),

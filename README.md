@@ -8,8 +8,17 @@ decodes far more; it uses envytools as one of its sources and as a reference.
 The folder [nvx/](nvx/README.md) goes one step further: what does NVIDIA's driver **do** with a value? It runs the driver's own code offline, and holds
 a map from the bytes of a GM107 VBIOS to the registers that they reach.
 
-Version 0.14.0. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
+Version 0.15.0. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
 Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
+
+## 0.15.0
+
+- **Corrected:** `vbios_vf_curve` used the wrong distance between curve points on GP102 to GP108, so a core voltage could be one or two steps too low. Please run those again.
+- **P100 voltage curve**, checked with the operating points of two cards, and the minimum voltage of each rail.
+- **Memory switch:** GDDR5X, 27 more control registers and the two voltage lines of the memory.
+- **Power, temperature, fan, clock and voltage tables:** most fields have a name and a meaning now, proven with NVIDIA's own code. Eight new tables: what each P-state can
+  switch off, the voltage sensors on the chip, and the loops that correct the voltage.
+- **Some fields have new names.** The list of old and new names, and the limits, are in [docs/release-0.15.0.md](docs/release-0.15.0.md). An inventory must be built again.
 
 ## 0.14.0
 
