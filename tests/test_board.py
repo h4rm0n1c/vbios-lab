@@ -552,11 +552,22 @@ class Limits(unittest.TestCase):
         self.assertTrue({0, 1, 14}.isdisjoint(rows))
         self.assertNotIn("supply_limits", limits.limits({"power_policy": policy}))
 
+    def test_step_limits_that_rise(self):
+        made = power_tables.version3()
+        header, size, count, wide = made[1], made[2], made[3], 0x53
+        rows = [bytearray(made[header + i * size:header + (i + 1) * size].ljust(wide, b"\0")) for i in range(count)]
+        made = made[:2] + bytes([wide]) + made[3:header]
+        self.assertEqual(pwrpolicy.power_policy(made + b"".join(rows), 0)["entries"][2]["step_limits"], [45001])
+        rows[2][0x2e:0x36] = (10001).to_bytes(4, "little") + (10002).to_bytes(4, "little")
+        table = made + b"".join(rows)
+        policy = pwrpolicy.power_policy(bytes(table), 0)
+        self.assertEqual(policy["status"], "refused")
+        self.assertIn("entry 2", policy["reason"])
+
     def test_the_policy_that_stock_adds(self):
         policy = pwrpolicy.power_policy(power_tables.version3(), 0)
-        target, last = policy["header"]["power_target_index"], max(i for i, r in enumerate(policy["entries"]) if not r["skipped_by_stock"])
         old = {"board_project": "G413-0000", "build_number": 0x13ce95b}
-        self.assertEqual(pwrpolicy.added_by_stock(policy, old), {"policy": last + 1, "copy_of": target})
+        self.assertEqual(pwrpolicy.added_by_stock(policy, old), {"policy": 16, "copy_of": 15})      # rows 16 to 19 have class 0
         for other in ({}, dict(old, build_number=0x13ce95c), dict(old, build_number=None), dict(old, board_project="G413-0005")):
             self.assertIsNone(pwrpolicy.added_by_stock(policy, other))
         skipped = [i for i, r in enumerate(policy["entries"]) if r["skipped_by_stock"]]

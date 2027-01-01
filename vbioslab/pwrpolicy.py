@@ -63,6 +63,8 @@ def _class_fields(cls, e, new, take):
         steps = [take(k, 4) for k in (0x1a, 0x2e, 0x32, 0x4b, 0x4f) if k + 4 <= es and (new or k == 0x1a)]
         if any(steps):
             r["step_limits"] = [x for x in steps if x]
+        if any(y > x for x, y in zip(steps, steps[1:])):
+            r["step_limits_rise"] = True
     elif cls in (4, 8):
         r["relationship_range"] = [take(14), take(15)]
     elif cls == 5:
@@ -191,6 +193,8 @@ def power_policy(b, a):
             return section("refused", [key], version=v, header=hdr, reason="entry %d class %d (stock rejects the table)" % (i, cls))
         row = {"class": cls, "min": u32(e, 2), "rated": u32(e, 6), "max": u32(e, 10), "skipped_by_stock": skipped}
         rows.append(row if skipped else dict(row, **_entry(e, cls, new)))
+        if rows[-1].pop("step_limits_rise", False):
+            return section("refused", [key, "pp-use"], version=v, header=hdr, entries=rows, reason="entry %d: a step limit is above the one before it (stock rejects the entry)" % i)
     out = section(status, [key, "pp-unit", "pp-names", "pp-use", "pp-scale"], version=v, header=hdr, entries=rows)
     if status == "decoded":
         at, size, count = a + hs + n * es, hdr.get("relationship_entry_size", 0), hdr.get("relationship_count", 0)

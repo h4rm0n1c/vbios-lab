@@ -3,7 +3,7 @@ import os
 import bit, display, tables, perf, power, catalogue, clocks as clk
 import kepler as k470
 import memory
-import gpio, therm, pwrtables, pwrpolicy, boardext, initscript, dcb43, clockrange, limits, memclock, power_counter
+import gpio, therm, pwrtables, pwrpolicy, boardext, initscript, dcb43, clockrange, limits, lowpower, memclock, power_counter
 from container import inforom, resolve, u16, u32
 from evidence import section
 
@@ -54,6 +54,12 @@ TABLES = (  # name, 'P' field, decoder (b, a, ctx), evidence of the pointer
     ("fan_policy", "fan_policy_table_ptr", lambda b, a, c: boardext.fan_policy(b, a), "bit-P-ext"),
     ("didt", "didt_table_ptr", lambda b, a, c: boardext.didt(b, a, catalogue.generation_of(c["family"])), "bit-P-ext"),
     ("fan_test", "fan_test_table_ptr", lambda b, a, c: boardext.fan_test(b, a), "bit-P-ext"),
+    ("lpwr_index", "lpwr_index_table_ptr", lambda b, a, c: lowpower.index(b, a), "bit-P-lpwr"),
+    ("lpwr_pcie", "lpwr_pcie_table_ptr", lambda b, a, c: lowpower.pcie(b, a), "bit-P-lpwr"),
+    ("lpwr_pcie_host", "lpwr_pcie_host_table_ptr", lambda b, a, c: lowpower.pcie_host(b, a), "bit-P-lpwr"),
+    ("lpwr_graphics", "lpwr_graphics_table_ptr", lambda b, a, c: lowpower.graphics(b, a), "bit-P-lpwr"),
+    ("lpwr_memory", "lpwr_memory_table_ptr", lambda b, a, c: lowpower.memory(b, a), "bit-P-lpwr"),
+    ("lpwr_gc6", "lpwr_gc6_table_ptr", lambda b, a, c: lowpower.gc6(b, a), "bit-P-lpwr"),
 )
 NOT_DECODED = {
     "Memory tables: unknown fields; the board's strap": "memory.py keeps fields without a public name raw; the "
@@ -63,7 +69,9 @@ NOT_DECODED = {
         "raw; no source establishes the number format (clocks.vfe keeps them raw)",
     "Clock Programming: the meaning of PLL byte +3, flag bit 7, V/F byte 1, the FLL dwords; which of the two stock "
         "0x10 readers runs": "positions only (clocks.clock_programming)",
-    "P-state 5.0 base bytes, header +6 and +8; vP-state 2.x clock bits 14..27 (copied by stock) and 28..31; vP-state "
+    "Deep idle table ('P' +0x88), clock table 'C' +0x1c, idle sequence table ('P' +0x90)": "stock has no reader for the first; the "
+        "fields of the other two have no name",
+    "P-state 5.0 base byte +1; vP-state 2.x clock bits 14..27 (copied by stock) and 28..31; vP-state "
         "0x21": "not established (no stock P-state 5.0 reader read; 0x21 reader _nv013054rm not read)",
     "Boost / CSTEP on Pascal and later, other versions than 0x11 / 0x10": "not established",
     "Power Policy 0x4X": "stock has a separate parser (_nv013041rm), not derived",
@@ -105,20 +113,24 @@ def clock_programming(b, base, exp, toks, cd):
         out["relationships"] = rel
     return out
 
-def fll_table(b, base, exp, bitdir):
-    """The FLL (NAFLL) table behind BIT 'C' version 2 dword 4 (+0x10). The pointer is read from the token data here;
-    the decoded 'C' token keeps that dword under `unknown`, as before."""
+def table_of_bit_c(b, base, exp, bitdir, off, what, decoder):
+    """A table behind a dword of BIT 'C' version 2. The pointer is read from the token data here; the decoded 'C' token keeps
+    that dword under `unknown`, as before."""
     C = next((t for t in (bitdir or {}).get("tokens", []) if t["id"] == "C"), None)
     if not C or C["version"] != 2:
         return section("absent", ["bit-C"], reason="no BIT 'C' version 2 token")
     a = base + C["rel"]
-    ptr = u32(b[a:a + (C["size"] or 0)], 0x10) if 0 <= a <= len(b) else None
+    ptr = u32(b[a:a + (C["size"] or 0)], off) if 0 <= a <= len(b) else None
     if not ptr:
-        return section("absent", ["bit-C"], reason="no FLL table pointer in BIT 'C' version 2 (dword at +0x10)")
+        return section("absent", ["bit-C"], reason="no %s pointer in BIT 'C' version 2 (dword at +0x%02x)" % (what, off))
     a = base + resolve(ptr, exp)
-    out = clk.fll_table(b, a)
+    out = decoder(b, a)
     out["pointer"], out["rel"], out["evidence"] = ptr, a - base, ["bit-C"] + out["evidence"]
     return out
+
+def fll_table(b, base, exp, bitdir):
+    """The FLL (NAFLL) table behind BIT 'C' version 2 dword 4 (+0x10)."""
+    return table_of_bit_c(b, base, exp, bitdir, 0x10, "FLL table", clk.fll_table)
 
 def pll_info(b, base, exp, toks):
     """BIT 'C' v1 PLL limits; only the stock 0x40 layout is decoded."""
@@ -226,6 +238,9 @@ def decode(b, base, exp, bitdir, family):
     out["clock_programming"] = clock_programming(b, base, exp, toks, out["clock_domains"])
     out["pll_info"] = pll_info(b, base, exp, toks)
     out["fll_table"] = fll_table(b, base, exp, bitdir)
+    out["voltage_sensors"] = table_of_bit_c(b, base, exp, bitdir, 0x14, "voltage sensor table", clk.voltage_sensors)
+    out["frequency_controllers"] = table_of_bit_c(b, base, exp, bitdir, 0x18, "frequency controller table",
+                                                  lambda b, a: clk.frequency_controllers(b, a, out["clock_domains"]))
     out["noise_aware_pll"] = noise_aware_pll(b, base, exp, toks)
     out["virtual_straps"] = boardext.virtual_straps(b, base, exp, toks.get("V"))
     out["dp_info"] = boardext.dp_info(b, base, exp, toks.get("d"))
@@ -251,6 +266,8 @@ def decode(b, base, exp, bitdir, family):
     if catalogue.generation_of(family) == "Kepler":
         k470.annotate(out, b, base, exp)
         kepler(out)
+    if out["lpwr_index"]["status"] == "decoded":
+        out["lpwr_index"]["by_pstate"] = lowpower.of_pstates(out.get("pstate"), out)
     out["clock_ranges"] = clockrange.ranges(out, catalogue.generation_of(family))
     generation = catalogue.generation_of(family)
     added = pwrpolicy.added_by_stock(out.get("power_policy") or {}, ((out.get("bit") or {}).get("i") or {}).get("fields") or {})

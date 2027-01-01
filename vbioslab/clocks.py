@@ -142,6 +142,81 @@ def fll_table(b, a):
         entries.append(row)
     return section("decoded", ev, version=version, layout_note=FLL_NOTE, header=header, entries=entries)
 
+# ---------------------------------------------------------------- voltage sensors (VIN) and frequency controllers ('C' v2 +0x14, +0x18)
+
+VIN_NAME = ("SYS", "LTC", "XBAR", "GPC0", "GPC1", "GPC2", "GPC3", "GPC4", "GPC5", "GPCS", "SRAM")
+
+def _signed(v, bits):
+    return v - (1 << bits) if v >> bits - 1 & 1 else v
+
+def _head(b, a, key, need):
+    """(version, header size, entry size, count), or the section that says why not. Version 0x10 only."""
+    if not 0 <= a < len(b):
+        return section("truncated", [key], reason="the table starts outside the file")
+    if b[a] != 0x10:
+        return unsupported([key], "version 0x%02x (only 0x10)" % b[a], version=b[a])
+    if a + need > len(b) or a + b[a + 1] > len(b):
+        return section("truncated", [key], version=b[a], reason="the header ends past the file")
+    return b[a:a + 4]
+
+def voltage_sensors(b, a):
+    """The ADCs that measure the voltage of a part of the chip, and their nominal scale. Each card has its own scale in fuses."""
+    h = _head(b, a, "vin10", 9)
+    if isinstance(h, dict):
+        return h
+    v, hs, es, n = h
+    hdr = {"header_size": hs, "entry_size": es, "entry_count": n}
+    if hs < 9 or es < 3:
+        return section("refused", ["vin10"], version=v, header=hdr, reason="header size %d, entry size %d (at least 9 and 3)" % (hs, es))
+    f, cal = b[a + 4], u32(b, a + 5)
+    kind = f >> 4
+    hdr.update(calibration_revision=f & 7, disable_control=bool(f & 8), calibration_type={0: "slope and intercept", 1: "gain and offset"}.get(kind, kind),
+               unknown=[[k, 1, b[a + k]] for k in range(9, hs)])
+    if kind == 0:
+        hdr.update(slope_uv_per_code=(cal >> 10 & 0xf) * 1000 + (cal & 0x3ff), intercept_uv=(cal >> 18 & 0x3ff) * 1000 + (cal >> 14 & 0xf) * 100)
+    elif kind == 1:
+        hdr.update(gain=_signed(cal & 0x7f, 7), offset=_signed(cal >> 7 & 0x1f, 5))
+    rows = []
+    for i in range(n):
+        e = b[a + hs + i * es:a + hs + (i + 1) * es]
+        if len(e) < es:
+            return section("truncated", ["vin10"], version=v, header=hdr, entries=rows)
+        if e[0]:
+            rows.append({"index": i, "type": e[0], "voltage_domain": e[1], "sensor": VIN_NAME[e[2]] if e[2] < len(VIN_NAME) else e[2],
+                         "unknown": [[k, 1, e[k]] for k in range(3, es)]})
+    return section("decoded", ["vin10"], version=v, header=hdr, entries=rows)
+
+def frequency_controllers(b, a, cd=None):
+    """The closed loops that hold the real frequency of an NAFLL at its target by a change of the voltage."""
+    h = _head(b, a, "fct10", 6)
+    if isinstance(h, dict):
+        return h
+    v, hs, es, n = h
+    hdr = {"header_size": hs, "entry_size": es, "entry_count": n}
+    if hs < 6 or es < 26:
+        return section("refused", ["fct10"], version=v, header=hdr, reason="header size %d, entry size %d (at least 6 and 26)" % (hs, es))
+    hdr.update(sampling_period_ms=u16(b, a + 4), unknown=[[k, 1, b[a + k]] for k in range(6, hs)])
+    names, rows = [r.get("domain") for r in (cd or {}).get("entries") or []], []
+    for i in range(n):
+        o = a + hs + i * es
+        if o + es > len(b):
+            return section("truncated", ["fct10"], version=v, header=hdr, entries=rows)
+        kind = b[o] & 0xf
+        if not kind:
+            continue
+        p0, p1 = u16(b, o + 2), u16(b, o + 4)
+        s32 = lambda k: _signed(u32(b, o + k), 32)
+        r = {"index": i, "type": {1: "PI"}.get(kind, kind), "clock_domain": names[b[o + 1]] if b[o + 1] < len(names) and names[b[o + 1]] else b[o + 1],
+             "controller": VIN_NAME[p0 & 0xff] if p0 & 0xff < 10 else p0 & 0xff, "frequency_of": ("broadcast", "min", "max", "avg")[p0 >> 8 & 3],
+             "slowdown_percent_min": p1 & 0xff, "poison_on_slowdown": bool(p1 & 0x100),
+             "gain_proportional": s32(6), "gain_integral": s32(10), "integral_decay": s32(14), "voltage_delta_min_uv": s32(18), "voltage_delta_max_uv": s32(22)}
+        if es >= 34:
+            r.update(frequency_cap_mhz=_signed(u16(b, o + 26), 16), frequency_cap_below_vmin_mhz=_signed(u16(b, o + 28), 16),
+                     hysteresis_up_mhz=_signed(u16(b, o + 30), 16), hysteresis_down_mhz=_signed(u16(b, o + 32), 16))
+        r["unknown"] = [[k, 1, b[o + k]] for k in range(34 if es >= 34 else 26, es)]
+        rows.append(r)
+    return section("decoded", ["fct10"], version=v, header=hdr, entries=rows)
+
 # ---------------------------------------------------------------- Clock Programming ('C' v2 dword 3)
 
 PROG_TYPE = {0: "MASTER_RATIO", 1: "MASTER_TABLE", 2: "SLAVE", 0xf: "DISABLED"}

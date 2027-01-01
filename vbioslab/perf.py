@@ -90,7 +90,7 @@ def pstate50(b, a, cd=None):
         return section("refused", ["pstate50"], version=v, reason="header %d, base %d, count %d, clock entry %d x %d "
                        "(nvdriver: header >= 10, base >= 2, count <= 16, clock entry >= 6, clocks <= 32)" % (hs, bs, n, cs, cc))
     hdr = {"header_size": hs, "base_entry_size": bs, "entry_count": n, "clock_entry_size": cs, "clock_count": cc,
-           "boot_level": b[a + 7], "unknown": [[6, 1, b[a + 6]], [8, 2, u16(b, a + 8)]] + [[k, 1, b[a + k]] for k in range(10, hs)]}
+           "boot_level": b[a + 7], "cpi_support_level": b[a + 8], "cpi_features": b[a + 9], "unknown": [[6, 1, b[a + 6]]] + [[k, 1, b[a + k]] for k in range(10, hs)]}
     stride, rows, status = bs + cs * cc, [], "decoded"
     hal = hal_of(cd)
     names = [r.get("domain") for r in (cd or {}).get("entries", [])]
@@ -109,7 +109,7 @@ def pstate50(b, a, cd=None):
             clocks.append(clk)
         lvl = b[e]
         rows.append({"level": lvl, "p0": lvl == 0x0f, "pstate": 0xf - lvl if lvl <= 0xf else None, "unused": lvl == 0xff,
-                     "base_raw": [[k, 1, b[e + k]] for k in range(1, bs)], "clocks": clocks})
+                     "lpwr_index": b[e + 2] if bs > 2 else None, "base_raw": [[k, 1, b[e + k]] for k in range(1, bs)], "clocks": clocks})
     ev = ["pstate50", "pstate50-min"]
     out = section(status, ev, version=v, header=hdr, entries=rows)
     p0 = next((r for r in rows if r["p0"]), None)

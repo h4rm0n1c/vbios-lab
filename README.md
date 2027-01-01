@@ -862,6 +862,8 @@ give the full rules of the 0.5.0 rows.
 | Voltage Device Table ('P'+0x0c) | 0x50 header: mode, PWM Hz, min / max, base / scale (22-bit signed); entries kept as count only | #1416 (`_nv000251rm`) | pending |
 | Voltage Device ('P'+0x6c) | 0x1X, entry >= 24: type, rail, settle, PWM Hz, min / max / base / scale, operation | #1313, #332 | pending |
 | Voltage Rail ('P'+0x68) | 0x1X / 0x2X: split rail flag, boot uV; v1: equation of each limit, of the minimum voltage and of the boot voltage | #1313 (`_nv000915rm`) | pending |
+| Voltage sensors and frequency controllers ('C' v2 +0x14, +0x18) | 0x10: the ADCs and their nominal scale; the loops that correct the voltage ([docs/clocks.md](docs/clocks.md)) | stock `_nv000181rm`, `_nv000184rm`; names nvgpu | read; public source |
+| Idle and PCIe power tables ('P' +0x74 to +0x84, +0x8c) | 0x10 (PCIe also 0x11): what each P-state may switch off ([docs/low-power.md](docs/low-power.md)) | stock `_nv000222rm`, `_nv000175rm`, `_nv000174rm`, `_nv000220rm`, `_nv000224rm`, `_nv000216rm`; names nvgpu | read; public source |
 | VFE table ('P'+0x20) | 0x3X: header, variables (types 0..12), equations (types 0..7), value table; ranges, coefficients and criteria also as IEEE-754 singles | stock `_nv000273rm`, `_nv013056rm`, `_nv013100rm`; #530 / #332 names; corpus check of the singles | read; pending; inference |
 | Voltage map | 0x1X: min / max (& 0x1fffff), three coefficients | merged report `vbios-voltage-map-rea/parser.md`; envytools header | merged |
 | Power Sensors ('P'+0x28) | >= 0x20: class; class 1 only: I2C device index, shunts (INA3221 three, INA219 one; mOhm or 1/256 mOhm), config word, Mask/Enable word, GPIO function, slope and offset of the current | #1419 (`_nv013039rm`); envytools for the config name | pending |
@@ -909,7 +911,8 @@ Not decoded (the reason is in `decode.NOT_DECODED` and in every profile):
 - the number formats of VFE output ranges, coefficients, criteria and fuse scales (stock copies the dwords raw);
 - Clock Programming: the meaning of PLL byte +3, flag bit 7, V/F byte 1 and the FLL dwords, and which of the two
   stock 0x10 readers runs;
-- P-state 5.0 base bytes and header +6 and +8; vP-state 2.x clock bits 14..27 and 28..31; vP-state 0x21;
+- the deep idle table ('P' +0x88; stock has no reader), the idle sequence table ('P' +0x90) and the clock table 'C' +0x1c;
+- P-state 5.0 base byte +1 and header +6; vP-state 2.x clock bits 14..27 and 28..31; vP-state 0x21;
 - Boost and CSTEP on Pascal and later, and versions other than 0x11 / 0x10;
 - Power Policy 0x4X;
 - Voltage Device Table 0x50 mode 1 GPIO pins (entry bytes 0, 1);

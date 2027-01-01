@@ -135,7 +135,10 @@ P_V2 = {0x00: ("perf_table_ptr", "bit-P"), 0x04: ("memory_clock_table_ptr", "bit
         # 0.9.8: names from envytools (bit-P-names), users in stock read
         0x54: ("pstate_memory_clock_table_ptr", "bit-P-ext"), 0x58: ("fan_cooler_table_ptr", "bit-P-ext"),
         0x5c: ("fan_policy_table_ptr", "bit-P-ext"), 0x60: ("didt_table_ptr", "bit-P-ext"),
-        0x64: ("fan_test_table_ptr", "bit-P-ext")}
+        0x64: ("fan_test_table_ptr", "bit-P-ext"),
+        # idle and PCIe power tables (lowpower.py)
+        0x74: ("lpwr_index_table_ptr", "bit-P-lpwr"), 0x78: ("lpwr_pcie_table_ptr", "bit-P-lpwr"), 0x7c: ("lpwr_pcie_host_table_ptr", "bit-P-lpwr"),
+        0x80: ("lpwr_graphics_table_ptr", "bit-P-lpwr"), 0x84: ("lpwr_memory_table_ptr", "bit-P-lpwr"), 0x8c: ("lpwr_gc6_table_ptr", "bit-P-lpwr")}
 P_V1 = {0x00: ("perf_table_ptr", "bit-P"), 0x04: ("memory_clock_table_ptr", "bit-P"), 0x0c: ("thermal_table_ptr", "bit-P"),
         0x10: ("voltage_table_ptr", "bit-P")}
 

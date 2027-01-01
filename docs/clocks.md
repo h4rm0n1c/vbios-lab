@@ -8,6 +8,8 @@ equation, read a sensor or compute a clock or a voltage. `vbioslab/vfcurve.py` d
 |---|---|---|---|
 | Clock Programming table | BIT 'C' v2 dword 3 | 0x10, 0x35 | `clock_programming` |
 | FLL (NAFLL) table, public-source layout | BIT 'C' v2 dword 4 (+0x10) | 0x10, header 6, entry 15 | `fll_table` |
+| Voltage sensors (ADCs, NVIDIA: VIN) | BIT 'C' v2 dword 5 (+0x14) | 0x10 | `voltage_sensors` |
+| Frequency controllers | BIT 'C' v2 dword 6 (+0x18) | 0x10 | `frequency_controllers` |
 | Clocks table, stock entry rules and domain identities | BIT 'C' v2 dword 2 | 0x10 | `clock_domains.stock` |
 | Master / slave relationships | Clocks table and Clock Programming | 0x10 | `clock_programming.relationships` |
 | VFE table: header, variables, equations, value table | BIT 'P' v2 +0x20 | 0x30..0x3f | `voltage_map` (replaces `power.vfe30` in `decode.py`) |
@@ -31,6 +33,7 @@ Ghidra in read-only mode for this release. There is no nvdriver record of them; 
 |---|---|---|
 | `clkprog10` | stock-derived | `_nv000187rm` dispatcher; `_nv013018rm` / `_nv013019rm` readers |
 | `fll10` | public layout, contested | nvgpu `fll_descriptor_*_10` and `clk_fll.c`; nvdriver PR #332 `gp107_clock_fll.rs` differs on byte +8 |
+| `vin10`, `fct10` | stock-derived | `_nv000181rm`, `_nv000184rm`; names and units: nvgpu `bios.h`, `clk_vin.c`, `clk_freq_controller.c` |
 | `clkprog-530`, `clkprog-1483` | stock-derived, pending | nvdriver #530 / #332 and #1483 `gp107_clock_programs.rs` |
 | `clkdom-stock` | stock-derived | `_nv000192rm`, `_nv013024rm`, HAL table `_nv059905rm`, id-to-mask map `_nv021164rm` |
 | `clkdom-names` | observed | names of the RM API clock masks in nvdriver master (`rmapi/gpu.rs`, `ctrl_ext2.rs`) |
@@ -45,6 +48,26 @@ Ghidra in read-only mode for this release. There is no nvdriver record of them; 
 
 NVIDIA's open-gpu-kernel-modules (621.73.04) has nothing usable here. The clk and vfe control headers are
 empty stubs, and VBIOS perf tables are parsed in firmware that is not in that tree.
+
+## Voltage sensors (0x10): `voltage_sensors`
+
+Small ADCs on the chip measure the voltage at each part (`sensor`: SYS, GPC0 to GPC5, SRAM and more). The NAFLL clocks follow this voltage. The header has the nominal scale:
+
+| Chips | `intercept_uv` | `slope_uv_per_code` |
+|---|---|---|
+| GP100 | 400,000 | 9,000 |
+| other Pascal | 450,000 | 10,000 |
+| GV100 | `gain` and `offset`, both 0 | |
+
+Voltage = intercept + slope x code. Each card has its own scale in fuses, and the driver uses that one when it is there. The fuse values are not in the VBIOS. `voltage_domain` is the rail (1 = the
+second rail, on 26 boards for the SRAM sensor). In an offline start with a GTX 1060 VBIOS, the objects of the driver held this scale.
+
+## Frequency controllers (0x10): `frequency_controllers`
+
+A loop compares the real frequency of an NAFLL with its target and corrects the voltage (`type` PI: proportional and integral). `sampling_period_ms`: how often. `frequency_of`: which of the
+measured clocks counts. `frequency_cap_mhz`: a limit for the loop while the voltage is above the
+minimum (`frequency_cap_below_vmin_mhz`: below it); the names are from nvgpu, and that it limits the error is an *inference*. Only rows with type 1 are used; the other rows are not in the list. On most boards all gains are 0: the loop is
+there and corrects nothing. Bytes 34 and on (two indexes with a word each) have no name.
 
 ## FLL table (0x10): `fll_table`
 

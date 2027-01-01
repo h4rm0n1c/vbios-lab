@@ -20,7 +20,8 @@ import identity
 SHOW = 20
 STRUCTS = ("clock_domains", "pstate", "virtual_pstate", "voltage_map", "thermal", "power_policy", "perf_test_spec",
            "factory_oc", "voltage", "voltage_device", "voltage_rail", "power_sensors", "boost", "cstep", "display",
-           "thermal_cooler", "clock_programming", "fll_table", "memory",
+           "thermal_cooler", "clock_programming", "fll_table", "voltage_sensors", "frequency_controllers", "lpwr_index", "lpwr_pcie", "lpwr_pcie_host",
+           "lpwr_graphics", "lpwr_memory", "lpwr_gc6", "memory",
            "gpio", "thermal_device", "thermal_channel", "thermal_adjustment", "thermal_policy", "thermal_monitor",
            "voltage_policy", "power_topology", "power_leakage", "init_scripts", "pstate_memory_clock", "fan_cooler",
            "fan_policy", "fan_test", "didt", "noise_aware_pll", "virtual_straps", "dp_info", "power_sensing")

@@ -113,6 +113,22 @@ CITES = {
               "Nouveau reads only the sub-entries in the chip's clock domain list and ignores the header presence mask "
               "(envytools marks those sub-entries disabled); envytools labels Pascal sub-entry 8 PCIe. Id 0xff entries "
               "are unused (clk/base.c nvkm_pstate_new): the fields are null"),
+    "vin10": ("stock-derived", "read", "_nv000181rm: header '5b1d', entry '3b' or '4b'; type 0 scale: intercept bits 27:18 x 1000 + bits 17:14 x 100 uV, slope "
+              "bits 13:10 x 1000 + bits 9:0 uV for each code; type 1: signed gain bits 6:0, offset bits 11:7; sensor numbers from its map (version row 0). Names and "
+              "units: nvgpu bios.h vin_descriptor_*_10, clk_vin.c. A card replaces the scale with its fuses"),
+    "fct10": ("stock-derived", "read", "_nv000184rm: header '4b1w', entry '2b2w5d' to '2b2w9d' by size; type bits 3:0, only type 1 is used. Names and units: nvgpu "
+              "bios.h vbios_fct_1x_entry, clk_freq_controller.c"),
+    "bit-P-lpwr": ("stock-derived", "read", "BIT 'P' version 2 +0x74, +0x78, +0x7c, +0x80, +0x84, +0x8c: one getter for each (_nv000222rm, _nv000175rm, "
+                   "_nv000174rm, _nv000220rm, _nv000224rm, _nv000216rm read the tables)"),
+    "lpwr-index": ("stock-derived", "read", "_nv000222rm: header '4b1w', at most 5 rows; bytes 0 to 4 are row numbers. Names: nvgpu nvgpu_bios_lpwr_idx_table_1x_*"),
+    "lpwr-pcie": ("stock-derived", "read", "_nv000175rm: entry '3d'. Bits 1 and 2 clear: stock switches L0s and L1 off in register 0x88150 (bits 7, 8); bit 8 and dword 1: "
+                  "latency values for register 0x88a10 (PCI Express LTR format); dword 2: link width code and three fields of register 0x8b900, which has no public name"),
+    "lpwr-pcie-host": ("stock-derived", "read", "_nv000174rm: entry '2w4b1d' or '2w4b1d1b'; _nv017669rm sends the rows to the PMU. Inference: words 0 and 1 are the PCI "
+                       "device and vendor of a host bridge (8086:5904, 8086:590c, 8086:5af0 are Intel host bridges), bytes 4 to 7 lane presets and hints"),
+    "lpwr-gr": ("stock-derived", "read", "_nv000220rm: header word +5 x 10 = idle time in us (_nv042846rm turns it into clock cycles); bit 0 clear: the row is not used. "
+                "Names of bits 0 and 4: nvgpu NV_VBIOS_LPWR_GR_FEATURE_MASK_*"),
+    "lpwr-ms": ("stock-derived", "read", "_nv000224rm: as lpwr-gr; entry '1d2w' and more. Names of bits 0, 2, 3, 5 and of the two currents: nvgpu NV_VBIOS_LPWR_MS_*"),
+    "lpwr-gc6": ("stock-derived", "read", "_nv000216rm: bits 0 to 5 of the entry. Name of the table: nvgpu gc6_idx; bit 0 = on is an inference from the other tables"),
     "fll10": ("public layout", "contested", "FLL (NAFLL) table, BIT 'C' v2 dword at +0x10, version 0x10, 6-byte header, "
               "15-byte entries: nvgpu (github.com/OE4T/linux-tegra-4.9 commit 30a11c940a50, "
               "nvidia/nvgpu/drivers/gpu/nvgpu/include/nvgpu/bios.h fll_descriptor_header_10 / fll_descriptor_entry_10 / "
