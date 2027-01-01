@@ -5,6 +5,7 @@ sys.path.insert(0, os.path.join(ROOT, "vbioslab"))
 import memprog, mcp_server   # noqa: E402
 
 FIXTURE = json.load(open(os.path.join(ROOT, "regress", "memprog-captures.json")))
+CONTROL = json.load(open(os.path.join(ROOT, "regress", "memprog-control.json")))
 
 def entry(ident, ref, vco, inp, n, p):
     return {"id": ident, "record_status": "decoded", "reference_min_mhz": ref,
@@ -80,6 +81,47 @@ class Timing(unittest.TestCase):
         self.assertNotIn(0x338, self.rows())
 
 
+class Control(unittest.TestCase):
+    """control_rows against stock's own scripts, for the tables of two boards and for each single changed table bit."""
+
+    def test_each_table_bit(self):
+        compared = 0
+        for s in CONTROL["sets"]:
+            full = lambda r: r if r > 0xffff else 0x9a0000 + r if r > 0xfff else (0x9a0000 if s["pascal"] else 0x10f000) + r
+            for part, byte, bit, changed in [("", 0, 0, {})] + s["runs"]:
+                rows = [[bytearray(size) for size in s["sizes"]] for _ in s["rows"]]
+                for row, given in zip(rows, s["rows"]):
+                    for entry, values in zip(row, given):
+                        for at, value in values.items(): entry[int(at, 16)] = value
+                if part:
+                    for i in s["tweak_shared_by"] if part == "T" else [s["row"]]: rows[i]["BST".index(part)][byte] ^= 1 << bit
+                got, _kept = memprog.control_rows(rows[s["row"]], rows, s["pascal"], s["dram_pll"])
+                stock = {int(r, 16): v for r, v in {**s["base"], **changed}.items()}
+                for r, mask, value, why, _key in got:
+                    word = stock.get(full(r))
+                    if word is None: continue       # the switch does not write it
+                    with self.subTest(board=s["board"], khz=s["khz"], changed=(part, hex(byte), bit), register=hex(full(r)), rule=why):
+                        self.assertEqual(int(word, 16) & mask, value)
+                    compared += 1
+        self.assertEqual(compared, 5933)
+
+    def test_a_field_that_no_row_uses_is_kept(self):
+        base, strap, tweak = bytes(20), bytes(11), bytearray(0x44)
+        rows, kept = memprog.control_rows((base, strap, tweak), [(base, strap, tweak)], True)
+        self.assertNotIn(0x100778, [r[0] for r in rows])
+        self.assertIn((0x100778, 0x777), [k[:2] for k in kept])
+        tweak[0x30] = 3
+        rows, kept = memprog.control_rows((base, strap, bytes(0x44)), [(base, strap, bytes(0x44)), (base, strap, tweak)], True)
+        self.assertIn((0x100778, 0x700, 0), [r[:3] for r in rows])        # another row uses it: stock writes the 0 of this row
+        self.assertIn((0x100778, 0x77), [k[:2] for k in kept])
+
+    def test_slots_fill_in_the_order_of_the_rows(self):
+        def row(i): b = bytearray(20); b[0x11] = i << 2; return bytes(b), bytes(11), bytes(0x44)
+        def slot(i, order): return [v for r, _m, v, *_ in memprog.control_rows(row(i), [row(x) for x in order], True)[0] if r == 0x65c]
+        self.assertEqual([slot(i, (0, 1, 2)) for i in (0, 1, 2)], [[0], [0x11], [0x22]])
+        self.assertEqual([slot(2, (0, 2, 2)), slot(3, (0, 3))], [[0x11], []])
+
+
 def image(prefix):
     path = mcp_server.image_path(prefix)
     if not os.path.isfile(path): raise OSError("indexed image is not on this machine: %s" % path)
@@ -99,11 +141,12 @@ class Captures(unittest.TestCase):
                     missing.add(c["board"]); continue
                 rows = {x["address"]: (int(x["mask"], 16), x["value"]) for x in memprog.build(path, c["strap"], c["mhz"])["registers"]}
                 got = {a: rows[a][1] for a in c["writes"]}
-                self.assertEqual(got, {a: "0x%08x" % (int(v, 16) & rows[a][0]) for a, v in c["writes"].items()})
+                want = {a: "0x%08x" % (int(v, 16) & rows[a][0]) for a, v in c["writes"].items()}
+                self.assertEqual([a for a in sorted(want) if got[a] != want[a]], c.get("differs", []))
                 compared += len(got)
         if missing:
             self.skipTest("images not in VBIOSLAB_INDEX: %s; %d values compared" % (", ".join(sorted(missing)), compared))
-        self.assertEqual(compared, 207)
+        self.assertEqual(compared, 415)
 
     def test_wrong_strap_does_not_match(self):
         c = next(c for c in FIXTURE["captures"] if c["board"] == "GTX 750 Ti" and c["mhz"] == 2700)

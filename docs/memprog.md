@@ -28,10 +28,61 @@ The strap is not in the file. Stock reads it from `0x101000` bits 5:2 on GM107 t
 GP100 to GP108 (`_nv006018rm`). The two registers can differ: a GP107 board reads 0 in the first and 7 in the second,
 and its timings are those of strap 7.
 
+## Control registers
+
+Besides whole words, stock sets single bits of control registers from the table rows. `registers` gives these bits with their
+mask; the other bits of the register keep the card's value or belong to the sequence. GDDR5 only.
+
+How the map was made: in an offline run of stock, one bit of the clock table row, of its strap entry or of its tweak entry was changed
+in the driver's copy of the VBIOS, the tables were loaded again and the switch script was built. This was done for each bit, for
+the switch up and the switch down, on a GTX 750 Ti (GM107) and a Tesla P40 (GP102): 2,460 runs. `regress/memprog-control.json` holds the results that
+the test compares.
+
+| Table bits | Register bits (`0x..` = `0x10f` or `0x9a0`) |
+|---|---|
+| base 0x08 bit 0 | `0x..200` bit 11 |
+| base 0x08 bits 3:2, strap 0x07 bit 7 | `0x..808` bit 5: 1 if the first is 0 or the second is 1 |
+| base 0x11 bits 3:2 | `0x..65c` bits 7:4 and 3:0: slot of the row's memory script |
+| base 0x11 bit 4, 5 (Pascal) | `0x..d34` bit 27, 31; inverted in `0x9a1f34`, `0x9a1f38` bit 16 |
+| base 0x11 bit 6, 7 (Pascal) | `0x..338` bit 8, `0x..978` bit 7 |
+| base 0x13 bits 1:0 (Pascal) | `0x..8e0` bits 7:4 and 3:0: slot of a script of the second list |
+| strap 0x01 bit 0, 1 | `0x..614` bit 8, `0x..610` bit 8 |
+| strap 0x01 bit 2, 3, 5 | inverted: `0x..808` bit 21 (GM107 also 29), `0x..200` bit 12, `0x..330` bit 7 |
+| strap 0x01 bit 6, 7 | `0x..348` bit 3, `0x..344` bit 0 |
+| strap 0x02 bits 1:0, bit 4 | `0x..604` bits 9:8, `0x..348` bit 7 |
+| strap 0x02 bit 6 (GM107), bit 7 | inverted: `0x..824` bit 13, bits 25:24 |
+| strap 0x03 bits 3:0 | `0x..870`, in each of the 8 half bytes |
+| strap 0x03 bits 5:4 | `0x1373ec` bits 17:16; clears one of `0x..824` bits 9, 19, 7, 5 (values 0 to 3) |
+| strap 0x03 bits 7:6 | clears one of `0x..824` bits 10, 31, 8, 6; `0x..800` bits 5:4 = bits 5:4 xor bits 7:6 |
+| strap 0x04 | `0x..694` bytes 1 and 3; `0x..698` and `0x..69c` in each byte if strap 0x07 bits 3:2 are 0, else 0 there |
+| strap 0x07 bit 1 | `0x..910`, `0x..914`: bit 24; inverted in bits 17 and 31 |
+| strap 0x07 bit 4 (GM107), bit 7 | inverted: `0x..824` bit 14; `0x..808` bits 23 and 25 (GM107 also 28) |
+| strap 0x07 bit 5 | `0x..978` bit 8, with the DRAM PLL and strap 0x07 bits 3:2 = 2 |
+| strap 0x08 bit 1, bits 3:2, bit 5, bit 7 | `0x..830` bit 14, bits 13:12; `0x..200` bit 24; inverted in `0x..348` bit 8 |
+| timing 0x2b, 0x2c bits 12:6 | `0x..24c` bits 30:24: the larger of the two (0x2b: 5 bits on GM107, 6 on Pascal) |
+| timing 0x2c bits 5:0 | `0x..250` bits 9:4 |
+| timing 0x2f bits 4:2, 7:5; 0x30 bits 2:0 | `0x..610`, `0x..614` bits 14:12, 18:16, 30:28; `0x100778` bits 2:0, 6:4, 10:8 |
+| timing 0x30 bits 7:3 (R2P) | `0x..224` bits 20:16 |
+| timing 0x32 bits 6:4 (Pascal) | `0x9a1f30` bits 11:9 |
+
+**Use flags.** When stock loads the tables it sets a flag for a field if some used row has it above 0 (for inverted fields: has it 0).
+Without the flag it does not touch the register bits. `kept` lists these bits for the board (`_nv045883rm`).
+
+**Script slots.** The clock table header points to a list of 3 scripts, on Pascal also to a second list of 2; each of 817 images has exactly
+these counts. Stock loads them into slots in the order of the rows, after the script of the clock that the card runs at, which stays in the
+slot in use (`_nv045445rm`). The tool assumes a card that starts at its lowest clock in slot 0.
+
+**Compared with the recorded switches** (last value of each register, 15 scripts of four boards, whole words and control bits together): 450 registers equal, 14 differ.
+On the P40 and the 750 Ti, whose own VBIOS we have, none differs. The 14 are `0x9a0604`, `0x9a0610`, `0x9a0614` and `0x100778` of the GTX 1070 and
+GTX 1070 Ti. The VBIOS images of those two cards are not known, and none of the images in our collection gives the recorded values.
+
+**Table bits without an effect on these four switches.** Base 0x04 to 0x07; base 0x09 to 0x10 (config 0 and 1; stock stores them);
+strap 0x05, 0x09 and 0x0a bits 3:0, 7:6 (stored); header 0x06 to 0x0f. They can have an effect at another clock, with another memory type or on another board.
+
 ## Comparison with captures
 
 `regress/memprog-captures.json` holds 13 captured stock scripts of five boards (Tesla P40, GTX 750 Ti, GTX 1070,
-GTX 1070 Ti, GTX 1080 Ti). All 207 captured values of the derived registers are equal.
+GTX 1070 Ti, GTX 1080 Ti). All captured values of the whole-word rules and of the PLLs (207) are equal; the control bits are counted above.
 
 - The rules were found on the P40 and, for the PLLs, on the P40, GTX 1070 and GTX 1070 Ti. The GTX 750 Ti (PLL and timing words)
   is an independent test. The PLL words of the GTX 1080 Ti were computed before the comparison.

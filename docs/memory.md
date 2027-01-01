@@ -83,8 +83,11 @@ citation, and this file is the record.
     image.
   - Version 0x11: NVIDIA's alignment mode (+1 bit 7), MRS7 GDDR5 (+8 bit 7) and GDDR5X internal VrefC (+10 bit 6).
   - The rest stays raw, with a hash of the entry.
-- Header bytes from 6 on stay raw. For 0x11 headers of 21 bytes or more, stock reads a dword pointer at +16 and a
-  count at +20 (and again at +21 / +25). These are not decoded.
+  - Base +17, +18: script index and clock spread (on, down, amount). Pascal base +19: index into the second script list.
+  - What the single bits of a version 0x11 row do in a memory switch is in [memprog.md](memprog.md), "Control registers". The decoder
+    still gives the bytes in `unknown`, because they are raw there.
+- Header: for 0x11 headers of 21 bytes or more, a pointer at +16 to a list of memory scripts and its count at +20; for 26 bytes or more a
+  second list at +21 / +25. The other bytes from 6 on stay raw.
 
 ### Which row a memory clock uses (`memory_clocks`, module `memclock.py`)
 

@@ -521,6 +521,9 @@ CITES.update({
     "memprog-limit": ("stock-derived", "read", "_nv000180rm: bytes 5 and 6, bits 12:0, of the Memory Information Table entry, in MHz; "
                       "_nv020814rm sets 0x..338 bits 11:10 when it is not 0 and below the target clock"),
     "memprog-flag": ("stock-derived", "read", "_nv000234rm, _nv020814rm: 0x10fd40 / 0x9a0d40 bit 5 = strap entry byte 8 bit 6"),
+    "memprog-control": ("stock-derived", "read", "bits of the Memory Clock Table and Memory Tweak Table rows that _nv020814rm, _nv045800rm and _nv045801rm "
+                        "put in the control registers; _nv045883rm sets the use flag of each field, _nv045445rm gives the script slots; "
+                        "each bit changed in turn in stock's own memory and the script built again (docs/memprog.md)"),
     "mem-config": ("inference", "n/a", "configurations grouped by strap index; a signature hashes the strap entry and "
                    "the referenced tweak entry of every clock entry"),
     "r470-memory": ("stock-derived (R470)", "comparison", "R470 readers with the R580 formats: _nv000152rm (information "

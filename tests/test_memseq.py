@@ -116,7 +116,7 @@ class Compare(unittest.TestCase):
         except (OSError, ValueError): rom = ""
         if not os.path.isfile(rom): self.skipTest("Tesla P40 image not in VBIOSLAB_INDEX")
         ev, n = m.label(P40["UP"], rom, 0, 3615)
-        self.assertEqual((n["equal"], n["differs"]), (17, 0))
+        self.assertEqual((n["equal"], n["differs"]), (41, 0))
         wrong = [(op, [x ^ 1 if a[k - 1] == 0x9a0290 and k else x for k, x in enumerate(a)]) for op, a in P40["UP"]]
         self.assertEqual(m.label(wrong, rom, 0, 3615)[1]["differs"], 1)
 

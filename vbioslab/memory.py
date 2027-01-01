@@ -180,6 +180,8 @@ def mem_clock(b, a):
     hdr["unknown"] = [f for f in fields(b[a:a + hs], expand(hf)) if f[0] >= 6]
     if v == 0x11 and hs > 0x10:
         hdr["script_list_ptr"], hdr["script_count"] = u32(b, a + 16), b[a + 20]
+        if hs > 0x19:                               # the list of register 0x..8e0
+            hdr["script2_list_ptr"], hdr["script2_count"] = u32(b, a + 21), b[a + 25]
     stride, entries, status = bs + sn * ss, [], "decoded"
     for i in range(n):
         e = a + hs + i * stride
@@ -195,8 +197,10 @@ def mem_clock(b, a):
             row["unknown"] = [f for f in raw if f[0] not in (0, 2, 9, 13)]
             if hs <= 0x10:
                 row["script_ptr"] = u32(b, e + 4)
-            elif bs > 0x11:
+            elif bs > 0x12:
                 row["script_index"] = b[e + 17] >> 2 & 3
+                row["spread"] = {"on": b[e + 17] & 1, "down": b[e + 17] >> 1 & 1, "amount": b[e + 18]}
+                if bs > 0x13 and hs > 0x19: row["script2_index"] = b[e + 19] & 3
         else:
             row["unknown"] = [f for f in raw if f[0] >= 4]
         straps = []
