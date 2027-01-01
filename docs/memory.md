@@ -159,10 +159,13 @@ rows differ in memory type. The section has the note "available configurations".
 The index of a strap value follows nouveau's `nvbios_ramcfg_index` and stock's `_nv000237rm` (`mem-strap`, `mem-xlat`):
 1. Memory Information Table, selection mode 0: the group of the entry whose strap equals the value. Type 0xf entries
    are skipped. When entries in several slots match, the slot-0 entry is used; the others are listed.
-2. Selection mode 4 (GP100 and GV100 images): stock chooses the entry by its index, from a value that is not the
-   strap (a HAL call, not derived). No index is reported. nouveau's strap rule is shown beside it. Modes 1..3:
-   stock refuses the table (0x56). Modes 5..7: stock returns success and selects no entry. No index is reported
-   for these modes.
+2. Selection mode 4 (the PCIe boards of GP100, all GV100 images we have): stock takes the entry whose index equals a
+   register field (`_nv000180rm`): GP100 0x10e5c0 bits 4:0 (`_nv060045rm`), GV100 0x205e4 bits 6:2 (`_nv060046rm`).
+   Give that value with `--row N`; with `--strap` no index is reported, and nouveau's strap rule is shown beside it.
+   Check on a card: a public trace of a 32 GB V100 reads 0x205e4 = 0x19 (row 6) and 0x9a0254 = 0x010f014a, the word
+   of row 6 in the VBIOS that the same trace reads from the card. No P100 value has been seen. The SXM2 P100 (10de:15f9) uses mode 0.
+   Modes 1..3: stock refuses the table (0x56). Modes 5..7: stock returns success and selects no entry. No index is
+   reported for these modes.
 3. No information table: the byte of the translation table at the strap value (16 entries, nouveau's 4-bit strap).
 4. No table at all: the strap value itself.
 
@@ -238,7 +241,7 @@ as straps 6 and 7.
 ## Known limits
 
 - The board's strap is not in the file. `--strap` is the user's value. The decoder does not guess it.
-- Selection mode 4 (HBM2 boards): the stock selection value is not derived.
+- Selection mode 4 (HBM2 boards): the row register is not in the file. `--row` is the user's value.
 - Slots: stock reads an entry per slot of a strap (GK104 / GK106 boards carry slot-1 entries). Which slot a board
   uses is not derived. The selected view takes slot 0 and lists the rest.
 - Stock's requirement that the number of matched entries equals a per-GPU count cannot be checked from a file.

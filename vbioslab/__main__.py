@@ -5,7 +5,7 @@
     python3 -m vbioslab population INVENTORY.json --out DIR [--manifest TSV ...] [--study 1|2|3|4|5|all] [--include-identity-conflicts] [--no-figure]
                                                                 the population studies of nvdriver #1530 to #1534
     python3 -m vbioslab pairwise INVENTORY.json SHA_A SHA_B      two images: raw tables and decoded fields
-    python3 -m vbioslab profile FILE [--json OUT] [--voltage-eval SPEEDO:FUSE_VERSION:TEMPERATURE] [--strap N]
+    python3 -m vbioslab profile FILE [--json OUT] [--voltage-eval SPEEDO:FUSE_VERSION:TEMPERATURE] [--strap N | --row N]
                                                                 board profile of one file, with evidence
     python3 -m vbioslab memprog FILE --strap N --mhz M [--json OUT]
                                                                 memory switch register words for one strap and clock (GDDR5)

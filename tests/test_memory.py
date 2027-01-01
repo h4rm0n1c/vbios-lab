@@ -246,12 +246,28 @@ class Image(unittest.TestCase):
         s4 = memory.select(m4, 1)
         self.assertEqual((s4["ramcfg_index"], s4["nouveau_index"]), (None, 1))
         self.assertIn("selection mode 4", s4["rule"])
+        self.assertIn("0x205e4", s4["rule"])
         for mode, word in ((2, "refuses the table (0x56)"), (6, "returns success and selects no entry")):
             mm = self.mem(info=info_table([(6, 0, 0, 0), (6, 1, 1, 0)], esz=8, mode=mode, hs=7), clock=STD_CLOCK)
             self.assertIn(word, memory.select(mm, 1)["rule"], mode)
             self.assertIn("modes 5..7 return success", mm["info"]["note"])
         self.assertIn("refuses", memory.select(self.mem(info=info_table([(3, 0, 0, 0)], mode=2), clock=STD_CLOCK), 0)["rule"])
         self.assertEqual(m4["configurations"]["types"], ["HBM2"])
+
+    def test_row_selects_by_entry_index_in_mode_4(self):
+        # entry 2 has strap 5 and group 1: index, strap and group differ, so only the index can find it
+        entries = [(6, 0, 0, 0), (0xf, 1, 2, 0), (6, 5, 1, 0)]
+        m4 = self.mem(info=info_table(entries, esz=8, mode=4, hs=7), clock=STD_CLOCK)
+        s = memory.select(m4, row=2)
+        self.assertEqual((s["ramcfg_index"], s["row"], [e["index"] for e in s["info_entries"]]), (1, 2, [2]))
+        self.assertNotIn("strap", s)
+        self.assertEqual(s["per_frequency"][0]["entry"], 0)
+        for row, word in ((1, "marked unused"), (5, "absent")):
+            self.assertEqual(memory.select(m4, row=row)["ramcfg_index"], None)
+            self.assertIn(word, memory.select(m4, row=row)["rule"])
+        m0 = self.mem(info=info_table(entries, esz=8, hs=7), clock=STD_CLOCK)
+        self.assertEqual(memory.select(m0, row=2)["ramcfg_index"], None)
+        self.assertEqual(memory.select(m0, 5)["ramcfg_index"], 1)
 
     def test_two_entries_for_one_strap_and_slot(self):
         info = lambda second: self.mem(info=info_table([(3, 1, 1, 0), (3, 1, second, 0)]), clock=STD_CLOCK)

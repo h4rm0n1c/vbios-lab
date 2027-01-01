@@ -185,16 +185,16 @@ def t_find(text="", device="", chip="", bios_version="", generation="", limit=25
     return result
 
 
-_PROFILE_OPTIONAL = {"memory_selected": "needs `strap`", "voltage_map_evaluation": "is produced by the command line "
+_PROFILE_OPTIONAL = {"memory_selected": "needs `strap` or `row`", "voltage_map_evaluation": "is produced by the command line "
                      "(`vbios-lab profile --voltage-eval`) only"}
 
 
-def t_profile(image, sections=None, strap=None, path=None):
+def t_profile(image, sections=None, strap=None, path=None, row=None):
     """Decoded sections of one image (vbioslab profile). Without `sections`: identity, containers, BIT
     tokens and the list of available section names with their status. An unknown section name is an error that
     lists the valid names."""
     file = image_path(image)
-    p = vprofile.build(file, strap=strap)
+    p = vprofile.build(file, strap=strap, row=row)
     if not p.get("identity"):
         return p
     ref = {"image_ref": _image_ref(image, file)} if file != image else {}  # provenance when the index named the file
@@ -1318,14 +1318,15 @@ TOOLS = {
                     "identity_conflict": {"type": "boolean"}}, []),
     "vbios_profile": (t_profile, "Decode one image (path or SHA-256 prefix). Default: identity, containers (IFR base, expansion delta), "
                       "BIT tokens, every table pointer in stored/image/file coordinates, section list. `sections` returns those sections "
-                      "in full (e.g. memory_tables, operating_points, power_sensors, display, voltage_map). `strap` selects memory configs. "
+                      "in full (e.g. memory_tables, operating_points, power_sensors, display, voltage_map). `strap` selects memory configs "
+                      "(`row` on boards with selection mode 4: GP100 0x10e5c0 & 31, GV100 (0x205e4 >> 2) & 31). "
                       "`path` returns one subtree instead (e.g. memory_tables.clock, containers.images[2]); a bad step lists the keys. "
                       "An unknown section name is an error listing the valid names; every decoded table is a section "
                       "(power_topology, voltage_policy, power_leakage, init_scripts, gpio, thermal_*, ...). "
                       "P-state 4.0 labels distinguish the stock static rule (r580-pstate40), inference (pstate40-domains), and "
                       "driver-source names (pstate40-names); R470 and R580 interpretations stay separate. "
                       "containers.stock_objvbios gives stock's +0x1250/+0x124c expansion fields for this image.",
-                      {"image": S, "sections": {"type": "array", "items": S}, "strap": {"type": "integer"}, "path": S}, ["image"]),
+                      {"image": S, "sections": {"type": "array", "items": S}, "strap": {"type": "integer"}, "path": S, "row": {"type": "integer"}}, ["image"]),
     "nvrs_vbios": (t_nvrs_vbios, "Run nvdriver's own Rust transforms (devinit, rom, pmu-groups, volt-devices, thermal-table). Without commands only devinit runs; list commands to run others. Each result has the nvdriver commit and a separate evidence note; it never substitutes for vbios-lab's decode.",
                    {"image": S, "commands": {"type": "array", "items": {"type": "string", "enum": ["devinit", "rom", "pmu-groups", "volt-devices", "thermal-table"]}},}, ["image"]),
     "nvrs_diff": (t_nvrs_diff, "Compare nvdriver Rust VBIOS transforms with vbios-lab decoders for one chip family of the corpus (chip is required over MCP; the refusal gives the full-corpus command line). Identity conflicts are excluded by default with a count; set include_identity_conflicts=true to include them.",

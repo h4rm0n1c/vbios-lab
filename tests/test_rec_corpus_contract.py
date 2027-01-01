@@ -147,7 +147,7 @@ class RealCorpusContract(unittest.TestCase):
     def test_profile_unknown_section_is_an_error_listing_valid_names(self):
         with self.assertRaisesRegex(ValueError, r"unknown profile section\(s\): power_policy\. Valid names:.*\bpower\b"):
             mcp_server.t_profile(P40, sections=["power_topology", "power_policy", "power"])
-        with self.assertRaisesRegex(ValueError, "memory_selected \\(needs `strap`\\)"):
+        with self.assertRaisesRegex(ValueError, "memory_selected \\(needs `strap` or `row`\\)"):
             mcp_server.t_profile(P40, sections=["memory_selected"])
 
     def test_profile_exposes_every_decoded_table(self):

@@ -507,7 +507,9 @@ CITES.update({
     "mem-strap": ("stock-derived", "read", "the strap is read on the board; a file does not hold it. Stock _nv006018rm installs the "
                   "getter by chip: GM107..GM206 _nv060176rm, 0x101000 bits 5:2 (also nouveau ramcfg.c); GP100..GP108 _nv060177rm, "
                   "0x10ebb0 bits 4:0 (also nvgpu gc6_sci_strap_r); GV100 _nv060178rm, 0x118fb0 bits 4:0. The information table entry "
-                  "of that strap gives the type and group, the group indexes the Memory Clock Table strap entries: _nv000237rm"),
+                  "of that strap gives the type and group, the group indexes the Memory Clock Table strap entries: _nv000237rm. Selection "
+                  "mode 4 takes the entry whose index is GP100 0x10e5c0 bits 4:0 (_nv060045rm) or GV100 0x205e4 bits 6:2 (_nv060046rm); a "
+                  "32 GB V100 trace reads 0x205e4 = 0x19 and 0x9a0254 = the word of row 6"),
     "memprog-strap": ("stock-derived", "read", "_nv006018rm: strap getter by chip, see mem-strap"),
     "memprog-pll": ("stock-derived", "read", "_nv019852rm (reference and DRAM PLL search), _nv019859rm (sigma-delta and spread), limits from "
                     "the PLL info table, spread from memory map bytes 8, 17, 18; docs/memprog.md lists the captures"),

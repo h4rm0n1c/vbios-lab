@@ -1314,8 +1314,8 @@ itself.
   envytools command.
 - Board tables (thermal, voltage policy, power topology and leakage): positions only; no physical units or type
   names are derived. On Kepler their rules are R580's (`r470_note`).
-- Memory: the board's strap is not in the file; `--strap` is the user's value. Selection mode 4 (GP100, GV100) is
-  not derived. Tweak values have no units (docs/memory.md).
+- Memory: the board's strap or row is not in the file; `--strap` and `--row` are the user's values. Tweak values have
+  no units (docs/memory.md).
 
 ## Reproducing a population study
 

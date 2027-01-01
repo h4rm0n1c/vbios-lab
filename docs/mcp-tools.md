@@ -136,7 +136,8 @@ with the values that exist (at most 20, most frequent first). Evidence: identity
 (chip and generation come from the PCI id). Needs the corpus index; see "Corpus replies" below. See [identity-conflict.md](identity-conflict.md).
 
 ### `vbios_profile`
-Inputs: `image`; `sections` (names to return in full); `strap` (memory configuration); `path` (one subtree,
+Inputs: `image`; `sections` (names to return in full); `strap` (memory configuration); `row` (the same
+for boards with selection mode 4, [memory.md](memory.md)); `path` (one subtree,
 for example `memory_tables.clock`; a bad step lists the keys). Returns identity, containers (IFR base, image
 chain, expansion-ROM delta, stock's `+0x1250` / `+0x124c` pair and whether it agrees with the profile),
 BIT tokens, every table pointer in stored, image and file coordinates, and the list of sections with their

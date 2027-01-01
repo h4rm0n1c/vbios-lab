@@ -112,6 +112,7 @@ CATALOGUE = {
         image=IMAGE,
         sections="Section names to return in full; call without sections for the list of names and their status.",
         strap="Memory strap index selecting memory configurations.",
+        row="Memory Information entry index, for boards with selection mode 4: GP100 0x10e5c0 & 31, GV100 (0x205e4 >> 2) & 31.",
         path="Dotted path with [n] indexes for one subtree, e.g. memory_tables.clock or containers.images[2].")},
     "nvrs_vbios": {"effects": ("subprocess", "cache_write", "build"),
                    "effects_note": "builds nvdriver's Rust transforms with cargo into a cache, runs them and writes "

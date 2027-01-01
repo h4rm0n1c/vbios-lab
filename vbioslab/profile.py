@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Board profile of one VBIOS file: what the established layouts say about it, with the evidence of each part.
 
-    vbios-lab profile FILE [--json OUT] [--voltage-eval SPEEDO:FUSE_VERSION:TEMPERATURE] [--strap N]
+    vbios-lab profile FILE [--json OUT] [--voltage-eval SPEEDO:FUSE_VERSION:TEMPERATURE] [--strap N | --row N]
 
 TEMPERATURE is "none", "fixed" (127.0 C) or a reading in degrees Celsius (e.g. 30.5). The voltage-map
 evaluation runs only with these caller-supplied inputs (nothing is inferred) and is arithmetic on the table,
@@ -9,6 +9,8 @@ not a physical limit. Every section names its evidence keys; the citations are l
 
 --strap N (0..31) shows the memory configuration that hardware strap value N would index, labelled "selected for
 strap N given by the user". The file does not hold the strap; without --strap nothing is reported as selected.
+--row N does the same for boards that choose the entry by its index (selection mode 4: most HBM2 boards). N is GP100
+0x10e5c0 bits 4:0 or GV100 0x205e4 bits 6:2.
 """
 import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -34,7 +36,9 @@ SHOWN_AS = {"bit": "bit.decoded", "clock_domains": "operating_points", "pstate":
             "cstep": "operating_points", "power_policy": "power", "voltage": "voltage.table",
             "voltage_device": "voltage.device", "voltage_rail": "voltage.rail", "memory": "memory_tables"}
 
-def build(path, veval=None, strap=None):
+def build(path, veval=None, strap=None, row=None):
+    if strap is not None and row is not None:
+        raise ValueError("give a strap or a row, not both")
     with open(path, "rb") as stream:
         b = stream.read(inventory.MAX_FILE + 1)
     r = inventory.describe_bytes(b, path)
@@ -73,8 +77,8 @@ def build(path, veval=None, strap=None):
     for k, v in d.items():
         if k not in SHOWN_AS and k not in p:
             p[k] = v
-    if strap is not None and d.get("memory"):
-        p["memory_selected"] = memory.select(d["memory"], strap)
+    if (strap is not None or row is not None) and d.get("memory"):
+        p["memory_selected"] = memory.select(d["memory"], strap, row)
     if veval:
         vm = d["voltage_map"]
         p["voltage_map_evaluation"] = (tables.vmap20_evaluate(vm, *veval) if vm.get("status") == "decoded" and vm.get("version") == 0x20
@@ -288,7 +292,7 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     pos, opts, it = [], {}, iter(argv)
     for a in it:
-        if a in ("--json", "--voltage-eval", "--strap"):
+        if a in ("--json", "--voltage-eval", "--strap", "--row"):
             opts[a] = next(it, None)
         else:
             pos.append(a)
@@ -299,7 +303,10 @@ def main(argv=None):
     strap = int(opts["--strap"], 0) if "--strap" in opts else None
     if strap is not None and not 0 <= strap <= 31:
         print("--strap: a value 0..31"); return 2
-    p = build(path, veval, strap)
+    row = int(opts["--row"], 0) if "--row" in opts else None
+    if row is not None and (strap is not None or not 0 <= row <= 31):
+        print("--row: a value 0..31, and not together with --strap"); return 2
+    p = build(path, veval, strap, row)
     print("\n".join(text(p)))
     if "--json" in opts:
         with open(opts["--json"], "w") as stream:

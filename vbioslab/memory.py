@@ -114,7 +114,7 @@ def mem_info(b, a):
         entries.append(row)
     out = section(status, ["mem-info", "mem-info-public", "mem-type-stock"], version=v, header=hdr, entries=entries)
     if hdr["selection_mode"] != 0:
-        out["note"] = ("selection mode %d: stock selects entries by strap only in mode 0 (mode 4 by another rule; "
+        out["note"] = ("selection mode %d: stock selects entries by strap only in mode 0 (mode 4 by the entry index; "
                        "modes 1..3 are refused with 0x56; modes 5..7 return success with no entry selected)"
                        % hdr["selection_mode"])
     return out
@@ -354,6 +354,20 @@ def partition(b, a):
 
 # ---------------------------------------------------------------- strap-indexed view
 
+ROW_REGISTERS = "GP100 0x10e5c0 bits 4:0, GV100 0x205e4 bits 6:2"
+
+def index_of_row(mem, row):
+    """index_of_strap for selection mode 4: `row` is the register value (ROW_REGISTERS), and stock takes the entry with
+    that index (_nv000180rm)."""
+    info = mem.get("info", {})
+    mode = info["header"]["selection_mode"] if "entries" in info else None
+    if mode != 4:
+        return None, "a row selects an entry in selection mode 4 only; this image needs the strap", []
+    e = next((e for e in info["entries"] if e["index"] == row), None)
+    if e is None or e["skip"]:
+        return None, "information-table entry %d is %s" % (row, "absent" if e is None else "marked unused"), []
+    return e["stock_group"], "Memory Information Table entry %d (selection mode 4)" % row, [e]
+
 def index_of_strap(mem, strap):
     """(ramcfg index, rule, Memory Information entries) for a strap value given by the caller. Memory Information
     Table (mode 0): the entries whose strap equals the value; the group of the slot-0 entry (stock: of the slot
@@ -362,8 +376,8 @@ def index_of_strap(mem, strap):
     info = mem.get("info", {})
     mode = info["header"]["selection_mode"] if "entries" in info else None
     if mode == 4:
-        return None, ("selection mode 4: stock picks the information-table entry by its index from a value that is not "
-                      "the strap (a HAL call, not derived)"), []
+        return None, ("selection mode 4: stock picks the information-table entry by its index, not by the strap. The index "
+                      "is a register value, %s; give it as the row" % ROW_REGISTERS), []
     if mode in (1, 2, 3):
         return None, "selection mode %d: stock refuses the table (0x56)" % mode, []
     if mode not in (None, 0):
@@ -438,15 +452,16 @@ def configurations(mem):
                    types=types, mixed_types=len(types) > 1,
                    note="available configurations; the board's hardware strap selects one (not in the file)")
 
-def select(mem, strap):
-    """The configuration that strap value `strap` (given by the user) would index, with the decoded Memory
-    Clock Table strap entries and Memory Tweak Table entries."""
-    g, rule, hits = index_of_strap(mem, strap)
-    out = {"label": "selected for strap %d given by the user" % strap, "strap": strap, "rule": rule, "ramcfg_index": g,
+def select(mem, strap=None, row=None):
+    """The configuration that strap value `strap` or, in selection mode 4, register value `row` (given by the user)
+    would index, with the decoded Memory Clock Table strap entries and Memory Tweak Table entries."""
+    what, value = ("strap", strap) if row is None else ("row", row)
+    g, rule, hits = index_of_strap(mem, strap) if row is None else index_of_row(mem, row)
+    out = {"label": "selected for %s %d given by the user" % (what, value), what: value, "rule": rule, "ramcfg_index": g,
            "info_entries": [{k: e[k] for k in ("index", "type", "type_nibble", "stock_type_name", "slot", "stock_group")}
                             for e in hits], "evidence": ["mem-strap"]}
     info = mem.get("info", {})
-    if info.get("entries"):
+    if info.get("entries") and row is None:
         # nouveau nvbios_M0203Em: the first entry whose 4-bit strap matches, type 0xf not skipped
         nv = next((e for e in info["entries"] if e["strap"] == strap), None)
         out["nouveau_index"] = None if nv is None else nv["group"]
