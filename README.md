@@ -17,6 +17,8 @@ Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
   images are complete (opcode 0xb2 has a proven length, so the option `public_lengths` is gone). On Pascal the writes in
   blocks with condition ids 8 to 17 are now listed, with the condition. `initregs` shows the program's opcode table.
 - **HBM2 memory row:** `profile --row N` (MCP `row`) for boards with selection mode 4; each row tells which HBM it is for.
+- **New commands:** `compare FILE_A FILE_B` shows the settings and startup writes that differ between two boards.
+  `unpack FILE` lists or writes the images in an NVIDIA update program, also those that are stored as differences.
 - **Voltage regulator with select pins:** code range and GPIO pins, also of the second rail. Before, a wrong PWM
   frequency was shown for these.
 
@@ -491,6 +493,8 @@ vbioslab/profile.py            board profile of one file
 vbioslab/population.py         inventory -> roms.tsv, tables.tsv, decoded.tsv, distributions.tsv, variants.png
 vbioslab/popstudies.py         the population studies of nvdriver #1530 to #1534 (population --out)
 vbioslab/pairwise.py           raw and decoded comparison of two images
+vbioslab/compare.py            settings and startup writes that differ between two boards
+vbioslab/unpack.py             images in an NVIDIA update program (NVROM container)
 vbioslab/coverage.py           counts by generation, chip, board, table version, source; duplicates
 vbioslab/provenance.py         inventory against acquisition manifests
 vbioslab/selection.py          the select command (condition language, no eval)
@@ -717,10 +721,12 @@ served with a warning, and the sources they no longer cover are reported `partia
 
 ```
 python3 -m vbioslab inventory OUT.json FILE_OR_DIR [...] [--files-from LIST] [--update]   one record per file
-python3 -m vbioslab profile FILE [--json OUT] [--voltage-eval SPEEDO:FUSE_VERSION:TEMPERATURE] [--strap N]
+python3 -m vbioslab profile FILE [--json OUT] [--voltage-eval SPEEDO:FUSE_VERSION:TEMPERATURE] [--strap N | --row N]
 python3 -m vbioslab population INVENTORY.json OUTDIR [--include-identity-conflicts] [--no-figure]
 python3 -m vbioslab population INVENTORY.json --out DIR [--manifest TSV ...] [--study 1|2|3|4|5|all] [--include-identity-conflicts] [--no-figure]
 python3 -m vbioslab pairwise INVENTORY.json SHA_A SHA_B        two images: raw tables and decoded fields
+python3 -m vbioslab compare FILE_A FILE_B [--json]             two boards: settings and startup writes that differ
+python3 -m vbioslab unpack FILE [--out DIR]                    images in an NVIDIA update program
 python3 -m vbioslab envytools INVENTORY.json ENVY_DIR OUT.tsv  board structure from nvbios text output
 python3 -m vbioslab synth OUT.rom [--full] [--nvgi] [--ccb41] [--pp30] [--pascal] [--power] [--kepler] [--board]
 python3 -m vbioslab coverage INVENTORY.json [--manifest TSV ...] [--out DIR] [--include-identity-conflicts]   counts, duplicates, wrapper variants

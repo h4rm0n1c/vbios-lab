@@ -7,6 +7,8 @@
     python3 -m vbioslab pairwise INVENTORY.json SHA_A SHA_B      two images: raw tables and decoded fields
     python3 -m vbioslab profile FILE [--json OUT] [--voltage-eval SPEEDO:FUSE_VERSION:TEMPERATURE] [--strap N | --row N]
                                                                 board profile of one file, with evidence
+    python3 -m vbioslab compare FILE_A FILE_B [--json]          two boards: decoded settings and startup writes that differ
+    python3 -m vbioslab unpack FILE [--out DIR]                 VBIOS images in an NVIDIA update program, also those stored as differences
     python3 -m vbioslab memprog FILE --strap N --mhz M [--json OUT]
                                                                 memory switch register words for one strap and clock (GDDR5)
     python3 -m vbioslab power-counter FILE --mv MV --temperature C (--leakage-ma MA | --fuse ID=VALUE ...) [--json OUT]
@@ -46,7 +48,8 @@ COMMANDS = {"inventory": "inventory.py", "population": "population.py", "pairwis
             "select": "selection.py", "initscripts": "initscript.py", "initregs": "initscript.py", "register": "registers.py",
             "objvbios": "objvbios.py", "memprog": "memprog.py", "power-counter": "power_counter.py", "memseq": "memseq.py", "regrefs": "semantic.py", "nvrs-diff": "nvrs_diff.py",
     "nvoc": "nvoc.py", "regress": "regress.py", "program-census": "program_census.py",
-    "pstate40-domains": "domain_identity.py", "falcon-call": "falcon_call.py"}
+    "pstate40-domains": "domain_identity.py", "falcon-call": "falcon_call.py",
+    "unpack": "unpack.py", "compare": "compare.py"}
 
 def main():
     if len(sys.argv) == 2 and sys.argv[1] in ("--help", "-h", "help"):
