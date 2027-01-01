@@ -145,14 +145,14 @@ The entry stride is entry + slaves x slave size + V/F count x (V/F size + second
 - `+0 & 0xf` is the type. 0 is `MASTER_RATIO`, 1 `MASTER_TABLE` and 2 `SLAVE` (names from #530). 0xf is
   `DISABLED`: `_nv013019rm` skips it and `_nv013018rm` rejects it. Both readers reject any other value (0x40): the
   entry gets `flag` and the table is refused.
-- `(+0 >> 4) & 7` is the source. 0 is `PLL` and 2 `FLL` (names from #530); 1 is accepted and has no name. Both
+- `(+0 >> 4) & 7` is the source. 0 is `PLL`, 1 `ONE_SOURCE` and 2 `FLL` (names from #530 and nvgpu). Both
   readers reject sources 3..7 (0x40): the entry gets `source_flag` and the table is refused. With a V/F count above
   1, `_nv013019rm` returns at the first master entry, so an entry after it refuses the table only for
   `_nv013018rm`; such an entry is flagged and the table is not refused.
-- Bit 7 is kept for master entries. Its meaning is not established, so it is `flag_bit7`.
+- Bit 7 of a master entry is `ov_oc_enabled`: an offset of clock or voltage is permitted (name: nvgpu `FLAGS0_OVOC_ENABLED`).
+- Byte +3 of a PLL entry is `pll_index`; byte 1 of a V/F entry is `fll_gain_vfe_equation` (names: nvgpu).
 - u16 at +1 is `max_mhz`.
-- With a PLL source, stock keeps bytes +3 and +4. #530 uses +4 as the V/F step in MHz (`pll_step_mhz`); +3 stays
-  raw.
+- With a PLL source, stock keeps bytes +3 and +4. #530 uses +4 as the V/F step in MHz (`pll_step_mhz`).
 - With the FLL source and an entry of 13 bytes or more, stock keeps the dwords at +5 and +9 (`fll_data`, #1483).
   On other sources these bytes stay raw.
 

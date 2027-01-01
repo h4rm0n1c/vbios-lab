@@ -143,6 +143,14 @@ class ClockTable(unittest.TestCase):
         self.assertEqual((e["config1"]["read_settings0"], e["config1"]["timing_settings0"]), (1, 0xab))
         st = e["straps"][0]
         self.assertEqual((st["alignment_mode_pin"], st["mrs7_gddr5"], st["gddr5x_internal_vrefc"]), (1, 1, 1))
+    def test_header_names_and_script_pointer(self):
+        t = bytearray(clock11([(0, 1, [1])], ss=26, hs=26, bs=20))
+        t[6:16] = bytes([0x03, 0x14, 0x78, 0x56, 0x34, 0x12, 0x0a, 0x00, 0x05, 0x00])
+        t[26 + 4:26 + 8] = bytes([0x44, 0x33, 0x22, 0x11])
+        s = memory.mem_clock(bytes(t), 0)
+        h = s["header"]
+        self.assertEqual((h["flags"], h["fbvdd_settle_time"], h["cfg_power_value"], h["fbvddq_high"], h["fbvddq_low"]), (3, 20, 0x12345678, 10, 5))
+        self.assertEqual((h["unknown"], s["entries"][0]["script_ptr"]), ([], 0x11223344))
     def test_frequency_bits_and_unused(self):
         s = memory.mem_clock(clock11([(0x4000 | 100, 0, [1])]), 0)
         e = s["entries"][0]

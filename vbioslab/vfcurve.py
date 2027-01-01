@@ -22,7 +22,7 @@ CHIP_SLAVE_RULE = {1: "ratio_after_rounding", 2: "ratio_after_rounding", 3: "rat
 PAIR_KINDS = ("curve_point", "lowest_voltage_for")
 FUSE_SAMPLES, TEMP_STEP = 32, 5
 TWO_RAILS = ("[I] each program has one equation per rail, in rail order; a clock needs both rails: ask again with the other "
-             "rail. The rule that keeps the two rails close to each other (voltage policy table) is not applied. Checked on GP100 only: "
+             "rail. rail_1_minus_rail_0_mv is the difference that the voltage policy permits; it is not applied to the values here. Checked on GP100 only: "
              "above the minimum voltage stock asked both rails of two Tesla P100 for the same voltage")
 CURVE_MV = (625, 675, 725, 775, 825, 875, 925, 975, 1025, 1075)
 CHECKED = {1: "GP100: the operating points the stock driver sent to two Tesla P100 PCIe cards (public nvdriver branch of dcr000): "
@@ -742,7 +742,7 @@ def vf_curve(decoded, mhz=None, mv=None, clocks=None, fuses=None, temperature_c=
     if request:
         out["mode"] = "clocks"
         caches = [{} for _ in ctxs]
-        per, need, rows = {}, {}, {}
+        need, rows = {}, {}
         for name, want in request.items():
             if name in unavailable:
                 rows[name] = {"request_mhz": want, "rail_mv": None, "limits": "limit unknown",
@@ -838,6 +838,9 @@ def vf_curve(decoded, mhz=None, mv=None, clocks=None, fuses=None, temperature_c=
             out["table_domains_note"] = ("highest table entry whose voltage fits under this rail (0: none). A domain shown as a "
                                          "hexadecimal number is the driver's mask of a domain without a public name")
         out["stock_p0_max_mhz"] = {n: board.p0_max[n] for n in ratio_names if n in board.p0_max}
+    window = next((e["slave_minus_master_mv"] for e in (decoded.get("voltage_policy") or {}).get("entries") or [] if "slave_minus_master_mv" in e), None)
+    if window:
+        out["rail_1_minus_rail_0_mv"] = {"least": window[0], "most": window[1], "applied": False}
     out["domain_ratios_percent"] = {n: d["ratio"] for n, d in board.domains.items() if d["kind"] == "ratio"}
     out["table_domains"] = tables
     out["rules"] = [RULES[k] for k in ("voltage_for_clock", "clock_step", "ratio", slave_rule)] \

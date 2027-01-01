@@ -909,8 +909,7 @@ Not decoded (the reason is in `decode.NOT_DECODED` and in every profile):
   `profile --strap N`);
 - Voltage Device 5.0 entries and non-PWM modes (#1416 reads the header only);
 - the number formats of VFE output ranges, coefficients, criteria and fuse scales (stock copies the dwords raw);
-- Clock Programming: the meaning of PLL byte +3, flag bit 7, V/F byte 1 and the FLL dwords, and which of the two
-  stock 0x10 readers runs;
+- Clock Programming: the FLL dwords, and which of the two stock 0x10 readers runs;
 - the deep idle table ('P' +0x88; stock has no reader), the idle sequence table ('P' +0x90) and the clock table 'C' +0x1c;
 - P-state 5.0 base byte +1 and header +6; vP-state 2.x clock bits 14..27 and 28..31; vP-state 0x21;
 - Boost and CSTEP on Pascal and later, and versions other than 0x11 / 0x10;

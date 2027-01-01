@@ -67,8 +67,7 @@ NOT_DECODED = {
     "Voltage Device 5.0 entries and non-PWM modes": "no layout established (#1416 reads the header only)",
     "VFE (P+0x20 0x3X) units: output-range, coefficient, criteria and fuse scale encodings": "stock copies the dwords "
         "raw; no source establishes the number format (clocks.vfe keeps them raw)",
-    "Clock Programming: the meaning of PLL byte +3, flag bit 7, V/F byte 1, the FLL dwords; which of the two stock "
-        "0x10 readers runs": "positions only (clocks.clock_programming)",
+    "Clock Programming: the FLL dwords; which of the two stock 0x10 readers runs": "positions only (clocks.clock_programming)",
     "Deep idle table ('P' +0x88), clock table 'C' +0x1c, idle sequence table ('P' +0x90)": "stock has no reader for the first; the "
         "fields of the other two have no name",
     "P-state 5.0 base byte +1; vP-state 2.x clock bits 14..27 (copied by stock) and 28..31; vP-state "
@@ -266,6 +265,7 @@ def decode(b, base, exp, bitdir, family):
     if catalogue.generation_of(family) == "Kepler":
         k470.annotate(out, b, base, exp)
         kepler(out)
+    pwrtables.rail_window(out["voltage_policy"], out["voltage_map"])
     if out["lpwr_index"]["status"] == "decoded":
         out["lpwr_index"]["by_pstate"] = lowpower.of_pstates(out.get("pstate"), out)
     out["clock_ranges"] = clockrange.ranges(out, catalogue.generation_of(family))

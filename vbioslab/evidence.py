@@ -113,6 +113,8 @@ CITES = {
               "Nouveau reads only the sub-entries in the chip's clock domain list and ignores the header presence mask "
               "(envytools marks those sub-entries disabled); envytools labels Pascal sub-entry 8 PCIe. Id 0xff entries "
               "are unused (clk/base.c nvkm_pstate_new): the fields are null"),
+    "nvgpu-names": ("public source", "read", "field names from NVIDIA's nvgpu (L4T r28.5, include/nvgpu/bios.h): vbios_clock*_table_1x_*, vbios_pstate_*_5x, "
+                    "vbios_memory_clock_header_1x, VBIOS_VFE_3X_EQU_ENTRY_*, vbios_voltage_policy_table_1x_*"),
     "vin10": ("stock-derived", "read", "_nv000181rm: header '5b1d', entry '3b' or '4b'; type 0 scale: intercept bits 27:18 x 1000 + bits 17:14 x 100 uV, slope "
               "bits 13:10 x 1000 + bits 9:0 uV for each code; type 1: signed gain bits 6:0, offset bits 11:7; sensor numbers from its map (version row 0). Names and "
               "units: nvgpu bios.h vin_descriptor_*_10, clk_vin.c. A card replaces the scale with its fuses"),

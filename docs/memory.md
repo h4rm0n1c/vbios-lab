@@ -87,7 +87,8 @@ citation, and this file is the record.
   - What the single bits of a version 0x11 row do in a memory switch is in [memprog.md](memprog.md), "Control registers". The decoder
     still gives the bytes in `unknown`, because they are raw there.
 - Header: for 0x11 headers of 21 bytes or more, a pointer at +16 to a list of memory scripts and its count at +20; for 26 bytes or more a
-  second list at +21 / +25. The other bytes from 6 on stay raw.
+  second list at +21 / +25. `flags`, `fbvdd_settle_time`, `cfg_power_value`, `fbvddq_high` and `fbvddq_low` (+6 to +15) have names from NVIDIA's nvgpu
+  and no known unit. Bytes 4 to 7 of a row repeat the pointer of its script on most images (`script_ptr`; 297 of 4,769 Maxwell rows differ).
 
 ### Which row a memory clock uses (`memory_clocks`, module `memclock.py`)
 

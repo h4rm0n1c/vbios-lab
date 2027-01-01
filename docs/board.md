@@ -63,9 +63,11 @@ Stock `_nv000276rm`. 0x1X: header >= 4; header byte 4 is read but not used (the 
 re-read); 0x2X reads 4 header bytes, so byte 4 is not read; entry >= 9: `"1b2d"`, 0x11..0x12 `"1b4d"`, >= 0x13 `"1b4d1w"`. Type = byte 0, 1..5 used, others
 skipped. Type 1: byte 0 of +1. Type 4: byte 0 of +1, low 16 bits of +5, dwords +9, +13. Types 2 and 3: bytes 0, 1
 of +1 as a pair; bytes 2, 3 of +1 as two indices (0xff -> 0xffff), or with entries >= 0x13 extended by the bytes
-of the word at +17 (no 0xff rule); type 2 adds the low 16 bits of +5. Type 3 becomes type 2 when the registry key
+of the word at +17 (no 0xff rule); type 2 adds the low 16 bits of +5. Names (NVIDIA nvgpu): type 1 `voltage_domain`; types 2 and 3
+`master_domain`, `slave_domain` and the equations of the least and largest difference between them; type 2 `intermediate_settle_us`.
+`slave_minus_master_mv` is the value of both equations. Type 3 becomes type 2 when the registry key
 `RMConvertSplitRailSingleStepToMultiStepWAR` is 1. Type 5: +1 is a mask. 0x2X: entry >= 5 `"1b1d"`, types mapped
-by `[7, 5, 8, 1]` (.rodata 0x05d698b0); types >= 4 map to 0xff. Names of the types are only in pending #1313.
+by `[7, 5, 8, 1]` (.rodata 0x05d698b0); types >= 4 map to 0xff. Types 4 and 5 and the 0x2X types have no public name.
 
 ## 4. Power Topology (`power_topology`, P+0x3c)
 

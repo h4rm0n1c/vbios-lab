@@ -148,14 +148,26 @@ class Power(unittest.TestCase):
         s = pwrtables.voltage_policy(*at(bytes(t)))
         e = s["entries"]
         self.assertEqual(s["status"], "decoded")
-        self.assertEqual(e[0]["byte0"], 2)
-        self.assertEqual((e[1]["pair"], e[1]["index_a"], e[1]["index_b"], e[1]["word5"]), ([0, 1], 0x1ff, 0x2ff, 50))
+        self.assertEqual(e[0]["voltage_domain"], 2)
+        self.assertEqual((e[1]["master_domain"], e[1]["slave_domain"], e[1]["slave_minus_master_min_equation"], e[1]["slave_minus_master_max_equation"], e[1]["intermediate_settle_us"]),
+                         (0, 1, 0x1ff, 0x2ff, 50))
         self.assertEqual((e[2]["word5"], e[2]["d9"], e[2]["d13"]), (0x20, 7, 8))
         self.assertTrue(e[3]["skipped_by_stock"])
         self.assertIn("not used", s["header"]["note"])
         t = bytearray([0x10, 5, 9, 1, 0, 2]) + struct.pack("<II", 0xffff0001, 0)
         e = pwrtables.voltage_policy(*at(bytes(t)))["entries"][0]
-        self.assertEqual((e["index_a"], e["index_b"]), (0xffff, 0xffff))
+        self.assertEqual((e["slave_minus_master_min_equation"], e["slave_minus_master_max_equation"]), (None, None))
+
+    def test_difference_between_two_rails(self):
+        policy = {"entries": [{"type": 2, "slave_minus_master_min_equation": 0, "slave_minus_master_max_equation": 1}, {"type": 1}]}
+        row = lambda value, **kw: dict({"name": "quadratic", "output_type": 4, "next": None, "coefficients_f32": [value, 0.0, 0.0], "out_range_f32": [0.0, 181250.0]}, **kw)
+        pwrtables.rail_window(policy, {"equation_entries": [row(0.0), row(200000.0)]})
+        self.assertEqual(policy["entries"][0]["slave_minus_master_mv"], [0.0, 181.25])      # the output range holds the second value
+        self.assertNotIn("slave_minus_master_mv", policy["entries"][1])
+        for bad in ([row(0.0)], [row(0.0), row(1.0, output_type=2)], [row(0.0), row(1.0, coefficients_f32=[1.0, 2.0, 0.0])], []):
+            entry = {"slave_minus_master_min_equation": 0, "slave_minus_master_max_equation": 1}
+            pwrtables.rail_window({"entries": [entry]}, {"equation_entries": bad})
+            self.assertNotIn("slave_minus_master_mv", entry)
 
     def test_voltage_policy_v2_and_refusals(self):
         t = bytes([0x20, 4, 5, 4]) + b"".join(bytes([k]) + struct.pack("<I", 0x11) for k in (0, 3, 4, 1))

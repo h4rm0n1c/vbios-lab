@@ -178,6 +178,9 @@ def mem_clock(b, a):
     if not _in(b, a, hs):
         return section("truncated", ["mem-clock"], version=v, header=hdr)
     hdr["unknown"] = [f for f in fields(b[a:a + hs], expand(hf)) if f[0] >= 6]
+    if v == 0x11:
+        hdr.update(flags=b[a + 6], fbvdd_settle_time=b[a + 7], cfg_power_value=u32(b, a + 8), fbvddq_high=u16(b, a + 12), fbvddq_low=u16(b, a + 14))
+        hdr["unknown"] = [f for f in hdr["unknown"] if f[0] > 25]
     if v == 0x11 and hs > 0x10:
         hdr["script_list_ptr"], hdr["script_count"] = u32(b, a + 16), b[a + 20]
         if hs > 0x19:                               # the list of register 0x..8e0
@@ -194,10 +197,9 @@ def mem_clock(b, a):
             row["frequency_high_bits"] = [lo >> 14, hi >> 14]
         if v == 0x11:
             row["config0"] = _bits(u32(b, e + 9), CFG0); row["config1"] = _bits(u32(b, e + 13), CFG1)
-            row["unknown"] = [f for f in raw if f[0] not in (0, 2, 9, 13)]
-            if hs <= 0x10:
-                row["script_ptr"] = u32(b, e + 4)
-            elif bs > 0x12:
+            row["unknown"] = [f for f in raw if f[0] not in (0, 2, 4, 9, 13, 18)]
+            row["script_ptr"] = u32(b, e + 4)
+            if hs > 0x10 and bs > 0x12:
                 row["script_index"] = b[e + 17] >> 2 & 3
                 row["spread"] = {"on": b[e + 17] & 1, "down": b[e + 17] >> 1 & 1, "amount": b[e + 18]}
                 if bs > 0x13 and hs > 0x19: row["script2_index"] = b[e + 19] & 3
@@ -219,7 +221,7 @@ def mem_clock(b, a):
             straps.append(st)
         row["straps"] = straps
         entries.append(row)
-    return section(status, ["mem-clock", "mem-clock-public"], version=v, header=hdr, entries=entries)
+    return section(status, ["mem-clock", "mem-clock-public", "nvgpu-names"], version=v, header=hdr, entries=entries)
 
 # ---------------------------------------------------------------- Memory Tweak Table (timing)
 

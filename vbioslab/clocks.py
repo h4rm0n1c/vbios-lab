@@ -220,7 +220,7 @@ def frequency_controllers(b, a, cd=None):
 # ---------------------------------------------------------------- Clock Programming ('C' v2 dword 3)
 
 PROG_TYPE = {0: "MASTER_RATIO", 1: "MASTER_TABLE", 2: "SLAVE", 0xf: "DISABLED"}
-PROG_SOURCE = {0: "PLL", 2: "FLL"}
+PROG_SOURCE = {0: "PLL", 1: "ONE_SOURCE", 2: "FLL"}
 
 def clock_programming(b, a):
     v = u8(b, a)
@@ -261,7 +261,7 @@ def clock_programming(b, a):
             bad.append((i, "entry %d source %d" % (i, src)))
         if src == 0:
             row["pll_step_mhz"] = b[e + 4]
-            unk = [[3, 1, b[e + 3]]] + unk
+            row["pll_index"] = b[e + 3]
         else:
             unk = [[3, 1, b[e + 3]], [4, 1, b[e + 4]]] + unk
         if bs >= 13:
@@ -270,7 +270,7 @@ def clock_programming(b, a):
             else:
                 unk = [[5, 4, u32(b, e + 5)], [9, 4, u32(b, e + 9)]] + unk
         if t in (0, 1):
-            row["flag_bit7"] = f >> 7
+            row["ov_oc_enabled"] = bool(f >> 7)
             sl = []
             for j in range(sn):
                 s = e + bs + j * ss
@@ -288,7 +288,9 @@ def clock_programming(b, a):
             vf = []
             for k in range(vn):
                 p = e + bs + sn * ss + k * vf_stride
-                x = {"vfe_equation": _none(b[p]), "unknown": [[j, 1, b[p + j]] for j in range(1, vs)]}
+                x = {"vfe_equation": _none(b[p]), "unknown": [[j, 1, b[p + j]] for j in range(2, vs)]}
+                if vs > 1:
+                    x["fll_gain_vfe_equation"] = _none(b[p + 1])
                 if xn_eff:
                     x["secondary_raw"] = [[j, xs, b[p + vs + j * xs:p + vs + (j + 1) * xs].hex()] for j in range(xn_eff)]
                 vf.append(x)
@@ -298,7 +300,7 @@ def clock_programming(b, a):
             bad.append((i, "entry %d type %d" % (i, t)))
         row["unknown"] = unk
         rows.append(row)
-    out = section(status, ["clkprog10", "clkprog-530"], version=v, header=hdr, entries=rows)
+    out = section(status, ["clkprog10", "clkprog-530", "nvgpu-names"], version=v, header=hdr, entries=rows)
     fll = [r for r in rows if r.get("source") == "FLL" and "fll_data" in r]
     other = [r["index"] for r in rows if bs >= 13 and r.get("source") not in ("FLL", None)
              and any(w for o, wd, w in r["unknown"] if o in (5, 9))]
@@ -369,7 +371,9 @@ def relationships(cd, cp):
 
 VAR_NAMES = {0: "disabled", 1: "frequency", 2: "voltage", 3: "temperature", 4: "fuse", 5: "product", 6: "sum"}
 # equation type 0: "skipped" is our label (evidence vfe-names, inference); stock skips types 0, 4 and 5
-EQU_NAMES = {0: "skipped", 1: "quadratic", 2: "min/max", 3: "compare"}
+EQU_NAMES = {0: "skipped", 1: "quadratic", 2: "min/max", 3: "compare", 4: "quadratic, fixed point", 5: "min/max, fixed point"}
+OUTPUT_NAMES = {0: "no unit", 1: "MHz", 2: "uV", 3: "VF gain", 4: "uV difference"}
+COMPARE_NAMES = {0: "equal", 1: "greater or equal", 2: "greater"}
 
 def _var_size(s):
     return 17 if s == 0x11 else 25 if 0x19 <= s <= 0x1c else 29 if s >= 0x1d else None
@@ -398,7 +402,7 @@ def _variable(b, e, size, read):
     elif t in (4, 9):
         f = b[e + 12]
         x.update(fuse_id=b[e + 9], version_fuse_id=b[e + 10], expected_version=(~b[e + 11] & 0xff) if f & 4 else b[e + 11],
-                 flags={"bit0": f & 1, "signed": f >> 1 & 1, "version_inverted": f >> 2 & 1}, default_raw=u32(b, e + 13))
+                 flags={"default_when_version_differs": f & 1, "signed": f >> 1 & 1, "version_inverted": f >> 2 & 1}, default_raw=u32(b, e + 13))
         if read >= 25:
             x["scale_raw"], x["offset_raw"] = u32(b, e + 17), u32(b, e + 21)
         elif t == 4:
@@ -418,7 +422,7 @@ def _equation(b, e, size, read, wide):
     nxt = b[e + 2] | (b[e + 0x18] << 8 if wide and read >= 25 else 0)
     idx = lambda lo, hi: (lo | hi << 8) if wide else _none(lo)
     x = {"type": t, "name": EQU_NAMES.get(t), "variable": b[e + 1], "next": (nxt if wide else _none(nxt)) if nxt != 0xffff else None,
-         "out_range_raw": [u32(b, e + 3), u32(b, e + 7)], "output_type": flags & 0x0f}
+         "out_range_raw": [u32(b, e + 3), u32(b, e + 7)], "output_type": flags & 0x0f, "output_unit": OUTPUT_NAMES.get(flags & 0x0f) if read >= 24 else None}
     x["out_range_f32"] = [f32(r) for r in x["out_range_raw"]]
     if t == 1:
         x["coefficients_raw"] = [d0, d1, d2]
@@ -426,7 +430,7 @@ def _equation(b, e, size, read, wide):
     elif t == 2:
         x.update(equations=[idx(d0 & 0xff, d1 & 0xff), idx(d0 >> 8 & 0xff, d1 >> 8 & 0xff)], max=d0 >> 16 & 1)
     elif t == 3:
-        x.update(function=d1 >> 16 & 0xf, equations=[idx(d1 & 0xff, d2 & 0xff), idx(d1 >> 8 & 0xff, d2 >> 8 & 0xff)],
+        x.update(function=d1 >> 16 & 0xf, function_name=COMPARE_NAMES.get(d1 >> 16 & 0xf), equations=[idx(d1 & 0xff, d2 & 0xff), idx(d1 >> 8 & 0xff, d2 >> 8 & 0xff)],
                  criteria_raw=d0 & 0xffff if flags & 0x10 else d0, criteria_16bit=flags >> 4 & 1)
         if not flags & 0x10:
             x["criteria_f32"] = f32(d0)

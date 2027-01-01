@@ -32,8 +32,9 @@ Not applied: power, thermal and reliability arbitration, the fuse-version fallba
 default value, and any clock not requested (the shared rail must also meet it).
 
 **Boards with two rails** (GP100, some GP104 and GP107): each program has one equation per rail, in rail order [I]. `rail`
-selects the rail; a clock needs both. The voltage policy rule that keeps the two rails close to each other is not
-applied. In the corpus both rails of these boards ask for the same GPC voltage. Two Tesla P100 do so too, above their
+selects the rail; a clock needs both. Rail 1 feeds the on-chip memories (its voltage sensor is `SRAM`). The voltage policy
+table says how far it may be from rail 0: 0 to 181.25 mV above it on all 26 boards (`rail_1_minus_rail_0_mv`; the sign is an
+inference, and the P100 points below agree with it). So a higher rail 0 also moves rail 1. The tool gives this range and does not change a value. In the corpus both rails of these boards ask for the same GPC voltage. Two Tesla P100 do so too, above their
 minimum voltage. Each rail has its own minimum-voltage equation. On the P100 rail 1's is about 5 mV higher, so at the
 minimum voltage rail 1 is one step higher than rail 0, or equal, depending on the temperature.
 

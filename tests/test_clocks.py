@@ -33,6 +33,15 @@ def standard():
         prog_entry(0xa0, 1911, dw=(500000, 48), slaves=((2, 90), (0xff, 0)), vf=((8, 9),)),
         prog_entry(0x02, 900, slaves=((0, 0), (0, 0)), vf=((0, 0),))))
 
+class DomainOrder(unittest.TestCase):
+    def test_fixed_clock_and_the_order_of_the_domains(self):
+        rows = [bytes([0x00, 0xff, 0xff, 0x1c, 0x02, 0, 0, 0, 0]),                       # fixed, 0x21c = 540 MHz
+                bytes([0x01, 0, 1, 0, 0, 0, 0, 0x52, 0x01]), bytes([0x02, 2, 3, 0x01, 0, 0, 0, 0x34, 0x00])]
+        s = perf.clock_domains(bytes([0x10, 6, 9, 3, 0, 1]) + b"".join(rows) + bytes(16), 0)
+        e = s["entries"]
+        self.assertEqual((e[0]["fixed_mhz"], "order_noise_aware" in e[0]), (540, False))
+        self.assertEqual([(r["order_noise_unaware"], r["order_noise_aware"], r["force_noise_unaware_order"]) for r in e[1:]], [(2, 5, True), (4, 3, False)])
+
 class ClockProgramming(unittest.TestCase):
     def test_entries(self):
         cp = clocks.clock_programming(standard(), 0)
@@ -42,9 +51,9 @@ class ClockProgramming(unittest.TestCase):
         self.assertEqual(e0["slaves"][0], {"domain_index": 1, "mhz": 0x05dc, "unknown": []})
         self.assertIsNone(e0["slaves"][1]["domain_index"])
         self.assertEqual(e0["vf"][0]["vfe_equation"], 7)
-        self.assertIn([3, 1, 1], e0["unknown"])                                         # PLL byte 3 stays raw
-        self.assertEqual((e1["type"], e1["source"], e1["fll_data"], e1["flag_bit7"]), ("MASTER_RATIO", "FLL", [500000, 48], 1))
-        self.assertEqual((e1["slaves"][0]["ratio"], e1["vf"][0]["unknown"]), (90, [[1, 1, 9]]))
+        self.assertEqual((e0["pll_index"], e0["vf"][0]["fll_gain_vfe_equation"]), (1, None))
+        self.assertEqual((e1["type"], e1["source"], e1["fll_data"], e1["ov_oc_enabled"]), ("MASTER_RATIO", "FLL", [500000, 48], True))
+        self.assertEqual((e1["slaves"][0]["ratio"], e1["vf"][0]["fll_gain_vfe_equation"]), (90, 9))
         self.assertEqual((e2["type"], "slaves" in e2), ("SLAVE", False))
         self.assertTrue(cp["layout"]["530_zero_check_fails"])
         self.assertEqual(cp["layout"]["fll_entries_with_data"], [1])
@@ -190,7 +199,7 @@ class Vfe(unittest.TestCase):
         self.assertEqual((q[2]["function"], q[2]["equations"], q[2]["criteria_f32"]), (2, [4, 5], 500000.0))
         self.assertIn("stock", q[3])
         self.assertEqual(q[4]["equation"], 3)
-        self.assertEqual(v["equation_type_counts"], {"skipped": 1, "quadratic": 1, "min/max": 1, "compare": 1, "type 4": 1, "type 6": 1})
+        self.assertEqual(v["equation_type_counts"], {"skipped": 1, "quadratic": 1, "min/max": 1, "compare": 1, "quadratic, fixed point": 1, "type 6": 1})
         self.assertEqual(v["equations"][0], {"type": 1, "variable": 0, "next": 1, "output_type": 2})
         self.assertEqual(CITES["vfe-f32"][0], "inference")
 

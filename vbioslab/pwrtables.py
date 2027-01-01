@@ -14,6 +14,23 @@ from therm import head, rows, _end
 
 VPOL2_TYPE = {0: 7, 1: 5, 2: 8, 3: 1}        # .rodata 0x05d698b0 = [07 05 08 01]
 
+def rail_window(policy, vfe):
+    """Adds `slave_minus_master_mv` ([least, most]) to a policy of two rails whose two equations are constants, as on all 26 boards known."""
+    equations = vfe.get("equation_entries") or []
+    for e in policy.get("entries") or []:
+        window = []
+        for key in ("slave_minus_master_min_equation", "slave_minus_master_max_equation"):
+            k = e.get(key)
+            q = equations[k] if k is not None and k < len(equations) else {}
+            c = q.get("coefficients_f32") or [None]
+            if q.get("name") == "quadratic" and q.get("output_type") == 4 and q.get("next") is None and c[1:] == [0.0, 0.0]:
+                low, high = q["out_range_f32"]
+                window.append(min(max(c[0], low), high) / 1000)
+        if len(window) == 2:
+            e["slave_minus_master_mv"] = window
+
+VPOL_NAME = {1: "single rail", 2: "two rails, several steps", 3: "two rails, one step"}
+
 def voltage_policy(b, a):
     h = head(b, a, "vpol")
     if isinstance(h, dict):
@@ -55,27 +72,30 @@ def voltage_policy(b, a):
             r["skipped_by_stock"] = True
             return r
         p0 = f[1]
+        if t in VPOL_NAME:
+            r["name"] = VPOL_NAME[t]
         if t == 1:
-            r["byte0"] = p0 & 0xff
+            r["voltage_domain"] = p0 & 0xff
         elif t == 4:
             r.update(byte0=p0 & 0xff, word5=f[5] & 0xffff, d9=f.get(9), d13=f.get(13))
         elif t in (2, 3):
-            r["pair"] = [p0 & 0xff, p0 >> 8 & 0xff]
+            r["master_domain"], r["slave_domain"] = p0 & 0xff, p0 >> 8 & 0xff
             if es >= 0x13:
                 hi = f[17]
-                r["index_a"], r["index_b"] = (p0 >> 16 & 0xff) | (hi & 0xff) << 8, (p0 >> 24 & 0xff) | (hi >> 8) << 8
+                lo, top = (p0 >> 16 & 0xff) | (hi & 0xff) << 8, (p0 >> 24 & 0xff) | (hi >> 8) << 8
             else:
                 ex = lambda x: 0xffff if x == 0xff else x
-                r["index_a"], r["index_b"] = ex(p0 >> 16 & 0xff), ex(p0 >> 24 & 0xff)
+                lo, top = ex(p0 >> 16 & 0xff), ex(p0 >> 24 & 0xff)
+            r["slave_minus_master_min_equation"], r["slave_minus_master_max_equation"] = [None if x == 0xffff else x for x in (lo, top)]
             if t == 2:
-                r["word5"] = f[5] & 0xffff
+                r["intermediate_settle_us"] = f[5] & 0xffff
             else:
                 r["note"] = "type 3 becomes type 2 when the stock registry key RMConvertSplitRailSingleStepToMultiStepWAR is 1"
         else:
             r["mask"] = p0
         return r
     ents, status = rows(b, a, hs, es, n, "vpol", fmt, one)
-    return section(status, ["vpol"], version=v, header=hdr, entries=ents)
+    return section(status, ["vpol", "nvgpu-names"], version=v, header=hdr, entries=ents)
 
 # ---------------------------------------------------------------- Power Topology (P+0x3c)
 

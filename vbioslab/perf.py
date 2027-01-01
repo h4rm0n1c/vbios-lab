@@ -59,13 +59,18 @@ def clock_domains(b, a):
             row["oc_delta_min_mhz"], row["oc_delta_max_mhz"] = _s16(u16(b, e + 3)), _s16(u16(b, e + 5))
         elif use == 2:
             row["master_index"] = b[e + 3] & 0x0f
-        row["unknown"] = [[k, 1, b[e + k]] for k in range(1 if use == 0 else 3, es)
-                          if not (use == 1 and k < 7) and not (use == 2 and k == 3)]
+        elif use == 0:
+            row["fixed_mhz"] = u16(b, e + 3)
+        known = {0: (3, 4), 1: (3, 4, 5, 6, 7, 8), 2: (3, 7, 8)}.get(use, ())
+        if use in (1, 2):                                # the order in which the domains are set, for each of the two voltage limits
+            w = u16(b, e + 7)
+            row["order_noise_unaware"], row["order_noise_aware"], row["force_noise_unaware_order"] = w & 0xf, w >> 4 & 0xf, bool(w >> 8 & 1)
+        row["unknown"] = [[k, 1, b[e + k]] for k in range(1 if use == 0 else 3, es) if k not in known]
         if names and i < len(names):
             row["domain"] = names[i]
         rows.append(row)
     out["entries"] = rows
-    out["evidence"] = out["evidence"] + ["clkdom-entry"] + (["clkdom-hal2"] if names else [])
+    out["evidence"] = out["evidence"] + ["clkdom-entry", "nvgpu-names"] + (["clkdom-hal2"] if names else [])
     return out
 
 def hal_of(cd):
