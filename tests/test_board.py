@@ -3,7 +3,7 @@ board cross-references and init-script framing. All bytes are synthetic (built h
 import json, os, random, struct, subprocess, sys, time, unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "vbioslab"))
-import gpio, therm, pwrtables, dcb43, initscript, display, synth, inventory, limits
+import gpio, power, therm, pwrtables, dcb43, initscript, display, synth, inventory, limits
 
 def at(table, size=0x400, where=0x100):
     b = bytearray(size)
@@ -295,6 +295,35 @@ class Dcb43(unittest.TestCase):
         h += bytes([1]) + struct.pack("<HHII", 7, 8, 9, 10)
         x, _ = dcb43.header(*at(bytes(h)))
         self.assertEqual((x["gpio_ptr"], x["connector_ptr"], x["switched_outputs_ptr"], x["connector_patch_ptr"]), (1, 6, 8, 10))
+
+class VoltageSelect(unittest.TestCase):
+    """Voltage device table 0x10, type 1: a code on GPIO pins (stock _nv000275rm). Expected codes are worked out by hand."""
+    def entry(self, rail, pins, lo, hi, base, step):
+        e = struct.pack("<BBHIIIII", 1, rail, 20, pins, lo, hi, base & 0x3fffff, step & 0x3fffff)
+        return power.voltage_device(bytes([0x10, 4, len(e), 1]) + e, 0)["entries"][0]
+
+    def test_codes_and_pins_of_both_rails(self):
+        # (1200000 - 487500) / 6250 = 114
+        e = self.entry(0, 0xff, 487500, 1200000, 487500, 6250)
+        self.assertIsNone(e["pwm_frequency_hz"])
+        self.assertEqual((e["vid"]["code_min"], e["vid"]["code_max"]), (0, 114))
+        self.assertEqual(e["vid"]["pins"], [0x04, 0x05, 0x06, 0x1a, 0x73, 0x74, 0x75, 0x76])
+        # pins 1..3 only: code 2 = 812500 uV, code 14 = 887500 uV
+        e = self.entry(1, 0x0e, 812500, 887500, 800000, 6250)
+        self.assertEqual((e["vid"]["code_min"], e["vid"]["code_max"], e["vid"]["pins"]), (2, 14, [0xbc, 0xbd, 0xbe]))
+
+    def test_negative_step_and_fixed_pin(self):
+        # (700000 - 1500000) / -12500 = 64, (1000000 - 1500000) / -12500 = 40
+        e = self.entry(0, 0x7f, 700000, 1000000, 1500000, -12500)
+        self.assertEqual((e["vid"]["code_min"], e["vid"]["code_max"]), (40, 64))
+        # pin 7 always set: code 128 = 700000 uV, code 130 = 712500 uV, from base -100000
+        e = self.entry(0, 0x807f, 700000, 712500, -100000, 6250)
+        self.assertEqual((e["vid"]["fixed"], e["vid"]["code_min"], e["vid"]["code_max"]), (0x80, 128, 130))
+
+    def test_refusals(self):
+        for pins, step in ((0x05, 6250), (0x00, 6250), (0x8080, 6250), (0xff, 0)):   # gap, no pin, overlap, no step
+            self.assertIsNone(self.entry(0, pins, 800000, 800000, 800000, step)["vid"])
+        self.assertIsNone(self.entry(0, 0x0f, 800000, 900000, 800000, 6250)["vid"])     # code 16 needs pin 4
 
 class InitScripts(unittest.TestCase):
     """Synthetic scripts: opcode framing only (the walker never evaluates an opcode)."""

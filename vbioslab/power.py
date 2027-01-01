@@ -113,6 +113,23 @@ def _hdr(b, a, key, versions, min_entry):
         return section("truncated", [key], version=v)
     return v, hs, es, n
 
+# GPIO functions of the voltage select pins 0..7, by rail (stock _nv000275rm, lists 05 06 07 1b 93..96 and d1..d8, taken back
+# to DCB codes with the table that _nv059995rm reads)
+VID_PINS = ((0x04, 0x05, 0x06, 0x1a, 0x73, 0x74, 0x75, 0x76), (0xbb, 0xbc, 0xbd, 0xbe, 0xbf, 0xc0, 0xc1, 0xc2))
+
+def _vid(raw, rail, min_uv, max_uv, base, step):
+    """Type 1 entry: the voltage is base + code * step, and the code stands on GPIO pins (_nv000275rm). None when stock refuses it."""
+    mask, fixed = raw & 0xff, raw >> 8 & 0xff
+    low = mask & -mask
+    if not step or not mask or mask & fixed or (mask // low + 1) & (mask // low):
+        return None
+    codes = sorted(int((uv - base) / step) & 0xff for uv in (min_uv, max_uv))
+    if any(c & fixed != fixed or c & ~(mask | fixed) for c in codes):
+        return None
+    pins = VID_PINS[rail] if rail < len(VID_PINS) else ()
+    return {"mask": mask, "fixed": fixed, "code_min": codes[0], "code_max": codes[1],
+            "pins": [pins[i] for i in range(8) if mask >> i & 1] if pins else None}
+
 def voltage_device(b, a):
     h = _hdr(b, a, "vdev10", (0x10,), 24)
     if isinstance(h, dict):
@@ -123,11 +140,14 @@ def voltage_device(b, a):
         e = a + hs + i * es
         p1, p2 = u32(b, e + 8), u32(b, e + 12)
         row = {"type": b[e], "pwm": b[e] == 0x02, "rail_index": b[e + 1], "settle_us": u16(b, e + 2),
-               "pwm_frequency_hz": u32(b, e + 4) & 0xffffff, "byte7": b[e + 7],
+               "pwm_frequency_hz": None if b[e] == 1 else u32(b, e + 4) & 0xffffff, "byte7": b[e + 7],
                "min_uv": p1 & 0xffffff, "operation": OPS.get((p1 >> 24) + 1, (p1 >> 24) + 1),
                "max_uv": p2 & 0xffffff, "hi_offset_flag": p2 >> 24 & 1,
                "base_uv": s22(u32(b, e + 16)), "offset_scale_uv": s22(u32(b, e + 20)),
                "unknown": [[15, 1, p2 >> 25], [19, 1, b[e + 19]], [23, 1, b[e + 23]]] + [[k, 1, b[e + k]] for k in range(28 if es >= 32 else 24, es)]}
+        if b[e] == 1:
+            row["vid"] = _vid(u32(b, e + 4), b[e + 1], row["min_uv"], row["max_uv"], row["base_uv"], row["offset_scale_uv"])
+            row["unknown"].insert(0, [6, 1, b[e + 6]])
         if es >= 32:
             p5 = u32(b, e + 24); row["gpio_function"] = p5 & 0xff; row["hi_offset"] = p5 >> 8
         rows.append(row)

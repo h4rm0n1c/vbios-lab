@@ -250,6 +250,11 @@ Opcode-length disagreements with envytools and nouveau (stock followed):
 | `virtual_straps` | V+0, V+2, V+4 (dwords in version 2) | `_nv000354rm`, `_nv000919rm` | each strap field: register, low and high bit; each register: kind, width, index register. Field 0 = crystal, field 5 = memory strap. The value itself is on the board, not in the file |
 | `dp_info` | d+0 | `_nv049179rm` | 0x40..0x42 (the only versions that stock takes: `_nv021843rm`): output type, mask, scripts, link compare pointer, level set; level rows (post cursor, drive current, pre-emphasis, TX pull-up). Names from nouveau |
 
+The voltage device table 0x10 (Pascal, Volta) has two regulator types. Type 2 is a PWM: `pwm_frequency_hz`. Type 1 has voltage
+select pins and no PWM: `vid` gives the pin mask, the codes of the lowest and highest voltage (voltage = base + code x step, the
+step can be negative) and the GPIO function of each pin. Rail 0 uses VSEL0..7; rail 1 uses functions 0xbb..0xc2. Stock:
+`_nv000275rm`, `_nv059995rm`. Example: both rails of the P100 SXM2 have type 1, 487.5 to 1200 mV in steps of 6.25 mV.
+
 The voltage device table (P+0x0c, 0x50) also gives `settle_us`: stock waits this time after it changes the voltage
 (word +0x1b; byte 5 x 64 with a header below 0x1d bytes).
 

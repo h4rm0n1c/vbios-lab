@@ -36,6 +36,12 @@ SHOWN_AS = {"bit": "bit.decoded", "clock_domains": "operating_points", "pstate":
             "cstep": "operating_points", "power_policy": "power", "voltage": "voltage.table",
             "voltage_device": "voltage.device", "voltage_rail": "voltage.rail", "memory": "memory_tables"}
 
+def _regulator(e):
+    v = e.get("vid")
+    if v:
+        return "select code 0x%02x..0x%02x on GPIO functions %s" % (v["code_min"], v["code_max"], " ".join("%02x" % f for f in v["pins"] or []) or "?")
+    return "PWM %s Hz" % e["pwm_frequency_hz"] if e["type"] != 1 else "select code refused by stock"
+
 def build(path, veval=None, strap=None, row=None):
     if strap is not None and row is not None:
         raise ValueError("give a strap or a row, not both")
@@ -240,7 +246,7 @@ def text(p):
         if name == "table" and t.get("fields"): L.append(f"    {t['fields']}")
         for e in t.get("entries", []) if name != "table" else []:
             L.append("    " + (f"type 0x{e['type']:02x} rail {e['rail_index']} {e['operation']}: {e['min_uv']}..{e['max_uv']} uV, "
-                               f"base {e['base_uv']} scale {e['offset_scale_uv']}, PWM {e['pwm_frequency_hz']} Hz"
+                               f"base {e['base_uv']} scale {e['offset_scale_uv']}, " + _regulator(e)
                                if name == "device" else f"boot {e['boot_uv']} uV"))
     pss = p["power_sensors"]
     L += [f"sensors   {state(pss)}" + ev(pss)]

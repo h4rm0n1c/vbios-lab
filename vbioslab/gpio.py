@@ -56,6 +56,8 @@ for _k in range(8):                                   # LCD1..LCD7 groups (spec 
                                     ("self test", "SELF_TEST"), ("lamp status", "LAMP_STATUS"), ("brightness", "BACKLIGHT_LEVEL"))):
         if _k:
             FUNCTIONS[0x8a + (_k - 1) * 6 + _j] = ("LCD%d %s" % (_k, _s), "LCD%d_%s" % (_k, _e))
+for _i in range(8):    # rail 1 in stock's _nv000275rm; no public list has these names
+    FUNCTIONS[0xbb + _i] = ("VSEL%d of the second rail" % _i, None)
 HOTPLUG = {0x07: "A", 0x08: "B", 0x51: "C", 0x52: "D", 0x5e: "E", 0x5f: "F", 0x60: "G"}   # spec; master display_outputs
 
 def function_names(f):

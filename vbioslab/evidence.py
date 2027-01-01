@@ -187,7 +187,9 @@ CITES = {
               "offset scale uV (22-bit signed); refuses min < 400000, max > 1600000, min > max, scale 0"),
     "vdev10": ("stock-derived", "pending", "#1313 parse_volt_device_at, #332 gp107_voltage.rs: version 0x1X, entry >= 24; "
                "type 0x02 = PWM, +1 rail, +2 settle us, +4 & 0xffffff PWM Hz, +8 min uV & 0xffffff with operation "
-               "(>> 24) + 1, +12 max uV, bit 24 hi-offset, +16 / +20 base / scale uV"),
+               "(>> 24) + 1, +12 max uV, bit 24 hi-offset, +16 / +20 base / scale uV. Type 0x01 (_nv000275rm): byte +4 mask of the "
+               "voltage select pins, +5 pins that are always set, code = (uV - base) / step; pins are DCB functions 04 05 06 1a 73..76 on "
+               "rail 0 and bb..c2 on rail 1 (.data table of _nv059995rm)"),
     "vrail": ("stock-derived", "pending", "#1313 volt_rail_header (_nv000915rm): version 0x1X / 0x2X, header >= 5, +4 = 1 "
               "split rail; entry +0 boot uV; v1 +4 / +5 / +6 VFE indices (0xff none)"),
     "vfe30": ("stock-derived", "pending", "#332 gp107_clock_vfe.rs ClockVfe::from_rom: +1 header 7, +2 variable entry 25, "
