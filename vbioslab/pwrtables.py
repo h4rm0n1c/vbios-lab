@@ -25,7 +25,8 @@ def rail_window(policy, vfe):
             c = q.get("coefficients_f32") or [None]
             if q.get("name") == "quadratic" and q.get("output_type") == 4 and q.get("next") is None and c[1:] == [0.0, 0.0]:
                 low, high = q["out_range_f32"]
-                window.append(min(max(c[0], low), high) / 1000)
+                if low <= high:
+                    window.append(min(max(c[0], low), high) / 1000)
         if len(window) == 2:
             e["slave_minus_master_mv"] = window
 

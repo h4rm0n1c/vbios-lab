@@ -164,7 +164,8 @@ class Power(unittest.TestCase):
         pwrtables.rail_window(policy, {"equation_entries": [row(0.0), row(200000.0)]})
         self.assertEqual(policy["entries"][0]["slave_minus_master_mv"], [0.0, 181.25])      # the output range holds the second value
         self.assertNotIn("slave_minus_master_mv", policy["entries"][1])
-        for bad in ([row(0.0)], [row(0.0), row(1.0, output_type=2)], [row(0.0), row(1.0, coefficients_f32=[1.0, 2.0, 0.0])], []):
+        for bad in ([row(0.0)], [row(0.0), row(1.0, output_type=2)], [row(0.0), row(1.0, coefficients_f32=[1.0, 2.0, 0.0])],
+                    [row(0.0), row(1.0, out_range_f32=[100000.0, 0.0])], []):
             entry = {"slave_minus_master_min_equation": 0, "slave_minus_master_max_equation": 1}
             pwrtables.rail_window({"entries": [entry]}, {"equation_entries": bad})
             self.assertNotIn("slave_minus_master_mv", entry)

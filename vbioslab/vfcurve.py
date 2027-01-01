@@ -838,7 +838,7 @@ def vf_curve(decoded, mhz=None, mv=None, clocks=None, fuses=None, temperature_c=
             out["table_domains_note"] = ("highest table entry whose voltage fits under this rail (0: none). A domain shown as a "
                                          "hexadecimal number is the driver's mask of a domain without a public name")
         out["stock_p0_max_mhz"] = {n: board.p0_max[n] for n in ratio_names if n in board.p0_max}
-    window = next((e["slave_minus_master_mv"] for e in (decoded.get("voltage_policy") or {}).get("entries") or [] if "slave_minus_master_mv" in e), None)
+    window = next((e["slave_minus_master_mv"] for e in (decoded.get("voltage_policy") or {}).get("entries") or [] if "slave_minus_master_mv" in e and (e["master_domain"], e["slave_domain"]) == (0, 1)), None)
     if window:
         out["rail_1_minus_rail_0_mv"] = {"least": window[0], "most": window[1], "applied": False}
     out["domain_ratios_percent"] = {n: d["ratio"] for n, d in board.domains.items() if d["kind"] == "ratio"}
