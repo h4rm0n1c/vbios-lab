@@ -203,6 +203,17 @@ class Synthetic(unittest.TestCase):
         with self.assertRaisesRegex(vfcurve.Refused, "voltage step"):
             vfcurve.vf_curve(d, mhz=1380)
 
+    def test_regulator_steps_need_not_start_at_a_multiple_of_the_step(self):
+        d = synthetic()
+        d["voltage_map"]["variables"][0]["out_range_f32"][0] = 450001.0
+        d["voltage_device"]["entries"][0].update(type=1, base_uv=1212501, offset_scale_uv=-6250)
+        for mhz in (600, 900):
+            r = vfcurve.vf_curve(d, mhz=mhz, fuses={"7": 1900})
+            back = vfcurve.vf_curve(d, mv=r["rail"]["rail_mv"], fuses={"7": 1900})
+            self.assertNotIn("rounded_down_to_mv", back)
+            self.assertGreaterEqual(back["points"][0]["GPCCLK"], mhz)
+        self.assertEqual(vfcurve.vf_curve(d, mv=450.001, fuses={"7": 1900})["points"][0]["mv"], 450.001)
+
     def test_two_rails_use_their_own_equation_device_and_limits(self):
         d = synthetic()
         one = vfcurve.vf_curve(d, mhz=1380)

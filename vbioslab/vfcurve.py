@@ -13,7 +13,8 @@ from evidence import cite
 
 VOLT_STEP_UV = 6250                                   # what the regulator can set
 # distance between two points of the GPC curve: stock's ClockManager slot +0x660, per chip. GP100..GP108 _nv019795rm returns
-# 10000; GV100 _nv019796rm returns 6250 unless bit 3 of register 0x136e90 or a registry option asks for 10000
+# 10000; GV100 _nv019796rm returns 6250 unless bit 3 of register 0x136e90 is set (10000); the result of a
+# virtual call, which was not traced, can override that bit
 POINT_STEP_UV = {1: 10000, 2: 10000, 3: 6250}
 SUPPORTED_HAL = {1: "GP100 (clocks HAL 1)", 2: "GP102/GP104/GP106/GP107/GP108 (clocks HAL 2)", 3: "GV100 (clocks HAL 3)"}
 SLAVE_RULES = ("ratio_before_rounding", "ratio_after_rounding")
@@ -744,7 +745,7 @@ def vf_curve(decoded, mhz=None, mv=None, clocks=None, fuses=None, temperature_c=
     else:
         if mv is not None:
             uv = _number(mv, "mv") * 1000
-            step = int(uv // VOLT_STEP_UV) * VOLT_STEP_UV
+            step = board.v_lo + int((uv - board.v_lo + 1e-6) // VOLT_STEP_UV) * VOLT_STEP_UV
             if step < board.v_lo:
                 raise ValueError("%g mV is below the lowest voltage step of the curve, %g mV" % (uv / 1000, board.v_lo / 1000))
             steps = [step]

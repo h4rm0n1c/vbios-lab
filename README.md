@@ -561,7 +561,7 @@ parts with the `reply_part` argument every tool takes (docs/mcp-tools.md, "Retri
 - `vbios_power_counter`: the register words of the power counter in the GPU for one voltage, temperature and leakage current, and the register to
   read (Maxwell, Pascal). See [docs/power-counter.md](docs/power-counter.md).
 - `vbios_vf_curve`: the rail voltage an image asks for at a clock, or the clock it asks for at a voltage, also for
-  clocks above stock, against the VBIOS voltage limits (Kepler, Maxwell, GP102..GP108, GV100). Unread fuses and temperature give
+  clocks above stock, against the VBIOS voltage limits (Kepler, Maxwell, Pascal, GV100). Unread fuses and temperature give
   ranges; measured pairs can fit a fuse. A curve voltage is not a proof of stability. See [docs/vf-curve.md](docs/vf-curve.md).
 - `vbios_census`, `vbios_select`: distinct corpus images by `select` conditions, counted by any fields.
   Census excludes structural identity conflicts by default and reports the excluded count; add

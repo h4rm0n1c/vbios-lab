@@ -177,7 +177,7 @@ leakage current all other words. Maxwell and Pascal; other chips give `evidence_
 leakage current, but the leakage word with the voltage and the temperature gives it away. Rules, comparison and limits: [power-counter.md](power-counter.md).
 
 ### `vbios_vf_curve`
-The voltage an image asks for at a clock, or the clock it asks for at a voltage. Kepler, Maxwell, GP102..GP108 and
+The voltage an image asks for at a clock, or the clock it asks for at a voltage. Kepler, Maxwell, Pascal and
 GV100; other chips and unknown table types give `evidence_status` `not_available` with a `reason`. Rules, proof and limits:
 [vf-curve.md](vf-curve.md).
 

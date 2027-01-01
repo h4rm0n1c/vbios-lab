@@ -12,7 +12,7 @@ def t_vf_curve(image, mhz=None, mv=None, clocks=None, fuses=None, temperature_c=
 
 TOOLS = {"vbios_vf_curve": (t_vf_curve,
     "What rail voltage one VBIOS image asks for at a clock, or what clock it asks for at a voltage (offline; Kepler, "
-    "Maxwell, GP102..GP108 and GV100, others are refused with a reason). Give at most one of mhz (GPC domain; "
+    "Maxwell, Pascal and GV100, others are refused with a reason). Give at most one of mhz (GPC domain; "
     "slaves follow by VBIOS ratio), mv, or clocks ({domain: MHz}, independent domains, also above stock: rail needed per "
     "domain, which domain sets it, state against the VBIOS voltage limits, extrapolation flagged); none gives a short "
     "curve. Domain units are the image's (GPC2CLK, up to GP10x, is twice the GPC clock). Kepler and Maxwell: core clock "

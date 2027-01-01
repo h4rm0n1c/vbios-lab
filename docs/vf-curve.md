@@ -19,7 +19,7 @@ vfcurve.from_file("v100.rom", mv=800, pairs=[[750, 1305], [850, 1530]])   # fit 
 | Equation | own value (quadratic, min/max, compare), clamped to its out range, then the `next` equation is added | table layout from `vfe3x`; how equations combine is not read in stock code (PMU firmware). Checked by the points below |
 | GPC curve | the `MASTER_RATIO` program's equation, MHz | same |
 | Clock step | whole MHz, floored to FLL `ref / mdiv` (GV100: half of it, 7.5 MHz; Pascal 2x domains: 25.3125) | [D] `_nv012721rm` 0x633c0a0, `_nv014137rm` 0x633c1a0 quantise through an integer divider; the divider values are runtime fields, so taking them from the FLL table is [I], and so is the halving on GV100. [O] all points below lie on this grid |
-| Points of the curve | Pascal: every 10 mV, GV100: every 6.25 mV, from 450 mV | [D] ClockManager slot +0x660, used by `_nv020616rm`: GP100 to GP108 `_nv019795rm` returns 10000; GV100 `_nv019796rm` returns 6250, or 10000 when bit 3 of register 0x136e90 or a registry option asks for it (not read here). [O] the points below |
+| Points of the curve | Pascal: every 10 mV, GV100: every 6.25 mV, from 450 mV | [D] ClockManager slot +0x660, used by `_nv020616rm`: GP100 to GP108 `_nv019795rm` returns 10000; GV100 `_nv019796rm` returns 6250, or 10000 when bit 3 of register 0x136e90 is set (not read here). A virtual call there can override the bit; what it asks was not traced. [O] the points below |
 | Voltage for a clock | the first point whose curve reaches it, rounded up to the 6.25 mV step of the regulator. Example: point 710 mV, rail 712.5 mV | [D] `_nv012733rm` 0x6319090 takes the first V/F point that reaches the clock; [O] captures |
 | Voltage step and grid | 6.25 mV from the voltage variable's low clamp | [O] stock V100 `voltStepuV` 6250 (nvdriver HANDOFF, live `0x2080b202`/`b205`); GP102 PWM period 160. The period is not in the VBIOS: a PWM device other than base 300000 uV, scale 1000000 uV is refused. A GPIO regulator (type 1) states its step itself; only 6.25 mV is accepted. Entries for other operations (`LPWR_SLEEP`, `IPC_VMIN`) do not set the rail and are not used |
 | Fabric (ratio) clocks | master x ratio // 100, then the clock step | [D] `_nv012735rm` 0x631a770 (inverse `_nv012738rm` 0x631a6c0 rounds up). That the quantise method rounds down is [I] |
@@ -90,7 +90,8 @@ fits 10 mV points and 6.25 mV points. Up to version 0.14.0 this tool used 6.25 m
 **Not checked:** GP104, GP106, GP107, GP108 and the P40 (no stock voltage/clock pair was found in the captures
 searched), every GP10x XBAR/SYS clock, and every clock above stock.
 
-On the corpus (339 distinct GP10x, GP100 and GV100 images): 338 answer; the GP100 image is refused.
+On the corpus (366 distinct GP10x, GP100 and GV100 images): 359 answer, all 3 GP100 images among them. 7 are refused
+(5 GP107, 2 GP106): their clock programming table does not decode.
 
 ## Kepler and Maxwell (`vbioslab/mapvolt.py`)
 
