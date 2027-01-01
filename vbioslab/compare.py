@@ -18,14 +18,24 @@ def settings(a, b, path=""):
         return [row for i, (x, y) in enumerate(zip(a, b)) for row in settings(x, y, "%s[%d]" % (path, i))]
     return [] if a == b else [(path, a, b)]
 
-def _condition(r):
-    gates = list(r["in_script_conditions"]) + [c for way in r["call_path_conditions"] if len(r["call_path_conditions"]) == 1 for step in way for c in step["conditions"]]
-    return " and ".join(sorted({("not " if c["negated"] else "") + (c.get("test") or "condition %d" % c["condition_id"]) for c in gates}))
+def _condition(r, table):
+    """The condition of a write as text. `table`: the image's condition table, because an id has its own meaning in each image."""
+    def text(c):
+        row = table.get(c["condition_id"])
+        test = c.get("test") or ("[0x%06x] & 0x%x == 0x%x" % row if row else "condition %d" % c["condition_id"])
+        return ("not (%s)" % test) if c["negated"] else test
+    gates = {text(c) for c in r["in_script_conditions"]}
+    if r["conditional"] and not gates: gates = {"a condition of another kind"}
+    ways = {" and ".join(sorted({text(c) for step in way for c in step["conditions"]})) for way in r["call_path_conditions"]}
+    if ways and "" not in ways:               # one call without a condition is enough to run the script
+        gates.add(" or ".join("(%s)" % w for w in sorted(ways)) if len(ways) > 1 else ways.pop())
+    return " and ".join(sorted("(%s)" % g if " or " in g else g for g in gates))
 
 def writes(path):
     out = initscript.registers(path)
+    table = {r["condition_id"]: (r["register"], r["mask"], r["data"]) for r in out["records"] if r["kind"] == "condition_table"}
     return out["complete"], collections.Counter(
-        (r["register"], r["role"], r["mask"], json.dumps(r["data"]), _condition(r)) for r in out["records"]
+        (r["register"], r["role"], r["mask"], json.dumps(r["data"]), _condition(r, table)) for r in out["records"]
         if "write" in r["role"] or r["role"] in ("copy", "add", "NV_COPY"))
 
 def compare(a, b):

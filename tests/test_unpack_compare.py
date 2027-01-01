@@ -60,6 +60,30 @@ class Compare(unittest.TestCase):
         self.assertEqual((x["register"], x["data"]), ("0x002000", 1)); self.assertIn("0x021c38", x["condition"])
         self.assertEqual((same["settings"], same["startup_writes"]["only_a"], same["startup_writes"]["only_b"]), ([], [], []))
 
+    def test_condition_text(self):
+        gate = lambda i, no=False: {"condition_id": i, "negated": no}
+        way = lambda *c: [{"conditions": list(c)}]
+        rec = lambda inner, ways, cond=None: {"in_script_conditions": inner, "call_path_conditions": ways, "conditional": bool(inner) if cond is None else cond}
+        table = {1: (0x1000, 0xff, 2), 3: (0x2000, 1, 1)}
+        one, three = "[0x001000] & 0xff == 0x2", "[0x002000] & 0x1 == 0x1"
+        for r, want in ((rec([], [[]]), ""), (rec([gate(1)], [[]]), one), (rec([gate(1, True)], [[]]), "not (%s)" % one),
+                        (rec([], [way(gate(1)), way(gate(3))]), "((%s) or (%s))" % (one, three)),
+                        (rec([], [way(gate(1)), [] ]), ""), (rec([], [way(gate(1))]), one),
+                        (rec([], [[]], True), "a condition of another kind"), (rec([gate(9)], [[]]), "condition 9")):
+            self.assertEqual(compare._condition(r, table), want)
+
+    def test_same_condition_number_with_another_meaning(self):
+        code = b"\x75\x00\x7a" + struct.pack("<II", 0x2000, 1) + b"\x71"
+        with tempfile.TemporaryDirectory() as d:
+            paths = []
+            for name, value in (("a", 1), ("b", 2)):
+                paths.append(self.write(d, name, code))
+                with open(paths[-1], "r+b") as f:
+                    f.seek(synth.ITOK + 6); f.write(struct.pack("<H", 0x1d00)); f.seek(0x1d00); f.write(struct.pack("<III", 0x1000, 0xff, value))
+            r = compare.compare(*paths)["startup_writes"]
+        self.assertEqual((r["equal"], [x["condition"] for x in r["only_a"] + r["only_b"]]),
+                         (0, ["[0x001000] & 0xff == 0x1", "[0x001000] & 0xff == 0x2"]))
+
     def test_settings(self):
         self.assertEqual(compare.settings({"x": [1, {"y": 2}], "path": 1}, {"x": [1, {"y": 3}], "path": 2, "z": 0}), [("/x[1]/y", 2, 3), ("/z", None, 0)])
         self.assertEqual(compare.settings([1], [1, 2]), [("", [1], [1, 2])])
