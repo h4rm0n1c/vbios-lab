@@ -42,8 +42,7 @@ CATALOGUE = {
         kind="Keep records of this kind: main, called or condition_table.",
         limit="Records per page, 1 to 200 (default 25); matched counts them all.",
         offset="Index of the first record of the page (default 0); use next_offset from the previous page.",
-        format="json (default) or tsv.",
-        public_lengths="Use the unconfirmed public envytools length for opcode 0xb2 (labelled inference; default false).")},
+        format="json (default) or tsv.")},
     "vbios_objvbios": {"effects": READ, "narrow": None, "params": _p(
         query="OBJVBIOS offset (e.g. 0x3f4), stock getter (e.g. _nv060038rm) or vbios-lab field name.",
         image="Optional image (path or SHA-256 prefix): adds the value stock would hold for it.")},

@@ -241,10 +241,10 @@ function or PR behind it. An unknown key is an error that lists the valid keys. 
 
 ### `vbios_initregs`
 Inputs: `image`; filters `role`, `register`, `block`, `kind`; paging `offset` and `limit` (default 25, at most 200);
-`format` (`json` or `tsv`); `public_lengths`. Returns the static register, mask and data operands of the
+`format` (`json` or `tsv`). Returns the static register, mask and data operands of the
 image's init scripts with the conditions in force, strap indices and copy sources, `matched`, `truncated`,
-`next_offset`, `complete` and `evidence_layers`. Scripts are never executed. Limit: `public_lengths` opts into
-the envytools frame for opcode 0xb2, which is unconfirmed (inference); off by default. See
+`next_offset`, `complete`, `evidence_layers` and `boot_interpreter` (the opcode table of NVIDIA's devinit program in
+the image, as `opcode:format`, and the script opcodes that it does not know). Scripts are never executed. See
 [board.md](board.md).
 
 ### `vbios_initregs_vs_trace`

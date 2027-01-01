@@ -254,6 +254,13 @@ class Image(unittest.TestCase):
         self.assertIn("refuses", memory.select(self.mem(info=info_table([(3, 0, 0, 0)], mode=2), clock=STD_CLOCK), 0)["rule"])
         self.assertEqual(m4["configurations"]["types"], ["HBM2"])
 
+    def test_hbm_identity_of_a_row(self):
+        # type 6; maker = bits 15:12, density = 23:20, part = 26:24 and 19:16; second dword: stack height 24, mask 31:25
+        rows = struct.pack("<4I", 0x02421666, 0xe7000000, 0x00000003, 0xffffffff)
+        e = memory.mem_info(bytes([0x10, 5, 8, 2, 4]) + rows, 0)["entries"]
+        self.assertEqual(e[0]["hbm"], {"manufacturer": 1, "density": 4, "part": 0x22, "stack_height": 1, "part_mask": 0x73})
+        self.assertNotIn("hbm", e[1])                                         # GDDR5
+
     def test_row_selects_by_entry_index_in_mode_4(self):
         # entry 2 has strap 5 and group 1: index, strap and group differ, so only the index can find it
         entries = [(6, 0, 0, 0), (0xf, 1, 2, 0), (6, 5, 1, 0)]

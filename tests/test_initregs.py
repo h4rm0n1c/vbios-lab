@@ -108,22 +108,38 @@ class InitRegisterTests(unittest.TestCase):
         self.assertEqual((dest["source_register"], dest["source_shift"], dest["source_mask"],
                           dest["destination_mask"], dest["destination_shift"]), (0x1000, 2, 0xf0, 0xff00, 4))
 
-    def test_script_completeness_public_b2_and_summary_splits(self):
-        code = b"\xb2" + bytes(21) + b"\x7a" + struct.pack("<II", 0x2000, 9) + b"\x71"
-        with tempfile.NamedTemporaryFile(suffix=".rom") as f:
-            f.write(image_with(code)); f.flush()
-            stock = initscript.registers(f.name)
-            inferred = initscript.registers(f.name, public_lengths=True)
-            b, base, exp, bd, _end = initscript._read_image(f.name)
-            sec = initscript.scripts(b, base, exp, bd, public_lengths=True)
-        self.assertFalse(stock["complete"])
-        self.assertEqual(stock["scripts"][0]["stop_opcode"], "0xb2")
-        self.assertEqual(stock["scripts"][0]["stop_offset"], SCRIPT)
-        self.assertTrue(inferred["complete"])
-        self.assertIn("framed_by_inference", sec["main_scripts"][0])
-        inferred_write = next(r for r in inferred["records"] if r.get("register") == 0x2000)
-        self.assertEqual(inferred_write["framing_layer"], "inference (envytools, unconfirmed)")
-        self.assertEqual(stock["summary"]["write_only"]["distinct_registers"], 0)
+    def test_hbm_port_length_and_unknown_opcode(self):
+        write = b"\x7a" + struct.pack("<II", 0x2000, 9) + b"\x71"
+        # bit counts 72, 32 and 33 take 3, 1 and 2 dwords per item; two items in the second case
+        for head, size in ((b"\xb2\xff\xff\xff\xff\x12\x48\x01", 14), (b"\xb2\x01\x00\x00\x00\x0b\x20\x02", 12), (b"\xb2" + bytes(5) + b"\x21\x01", 10)):
+            out = self.parse(head + bytes([0x7a]) * size + write)
+            self.assertTrue(out["complete"])
+            self.assertEqual([r["register"] for r in out["records"]], [0x2000])
+        out = self.parse(b"\xb6" + bytes(5) + write)
+        self.assertEqual((out["complete"], out["scripts"][0]["stop_opcode"], out["scripts"][0]["stop_offset"]), (False, "0xb6", SCRIPT))
+        self.assertEqual(out["summary"]["write_only"]["distinct_registers"], 0)
+
+    def test_boot_condition_block(self):
+        inner = b"\x7a" + struct.pack("<II", 0x2000, 7)
+        after = b"\x7a" + struct.pack("<II", 0x3000, 8) + b"\x71"
+        rows = self.parse(b"\x3a\x0c\x0a" + inner + b"\x72" + after)["records"]
+        self.assertEqual([(r["register"], r["conditional"]) for r in rows], [(0x2000, True), (0x3000, False)])
+        c = rows[0]["in_script_conditions"][0]
+        self.assertEqual((c["generic_id"], c["test"], c["negated"]), (12, "HBM code in the fuses is 0x41", False))
+        # skipped: an unknown id, a block that does not end in RESUME, a block that its opcodes do not fill
+        for block in (b"\x3a\x12\x0a" + inner + b"\x72", b"\x3a\x08\x09" + inner, b"\x3a\x08\x0b" + inner + b"\x72\x7a"):
+            self.assertEqual([r["register"] for r in self.parse(block + after)["records"]], [0x3000])
+
+    def test_boot_program_opcode_table(self):
+        text = b"\x001b\x001b1w\x002b\x003b\x002d\x002w\x00"          # offsets: 1b = 1, 2b = 9, 2d = 15
+        pairs = b"\x33\x01\x36\x00\x38\x00\x3a\x09\x7a\x0f\xff\x00\x00"
+        data = b"\x11" * 7 + pairs + text
+        data += bytes(-len(data) % 4) + struct.pack("<5I", 0x200, 0x210, 0x220, 0x230, 0x240)
+        table = initscript.interpreter(bytes(0x400) + data, 0x400)
+        self.assertEqual(table, {0x33: ("1b", 0x200), 0x36: ("", 0x210), 0x38: ("", 0x220), 0x3a: ("2b", 0x230), 0x7a: ("2d", 0x240)})
+        self.assertIsNone(initscript.interpreter(bytes(0x400) + data[:-4], 0x400))                 # a handler is missing
+        self.assertIsNone(initscript.interpreter(bytes(0x400) + data, 0x23f))                      # not the code size
+        self.assertIsNone(initscript.interpreter(bytes(0x800), 0x400))
 
     def test_call_path_conditions_include_negation_and_row(self):
         main = b"\x75\x00\x38\x5b" + struct.pack("<H", 0x1d00) + b"\x71"

@@ -175,17 +175,34 @@ JUMP_DIRECT (0x5c) or JUMP (0x6a), is framed opcode by opcode.
   0x31..0xb5, default `"b"`), plus its variable part (for example 0x4c: 3 x byte 3; 0x8f: byte 6 x strap count x 4;
   0xaf: (byte 1 + 1) x byte 2 x 4; 0xa0: 8 x byte 3). The interpreter `_nv013060rm` advances by the format size
   plus that extra. Strap count = BIT 'M' memory strap data count (nouveau `nvbios_ramcfg_count`).
-- 0x3a GENERIC_CONDITION: 3 bytes for condition ids 0, 1, 2 and 7; otherwise the interpreter skips byte 2 more
+- 0x3a GENERIC_CONDITION in the driver: 3 bytes for condition ids 0, 1, 2 and 7; otherwise it skips byte 2 more
   bytes (as nouveau does for an unknown condition).
 - Opcodes in the decoder's default format are accepted as one byte only when NVIDIA `devinit.xml` gives them no
   parameters (0x8b..0x8e, 0x9e, 0xab, 0xad, 0xae). 0xb3 ZM_ALTERNATING16_I2CREG is framed by the public layout
   (`devinit.xml` and envytools agree: 4 + 3 x byte 3); stock does not frame it.
-- 0xb2 is not framed by R580's decoder. With `public_lengths=True` (also available on `vbios_initregs`), vbios-lab
-  optionally uses envytools' 22-byte frame from `nvbios/nvbios.c`. Volta scripts run
-  in the devinit Falcon, so RM framing does not establish this opcode's length. The script region after it is marked
-  `inference (envytools, unconfirmed)`; the option is off by default. All 9 indexed Volta images have one script
-  stopped at 0xb2; the inferred frame lets all 9 affected scripts and all scripts in those images reach clean ends.
-  No TU10x-or-later images are present in this corpus index, so that generation has no corpus result.
+- **The interpreter that runs at boot.** From Maxwell 2 on, the scripts do not run in the driver but in NVIDIA's devinit
+  program, which is plain code in the image (BIT 'p', application 4). Its data has an opcode table: for each opcode the
+  operand format and the handler. `initregs` gives this table as `boot_interpreter`. All 125 distinct programs of the
+  collection (649 images, GM204 to GV100) decode. Their 45 opcodes have the same fixed length as the driver's table, with
+  two differences of form (0x4e, 0x5e and 0xb4 on Volta read a part of the same operands later), and no script of
+  these images has an opcode that its own program does not know.
+- **0x3a GENERIC_CONDITION at boot.** The driver knows the ids 0, 1, 2 and 7 and skips the block of any other. The boot program of
+  Pascal knows other ids. `initregs` therefore goes into these blocks when the opcodes fill the block exactly and end in RESUME
+  (all blocks of the collection do), and gives the condition as `generic_id` and `test`:
+
+  | Id | The block runs if |
+  |---|---|
+  | 8 | the fuse words 0x21c38 + 4n are 0 for all n below [0x22430] |
+  | 9 | the same for 0x21d70 and [0x22438] |
+  | 10 | the same for 0x21dbc and [0x22430] |
+  | 11..17 (GP100 scripts only) | the HBM code in the fuses (bit 0 of the 17 words 0x21f30 down to 0x21ef0, & 0x7f) is 0x02, 0x41, 0x51, 0x11, 0x52, 0x12, 0x00 |
+
+  The program of Volta skips every block, and no Volta script has one.
+- **0xb2 (Volta)** is an access to the HBM test port, and only the boot program knows it. Operands: mask dword (bit = group
+  of the memory row), instruction, bit count, item count; each item has a flag byte (bit 7 = all stacks, else bits 5:0
+  = stacks), a second byte and the data in dwords. Length: 8 + items x (2 + 4 x ceil(bits / 32)), 22 bytes in all images we have.
+  They use instruction 0x12 with 72 bits: the program reads the lane repair of each HBM channel and writes it
+  to the lane registers from 0x9011b4. For instruction 0x0b it writes the data to the HBM.
 - A script ends at INIT_DONE (0x71) or where the interpreter returns (0x6c, 0x66..0x68). Any other opcode
   without an established length stops the walk; the script and the section are then `partial` and
   `stop_opcodes` names the opcode. Jumps do not end the linear walk (envytools does the same).
@@ -235,7 +252,8 @@ Opcode-length disagreements with envytools and nouveau (stock followed):
 | 0xa0 | 5 + 8 x byte 3 | not known | 5 + 4n |
 | 0xa3 | 8 + 2 x byte 3 | not known | 5 + 2n |
 | 0x66..0x68, 0x6c | end of script | 1 byte, continue | 0x6c ends |
-| 0xb2, 0xb6 | rejected (error) | 22 / 6 (envytools, "TO CONFIRM") | not listed |
+| 0xb2 | rejected (error); boot program of Volta: 8 + items x (2 + data) | 22 (envytools, "TO CONFIRM") | not listed |
+| 0xb6 | rejected (error) | 6 (envytools, "TO CONFIRM") | not listed |
 
 ## 8. Tables decoded from 0.9.8 (module `boardext.py`)
 
@@ -302,11 +320,9 @@ opcode sequence of every script it prints) the fields agree except in these clas
 
 - GPIO pin: stock gives no pin for a 4.1 entry with the I/O type bit set (lock pin) and for a 4.0 entry whose
   bits 16..18 are 1; envytools prints the line number.
-- GENERIC_CONDITION with a condition id other than 0, 1, 2, 7 (Pascal images use ids 8..17): stock and nouveau skip
-  the condition block (3 + byte 2); envytools reads 3 bytes and walks into the block. `condition_blocks_skipped`
-  counts these per script.
-- 0xb2 (Volta) and 0xb6 (Turing): envytools frames them (22 and 6 bytes, marked "TO CONFIRM" / "related to"); the
-  stock interpreter rejects them and the walk here stops.
+- GENERIC_CONDITION with an id that no interpreter knows: the block is skipped here (3 + byte 2); envytools reads 3 bytes
+  and walks into it. `condition_blocks_skipped` counts these per script.
+- 0xb6 (Turing): envytools frames it (6 bytes, "related to"); the stock interpreter rejects it and the walk here stops.
 - GPIO 3.0 behind a DCB 3.0 header is read by envytools; vbios-lab does not decode DCB 3.0 (no GPIO section).
 
 ## Known limits
@@ -320,7 +336,7 @@ opcode sequence of every script it prints) the fields agree except in these clas
 - Init scripts: the walker frames opcodes and does not execute/evaluate scripts; `initregs` adds
   static privileged-register operands and the referenced condition-table range. The boot-script segment
   ('I' +0x18), macros, and the performance settings script ('P'+0x1c) are not walked. Condition-table length is
-  inferred from the highest condition id in framed scripts. 0xb2 requires the unconfirmed opt-in frame above; 0xb6 remains unknown.
+  inferred from the highest condition id in framed scripts. 0xb6 remains unknown.
 - Kepler: every rule above is R580's; each Kepler section carries `r470_note` (not `board_xref`, which is an
   inference cross-reference). R580 rejects the Kepler leakage
   type 4 entries (GK106 / GK107), so those tables are refused.

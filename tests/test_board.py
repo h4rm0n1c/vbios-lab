@@ -359,12 +359,12 @@ class InitScripts(unittest.TestCase):
         self.assertNotIn("ops", initscript.scripts(b, 0, (0, 0), bd)["main_scripts"][0])
 
     def test_unknown_opcode_stops_the_walk(self):
-        b, bd = self.image([bytes([0x74, 1, 0, 0xb2, 1, 2, 3, 0x71]), bytes([0x7b, 0, 0, 0, 0, 0, 0x71])])
+        b, bd = self.image([bytes([0x74, 1, 0, 0xb6, 1, 2, 3, 0x71]), bytes([0x7b, 0, 0, 0, 0, 0, 0x71])])
         s = initscript.scripts(b, 0, (0, 0), bd)
         self.assertEqual(s["status"], "partial")
-        self.assertEqual((s["main_scripts"][0]["opcodes"], s["main_scripts"][0]["stop_opcode"]), (1, "0xb2"))
+        self.assertEqual((s["main_scripts"][0]["opcodes"], s["main_scripts"][0]["stop_opcode"]), (1, "0xb6"))
         self.assertEqual(s["main_scripts"][1]["stop_opcode"], "AND")
-        self.assertEqual(s["stop_opcodes"], ["0xb2", "AND"])
+        self.assertEqual(s["stop_opcodes"], ["0xb6", "AND"])
 
     def test_public_layout_opcode_and_ends(self):
         b, bd = self.image([bytes([0xb3, 1, 2, 2]) + bytes(6) + bytes([0x6c, 0x99])])

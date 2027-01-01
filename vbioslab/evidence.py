@@ -452,8 +452,9 @@ CITES = {
                  "nouveau nvbios_ramcfg_count"),
     "init-len-public": ("public layout", "n/a", "opcode 0xb3 ZM_ALTERNATING16_I2CREG = 4 + 3 x byte 3 by NVIDIA "
                         "devinit.xml and envytools nvbios.c; the stock decoder does not frame it and _nv013060rm rejects it"),
-    "init-len-inference-envytools-unconfirmed": ("inference", "n/a", "opcode 0xb2 framed as 22 bytes per envytools "
-                                                   "nvbios.c; Volta devinit-Falcon framing is marked TO CONFIRM"),
+    "init-boot": ("stock-derived", "n/a", "NVIDIA's devinit program in the image (BIT 'p' application 4), disassembled with envydis: opcode "
+                  "table, handler of 0x3a (Pascal evaluates condition ids 8..10, GP100 8..17; Volta skips every block) and of 0xb2 (Volta: "
+                  "HBM test port)"),
     "init-names": ("public layout", "n/a", "opcode names: NVIDIA open-gpu-doc Devinit/devinit.xml"),
 }
 

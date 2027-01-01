@@ -1185,9 +1185,9 @@ def _nvdriver_revision_note(commits):
                      % (", ".join(c[:12] for c in used) or "?", (ref or "?")[:12]))}
 
 
-def t_initregs(image, role=None, register=None, block=None, kind=None, offset=0, limit=25, format="json", public_lengths=False):
+def t_initregs(image, role=None, register=None, block=None, kind=None, offset=0, limit=25, format="json"):
     """Static init-script register operands of one image, filtered; numbers in hex."""
-    r = initscript.registers(image_path(image), public_lengths=public_lengths)
+    r = initscript.registers(image_path(image))
     want_reg = int(register, 0) if isinstance(register, str) else register
     want_blk = int(block, 0) & ~0xfff if isinstance(block, str) else (block & ~0xfff if block is not None else None)
     recs = [x for x in r["records"]
@@ -1208,7 +1208,11 @@ def t_initregs(image, role=None, register=None, block=None, kind=None, offset=0,
            "limit": limit, "truncated": offset + limit < len(recs),
            "next_offset": offset + limit if offset + limit < len(recs) else None,
            "complete": r["complete"], "evidence_status": r.get("evidence_status", "found"),
-           "scripts": r["scripts"], "evidence_layers": r["evidence_layers"], "records": hexed}
+           "scripts": r["scripts"], "evidence_layers": r["evidence_layers"],
+           "boot_interpreter": {**{k: v for k, v in r["boot_interpreter"].items() if k != "opcodes"},
+                                **({"opcodes": " ".join("%s:%s" % (o["opcode"][2:], o["format"] or "-") for o in r["boot_interpreter"]["opcodes"])}
+                                   if "opcodes" in r["boot_interpreter"] else {})},
+           "records": hexed}
     if format == "tsv":
         cols = ("kind", "index", "offset", "file_offset", "opcode", "name", "role", "register", "mask", "data", "conditional")
         lines = ["\t".join(cols)]
@@ -1271,10 +1275,9 @@ TOOLS = {
                        "write, sequence write, strap-indexed write, read for condition), register, mask, data, whether an earlier "
                        "condition could skip it, plus the BIT 'I' condition table (kind=condition_table). Framing follows stock "
                        "_nv013017rm; offset/next_offset paginate records (default limit 25, at most 200). format=tsv returns a TSV page. "
-                       "public_lengths opts into explicitly labeled, unconfirmed public opcode lengths. Filter by role, register, block or kind.",
+                       "boot_interpreter gives the opcode table of NVIDIA's devinit program in the image, which runs the scripts at boot. Filter by role, register, block or kind.",
                        {"image": S, "role": S, "register": I, "block": I, "kind": S, "limit": {"type": "integer"},
-                        "offset": {"type": "integer"}, "format": {"type": "string", "enum": ["json", "tsv"]},
-                        "public_lengths": {"type": "boolean"}}, ["image"]),
+                        "offset": {"type": "integer"}, "format": {"type": "string", "enum": ["json", "tsv"]}}, ["image"]),
     "vbios_objvbios": (t_objvbios, "Stock 580.178.04 OBJVBIOS fields: query an OBJVBIOS offset (e.g. 0x3f4, as seen in a decompile), "
                        "a stock getter (_nv060038rm) or a vbios-lab field name. Returns the BIT token/version/field the parser "
                        "_nv037435rm stores there, payload offset and width, the getters that read it and whether they apply the "

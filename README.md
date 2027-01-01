@@ -8,8 +8,17 @@ decodes far more; it uses envytools as one of its sources and as a reference.
 The folder [nvx/](nvx/README.md) goes one step further: what does NVIDIA's driver **do** with a value? It runs the driver's own code offline, and holds
 a map from the bytes of a GM107 VBIOS to the registers that they reach.
 
-Version 0.13.0. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
+Version 0.14.0. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
 Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
+
+## 0.14.0
+
+- **Startup scripts:** decoded by the rules of the program that runs them at boot, which is in the image itself. All 9 Volta
+  images are complete (opcode 0xb2 has a proven length, so the option `public_lengths` is gone). On Pascal the writes in
+  blocks with condition ids 8 to 17 are now listed, with the condition. `initregs` shows the program's opcode table.
+- **HBM2 memory row:** `profile --row N` (MCP `row`) for boards with selection mode 4; each row tells which HBM it is for.
+- **Voltage regulator with select pins:** code range and GPIO pins, also of the second rail. Before, a wrong PWM
+  frequency was shown for these.
 
 ## 0.13.0
 
@@ -355,7 +364,7 @@ every file again.
   conflicts. It is separate from the envytools rnndb `name`, never overwrites it, and keeps conflicting names and
   bitfields side by side; `0x26c` is reported as unidentified. Unlike `name`, it needs no configured source.
 - **Opcode 0xb2:** optional `public_lengths` frames it at 22 bytes as envytools does; marked inference, off by
-  default. With it all 9 Volta scripts that stopped at 0xb2 reach a clean end.
+  default. With it all 9 Volta scripts that stopped at 0xb2 reach a clean end. (0.14.0: the option is gone, see there.)
 
 Changes to existing output:
 - Expansion-ROM adjustment: a stored pointer moves only when it is strictly greater than the end of image 0, as in
@@ -611,8 +620,7 @@ parts with the `reply_part` argument every tool takes (docs/mcp-tools.md, "Retri
 - `nvgpu_hw`: NVIDIA nvgpu header macros by name, per-chip register address, or unit/value.
 - `nv_names_check`: conservative Rust/C constant cross-check against nvgpu, with source/header citations and separate ambiguous and unknown results.
 - `vbios_initregs`: static devinit operands with pagination (`offset` / `next_offset`, default page size 200), TSV,
-  script completeness, read/write summaries, call-path conditions and strap indices. Optional `public_lengths`
-  marks the unconfirmed envytools 0xb2 frame as inference; it is off by default.
+  script completeness, read/write summaries, call-path conditions, strap indices and the opcode table of the boot program.
 - `vbios_initregs_vs_trace`: compares static write records with observed stock BAR0 events, reporting per-record
   status and trace segments, lost-event context, and per-register and per-block summaries that keep every status of
   a register's rows (`register_status_sets`). Static operands, trace observations and comparison inference are
@@ -790,7 +798,7 @@ python3 -m vbioslab pstate40-domains FILE [--interpretation r580-178.04|r470] [-
   compares the main scripts by index: same sequence or not, change counts, the first differing opcodes (names
   only) and the per-opcode count difference. **initregs** lists static privileged-register operands, roles,
   masks/data, per-script completeness and gating conditions. Neither command executes a script or evaluates
-  conditions; framing follows stock by default, with optional unconfirmed public 0xb2 framing. See docs/board.md.
+  conditions; framing follows the driver and the devinit program in the image. See docs/board.md.
 
 ## Decoded structures and their evidence
 
@@ -1309,7 +1317,7 @@ itself.
   derived (the 4 KiB alignment and the JFFS check are observations).
 - DCB, CCB, connectors and the GPIO table are decoded natively. Init scripts are framed natively without execution;
   `initregs` adds static privileged-register operands and condition-table rows. The boot-script segment,
-  macros and condition-table tail are not walked; 0xb2 and 0xb6 stop script framing. The DCB I2C devices table is
+  macros and condition-table tail are not walked; 0xb6 stops script framing. The DCB I2C devices table is
   read only for the power monitor of a Power Sensors entry. I2C devices and GPIO tags otherwise come through the
   envytools command.
 - Board tables (thermal, voltage policy, power topology and leakage): positions only; no physical units or type

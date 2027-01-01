@@ -80,6 +80,12 @@ def _info_format(es):
     if es >= 22: return "1d1b1w5b1w2d"
     return None
 
+def _hbm(x, y):
+    """Identity of the HBM that a row is for (row dwords x, y). The boot program of GV100 compares these with the DEVICE_ID that
+    it reads from the HBM (selection mode 4): all equal, or, for a GEN2 part, the part number equal in the mask bits only."""
+    return {"manufacturer": x >> 12 & 0xf, "density": x >> 20 & 0xf, "part": (x >> 24 & 7) << 4 | x >> 16 & 0xf,
+            "stack_height": y >> 24 & 1, "part_mask": y >> 25}
+
 def mem_info(b, a):
     """Memory Information Table version 0x10 (nouveau M0203): header version, header size (>= 5), entry size, entry
     count, byte 4 (& 7: stock's selection mode, 0 = by strap). Entry: type = byte 0 & 0xf, strap = byte 0 >> 4,
@@ -111,6 +117,7 @@ def mem_info(b, a):
                "stock_strap": (b[e] >> 4) | ((x4 >> 4) & 1) << 4, "stock_group": (b[e + 1] & 0xf) | ((x4 >> 6) & 1) << 4,
                "slot": x4 & 0xf, "skip": t == 0xf,
                "raw": [f for f in fields(b[e:e + es], expand(fmt)) if f[0] != 0]}
+        if t in (5, 6) and es >= 8: row["hbm"] = _hbm(u32(b, e), u32(b, e + 4))
         entries.append(row)
     out = section(status, ["mem-info", "mem-info-public", "mem-type-stock"], version=v, header=hdr, entries=entries)
     if hdr["selection_mode"] != 0:
@@ -547,7 +554,9 @@ def text(m, sel=None):
     info = m.get("info", {})
     for e in info.get("entries", []):
         L.append("  info %2d: strap %2d slot %d type %-6s (nibble 0x%x, stock %s) group %d"
-                 % (e["index"], e["stock_strap"], e["slot"], e["type"] or "-", e["type_nibble"], e["stock_type_name"], e["stock_group"]))
+                 % (e["index"], e["stock_strap"], e["slot"], e["type"] or "-", e["type_nibble"], e["stock_type_name"], e["stock_group"])
+                 + ("; for HBM of maker %(manufacturer)d, density %(density)d, part 0x%(part)02x, stack height bit %(stack_height)d"
+                    % e["hbm"] if "hbm" in e and info["header"]["selection_mode"] == 4 else ""))
     c = m.get("clock", {})
     for e in c.get("entries", []):
         L.append("  clock %d: %d..%d MHz%s; timing index by strap index %s" % (e["index"], e["min_mhz"], e["max_mhz"],

@@ -10,15 +10,18 @@ view of privileged register operands from the framed bytes without evaluating co
 Opcode lengths: the stock 580.178.04 devinit decoder _nv013017rm (read for this release): a per-opcode reader format
 (table at 0x05d680c0, opcodes 0x31..0xb5) gives the fixed part, a switch gives the variable part from decoded
 fields. Opcodes that use the decoder's default one-byte format are accepted only when NVIDIA's devinit
-specification gives them no operands. INIT_GENERIC_CONDITION (0x3a) follows the stock interpreter _nv013060rm:
-3 bytes for condition ids 0, 1, 2 and 7, else 3 + byte 2. 0xb3 is framed by the public layout (devinit.xml and
-envytools agree; stock rejects it). A script ends at INIT_DONE (0x71) or where the stock interpreter returns
+specification gives them no operands. At boot the scripts run in another interpreter: NVIDIA's devinit program in the
+image itself (BIT 'p' application 4, Maxwell 2 and later; `interpreter`). Its table gives the operand format of each
+opcode it knows, and they agree with the lengths here. INIT_GENERIC_CONDITION (0x3a) has a block of byte 2 bytes: both
+interpreters walk into it for the condition ids they know (driver: 0, 1, 2, 7; boot program on Pascal: 8..17) and skip
+it for others. 0xb2 is known to the boot program of Volta only. 0xb3 is framed by the public layout (devinit.xml and
+envytools agree; the driver rejects it, the boot program of many Pascal images and Volta knows it). A script ends at INIT_DONE (0x71) or where the stock interpreter returns
 (0x6c, 0x66..0x68). Any other opcode has no established length: the walk stops there and the script is partial.
 Jumps do not end the linear walk (envytools does the same); their targets and called scripts are walked too.
 Bounds: each distinct script start is walked once; at most 256 main and 256 called scripts, 20000 opcodes per
 script and 200000 opcodes per image (a vbios-lab limit, not a stock rule): a script cut by a limit is partial.
 """
-import collections, hashlib, os, re, sys
+import collections, hashlib, os, re, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from container import u8, u16, resolve
 from evidence import section
@@ -43,10 +46,17 @@ NO_OPERANDS = {0x8b, 0x8c, 0x8d, 0x8e, 0x9e, 0xab, 0xad, 0xae}     # stock defau
 # Opcodes the stock decoder does not frame, framed by the public layout where NVIDIA's devinit specification and
 # envytools agree (evidence "init-len-public"); the stock interpreter rejects them (error 0xffff).
 PUBLIC = {0xb3: (3, 3, 4)}                    # ZM_ALTERNATING16_I2CREG: 4 + 3 x byte 3
-PUBLIC_UNCONFIRMED = {0xb2: 22}               # envytools nvbios.c; Volta: TO CONFIRM
+# 0x3a condition ids that the boot program evaluates on Pascal (read in the programs of all 125 distinct Maxwell to Volta
+# builds of the collection). Volta's program skips every block; no Volta script has one. Units = total count, fused = fuse word.
+FUSED_OFF = "no %s: fuse words 0x%06x + 4n are 0 for n below [0x%06x]"
+BOOT_CONDITIONS = {8: FUSED_OFF % ("unit is fused off", 0x21c38, 0x22430), 9: FUSED_OFF % ("unit is fused off", 0x21d70, 0x22438),
+                   10: FUSED_OFF % ("unit is fused off", 0x21dbc, 0x22430)}
+# GP100 and a few GP104 builds: the HBM code = bit 0 of the 17 fuse words 0x21f30 down to 0x21ef0, first word highest, & 0x7f
+BOOT_CONDITIONS.update({i: "HBM code in the fuses is 0x%02x" % v for i, v in ((11, 2), (12, 0x41), (13, 0x51), (14, 0x11), (15, 0x52),
+                                                                              (16, 0x12), (17, 0))})
 END = {0x71, 0x6c, 0x66, 0x67, 0x68}          # stock _nv013060rm returns 0 (end of the current script)
 # The stock interpreter returns an error (0xffff, or 0x56 for 0x34 0x4a 0x4b 0x79) for these framed opcodes.
-STOCK_REJECTS = ({0x34, 0x4a, 0x4b, 0x4f, 0x50, 0x6d, 0x79, 0x8b, 0xa0, 0xa3, 0xab, 0xad, 0xae, 0xb3}
+STOCK_REJECTS = ({0x34, 0x4a, 0x4b, 0x4f, 0x50, 0x6d, 0x79, 0x8b, 0xa0, 0xa3, 0xab, 0xad, 0xae, 0xb2, 0xb3}
                  | set(range(0x3d, 0x47)) | set(range(0x7b, 0x87)))
 CALLS = {0x5b: "direct", 0x5c: "direct", 0x6b: "index", 0x6a: "index"}   # SUB_DIRECT, JUMP_DIRECT, SUB, JUMP
 
@@ -78,7 +88,7 @@ NAMES = {0x10: "NV_REG_STREAM", 0x11: "ZM_REG_STREAM", 0x12: "SETBITS_NV_REG_STR
     0xa2: "RESTRICT_XLAT_VFIELD_BYTE", 0xa3: "RESTRICT_XLAT_VFIELD_PLL", 0xa4: "RESTRICT_XLAT_VFIELD_PLL32",
     0xa6: "POLL_DPCD_REG", 0xa7: "DPCD_CONDITION", 0xa8: "GPIO_INCLUDE_ARRAY", 0xa9: "GPIO_EXCLUDE_ARRAY", 0xaa: "VDT",
     0xab: "NOP", 0xac: "NV_REG_CONDITION_DIRECT", 0xad: "NV_PRIVLEVEL_DOWNGRADE", 0xae: "NV_PRIVLEVEL_RESTORE",
-    0xaf: "NV_REG_ARRAY_REITERATE", 0xb0: "TSOSC", 0xb1: "POLL_NV_COND", 0xb3: "ZM_ALTERNATING16_I2CREG",
+    0xaf: "NV_REG_ARRAY_REITERATE", 0xb0: "TSOSC", 0xb1: "POLL_NV_COND", 0xb2: "HBM_TEST_PORT", 0xb3: "ZM_ALTERNATING16_I2CREG",
     0xb4: "I2C_WORD_CONDITION", 0xb5: None, 0xff: "EOL"}
 
 MAX_OPS, MAX_SCRIPTS, MAX_IMAGE_OPS = 20000, 256, 200000
@@ -97,7 +107,19 @@ def _fields(fmt):
 
 FIELDS = {op: _fields(f) for op, f in STOCK_FMT.items()}
 
-def length(b, o, strap, public_lengths=False):
+def _block_runs(b, o, strap):
+    """A 0x3a block that the boot program can run: a known id, and opcodes that fill the block exactly and end in RESUME."""
+    at, end, op = o + 3, o + 3 + b[o + 2], None
+    if b[o + 1] not in BOOT_CONDITIONS or end > len(b):
+        return False
+    while at < end:
+        op = b[at]
+        n, _why = length(b, at, strap)
+        if n is None: return False
+        at += n
+    return at == end and op == 0x72
+
+def length(b, o, strap):
     """(length, None) of the opcode at file offset o, or (None, reason). Reads only the opcode's count fields."""
     op = b[o]
     if op in NO_OPERANDS:
@@ -107,14 +129,14 @@ def length(b, o, strap, public_lengths=False):
         if o + fixed > len(b):
             return None, "truncated"
         return fixed + b[o + k] * m, None
-    if public_lengths and op in PUBLIC_UNCONFIRMED:
-        n = PUBLIC_UNCONFIRMED[op]
-        if o + n > len(b): return None, "truncated"
-        return n, None
-    if op == 0x3a:            # stock: condition ids 0, 1, 2, 7 are evaluated (3 bytes); others skip byte 2 more
+    if op == 0xb2:            # Volta boot program: mask (4), instruction, bit count, item count; item: 2 bytes and the data dwords
+        if o + 8 > len(b): return None, "truncated"
+        n = 8 + b[o + 7] * (2 + 4 * ((b[o + 6] + 31) // 32))
+        return (n, None) if o + n <= len(b) else (None, "truncated")
+    if op == 0x3a:            # 3 bytes, and the walk goes into the block, when an interpreter evaluates the id; else skip byte 2 more
         if o + 3 > len(b):
             return None, "truncated"
-        return (3 if b[o + 1] in (0, 1, 2, 7) else 3 + b[o + 2]), None
+        return (3 if b[o + 1] in (0, 1, 2, 7) or _block_runs(b, o, strap) else 3 + b[o + 2]), None
     if op not in FIELDS:
         return None, "no established length for opcode 0x%02x (%s)" % (op, name(op))
     f = FIELDS[op]
@@ -140,7 +162,7 @@ def length(b, o, strap, public_lengths=False):
         extra = 0
     return fixed + max(extra, 0), None
 
-def walk(b, base, rel, strap, limit_end=None, budget=None, public_lengths=False):
+def walk(b, base, rel, strap, limit_end=None, budget=None):
     """Frame one script from image offset rel: {"ops": [opcode], "bytes", "end", "targets"}. end = "done" at
     INIT_DONE, else the reason the walk stopped. budget: the opcodes left for the image (None: no image limit)."""
     o, ops, targets, skipped = base + rel, [], [], 0
@@ -154,7 +176,7 @@ def walk(b, base, rel, strap, limit_end=None, budget=None, public_lengths=False)
             return {"ops": ops, "bytes": o - base - rel, "end": "image opcode budget (%d) used up" % MAX_IMAGE_OPS,
                     "targets": targets}
         op = b[o]
-        n, why = length(b, o, strap, public_lengths)
+        n, why = length(b, o, strap)
         if n is None or o + n > end_at:
             return {"ops": ops, "bytes": o - base - rel, "end": why or "truncated", "stop_opcode": op,
                     "stop_offset": o - base, "targets": targets}
@@ -199,7 +221,7 @@ def strap_count(b, base, bitdir):
         return u8(b, a)
     return None
 
-def scripts(b, base, exp, bitdir, keep_ops=False, public_lengths=False):
+def scripts(b, base, exp, bitdir, keep_ops=False):
     """Section: BIT 'I' pointers, the main scripts of the script table and the subroutines they call."""
     tok = token_I(b, base, bitdir)
     if tok is None:
@@ -223,7 +245,7 @@ def scripts(b, base, exp, bitdir, keep_ops=False, public_lengths=False):
     def rec(r, kind, idx=None):
         rr = resolve(r, exp)
         if rr not in cache:              # each distinct start is walked once; the image budget bounds the total
-            w = walk(b, base, rr, strap, budget=max(0, MAX_IMAGE_OPS - used[0]), public_lengths=public_lengths)
+            w = walk(b, base, rr, strap, budget=max(0, MAX_IMAGE_OPS - used[0]))
             used[0] += len(w["ops"])
             one = {"rel": rr, "bytes": w["bytes"], "opcodes": len(w["ops"]), "end": w["end"],
                    "complete": w["end"] == "done" or w["end"].startswith("end ("), "sequence_sha256": seqhash(w["ops"])}
@@ -232,8 +254,6 @@ def scripts(b, base, exp, bitdir, keep_ops=False, public_lengths=False):
             pub = sorted({name(x) for x in set(w["ops"]) if x in PUBLIC})
             rej = sorted({name(x) for x in set(w["ops"]) if x in STOCK_REJECTS})
             if pub: one["framed_by_public_layout"] = pub
-            inferred = sorted({name(x) for x in set(w["ops"]) if x in PUBLIC_UNCONFIRMED})
-            if inferred: one["framed_by_inference"] = [{"opcode": x, "layer": "inference (envytools, unconfirmed)"} for x in inferred]
             if rej: one["stock_interpreter_rejects"] = rej
             if "stop_opcode" in w: one["stop_opcode"] = name(w["stop_opcode"])
             one["stop_offset"] = w.get("stop_offset", rr + w["bytes"])
@@ -262,7 +282,7 @@ def scripts(b, base, exp, bitdir, keep_ops=False, public_lengths=False):
     allw = walked + subs
     status = "decoded" if all(s["complete"] for s in allw) else "partial"
     keys = ["init-I", "init-len", "init-names"] + (["init-len-public"] if any("framed_by_public_layout" in s for s in allw) else [])
-    if any("framed_by_inference" in s for s in allw): keys.append("init-len-inference-envytools-unconfirmed")
+    if any(op in s_ops for s_ops in (set(w["ops"]) for w, _one in cache.values()) for op in (0x3a, 0xb2)): keys.append("init-boot")
     out = section(status, keys, version=ver, size=size, pointers=ptrs,
                   strap_data_count=strap, main_scripts=walked, called_scripts=subs,
                   complete=sum(s["complete"] for s in allw), partial=sum(not s["complete"] for s in allw))
@@ -272,6 +292,51 @@ def scripts(b, base, exp, bitdir, keep_ops=False, public_lengths=False):
     if used[0] >= MAX_IMAGE_OPS:
         out["opcode_budget"] = "the image opcode budget (%d) was used up: later scripts are partial" % MAX_IMAGE_OPS
     return out
+
+# ---------------------------------------------------------------- the interpreter that runs the scripts at boot
+
+def interpreter(data, imem):
+    """Opcode table of NVIDIA's devinit program: {opcode: (operand format, handler address)}, or None.
+
+    The data part has pairs (opcode, offset of its format text) up to 0xff, the format texts, and one handler address per
+    pair. Format: count and b / w / d, or s for a signed byte; the opcode byte itself is not in it. What a handler reads
+    beyond the format (arrays) is in its code only."""
+    d = data[imem:]
+    text = d.find(b"\x001b\x001b1w\x002b\x00")
+    at = d.rfind(b"\x33\x01\x36\x00\x38\x00", 0, max(text, 0))
+    if at < 0: return None
+    pairs = []
+    while at + 1 < text and d[at] != 0xff:
+        pairs.append((d[at], d[at + 1])); at += 2
+    end = text + 1                                          # the first text is empty: no operands
+    while m := re.match(rb"(\d[bswd])+\0", d[end:end + 24]):
+        end += m.end()
+    end = end + 3 & ~3
+    if end + 4 * len(pairs) > len(d): return None
+    handlers = struct.unpack_from("<%dI" % len(pairs), d, end)
+    formats = [d[text + k:].split(b"\0")[0].decode("latin1") for _op, k in pairs]
+    if not all(0x100 < h < imem for h in handlers) or not all(re.fullmatch(r"(\d[bswd])*", f) for f in formats): return None
+    return {op: (f, h) for (op, _k), f, h in zip(pairs, formats, handlers)}
+
+def _size(fmt):
+    return sum(int(n) * {"b": 1, "s": 1, "w": 2, "d": 4}[k] for n, k in re.findall(r"(\d)([bswd])", fmt))
+
+def boot_interpreter(path):
+    """The opcode table of the image's own devinit program, and the opcodes of its scripts that the program does not know."""
+    import firmware
+    try: rows = firmware._falcon_table(path)["images"]
+    except ValueError as e: return {"evidence_status": "not_available", "reason": str(e)}
+    row = next((r for r in rows if r.get("application_id") == 4 and r.get("_data")), None)
+    if row is None: return {"evidence_status": "not_available", "reason": "no devinit program (BIT 'p' application 4) in this image"}
+    table = interpreter(row["_data"], row["descriptor_fields"]["imem_load_size"])
+    if table is None: return {"evidence_status": "not_found", "reason": "no opcode table in the devinit program"}
+    b, base, exp, bd, _end = _read_image(path)
+    sec = scripts(b, base, exp, bd, keep_ops=True)
+    used = {op for s in sec.get("main_scripts", []) + sec.get("called_scripts", []) for op in s["ops"]}
+    return {"evidence_status": "found", "program": "BIT 'p' application 4, code 0x%x bytes" % row["descriptor_fields"]["imem_load_size"],
+            "opcodes": [{"opcode": "0x%02x" % op, "name": name(op), "format": f, "fixed_bytes": 1 + _size(f), "handler": "0x%x" % h}
+                        for op, (f, h) in sorted(table.items())],
+            "used_but_unknown": ["0x%02x %s" % (op, name(op)) for op in sorted(used - set(table))]}
 
 # ---------------------------------------------------------------- comparison
 
@@ -354,7 +419,7 @@ CONDITION_OPS = {0x39, 0x3a, 0x56, 0x5d, 0x5e, 0x75, 0x76, 0x9a, 0xa7, 0xac, 0xb
 CONDITION_TABLE_OPS = {0x56: "condition", 0x75: "condition", 0xb1: "condition"}
 OTHER_OPERAND_OPS = {0x34, 0x4a, 0x4b, 0x4c, 0x4d, 0x4e, 0x4f, 0x50, 0x51, 0x52, 0x53,
                      0x54, 0x59, 0x5a, 0x5e, 0x62, 0x64, 0x78, 0x79, 0x98, 0x99, 0x9a,
-                     0xa6, 0xa7, 0xb3, 0xb4}
+                     0xa6, 0xa7, 0xb2, 0xb3, 0xb4}
 
 def _layout(op):
     """Field name -> (byte offset, byte width), from the checked-in devinit.xml table."""
@@ -370,11 +435,11 @@ def _field_value(b, op_at, fields, field):
     off, width = fields[field]
     return _u(b, op_at + off, width)
 
-def _walk_offsets(b, base, script, strap, public_lengths=False):
+def _walk_offsets(b, base, script, strap):
     """Yield (offset, opcode, length) using walk()'s sole framing authority."""
     at, end = base + script["rel"], base + script["rel"] + script["bytes"]
     while at < end:
-        n, why = length(b, at, strap, public_lengths)
+        n, why = length(b, at, strap)
         if n is None or at + n > end: break
         yield at, b[at], n
         at += n
@@ -405,12 +470,12 @@ def settled(records, register, field=0xffffffff, conditional=False):
             return None
     return value & field if known & field == field else None
 
-def registers(path, public_lengths=False):
+def registers(path):
     """Return static privileged register operands named by the framed init scripts."""
-    return {"image": os.path.abspath(path), **registers_in(*_read_image(path), public_lengths=public_lengths)}
+    return {"image": os.path.abspath(path), **registers_in(*_read_image(path)), "boot_interpreter": boot_interpreter(path)}
 
-def registers_in(b, base, exp, bd, image_end, public_lengths=False):
-    sec = scripts(b, base, exp, bd, public_lengths=public_lengths)
+def registers_in(b, base, exp, bd, image_end):
+    sec = scripts(b, base, exp, bd)
     strap = sec.get("strap_data_count")
     records, mismatches, other_operands, condition_refs, call_edges = [], [], 0, [], []
     for kind in ("main_scripts", "called_scripts"):
@@ -418,7 +483,7 @@ def registers_in(b, base, exp, bd, image_end, public_lengths=False):
             conditional = False
             active_conditions = []
             pending_not = False
-            for at, op, n in _walk_offsets(b, base, script, strap, public_lengths):
+            for at, op, n in _walk_offsets(b, base, script, strap):
                 if op in OTHER_OPERAND_OPS: other_operands += 1
                 if op in CONDITION_TABLE_OPS:
                     fields, _fixed = _layout(op)
@@ -429,6 +494,10 @@ def registers_in(b, base, exp, bd, image_end, public_lengths=False):
                                                "condition_id": cid, "negated": pending_not, "conditional": conditional})
                         active_conditions.append({"condition_id": cid, "negated": pending_not})
                         pending_not = False
+                if op == 0x3a and n == 3 and b[at + 1] in BOOT_CONDITIONS:
+                    active_conditions.append({"condition_id": None, "generic_id": b[at + 1], "test": BOOT_CONDITIONS[b[at + 1]],
+                                              "negated": pending_not})
+                    pending_not = False
                 if op in CALLS:
                     target_arg = u16(b, at + 1) if CALLS[op] == "direct" else b[at + 1]
                     target_rel = (target_arg if CALLS[op] == "direct" else
@@ -576,7 +645,7 @@ def registers_in(b, base, exp, bd, image_end, public_lengths=False):
     while todo:
         rel, call_path = todo.popleft()
         key = (rel, tuple((step["opcode"], step["offset"],
-                           tuple((c["condition_id"], c["negated"]) for c in step["conditions"]))
+                           tuple((c["condition_id"], c.get("generic_id"), c["negated"]) for c in step["conditions"]))
                           for step in call_path))
         if key in visited_paths: continue
         visited_paths.add(key)
@@ -591,18 +660,6 @@ def registers_in(b, base, exp, bd, image_end, public_lengths=False):
         if row.get("kind") in ("main", "called"):
             script = sec.get("main_scripts" if row["kind"] == "main" else "called_scripts", [])[row["index"]]
             row["call_path_conditions"] = call_paths.get(script["rel"], [[]]) if row["kind"] == "called" else [[]]
-    inferred_start = {}
-    if public_lengths:
-        for part in ("main_scripts", "called_scripts"):
-            kind = "main" if part == "main_scripts" else "called"
-            for i, script in enumerate(sec.get(part, [])):
-                if "framed_by_inference" not in script: continue
-                first = next((at for at, op, _n in _walk_offsets(b, base, script, strap, public_lengths) if op in PUBLIC_UNCONFIRMED), None)
-                if first is not None: inferred_start[(kind, i)] = first
-        for row in records:
-            key = (row.get("kind"), row.get("index"))
-            if key in inferred_start and row.get("file_offset", 0) > inferred_start[key]:
-                row["framing_layer"] = "inference (envytools, unconfirmed)"
     by_block = collections.Counter("0x%06x" % (r["register"] & ~0xfff) for r in records if r.get("register") is not None)
     roles = collections.Counter(r["role"] for r in records)
     write_records = [r for r in records if "write" in r["role"] or r["role"] == "copy"]
@@ -627,14 +684,14 @@ def registers_in(b, base, exp, bd, image_end, public_lengths=False):
                                           (table_at + len(condition_rows) * 12) if condition_ptr and condition_refs else None}
                                          if condition_rows else None),
                "by_role": dict(sorted(roles.items()))}
-    per_script = [{**{k: script.get(k) for k in ("kind", "rel", "complete", "end", "stop_opcode", "stop_offset", "framed_by_inference")},
+    per_script = [{**{k: script.get(k) for k in ("kind", "rel", "complete", "end", "stop_opcode", "stop_offset")},
                    "index": i} for part in ("main_scripts", "called_scripts")
                   for i, script in enumerate(sec.get(part, []))]
     no_token = sec.get("evidence_status") == "not_available"
     return {"records": records, "scripts": per_script,
             "complete": bool(per_script) and all(s["complete"] for s in per_script) and not no_token,
             "evidence_status": "not_available" if no_token else ("found" if per_script else "not_found"),
-            "evidence_layers": {"records": "static firmware evidence; never executed", "public_lengths": "inference (envytools, unconfirmed) when opted in"},
+            "evidence_layers": {"records": "static firmware evidence; never executed"},
             "summary": summary}
 
 def _initregs_cli(path, tsv=False):
