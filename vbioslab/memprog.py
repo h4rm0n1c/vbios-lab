@@ -265,7 +265,8 @@ def control_rows(row, used, kind, dram=False):
         # slot in use (a card starts at the lowest clock, in slot 0), then the rows fill the free slots in order
         v = _field(b, byte, lo, 2)
         if v is None: continue
-        order = list(dict.fromkeys(_field(u[0], byte, lo, 2) for u in used))
+        first = min(used, key=lambda u: int.from_bytes(u[0][2:4], "little") & 0x3fff)
+        order = list(dict.fromkeys(_field(u[0], byte, lo, 2) for u in (first, *used)))
         if v in order[:slots] and max(order) < slots:
             put(acc, r, 0xff, order.index(v) * 0x11, "base byte 0x%02x bits %d:%d, slot of the memory script" % (byte, lo + 1, lo))
     put(acc, 0x800, 3 << 4, (_field(s, 3, 4, 2) ^ _field(s, 3, 6, 2)) << 4, "strap byte 0x03 bits 5:4 xor bits 7:6")
