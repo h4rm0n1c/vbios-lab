@@ -292,6 +292,23 @@ P100_STOCK = {
         (793.75, 793.75, 2531, 2505, 2455, 2252), (800, 800, 2556, 2505, 2455, 2278),
         (812.5, 812.5, 2581, 2556, 2505, 2328), (831.25, 831.25, 2657, 2607, 2556, 2379)]}
 
+# Two more Tesla P100 PCIe (VBIOS 86.00.4D.00.01, a later build of the same tables) under stock 580.178.04, read by apollo-mg
+# (github.com/apollo-mg/Project-Apollo, data/receipts/nvdriver-p100/RESULT_P100_POINTS.md): (application clock in MHz or 0 = idle,
+# GPU temperature, register 0x0202e8, register 0x02034c). 0x0202e8 gives rail 0 through the power counter's factor; 0x02034c is the
+# PWM of rail 1, 160 steps. The points at the power limit are only in P100_LIMITED: their clock moved.
+P100_LIVE = {
+    "C": [
+        (0, 29, 0x852, 66), (0, 30, 0x852, 66), (544, 37, 0x851, 65), (810, 39, 0x851, 65), (810, 39, 0x852, 66),
+        (1063, 38, 0x852, 67), (1063, 38, 0x853, 68), (1063, 44, 0x853, 67), (1189, 43, 0x858, 74), (1189, 44, 0x858, 74)],
+    "D": [
+        (0, 32, 0x851, 64), (544, 40, 0x851, 64), (810, 42, 0x850, 64), (810, 42, 0x851, 65), (810, 42, 0x852, 66),
+        (1063, 40, 0x852, 66), (1063, 41, 0x852, 66), (1063, 47, 0x852, 66), (1189, 46, 0x857, 73)]}
+P100_LIMITED = [(0x85a, 76), (0x85a, 77), (0x85c, 79)]
+
+# The same readings above 1000 MHz: steps of 12.65625 MHz (bits 15:4) in registers 0x132a58 (graphics), 0x136458, 0x136258, 0x136e58.
+P100_CLOCKS = [(84, 83, 81, 75), (85, 84, 82, 76), (85, 85, 83, 77), (95, 94, 92, 85), (95, 95, 93, 86), (99, 97, 95, 89),
+               (100, 99, 97, 89), (100, 99, 97, 90), (101, 99, 97, 90), (101, 100, 98, 91), (102, 100, 98, 91)]
+
 
 class StockPoints(unittest.TestCase):
     def decoded(self, prefix):
@@ -325,6 +342,49 @@ class StockPoints(unittest.TestCase):
             self.assertTrue(fit["reproduces_all"])
             self.assertEqual((fit["pairs"], fit["unknowns"], fit["free_tests"]), (11, 2, 9))
             self.assertTrue(want["fuse"][0] <= fit["compatible"][0][0] + 1 and fit["compatible"][-1][1] <= want["fuse"][1])
+
+    def rail_0(self, d):
+        """{register 0x0202e8: voltages in uV that give it} on the regulator's 6.25 mV steps."""
+        import power_counter
+        out = {}
+        for uv in range(600000, 900001, 6250):
+            c = next(c for c in power_counter.words(d, "GP100", uv / 1000, 40)["counters"] if c["instance"] == 0)
+            w = next(int(r["value"], 16) for r in c["registers"] if r["address"] == "0x0202e8")
+            out.setdefault(w, []).append(uv)
+        return out
+
+    def test_p100_rails_in_the_registers(self):
+        """The factor of the power counter and the PWM of rail 1 name the same voltage, or rail 1 is one step higher."""
+        rail = self.rail_0(self.decoded(P100))
+        seen = {(f, pwm) for points in P100_LIVE.values() for _, _, f, pwm in points} | set(P100_LIMITED)
+        for f, pwm in seen:
+            self.assertTrue(any(300000 + pwm * 6250 - uv in (0, 6250) for uv in rail[f]), (hex(f), pwm))
+
+    def test_p100_live_voltages(self):
+        """One fuse value per card: idle = the minimum voltage of each rail, under load 0 to 3 steps above the table."""
+        d = self.decoded(P100)
+        rail, boards = self.rail_0(d), [vfcurve.Board(d, r) for r in (0, 1)]
+        def fits(point, fuse, most):
+            mhz, temp, f, pwm = point
+            for t in (temp, temp + 0.5, temp + 1):        # nvidia-smi shows whole degrees
+                ctx, asked = {"fuse": {7: fuse}, "temp": {0: t}, "uv": boards[0].v_lo}, []
+                for b in boards:
+                    need = b.voltage_for(b.gpc, 2 * mhz, ctx, "ratio_after_rounding", {})[0] if mhz else 0
+                    asked.append(max(need, b.minimum(ctx)))
+                top = most * 6250 if mhz else 0
+                if 0 <= 300000 + pwm * 6250 - asked[1] <= top and any(0 <= uv - asked[0] <= top for uv in rail[f]): return True
+            return False
+        for card, points in P100_LIVE.items():
+            good = [fuse for fuse in range(1717, 2200) if all(fits(p, fuse, 3) for p in points)]
+            self.assertTrue(0 < len(good) < 12, (card, len(good)))
+            self.assertFalse(any(all(fits(p, fuse, 2) for p in points) for fuse in good), card)
+
+    def test_p100_fabric_registers(self):
+        """The three fabric clocks are the image's ratios of one curve step: that of the graphics clock or the next one."""
+        b = vfcurve.Board(self.decoded(P100))
+        ratio = [b.domains[k]["ratio"] for k in ("XBAR2CLK", "0x2000", "SYS2CLK")]
+        fabric = lambda step: tuple(round(b.quantise(int(step * b.step) * r // 100) / b.step) for r in ratio)
+        self.assertEqual([p for p in P100_CLOCKS if p[1:] not in (fabric(p[0]), fabric(p[0] + 1))], [])
 
     def test_unknown_fuse_range_is_exact(self):
         d = self.decoded(V100_32)

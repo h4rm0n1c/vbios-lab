@@ -16,7 +16,7 @@ COUNTER = 2                                                             # Power 
 # _nv013043rm: the driver's power device type for the type index of the entry
 DEVICE_TYPE = (0x02, 0x04, 0, 0, 0, 0x06, 0x07, 0x08, 0, 0x09, 0x0a, 0x0b)
 TYPE_NAME = {0x06: "BA12HW", 0x07: "BA13HW", 0x08: "BA14HW"}            # names from nvdriver
-# Therm HAL slot 392: highest window code, first window code, highest instance, extra configuration bits
+# Therm HAL slot 392: highest window code, first window code, highest instance, configuration bit that says "use the extra words"
 CONFIG = {"GM107": (0x15, 6, 1, 0), "GM108": (0x15, 6, 1, 0), "GM200": (0x15, 6, 2, 0), "GM204": (0x15, 6, 2, 0),
           "GM206": (0x15, 6, 2, 0), **{c: (0x1b, 0, 2, 1 << 25) for c in ("GP100", "GP102", "GP104", "GP106", "GP107", "GP108")}}
 TYPE_OF = {c: 0x06 if c.startswith("GM") else 0x07 for c in CONFIG}
@@ -234,14 +234,15 @@ def _counter(decoded, family, e, eqs, uv, t256, leakage_ma, fuses):
     unit = "mA" if current else "mW"
     at = lambda a: "0x%06x" % (a + 4 * n)
     mode = e["mode"]
-    config = 1 << 31 | (mode & 1) << 29 | (mode >> 1 & 1) << 28 | extra | window
+    more = e.get("extra_words") or [0, 0]
+    config = 1 << 31 | (mode & 1) << 29 | (mode >> 1 & 1) << 28 | (extra if any(more) else 0) | window
     rows = [(at(0x020154), U32, config, "configuration: start, mode, window"),
             (at(0x0202e8), 0x1fff, sh << 8 | (scale(k, uv, current) << sh >> 12 & 0xff), "factor (bits 7:0) and its shift (12:8)")]
     out = {"value_register": {"address": at(0x020330), "mask": "0x%08x" % VALUE, "unit": unit}}
     if family.startswith("GM"):
         rows += [(at(0x020270), U32, 0x600000, "constant"), (at(0x0202b0), U32, 0x600000, "constant")]
     else:
-        rows += [(at(a), U32, w, "extra word, sensor bytes %s" % b) for a, w, b in zip((0x020358, 0x020364), e.get("extra_words") or (0, 0), ("13..16", "17..20"))]
+        rows += [(at(a), U32, w, "extra word, sensor bytes %s" % b) for a, w, b in zip((0x020358, 0x020364), more, ("13..16", "17..20"))]
     rows += [(at(a), U32, 0, "limit, off") for a in (0x020170, 0x020190, 0x0201c0, 0x0201f0)]
     if ma is None:
         out["leakage_refused"] = "give leakage_ma, or the raw value of fuse field%s %s" % ("s" * (len(need) > 1), " and ".join(map(str, need)))

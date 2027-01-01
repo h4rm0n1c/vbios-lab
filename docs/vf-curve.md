@@ -86,6 +86,18 @@ clamped curve, which is what stock would ask.
   have its own temperature (the source states none). The one that differs, 2379 MHz, is one clock step off in one domain.
 - The firmware adds 0 to 3 voltage steps to these values on its own while a load runs. That is not computed.
 
+Two more P100 PCIe cards (VBIOS 86.00.4D.00.01, a later build), read in their registers under stock 580.178.04 by
+[apollo-mg](https://github.com/apollo-mg/Project-Apollo/blob/main/data/receipts/nvdriver-p100/RESULT_P100_POINTS.md): idle and five
+clocks under load, 29 to 49 C, 70 samples. The tables are those of 86.00.41.00.06, because no image of the later build is at hand.
+
+- Rail 0 comes from the factor in `0x0202e8` ([power-counter.md](power-counter.md)), rail 1 from the PWM (`0x02034c` / `0x020348`). In all
+  70 samples rail 1 is equal to rail 0 or one step higher.
+- Idle is the minimum voltage of each rail. Under load every sample is 0 to 3 steps above the table, as on the two
+  cards above. One fuse value per card does all this: 8 and 7 of the 483 possible values fit. With at most 2 steps none fits.
+- `0x132a58` is the graphics clock, `0x136458` XBAR2CLK, `0x136258` domain 0x2000 and `0x136e58` SYS2CLK: bits 15:4 x 12.65625 MHz. Above
+  1000 MHz the three are 99, 97 and 90 % of one curve step in all 40 samples; that step is the graphics clock's or the next one.
+  At low clocks they stay at a floor (772, 772 and 835 MHz), which the tool does not compute.
+
 **Minimum voltage on other chips.** A stock V100-SXM2 with VBIOS 88.00.13.00.02 reported `vminLimit` 625 mV. Its table
 gives 625 mV at 27 to 34 C when fuse 14 is set, and 668.75 mV or more when it is not; the temperature was not recorded.
 A stock Tesla P40 set 650 mV at its idle clocks (public trace in nvdriver #1186), which is the fixed value of its table. That

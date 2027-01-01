@@ -38,7 +38,7 @@ Each reply row is a register, the bits that the rule sets (`mask`) and their val
 
 | Register | Content | Source in stock 580.178.04 |
 |---|---|---|
-| `0x020154 + 4n` | configuration: bit 31 start, bits 29 and 28 mode, window code | host: `_nv059271rm` (GM10x), `_nv059272rm` (GM20x), `_nv059273rm` (GP10x: also bit 25; the window code is not reduced by 6) |
+| `0x020154 + 4n` | configuration: bit 31 start, bits 29 and 28 mode, window code | host: `_nv059271rm` (GM10x), `_nv059272rm` (GM20x), `_nv059273rm` (GP10x: bit 25 when one of the two extra words is not 0; the window code is not reduced by 6) |
 | `0x0202e8 + 4n` | factor (bits 7:0), shift (bits 12:8) | host `_nv015562rm` makes the scale; PMU makes the factor |
 | `0x0202f4 + 4n` | leakage, in mW or mA | PMU |
 | `0x020050` | bit 20: counter enable | PMU |
@@ -72,10 +72,12 @@ Without a value the reply has all other words and names the fields.
 | scale, shift, leakage | the PMU firmware's own code, run offline: the images of GM10x, GM20x, GP100 and GP102 to GP108 | the same words (`tests/test_power_counter.py`, `regress/power-counter.json`; the leakage currents there are made up) |
 | all words | a GTX 750 Ti under stock 580.178.04, 1,399 samples: idle, memory copies, compute load | configuration, constants, limits, shift: equal in all samples. Factor: that of a voltage step of the card in all samples. Leakage: inside the range of the temperature reading +-1 C in 1,396 samples, within 1 % of it in all |
 | control: another leakage current, +10 % or -10 % | the same samples | at most 4 samples fit |
+| configuration, enable bit, factor and shift of both counters | two Tesla P100 PCIe under stock 580.178.04, 70 samples, read by [apollo-mg](https://github.com/apollo-mg/Project-Apollo/blob/main/data/receipts/nvdriver-p100/RESULT_P100_POINTS.md) | equal. The factor is that of the voltage of rail 1 or of one step less. Leakage was not read |
 
 ## Limits
 
-- One card, a GTX 750 Ti. GM20x, GP10x: the code was read and its arithmetic run; no card was compared.
+- All words: one card, a GTX 750 Ti. GP100: all but the leakage. GM20x, GP102 to GP108: the code was read and its arithmetic run; no card
+  was compared.
 - The counter's value was not compared with a power meter. Under load nvidia-smi of the 750 Ti shows the same number (33.3 W), so both can be wrong together.
   At idle the counter gave 0.5 W and nvidia-smi 1.0 W.
 - GV100 lists a counter of type 9 and is refused: its configuration has other bits, and its equation has another type.

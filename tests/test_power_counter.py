@@ -92,6 +92,13 @@ class Words(unittest.TestCase):
         self.assertEqual(r["counters"][0]["value_register"], {"address": "0x020338", "mask": "0x000fffff", "unit": "mA"})
         self.assertEqual(r["counters"][0]["leakage_fuse_fields"], [9, 11])
 
+    def test_pascal_without_extra_words(self):
+        """Bit 25 stays 0: the configuration words of four Tesla P100 counters, two cards under stock (apollo-mg, P100_POINTS)."""
+        for instance, window, want in ((0, 0x17, 0xb0000017), (1, 0x08, 0xb0000008)):
+            b = board(entry(kind=6, instance=instance, current=1, window=window), equation=PASCAL, variables=FUSES)
+            w = words(pc.words(b, "GP100", 700, 30))
+            self.assertEqual((w[0x20154 + 4 * instance], w[0x20358 + 4 * instance]), (want, 0))
+
     def test_the_reply_does_not_repeat_the_leakage_current(self):
         for given in ({"leakage_ma": 1237}, {"fuses": {9: 1237}}):
             self.assertNotIn("1237", json.dumps(pc.words(board(entry()), "GM107", 1050, 40, **given)))

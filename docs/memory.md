@@ -167,7 +167,8 @@ The index of a strap value follows nouveau's `nvbios_ramcfg_index` and stock's `
    register field (`_nv000180rm`): GP100 0x10e5c0 bits 4:0 (`_nv060045rm`), GV100 0x205e4 bits 6:2 (`_nv060046rm`).
    Give that value with `--row N`; with `--strap` no index is reported, and nouveau's strap rule is shown beside it.
    Check on a card: a public trace of a 32 GB V100 reads 0x205e4 = 0x19 (row 6) and 0x9a0254 = 0x010f014a, the word
-   of row 6 in the VBIOS that the same trace reads from the card. No P100 value has been seen.
+   of row 6 in the VBIOS that the same trace reads from the card. Two P100 PCIe cards read 0x10e5c0 = 0 and 2
+   (apollo-mg, VBIOS 86.00.4D.00.01): both are HBM2 rows in use in the table of 86.00.41.00.06, and the cards differ.
    How the value gets there: NVIDIA's devinit program in the image finds the row at boot and writes its group to the
    register (opcode 0x9e; the group equals the index in every used row of the 12 HBM2 images). On GV100 it reads the DEVICE_ID
    of the HBM and takes the row with the same maker, density, stack height and part number (`hbm` in each row); if none

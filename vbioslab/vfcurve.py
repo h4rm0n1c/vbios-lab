@@ -27,7 +27,9 @@ TWO_RAILS = ("[I] each program has one equation per rail, in rail order; a clock
 CURVE_MV = (625, 675, 725, 775, 825, 875, 925, 975, 1025, 1075)
 CHECKED = {1: "GP100: the operating points the stock driver sent to two Tesla P100 PCIe cards (public nvdriver branch of dcr000): "
               "all voltages of both rails, the minimum voltage included, one fitted fuse value per card, and the three fabric "
-              "clocks of 46 of 47 points. The temperature of a point is not recorded",
+              "clocks of 46 of 47 points. The temperature of a point is not recorded. Two more P100 PCIe cards with a later VBIOS "
+              "build, read in their registers under stock: the idle voltages of both rails, loaded voltages 0 to 3 steps above "
+              "the table, and the fabric clocks",
            3: "GV100: 14 GPC curve points and 8 memory/video points of two V100-PCIE-32GB cards under stock (nvdriver #534 "
               "captures), one fitted fuse value per card. No slave-domain point was checked",
            2: "GP10x: 11 PMU-evaluated points (GPC, memory, video) of one GTX 1080 Ti (GP102, VBIOS 86.02.39.00.9E) running "
