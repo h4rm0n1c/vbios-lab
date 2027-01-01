@@ -33,11 +33,12 @@ class PowerSensorClasses(unittest.TestCase):
         self.assertEqual((row["class"], row["sensor_type_index"]), (2, 5))
         for name in ("shunt_raw", "shunt_mohm", "shunt_fx8_8", "config", "i2c_device_index", "device", "flag"):
             self.assertNotIn(name, row)
-        # No byte is lost: 0.13.0 names bytes 1, 5, 11, 12, bit 0 of byte 2 and bits 7:4 of byte 9; the rest stays raw.
+        # No byte is lost: 0.13.0 names bytes 1, 5, 11, 12, bit 0 of byte 2 and bits 7:4 of byte 9; the rest would be in `unknown`, if it were not zero.
         self.assertEqual((row["instance"], row["reports"], row["window_code"], row["mode"], row["leakage_equation"], row["scale_equation"]),
                          (0, "power", 20, 3, 0, 1))
-        self.assertEqual([k for k, _, _ in row["unknown"]], [2, 3, 4, 6, 7, 8, 9, 10] + list(range(13, 21)))
-        self.assertFalse(any(v for _, _, v in row["unknown"]))
+        self.assertNotIn("unknown", row)
+        other, = sensors(self.BOARD[:14] + b"\x07" + self.BOARD[15:])
+        self.assertEqual(other["unknown"], [[14, 1, 7]])
 
     def test_class_3_and_class_0(self):
         three, none = sensors(bytes([3, 1, 0, 0, 0, 5, 0, 5, 0]), bytes(21))
@@ -49,7 +50,7 @@ class PowerSensorClasses(unittest.TestCase):
         row, = sensors(bytes([1, 0, 0, 0, 0]) + struct.pack("<HHH", 5, 0x0c6f, 0x4000), device=0x4c)
         self.assertEqual((row["shunt_mohm"], row["config"]), ([5], 0x0c6f))
         self.assertNotIn("flag", row)
-        self.assertIn([9, 1, 0], row["unknown"]); self.assertIn([10, 1, 0x40], row["unknown"])
+        self.assertEqual(row["calibration"], 0x4000); self.assertNotIn("unknown", row)
 
     def test_ina3221_is_as_before(self):
         row, = sensors(bytes([1, 0, 1, 0, 0]) + struct.pack("<HHHH", 0x500, 0x500, 0x200, 0x7407))

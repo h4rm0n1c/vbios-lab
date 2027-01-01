@@ -8,7 +8,7 @@ reader takes from the same place. Bytes without a name stay in "unknown" as [off
 """
 from container import u8, u16, u32, resolve
 from evidence import section, unsupported
-from therm import _end, head, read, rows
+from therm import _end, head, rows
 
 def _temp(v):
     """A temperature word: 1/32 degC (stock multiplies by 8 to get its 1/256 degC format)."""
@@ -84,18 +84,21 @@ def fan_cooler(b, a):
         if t not in (1, 2):
             return {"type": t, "skipped_by_stock": True, "raw": b[e:e + es].hex()}
         r = {"type": t, "duty_min_percent": b[e + 2], "duty_max_percent": b[e + 3],
-             "tach_gpio_function": b[e + 4], "tach_rate": b[e + 5], "pwm_gpio_function": b[e + 10],
+             "tach_gpio_function": b[e + 4], "tach_pulses_per_revolution": b[e + 5], "pwm_gpio_function": b[e + 10],
              "pwm_frequency_hz": u32(b, e + 10) >> 8, "rpm_min": u16(b, e + 14), "rpm_max": u16(b, e + 16),
-             "max_fan_hold_ms": u16(b, e + 20), "unknown": [[1, 1, b[e + 1]], [6, 4, u32(b, e + 6)]]}
+             "max_fan_hold_ms": u16(b, e + 20), "pwm_scale": u16(b, e + 6) / 4096, "pwm_offset": u16(b, e + 8), "unknown": [[1, 1, b[e + 1]]]}
         for k in ("tach_gpio_function", "pwm_gpio_function"):
             if r[k] == 0xff: r[k] = None                                     # 0xff = no GPIO
-        r["unknown"].append([18, 2, u16(b, e + 18)])                         # read by stock for type 2 only
+        if t == 2:                                                           # the speed loop
+            r["speed_gain"] = u16(b, e + 18) / 65536
         if es >= 0x1a:
             r["max_fan_duty_percent"] = b[e + 23]
-            r["unknown"] += [[22, 1, b[e + 22]], [24, 2, u16(b, e + 24)]]
+            if t == 2:
+                r["max_duty_drop_percent"] = b[e + 22] or None
+            r["unknown"].append([24, 2, u16(b, e + 24)])                     # the parser does not use it
         return r
     ents, status = rows(b, a, hdr["header_size"], es, hdr["entry_count"], key, fmt, one)
-    return section(status, [key, "fan-public"], version=0x10, header=dict(hdr, unknown=[[k, 1, b[a + k]] for k in range(4, hdr["header_size"])]),
+    return section(status, [key, "fan-public", "fan-cooler-use"], version=0x10, header=dict(hdr, unknown=[[k, 1, b[a + k]] for k in range(4, hdr["header_size"])]),
                    entries=ents)
 
 # ---------------------------------------------------------------- Fan policy (P+0x5c)
@@ -113,19 +116,26 @@ def fan_policy(b, a):
         if b[e] != 1:
             return {"type": b[e], "skipped_by_stock": True}
         w = lambda o: u16(b, e + o)
-        r = {"type": 1, "flags": b[e + 1], "bit0_clear": not b[e + 1] & 1, "cooler_index": b[e + 2], "sampling_ms": w(3),
+        gain = lambda o: w(o) / 65536
+        r = {"type": 1, "flags": b[e + 1], "controls": "speed" if b[e + 1] & 1 else "duty", "cooler_index": b[e + 2], "sampling_ms": w(3),
              "curve": [{"temp_c": _temp(w(0x15 + 4 * k)), "duty_percent": b[e + 0x11 + k], "rpm": w(0x17 + 4 * k)} for k in range(3)],
-             "unknown": [[o, n, int.from_bytes(b[e + o:e + o + n], "little")] for o, n in
-                         [(5, 2), (7, 2), (9, 2), (11, 1), (12, 1), (13, 2), (15, 2), (20, 1)]]}
+             "filter": {"fast_gain": gain(9), "slow_gain_min": gain(5), "slow_gain_max": gain(7), "slow_gain_exponent": b[e + 11], "slow_every_samples": b[e + 12],
+                        "width_cooling_c": w(13) / 32, "width_heating_c": w(15) / 32},
+             "unknown": [[20, 1, b[e + 20]]]}                                # the parser does not use it
+        r["fan_stop"] = None
         if es >= 0x35:
-            r["unknown"] += [[33, 2, w(33)], [35, 2, w(35)], [37, 4, u32(b, e + 37)], [41, 4, u32(b, e + 41)],
-                             [45, 2, w(45)], [47, 2, w(47)], [49, 4, u32(b, e + 49)]]
+            if b[e + 1] & 2:
+                r["fan_stop"] = {"on_by_default": bool(b[e + 1] & 4), "stop_below_c": w(33) / 32, "start_from_c": w(35) / 32, "stop_below_mw": u32(b, e + 37),
+                                 "start_from_mw": u32(b, e + 41), "power_filter_gain": w(45) / 4096, "minimum_run_ms": w(47),
+                                 "power_channel_index": None if b[e + 49] == 0xff else b[e + 49]}
+            else:
+                r["unknown"] += [[o, n, v] for o, n in ((33, 2), (35, 2), (37, 4), (41, 4), (45, 2), (47, 2)) if (v := int.from_bytes(b[e + o:e + o + n], "little"))]
         if es >= 0x36:
             r["thermal_channel_index"] = None if b[e + 53] == 0xff else b[e + 53]
         return r
     ents, status = rows(b, a, hs, es, hdr["entry_count"], key, fmt, one)
-    return section(status, [key, "fan-public", "fan-mode"], version=0x10, header=dict(hdr, unknown=[[k, 1, b[a + k]] for k in range(4, hs)]),
-                   entries=ents, note="flags bit 0 clear: PWM duty, set: speed (an inference, evidence key fan-mode)")
+    return section(status, [key, "fan-public", "fan-policy-use"], version=0x10, header=dict(hdr, policy_indexes=[b[a + k] for k in range(4, min(hs, 6))],
+                   unknown=[[k, 1, b[a + k]] for k in range(6, hs)]), entries=ents)
 
 # ---------------------------------------------------------------- Fan test (P+0x64)
 

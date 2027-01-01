@@ -25,15 +25,17 @@ vfcurve.from_file("v100.rom", mv=800, pairs=[[750, 1305], [850, 1530]])   # fit 
 | Fabric (ratio) clocks | master x ratio // 100, then the clock step | [D] `_nv012735rm` 0x631a770 (inverse `_nv012738rm` 0x631a6c0 rounds up). That the quantise method rounds down is [I] |
 | Ratio and rounding | Pascal: the master is the curve value **after** the clock step. GV100: **before** it. `slave_rule` overrides | Pascal: [O] GP100 points below; GP102 to GP108 [I], taken over from GP100. GV100: [I], one capture: #689 (XBAR 1192.5 / SYS 1162.5 / NVD 1132.5 at GPC 1252.5). Stock RM code (`_nv012745rm` 0x6318a30) passes a V/F point's clock. Where the point is rounded was not traced. The other rule is reported wherever it differs |
 | Memory and video clocks | the lowest table entry that covers the clock; its equation (uV), rounded up to the step | [O] points below |
-| Limits | rail table `rel_limit_vfe`, `alt_rel_limit_vfe`, `ov_limit_vfe` equations; voltage device `max_uv` | indices: public layout. A stock V100 reports 1068.75 and 1125 mV, as computed. No minimum-voltage limit is read; that stock V100 also reports `vminLimit` 625 mV, so a lower answer would be raised to it |
+| Limits | rail table `rel_limit_vfe`, `alt_rel_limit_vfe`, `ov_limit_vfe` equations; voltage device `max_uv` | indices: public layout. A stock V100 reports 1068.75 and 1125 mV, as computed |
+| Minimum voltage | rail table `vmin_limit_vfe` equation, rounded up to the 6.25 mV step. The rail does not go below it; each domain's own demand stays in `domains` | index: entry byte 9, [D] `_nv000915rm`. [O] the points below. The rounding is from the GP100 points, not from stock code |
 
-Not applied: power, thermal and reliability arbitration, minimum-voltage floors, the fuse-version fallback to the
+Not applied: power, thermal and reliability arbitration, the fuse-version fallback to the
 default value, and any clock not requested (the shared rail must also meet it).
 
 **Boards with two rails** (GP100, some GP104 and GP107): each program has one equation per rail, in rail order [I]. `rail`
 selects the rail; a clock needs both. The voltage policy rule that keeps the two rails close to each other is not
 applied. In the corpus both rails of these boards ask for the same GPC voltage. Two Tesla P100 do so too, above their
-minimum voltage. At the minimum voltage stock sets rail 1 one step higher than rail 0 in most points; that is not computed.
+minimum voltage. Each rail has its own minimum-voltage equation. On the P100 rail 1's is about 5 mV higher, so at the
+minimum voltage rail 1 is one step higher than rail 0, or equal, depending on the temperature.
 
 ## Unread inputs
 
@@ -76,9 +78,17 @@ clamped curve, which is what stock would ask.
 
 - All 27 voltages above the minimum voltage (13 and 14 points, 693.75 to 831.25 mV, both rails) with one fuse value per
   card: 2054 and 1931. With 6.25 mV points no fuse value does that. The fuse values are fitted, not read.
+- The minimum voltages of both rails, with the same two fuse values: card B 712.5 and 718.75 mV (33 to 39 C), card A
+  681.25 and 687.5 mV (32 to 38 C), and 681.25 mV on both rails (39 to 43 C).
+- At 38 C, one fuse value gives all 23 points of card B complete: both rails and the three fabric clocks.
 - The three fabric clocks of all points above 1900 MHz: card B 23 of 23 at 40 C; card A 23 of 24 when each point may
   have its own temperature (the source states none). The one that differs, 2379 MHz, is one clock step off in one domain.
 - The firmware adds 0 to 3 voltage steps to these values on its own while a load runs. That is not computed.
+
+**Minimum voltage on other chips.** A stock V100-SXM2 with VBIOS 88.00.13.00.02 reported `vminLimit` 625 mV. Its table
+gives 625 mV at 27 to 34 C when fuse 14 is set, and 668.75 mV or more when it is not; the temperature was not recorded.
+A stock Tesla P40 set 650 mV at its idle clocks (public trace in nvdriver #1186), which is the fixed value of its table. That
+fits, but it is no proof: for the slowest fuse values its fabric clock also needs 650 mV. Most GP10x tables state one fixed value.
 
 **GP102** (one GTX 1080 Ti, VBIOS 86.02.39.00.9E, stock PMU firmware under nvdriver, nvdriver
 `FIELD-REPORT-gtx-1080ti-gp102.md`): 11 GPC, memory and video points, one fuse value (1984..1993 at 24 C, 1977..1989 at

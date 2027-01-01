@@ -260,7 +260,7 @@ TI = [(562.5, 405, "0x40"), (568.75, 540, "0x40"), (575, 648, "0x40"), (637.5, 8
 
 # Tesla P100 PCIe, two cards under the stock driver: (rail 0 mV, rail 1 mV, GPC2CLK, domain 0x4000, 0x2000, 0x8000 in MHz) of every
 # operating point above 1900 MHz that its PMU was sent; from the public nvdriver branch gp100-pmu of dcr000 (gp100_ladder.rs,
-# `stock_uv`: the highest voltage over four starts). The card's minimum voltage is the lowest value of the list.
+# `stock_uv`: the highest voltage over four starts). The lowest pairs are the card's minimum voltage.
 P100 = "b689edac7f83"
 P100_STOCK = {
     "A": [
@@ -325,7 +325,7 @@ class StockPoints(unittest.TestCase):
 
     def test_unknown_fuse_range_is_exact(self):
         d = self.decoded(V100_32)
-        r = vfcurve.vf_curve(d, mhz=1290, temperature_c=35)["rail"]["rail_mv"]
+        r = vfcurve.vf_curve(d, mhz=1290, temperature_c=35)["domains"]["GPCCLK"]["rail_mv"]
         every = [mini_voltage(d, 9, 1290, f, 35) for f in [1716.7799072265625, 2199.405029296875, *range(1717, 2200)]]
         self.assertEqual(r, [min(every), max(every)])
 
@@ -343,7 +343,7 @@ class StockPoints(unittest.TestCase):
         self.assertTrue(r["fit"]["reproduces_all"])
         fuse = r["fit"]["compatible"][0][0]
         for mv, mhz, name in TI[:7] + TI[9:]:
-            got = vfcurve.vf_curve(d, clocks={name: mhz}, fuses={"7": fuse}, temperature_c=25)["rail"]["rail_mv"]
+            got = vfcurve.vf_curve(d, clocks={name: mhz}, fuses={"7": fuse}, temperature_c=25)["domains"][name]["rail_mv"]
             self.assertEqual(got, mv, (name, mhz))
 
     def p100_points(self, card, fuse, temps):
@@ -353,7 +353,7 @@ class StockPoints(unittest.TestCase):
         for v0, v1, gpc, *fabric in rows:
             for t in temps:
                 r = [vfcurve.vf_curve(d, mhz=gpc, fuses={"7": fuse}, temperature_c=t, rail=k) for k in (0, 1)]
-                mv = [x["rail"]["rail_mv"] for x in r]
+                mv = [x["domains"]["GPC2CLK"]["rail_mv"] for x in r]
                 at = r[0]["at_that_point"]
                 if (mv == [v0, v1] or v0 == lowest and mv[0] <= v0) and [at["XBAR2CLK"], at["0x2000"], at["SYS2CLK"]] == fabric:
                     good.append(gpc)
@@ -366,6 +366,32 @@ class StockPoints(unittest.TestCase):
         # card A's points were recorded at several temperatures, which the source does not state
         points, good = self.p100_points("A", 2054, (22, 26, 42, 50, 62))
         self.assertEqual((len(points), [p for p in points if p not in good]), (24, [2379]))
+
+    def test_p100_minimum_voltage_of_both_rails(self):
+        """One fuse value and one temperature give every recorded point of card B, the minimum voltage of each rail included."""
+        d = self.decoded(P100)
+        ask = lambda fuse, t, mhz: [vfcurve.vf_curve(d, mhz=mhz, fuses={"7": fuse}, temperature_c=t, rail=k) for k in (0, 1)]
+        for v0, v1, gpc, *fabric in P100_STOCK["B"]:
+            r = ask(1931, 38, gpc)
+            at = r[0]["at_that_point"]
+            self.assertEqual(([x["rail"]["rail_mv"] for x in r], [at["XBAR2CLK"], at["0x2000"], at["SYS2CLK"]]), ([v0, v1], fabric))
+        self.assertEqual(ask(1931, 38, 1949)[1]["rail"]["set_by"], ["minimum voltage"])
+        self.assertEqual(ask(1931, 38, 2379)[1]["rail"]["set_by"], ["GPC2CLK"])
+        # card A: both forms of its minimum (the second rail one step higher, or equal) are a matter of temperature
+        for t, want in ((38, [681.25, 687.5]), (40, [681.25, 681.25])):
+            self.assertEqual([x["rail"]["rail_mv"] for x in ask(2054, t, 1949)], want)
+        for v0, v1, gpc, *_ in P100_STOCK["A"]:
+            self.assertTrue(any([x["rail"]["rail_mv"] for x in ask(2054, t, gpc)] == [v0, v1] for t in (25, 36, 40, 50, 60)), gpc)
+
+    def test_v100_minimum_voltage_is_what_stock_reported(self):
+        """Stock reported vminLimit 625 mV on a card with this table (nvdriver HANDOFF.md): only a set fuse 14 gives it."""
+        d = self.decoded(V100_16_PREFIX)
+        low = lambda fuse, t: vfcurve.vf_curve(d, mv=700, fuses={"7": 1900, "14": fuse}, temperature_c=t)["minimum_mv"]
+        self.assertEqual([low(50, t) for t in (26, 30, 35, 70, 90)], [631.25, 625, 618.75, 593.75, 593.75])
+        self.assertEqual([low(0, t) for t in (26, 30, 70, 90)], [706.25, 700, 668.75, 668.75])
+        r = vfcurve.vf_curve(d, mhz=300, fuses={"7": 1900}, temperature_c=30)
+        self.assertEqual((r["minimum_mv"], r["rail"]["rail_mv"], r["rail"]["set_by"]), ([625, 700], [625, 700], ["minimum voltage"]))
+        self.assertEqual(r["inputs"]["unknown"]["fuse 14"]["only_for"], "minimum voltage")
 
     def test_p100_voltages_need_the_10_mv_points(self):
         d = self.decoded(P100)

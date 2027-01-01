@@ -56,7 +56,7 @@ class StockValues(unittest.TestCase):
         self.assertEqual([p["temp_c"] * 256 for p in e["curve"]], [0x2d00, 0x5100, 0x5a00])
         self.assertEqual([p["rpm"] for p in e["curve"]], [0x44c, 0x65b, 0x1068])
         self.assertEqual([p["duty_percent"] for p in e["curve"]], [30, 48, 75])
-        self.assertEqual((e["sampling_ms"], e["cooler_index"], e["bit0_clear"]), (200, 0, True))
+        self.assertEqual((e["sampling_ms"], e["cooler_index"], e["controls"]), (200, 0, "duty"))
         self.assertNotIn("thermal_channel_index", e)
 
     def test_fan_policy_with_the_channel_byte(self):
@@ -64,6 +64,29 @@ class StockValues(unittest.TestCase):
         for last, want in ((0, 0), (0xff, None)):
             e, = X.fan_policy(H("10053601ff") + row + bytes([last]), 0)["entries"]
             self.assertEqual(e["thermal_channel_index"], want); self.assertEqual(e["curve"][0]["temp_c"], 45)
+
+    def test_fan_filter_and_stop(self):
+        # A GTX 970 row with a fan that stops: 38 and 59 degrees, 13 W and 60 W, power channel 2
+        row = bytearray(54); row[:5] = H("01070064 00".replace(" ", ""))
+        struct.pack_into("<3H2B2H", row, 5, 98, 65438, 11043, 10, 1, 640, 160)
+        struct.pack_into("<2H2I2HI", row, 33, 1216, 1888, 13000, 60000, 184, 5000, 2)
+        e, = X.fan_policy(H("10053601ff") + bytes(row), 0)["entries"]
+        f = e["filter"]
+        self.assertEqual((f["slow_gain_min"] + f["slow_gain_max"], f["slow_gain_exponent"], f["slow_every_samples"], f["width_cooling_c"], f["width_heating_c"]), (1.0, 10, 1, 20, 5))
+        self.assertEqual(e["fan_stop"], {"on_by_default": True, "stop_below_c": 38, "start_from_c": 59, "stop_below_mw": 13000, "start_from_mw": 60000, "power_filter_gain": 184 / 4096,
+                                         "minimum_run_ms": 5000, "power_channel_index": 2})
+        self.assertEqual((e["controls"], e["unknown"]), ("speed", [[20, 1, 0]]))
+        row[1] = 1                                                        # the board cannot stop its fan: the values have no effect
+        e, = X.fan_policy(H("10053601ff") + bytes(row), 0)["entries"]
+        self.assertIsNone(e["fan_stop"]); self.assertIn([33, 2, 1216], e["unknown"])
+
+    def test_speed_loop(self):
+        e, = X.fan_cooler(COOLER, 0)["entries"]
+        two = bytearray(COOLER); two[4] = 2; two[4 + 22] = 5
+        f, = X.fan_cooler(bytes(two), 0)["entries"]
+        self.assertEqual((e["pwm_scale"], e["pwm_offset"], f["max_duty_drop_percent"]), (1.0, 0, 5))
+        self.assertAlmostEqual(f["speed_gain"], int.from_bytes(COOLER[22:24], "little") / 65536)
+        self.assertEqual(f["tach_pulses_per_revolution"], COOLER[9])
 
     def test_fan_test(self):
         e, = X.fan_test(TEST, 0)["entries"]

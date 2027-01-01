@@ -2,8 +2,8 @@
 board cross-references and init-script framing. All bytes are synthetic (built here)."""
 import json, os, random, struct, subprocess, sys, time, unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "vbioslab"))
-import gpio, power, therm, pwrtables, dcb43, initscript, display, synth, inventory, limits
+sys.path[:0] = [os.path.join(HERE, "..", "vbioslab"), HERE]
+import gpio, power, power_tables, therm, pwrpolicy, pwrtables, dcb43, initscript, display, synth, inventory, limits
 
 def at(table, size=0x400, where=0x100):
     b = bytearray(size)
@@ -90,8 +90,8 @@ class Thermal(unittest.TestCase):
         s = therm.thermal_channel(b, a, devs)
         self.assertEqual(s["status"], "decoded")
         e = s["entries"]
-        self.assertEqual((e[0]["device_index"], e[0]["provider_index"], e[0]["byte3_low"], e[0]["byte3_bit4"], e[0]["device_class"]),
-                         (0, 1, 4, 1, 1))
+        self.assertEqual((e[0]["device_index"], e[0]["provider_index"], e[0]["channel_type"], e[0]["location"], e[0]["flags"], e[0]["device_class"]),
+                         (0, 1, "PWR_SUPPLY", "external", 7, 1))
         self.assertEqual(e[1]["device_class"], 0x45)
         self.assertTrue(e[2]["skipped_by_stock"])
         bad = bytearray(ch); bad[9 + 3] = 0x85
@@ -107,16 +107,25 @@ class Thermal(unittest.TestCase):
                                              "offset_c": 0.125, "index": 0})
         pol = bytearray([0x10, 11, 0x1c, 2, 1, 2, 3]) + struct.pack("<H", 0x1234) + bytes([5, 3])
         e = bytearray(0x1c); e[0] = 1; e[1] = 2; struct.pack_into("<HHHI", e, 2, 10, 20, 30, 4 << 28 | 1 << 31 | 0x55 << 16 | 7)
-        e[12], e[13] = 9, 8; struct.pack_into("<hhhhh", e, 14, -1, 2, -3, 4, -5); struct.pack_into("<I", e, 24, 3 << 16 | 0x77)
+        e[12], e[13] = 9, 8; struct.pack_into("<hhhhh", e, 14, 5, 2, -1, -3, -4); struct.pack_into("<I", e, 24, 3 << 16 | 0x77)
         pol += e + bytes([2]) + bytes(0x1b)
         b, a = at(bytes(pol))
         s = therm.thermal_policy(b, a)
         self.assertEqual(s["status"], "decoded")
         x = s["entries"][0]
-        self.assertEqual((x["policy_type"], x["d8_bit31"], x["d8_low16"], x["d8_bits16_19"], x["d8_bits20_23"]), (4, 1, 7, 5, 5))
-        self.assertEqual((x["byte12"], x["byte13"], x["s16_14_22"]), (9, 8, [-1, 2, -3, 4, -5]))
-        self.assertEqual((x["d24_low16"], x["d24_bit16"], x["d24_bit17"]), (0x77, 1, 1))
-        self.assertEqual(s["header"]["word7"], 0x1234); self.assertEqual(s["header"]["byte10_bits"], [1, 1])
+        self.assertEqual((x["policy_type"], x["changes"], x["sampling_ms"], x["steps_down"], x["steps_up"]), (4, "power_limit", 7, 5, 5))
+        self.assertEqual((x["thermal_channel_index"], x["offsets_c"]), (2, [5 / 32, 2 / 32, -1 / 32, -3 / 32, -4 / 32]))
+        self.assertEqual((x["power_step_mw"], x["power_policy"], x["unknown"]), (0x77, "power_target_floor_index", [[12, 1, 9], [13, 1, 8], ["24 bits 16..17", 1, 3]]))
+        h = s["header"]
+        self.assertEqual((h["acoustic_policy_index"], h["platform_request_policy_index"], h["memory_policy_index"], h["slowdown_policy_index"]), (1, 2, 3, 5))
+        self.assertEqual((h["hotspot_offset_c"], h["unknown"]), (0x1234 / 32, [[10, 1, 3]]))
+        def changed(at, form, value):
+            row = bytearray(pol); struct.pack_into(form, row, 11 + at, value)
+            return therm.thermal_policy(*globals()["at"](bytes(row)))
+        self.assertEqual(changed(8, "<I", 4 << 28)["entries"][0]["power_policy"], "power_target_index")
+        y = changed(8, "<I", 3 << 28)["entries"][0]
+        self.assertEqual((y["changes"], y["voltage_step_uv"], y["not_below_base_clock"]), ("voltage", 0x77, False))
+        self.assertEqual(changed(16, "<h", 6)["status"], "refused")                                    # the second threshold is above the first
         self.assertTrue(s["entries"][1]["skipped_by_stock"])
         self.assertEqual(therm.thermal_policy(*at(bytes([0x20, 11, 0x28, 1])))["status"], "unsupported")
         self.assertEqual(therm.thermal_policy(*at(bytes([0x10, 6, 0x18, 17])))["status"], "refused")
@@ -163,10 +172,11 @@ class Power(unittest.TestCase):
         s = pwrtables.power_topology(*at(bytes(t)))
         self.assertEqual(s["status"], "decoded")
         c0, c1 = s["channels"]
-        self.assertEqual((c0["sensor_index"], c0["provider_index"], c0["sel"]), (2, 1, 0))
-        self.assertEqual((c1["type"], c1["sel"], c1["index_a"], c1["index_b"]), (4, 1, 8, 0x10))
+        self.assertEqual((c0["sensor_index"], c0["provider_index"], c0["current_slope"], c0["current_offset_ma"]), (2, 1, 2 / 4096, 3))
+        self.assertEqual((c1["type"], c1["rail_name"], [x["pstate"] for x in c1["pstates"]]), (4, "INPUT_TOTAL_BOARD", ["P8", "P16"]))
+        self.assertEqual(s["header"]["total_board_channel_index"], 1)
         r = s["relationships"][0]
-        self.assertEqual((r["type"], r["dwords"], r["byte26_low3"]), (4, [1, 2, 3, 4, 5, 6], 5))
+        self.assertEqual((r["type"], r["coefficients"], r["regulator_type"], r["flag"]), (4, [1, 2, 3, 4, 5, 6], 5, "no such channel"))
         self.assertEqual(s["relationship_offset"], 6 + 2 * 0x16)
 
     def test_power_topology_refusals(self):
@@ -403,10 +413,10 @@ class Hardening(unittest.TestCase):
             t = bytes([0x20, 6, cs, 1, 6, 0, 4]) + bytes(cs - 1) + bytes(6)
             s = pwrtables.power_topology(t, 0)
             c = s["channels"][0]
-            self.assertEqual((s["status"], c["type"], c["index_a"], c["index_b"], c["d22_bit0"]), ("decoded", 4, 0xf, 0xf, 0))
+            self.assertEqual((s["status"], c["type"], c["pstates"]), ("decoded", 4, [{"pstate_id": 0, "pstate": "P15", "power_mw": 0}] * 2))
             self.assertIn("not read", c["short_entry"])
         s = pwrtables.power_topology(bytes([0x20, 6, 0x12, 1, 6, 0, 4]) + bytes(0x11), 0)      # the review's repro
-        self.assertEqual((s["status"], s["channels"][0]["index_b"]), ("decoded", 0xf))
+        self.assertEqual((s["status"], s["channels"][0]["pstates"][1]["pstate"]), ("decoded", "P15"))
 
     def test_power_topology_v2_selector_and_type0(self):
         def topo(b0, b1=0):
@@ -505,9 +515,9 @@ class Limits(unittest.TestCase):
         self.assertEqual((r["slowdown_c"], r["shutdown_c"], r["evidence"]), (96, 99, ["limits-protection"]))
         v100 = ((0x204a0, None, 0x1600), (0x20054, None, 0x8646900), (0x2070c, None, 0xe606900), (0x20714, None, 0xe606800),
                 (0x20718, None, 0x2606600))                                                         # Tesla V100 PCIe: 87, 90
-        for policy, bit_i, want in (({"header": {"word7": 480}}, {}, (87, 90)), ({"header": {"word7": 304}}, {}, (92.5, 95.5)),
-                                    ({"header": {"word7": 304}}, {"board_project": "G500-0200", "build_number": 0x01573cce}, (87, 90)),
-                                    ({"header": {"word7": 304}}, {"board_project": "G500-0200", "build_number": 0x01573ccf}, (92.5, 95.5))):
+        for policy, bit_i, want in (({"header": {"hotspot_offset_c": 15}}, {}, (87, 90)), ({"header": {"hotspot_offset_c": 9.5}}, {}, (92.5, 95.5)),
+                                    ({"header": {"hotspot_offset_c": 9.5}}, {"board_project": "G500-0200", "build_number": 0x01573cce}, (87, 90)),
+                                    ({"header": {"hotspot_offset_c": 9.5}}, {"board_project": "G500-0200", "build_number": 0x01573ccf}, (92.5, 95.5))):
             r = limits.limits({"thermal_policy": policy, "bit": {"i": {"fields": bit_i}}}, self.writes(*v100), "Volta")
             self.assertEqual((r["slowdown_c"], r["shutdown_c"]), want)
 
@@ -530,6 +540,29 @@ class Limits(unittest.TestCase):
                          limits.limits({}, self.writes((0x20054, None, 0x6300)), "Pascal"))
         self.assertEqual(limits.limits({}, self.writes((0x20054, 0xffffff00, 0x63)), "Pascal")["status"], "absent")
         self.assertNotIn("slowdown_c", limits.limits({}, self.writes(*self.GP104[1:]), "Pascal"))   # hotspot offset unknown
+
+    def test_the_limit_of_each_supply(self):
+        # made tables (tests/power_tables.py); 1,001 W and 5,001 W are stock's "no limit"
+        policy, topology = pwrpolicy.power_policy(power_tables.version3(), 0), pwrtables.power_topology(power_tables.topology2(), 0)
+        rows = {r["policy"]: r for r in limits.limits({"power_policy": policy, "power_topology": topology})["supply_limits"]}
+        self.assertEqual(rows[2], {"rail": "INPUT_TOTAL_BOARD", "policy": 2, "class": 1, "min_mw": 125000, "rated_mw": 245000, "max_mw": 260000})
+        self.assertEqual((rows[3]["rail"], rows[3]["rated_mw"]), ("INPUT_PEX12V", 66000))
+        self.assertEqual((rows[4]["rail"], rows[4]["rated_mw"]), ("INPUT_EXT12V_8PIN0", 240000))
+        self.assertEqual((rows[13]["rail"], rows[13]["max_ma"]), ("OUTPUT_NVVDD", 205000))
+        self.assertTrue({0, 1, 14}.isdisjoint(rows))
+        self.assertNotIn("supply_limits", limits.limits({"power_policy": policy}))
+
+    def test_the_policy_that_stock_adds(self):
+        policy = pwrpolicy.power_policy(power_tables.version3(), 0)
+        target, last = policy["header"]["power_target_index"], max(i for i, r in enumerate(policy["entries"]) if not r["skipped_by_stock"])
+        old = {"board_project": "G413-0000", "build_number": 0x13ce95b}
+        self.assertEqual(pwrpolicy.added_by_stock(policy, old), {"policy": last + 1, "copy_of": target})
+        for other in ({}, dict(old, build_number=0x13ce95c), dict(old, build_number=None), dict(old, board_project="G413-0005")):
+            self.assertIsNone(pwrpolicy.added_by_stock(policy, other))
+        skipped = [i for i, r in enumerate(policy["entries"]) if r["skipped_by_stock"]]
+        for index in [255] + skipped:
+            self.assertIsNone(pwrpolicy.added_by_stock(dict(policy, header={"power_target_index": index}), old))
+        self.assertIsNone(pwrpolicy.added_by_stock({}, old))
 
     def test_no_power_limit(self):
         for table, text in (({"status": "decoded", "header": {"tgp_index": 255}, "tgp_mw": None}, "not supported"),

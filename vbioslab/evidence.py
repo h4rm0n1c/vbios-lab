@@ -76,7 +76,15 @@ CITES = {
                    "PWM function, RPM limits, hold time, cooler and channel index as in nvdriver master gv100_pmu_tables (GV100)"),
     "fan-test": ("stock-derived", "read", "_nv000201rm: version 0x1X, header > 3, entry > 4 '1b1d', type 1; _nv013324rm: byte 1 index (0xff none), "
                  "byte 2 at most 100, word 3 not 0 (unit not known)"),
-    "fan-mode": ("inference", "n/a", "fan policy flags bit 0 clear = PWM duty, set = speed: stock _nv013030rm only stores the inverted bit"),
+    "fan-policy-use": ("stock-derived", "read", "fan control of the PMU firmware, read for GM107 (0x4ee7), GM200 (0x5a86), GP100 (0x5996), GP102 (0x75ea) and GV100 (0x6f98): "
+                       "two temperature filters, curve, fan stop. GM107 has no fan stop. Flags bit 0 clear = duty, set = speed. mW: an inference, compared with a power channel"),
+    "fan-cooler-use": ("stock-derived", "read", "PMU firmware of GM200 and GP102: tach formula, speed loop (type 2), fan at maximum after a thermal event; driver check _nv027031rm: "
+                       "pwm_scale must be 1.0 and pwm_offset 0. The names of these two are an inference"),
+    "therm-policy-use": ("stock-derived", "read", "thresholds and steps: driver _nv059162rm and the same function in the PMU firmware of GM200 (0x6c74), GP100 (0x6b93), GP102 (0x8ab0) "
+                         "and GV100 (0x8452). Order of the thresholds: _nv059176rm. Type 4: GP102 0x8b12, mode table _nv058837rm, header bytes 0x1f and 0x20 of the power policy table. "
+                         "power_step_mw: the unit is an inference (5,000 or 2,500 on all boards)"),
+    "therm-policy-roles": ("inference", "n/a", "acoustic_policy_index and slowdown_policy_index: from the order of the capability bits in the reply that _nv059131rm writes. "
+                           "platform_request_policy_index (_nv058140rm) and memory_policy_index (_nv059214rm) are read in the driver"),
     "didt": ("stock-derived", "read", "_nv000194rm: below version 0x20 bytes 2 and 3 are at most 5, always '5d5d' at the header end; "
              "0x20: entry 9 '1b2d', at most 32, type 0 left out. _nv033628rm (GM107) writes one control word and then all data "
              "words for each of five units; the same 30 writes in this order with these values are in the start of our GTX 750 Ti"),
@@ -129,7 +137,19 @@ CITES = {
              "entry +2/+6/+0x0a; header < 7 or entry < 22 or class 10..15 rejects the table. Stock run offline with 49 different "
              "VBIOS images of GM107 boards, control 0x2080a61c: the same minimum, default and maximum for the 28 boards with an index; "
              "for the 21 notebook boards with index 0xff the driver has no power limit (status 0x56)"),
-    "pp-unit": ("inference", "n/a", "limits in mW (no scaling in stock; envytools prints mW)"),
+    "pp-unit": ("inference", "n/a", "limits in mW (no scaling in stock; envytools prints mW). Entry bit 4 = 0: _nv053486rm gives the MXM power value x 10 "
+                "only to a policy with unit 0, so 0 is mW; 1 = mA is an inference from the values and from the current sensors behind those channels"),
+    "pp-names": ("public source", "n/a", "NVIDIA nvgpu l4t-r28.5 (OE4T/linux-nvgpu 99947ce7) include/nvgpu/bios.h pwr_policy_3x_header_struct and "
+                 "pwr_policy_3x_entry_struct, pmgr/pwrpolicy.c, gpmuifpmgr.h; stock _nv013040rm reads the same bytes at the same offsets and stores them "
+                 "in the same order (policy_idxs, ext_limits, integral, filter). 0x2X sampling fields: nv_pmu_pmgr_pwr_channel_header, filled by _nv053368rm"),
+    "pp-use": ("stock-derived", "read", "channel: _nv051516rm wants an entry of the power channels; class 1 bytes 14, 15: _nv015817rm takes each as a row of the "
+               "relationship table and wants the policy of that row to have the same unit; classes 4 and 8: first and last row (_nv015687rm, _nv053497rm); "
+               "class 2 byte 19: _nv053519rm wants an entry of the power leakage table; relationship byte 1: a policy (_nv051515rm), type 2 byte 3: a GPIO "
+               "function with a PWM source (_nv051580rm), frequency in Hz (_nv051645rm); class 1 step_limits: refused unless each is <= the one before (_nv053518rm)"),
+    "pp-added": ("stock-derived", "read", "_nv051720rm: board G411-0000, G411-0020 or G413-0000 with a BIT 'i' build number below 0x13ce95c: stock copies the "
+                 "power target policy to the index after the last one and makes the copy the power target. Stock run offline on a GTX 1080 with build 0x13bf6b1: policy 15 is there"),
+    "pp-scale": ("inference", "n/a", "4096 = 1.0 for weights, ratios and the class 3 scale: 3,308 of 4,346 weights in the collection are 4096, the others 0.6 to 3.0; class 1 "
+                 "static_power (power that belongs to neither child policy) and the two rails of class 10: from the values, no consumer read"),
     "pts": ("stock-derived", "pending", "#1415, reports/perf-test-spec-rea/README.md (_nv000248rm)"),
     "foc": ("observed", "pending", "#1451: one board's table and stock nvidia-smi values; no stock derivation"),
     # Pascal / Volta performance and clock tables
@@ -192,6 +212,10 @@ CITES = {
                "rail 0 and bb..c2 on rail 1 (.data table of _nv059995rm)"),
     "vrail": ("stock-derived", "pending", "#1313 volt_rail_header (_nv000915rm): version 0x1X / 0x2X, header >= 5, +4 = 1 "
               "split rail; entry +0 boot uV; v1 +4 / +5 / +6 VFE indices (0xff none)"),
+    "vrail-names": ("public source", "n/a", "NVIDIA nvgpu l4t-r28.5 (OE4T/linux-nvgpu 99947ce7) include/nvgpu/bios.h vbios_voltage_rail_table_1x_entry: bytes 4 to 10. Stock _nv000915rm "
+                    "reads '1d3b' to '1d10b' by the entry size and stores 4, 5, 6, 8, 9 and 10 as equation indexes (0xff = none), 7 as a byte; 11 and 12 as bytes without a public name"),
+    "vdev10-names": ("public source", "n/a", "NVIDIA nvgpu l4t-r28.5 (OE4T/linux-nvgpu 99947ce7) include/nvgpu/bios.h: byte 7 external device index, byte 19 voltage steps; 255 and 1 in "
+                     "every entry of the collection"),
     "vfe30": ("stock-derived", "pending", "#332 gp107_clock_vfe.rs ClockVfe::from_rom: +1 header 7, +2 variable entry 25, "
               "+3 variables, +4 equation entry 24, +5 equations, +6 polling ms; variable +0 type (0 disabled .. 6 sum), "
               "equation +0 type (1 quadratic, 2 min/max, 3 compare), +1 variable, +2 next (0xff none), +0x17 & 0xf output"),
@@ -202,6 +226,9 @@ CITES = {
     "psens": ("stock-derived", "pending", "#1419 (_nv013039rm, entry 1b5d, comment 7656331912): version >= 0x20, header >= 4, "
               "entry >= 13, 1..32 entries; +0 & 0xf class (1 = I2C sensor), +1 DCB I2C device index, +2 bit 0 shunts in "
               "1/256 mOhm (else mOhm), +5 / +7 / +9 shunt per channel (0 = off)"),
+    "psens-names": ("public source", "n/a", "NVIDIA nvgpu l4t-r28.5 (OE4T/linux-nvgpu 99947ce7) include/nvgpu/bios.h pwr_sensors_2x_header and pwr_sensors_2x_entry, pmgr/pwrdev.c: "
+                    "script pointer, and of an INA3221 the Mask/Enable register, the GPIO function and the correction of the current; stock's reply of control 0x2080a610 has "
+                    "the same words (slope 0 becomes 1.0)"),
     "psens-class": ("stock-derived", "read", "R580 _nv013043rm switches on entry byte 0 & 0xf (0x6408f06): 0 = skipped, 1 = I2C "
                     "sensor (0x6409160), 2 = sensor type from byte +1 & 0xf (0x64093f8), 3 = own layout (0x6409280). Class 1 "
                     "switches again on the I2C device type: INA3221 has three shunt words (0x64091f9), INA219 one (0x640a3b0). "
@@ -394,6 +421,9 @@ CITES = {
     "therm-channel": ("stock-derived", "read", "_nv000263rm (0x1X): header >= 4 (< 9: no channel), header bytes 4..8, "
                       "entries '5b': class 1 only, byte 1 thermal device index, byte 2 provider index, byte 3 low "
                       "nibble <= 4 and bit 7 clear; pending #1313 reads the same entry 0 fields"),
+    "therm-channel-names": ("public source", "n/a", "NVIDIA nvgpu l4t-r28.5 (OE4T/linux-nvgpu 99947ce7) include/nvgpu/bios.h therm_channel_1x_header: bytes 4 to 8 are the primary channels "
+                            "gpu_avg, gpu_max, board, mem, pwr_supply; the types, location and target GPU of an entry: NVAPI header of the RTSS OverlayEditor (NVAPIInterface.h). "
+                            "Stock takes the same five types, and its reply of control 0x2080853a has these values"),
     "therm-channel2": ("stock-derived", "read", "_nv000263rm (0x2X): header >= 9 '5b2w', entry >= 14 '2b3d', types 1..4"),
     "therm-adjust": ("stock-derived", "read", "_nv000261rm: 0x1X, header >= 4, entries '1b2w' (channel index, two words)"),
     "therm-policy": ("stock-derived", "read", "_nv000267rm -> _nv013046rm (0x10): header >= 6 (fields by size), <= 16 "
@@ -422,6 +452,12 @@ CITES = {
     "ptopo-names": ("stock-derived", "read", "0x1X: _nv013044rm stores the three dwords as they are; the GM107 PMU (0x13b67) applies the slope and the "
                     "signed offset in mW to the power of the channel, result >= 0; a Tesla M10 agrees (nvdriver #5322); Kepler firmware not read; "
                     "fixed_voltage_uv: nvgpu pwrmonitor.c"),
+    "ptopo-rails": ("public source", "n/a", "rail, channel and relationship names: NVAPI header of the RTSS OverlayEditor (NVAPIInterface.h, NV_GPU_POWER_CHANNEL_POWER_RAIL and the "
+                    "power monitor structures), which was made from NVIDIA's Windows driver. Checked with the limits of the collection: the policies of the slot, of the "
+                    "connectors and of the whole board work on channels with these names"),
+    "ptopo-use": ("stock-derived", "read", "_nv013045rm: types 1 and 5 want a power sensor and one of its channels; selector 0 puts slope and offset in the current pair, 1 in the power pair; "
+                  "type 4: P-state ID by _nv000178rm (15 - x) and 24 bits; 0xf5 is the total board channel (Pmgr+0xdd8) unless header byte 13 names one; the same values are in the "
+                  "reply of control 0x2080a612"),
     "pleak": ("stock-derived", "read", "_nv000253rm: header >= 5 (byte 4 & 7 stored), <= 32 entries; 0x1X entry >= 0x15 "
               "'1b2w4d' / '5d' / '6d', types 1, 2, 3, 5..8, type 1 dwords 5 / 9 / 13 are IEEE-754 floats; 0x2X entry "
               ">= 0x19 '1b6d', types 1..3"),

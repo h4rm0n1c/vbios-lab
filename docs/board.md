@@ -47,10 +47,10 @@ returns each, with the expansion adjustment (`bit-P-board`).
 |---|---|---|
 | Thermal Device 0x1X | `_nv000264rm` -> `_nv013051rm` | header > 3; entry <= 3 bytes: `"3b"` (stride 3), else `"3b2d1w1d"` (17 bytes read at each entry; with an entry of 4..16 bytes the read runs into the next entry, as stock does, and the section has a `note`). Byte 0 class -> stock type by the byte table at 0x05d693a0 (01..05 -> 1..5, 20, 21 -> 6, 7, 40..46 -> 8..0xe, 60 -> 0xf, 70..73 -> 0x10..0x13, others: entry skipped). Byte 1: I2C device index for stock types 9, 0xb..0xe; stored for 2, 0x10, 0x12; flags (bits 0..2) for type 1 with 17-byte entries. Byte 2 is not used. Stock types 6, 7, 8, 0xa, 0xf fail the whole parse (status refused). |
 | Thermal Device 0x2X | `_nv013052rm` | header >= 10 (`"6b2w"`: byte 4, byte 5 flags bits 0..2, words 6, 8); entry >= 12 (`"2b1w2d"`): class 1, 2, 3, 4, 7 -> stock types 0x14..0x17, 0x1a. Positional only. |
-| Thermal Channel 0x1X | `_nv000263rm` | header >= 4; header < 9: stock reads no channel (refused); header bytes 4..8 raw; entries `"5b"`: class 1 only (others skipped), byte 1 thermal device index (cross-checked: `device_class`), byte 2 provider index, byte 3 low nibble (<= 4) / bit 4 / bits 5..6 / bit 7 (must be 0), byte 4. |
+| Thermal Channel 0x1X | `_nv000263rm` | header >= 4; header < 9: stock reads no channel (refused); header bytes 4..8: `primary_channels`, the first channel of each of the five types (255 = none); entries `"5b"`: class 1 only (others skipped), byte 1 thermal device index (cross-checked: `device_class`), byte 2 provider index, byte 3: bits 3:0 `channel_type` (GPU_AVG, GPU_MAX, BOARD, MEMORY, PWR_SUPPLY), bit 4 `location`, bits 6:5 `target_gpu`, bit 7 must be 0; byte 4 `flags`, bits not known. Names: two public headers (evidence `therm-channel-names`). `nvx-pascal` compares them with control 0x2080853a. |
 | Thermal Channel 0x2X | `_nv000263rm` | header >= 9 (`"5b2w"`), entry >= 14 (`"2b3d"`), types 1..4; flag bit 0 = dword 6 used, bit 1 = dword 10 as two s16. |
 | Thermal Adjustment 0x1X | `_nv000261rm` | header >= 4; entries `"1b2w"`: channel index, then `scale` (+1) and `offset_c` (+3), both signed 8.8. The scale is 1.0 in every image; stock adds the offset as a signed number after the scaling (`_nv016161rm`); nvdriver master reads both as 8.8 and adds the offset to a temperature. Offsets here: 0 to 17 degC. |
-| Thermal Policy 0x10 | `_nv000267rm` -> `_nv013046rm` | header >= 6, fields by size (byte 4, 5, 6, word 7, byte 9, byte 10 bits 0..1); <= 16 entries; entry >= 0x18 (`"2b3w4d"`, `"5d"` from 0x1c, `"8d"` from 0x28). Class 1 used, 0 and 2 skipped, others fail. Dword 8: bits 28..30 policy type (1..4; 0, 5..7 fail), bit 31, bits 0..15, 16..19, 20..23. Bytes 12, 13 and five s16 at 14..22 (`_nv013096rm`); dword 24 bits 16, 17, 18..25, low 16; dwords 28..36. **Units**: every temperature is in 1/32 degC: `limit_rated_c` (+2), `limit_min_c` (+4), `limit_max_c` (+6), header word 7, the low words of dwords 28..36; `offsets_c` are the five s16, which stock adds to +2 (1000 degC = never reached); `sampling_ms` = bits 0..15 of dword 8. The names are stock's: control 0x2080852a gives +4, +2, +6 as minimum, default and maximum (`limits`, section 9). |
+| Thermal Policy 0x10 | `_nv000267rm` -> `_nv013046rm` | header >= 6, fields by size (byte 4, 5, 6, word 7, byte 9, byte 10 bits 0..1); <= 16 entries; entry >= 0x18 (`"2b3w4d"`, `"5d"` from 0x1c, `"8d"` from 0x28). Class 1 used, 0 and 2 skipped, others fail. Policy types 1 to 4; 0 and 5 to 7 fail. Every temperature is in 1/32 degC. What each field does: [thermal-fan.md](thermal-fan.md). The names are stock's: control 0x2080852a gives +4, +2, +6 as minimum, default and maximum (`limits`, section 9). |
 | Thermal Policy 0x20 / 0x30 | `_nv013047rm` / `_nv013048rm` | located; unsupported (no corpus table). |
 | Thermal Monitor 0x1X | `_nv000265rm` | header >= 4, entry >= 2; `"2b"`: class (< 0xc: stock type class + 1; else skipped), byte 1. |
 
@@ -69,22 +69,46 @@ by `[7, 5, 8, 1]` (.rodata 0x05d698b0); types >= 4 map to 0xff. Names of the typ
 
 ## 4. Power Topology (`power_topology`, P+0x3c)
 
-Stock `_nv000257rm` -> `_nv013044rm` (0x1X) / `_nv013045rm` (0x2X). Header byte 4 = **relationship entry size**,
-byte 5 = relationship count; the relationship entries follow the channel entries. Channel entry >= 0x12
-(`"2b4d"`; 0x2X: `"2b5d"` from 0x16, `"2b6d"` from 0x1a); <= 32 channels and relationships; relationship size >= 6
-(`"2b1d"`; 0x2X: `"2b6d1b"` from 0x1b, `"2b11d"` from 0x2e). Channel: type = byte 0 & 0xf (0 skipped), 0x2X
-selector bits 4..5 (0 or 1; checked for types 1, 2, 3, 5 only), byte 1 (0x2X: 0x00..0x37 or 0xa4..0xff; type 0 is
-not checked), dwords at 2, 6, 10, 14 (18, 22; a 0x2X entry below 0x16 bytes does not read them and stock uses 0:
-`short_entry`). Types 1 and
-5: sensor index = byte 0 and provider index = byte 1 of d14. Type 4 (0x2X): two indices through `_nv000178rm`
-(x < 0x10 -> 0xf - x, 0x10, 0xff -> 0x81, else 0xff) from d14 / d18, d22 bit 0. Type 6: byte 0 and bits 8..11 of
-d2. Type 7 reads a third table (header byte 14 = entry size >= 9, byte 15 = count) after the relationships
-(`"1b2d"`). Relationship: types 1, 2, 3 (0x1X and 0x2X), 4, 6, 7 (0x2X).
-0x1X channels also have `fixed_voltage_uv` (+2; 0 = none), `power_slope` (+6, 4.12) and `power_offset_mw` (+10,
-signed). The host stores the three dwords as they are; the PMU of GM107 multiplies the power of the channel by the slope, rounds to nearest,
-adds the offset in mW and turns a result below 0 into 0 (0x13b67). A Tesla M10 agrees: -460 mW for each of two inputs, +6 W for the board
-([nvdriver #5322](https://github.com/nvdriver/nvdriver/pull/5322)). Before 0.13.0 these fields had the names of nvgpu, `current_slope` and
-`current_offset_ma`; nvgpu corrects a current on later chips. The firmware of Kepler, which has the same table version, was not read for this.
+Which supply or rail each power channel measures, and how. The policies of the Power Policy table work on these channels ([power-policy.md](power-policy.md)).
+
+Stock `_nv000257rm` -> `_nv013044rm` (0x1X) / `_nv013045rm` (0x2X). Header byte 4 = **relationship entry size**, byte 5 = relationship count; the
+relationship entries follow the channel entries. Channel entry >= 0x12 (`"2b4d"`; 0x2X: `"2b5d"` from 0x16, `"2b6d"` from 0x1a); <= 32 channels and
+relationships; relationship size >= 6 (`"2b1d"`; 0x2X: `"2b6d1b"` from 0x1b, `"2b11d"` from 0x2e). The names of rails, kinds and relationships are those of a
+public header that was made from NVIDIA's Windows driver (evidence `ptopo-rails`).
+
+| Channel field | Bytes | Meaning |
+|---|---|---|
+| `type`, `kind` | 0 bits 3:0 | 0 skipped, 1 sensor, 2 summation, 3 estimation, 4 P-state estimation (0x2X), 5 sensor aligned to the client (0x2X). Stock 0x2X also builds 6 and 7; no image has them |
+| `rail`, `rail_name` | 1 | supply or rail. 0x2X: 0x00 to 0x37 or 0xa4 to 0xff. 0xf5 `INPUT_TOTAL_BOARD` is the channel of the whole board (`total_board_channel_index`) |
+| `fixed_voltage_uv` | 2 | voltage for the calculation. 0x2X uses it for types 3, 4 and 7 only; for the others it is `voltage_uv_not_used` |
+| `power_slope`, `power_offset_mw` or `current_slope`, `current_offset_ma` | 6, 10 | correction, slope 4096 = 1.0. 0x1X: the power. 0x2X: byte 0 bits 5:4 = 0 the current, 1 the power. An estimation has the offset only: this is its value |
+| `sensor_index`, `provider_index` | 14, 15 | types 1, 5: entry of Power Sensors and its input |
+| `relationship_range` | 14, 15 | type 2: first and last relationship. The channel is the sum of them |
+| `pstates` | 14, 18 | type 4: two P-states, each with a power in mW, or with an `index` if byte 22 bit 0 is 1 |
+
+| Relationship field | Bytes | Meaning |
+|---|---|---|
+| `type`, `kind`, `channel_index` | 0, 1 | channel that the relationship reads |
+| `weight` | 2 | type 1: signed, 4096 = 1.0. -1.0 subtracts a channel |
+| `total_phases`, `static_phases`, `balance_policy_relationships` | 2 to 5 | type 2: phases of the regulator, and first and last policy relationship that moves phases between two supplies |
+| `balance_policy_relationship`, `primary` | 2, 3 bit 0 | type 3: policy relationship with the PWM that divides the power, and which of the two sides |
+| `coefficients`, `regulator_type` | 2 to 25, 26 | type 4: loss of a regulator, six signed numbers |
+
+Types 6 and 7 (0x2X) have raw names. Type 7 channels read a third table (header byte 14 = entry size >= 9, byte 15 = count) after the relationships
+(`"1b2d"`). A 0x2X entry below 0x16 bytes does not have bytes 18 and up; stock uses 0 (`short_entry`).
+
+Example, a Tesla P40: the slot limit of 66 W works on channel 3, `INPUT_PEX12V`, which is input 0 of an INA3221. The connector limit of 240 W works on channel 4,
+`INPUT_EXT12V_8PIN0`, the sum of inputs 1 and 2. The board limit of 250 W works on channel 0, the sum of these three inputs.
+
+`nvx-pascal` compares the whole table with the driver's answer to control 0x2080a612 ("power topology").
+Result on 1 January 2027: equal for the boards in the table of [nvx/README.md](../nvx/README.md), and for a made 0x2X table (`topology2` in `tests/power_tables.py`) with
+19 channels and 10 relationships of types 1 to 4, also signs and slopes that no board has. Without a PMU that runs, stock leaves the monitor off: the run sets the enable byte
+(Pmgr + 0x5a1) by hand. For the made table the driver's own start of the monitor fails (status 0x1f); the reply has its channels and relationships all the same. Channel type 7 and relationship types 6
+and 7 were not run.
+
+The PMU of GM107 multiplies the power of a 0x1X channel by the slope, rounds to nearest, adds the offset in mW and turns a result below 0 into 0 (0x13b67).
+A Tesla M10 agrees: -460 mW for each of two inputs, +6 W for the board ([nvdriver #5322](https://github.com/nvdriver/nvdriver/pull/5322)). The firmware of
+Kepler, which has the same table version, was not read for this.
 
 ## 5. Power Leakage (`power_leakage`, P+0x40)
 
@@ -260,8 +284,8 @@ Opcode-length disagreements with envytools and nouveau (stock followed):
 | Section | Pointer | Stock reader | Decoded |
 |---|---|---|---|
 | `pstate_memory_clock` | P+0x54 | `_nv013090rm`, `_nv013033rm` | 0x10: per P-state the memory clock in MHz for each strap (bits 13:0). Only kind 3 is used by stock. The strap is read on the board, after translation by the BIT M strap table |
-| `fan_cooler` | P+0x58 | `_nv013029rm` | 0x10: duty limits, tach and PWM GPIO function, PWM Hz, RPM limits, hold time |
-| `fan_policy` | P+0x5c | `_nv013030rm` | 0x10: cooler, sampling time, three points of temperature (1/32 degC), duty and RPM, thermal channel. The meaning of flags bit 0 is an inference |
+| `fan_cooler` | P+0x58 | `_nv013029rm` | 0x10: duty limits, tach and PWM GPIO function, PWM Hz, RPM limits, hold time, speed loop ([thermal-fan.md](thermal-fan.md)) |
+| `fan_policy` | P+0x5c | `_nv013030rm` | 0x10: cooler, sampling time, filters, three points of temperature (1/32 degC), duty and RPM, fan stop, thermal channel ([thermal-fan.md](thermal-fan.md)) |
 | `fan_test` | P+0x64 | `_nv000201rm`, `_nv013324rm` | 0x1X: cooler, duty |
 | `didt` | P+0x60 | `_nv000194rm`, `_nv033628rm` | 0x10: five control words and five data words. Stock writes one control word and then **all** five data words for each of five units (SM, TEX 0..3): `writes`, in this order, on GM107 / GM108. Bytes 2 and 3 count words, so the table is header + 4 x (byte 2 + byte 3) bytes. 0x20: entries of a type and two dwords |
 | `noise_aware_pll` | C+0x0e (version 1, 16-byte token) | `_nv000300rm`, `_nv013085rm` | 0x10: clock domain and two frequencies in MHz; stock uses an entry only for GPC2CLK (domain 0 on GM107); 0x20: id of the PLL limits table, slope and offset (signed) of the scale with which that PLL follows the voltage (GM20x). The table name is an inference |
@@ -283,6 +307,7 @@ The voltage device table (P+0x0c, 0x50) also gives `settle_us`: stock waits this
 | Field | Meaning | Stock 580.178.04 |
 |---|---|---|
 | `power_mw` | `min`, `default`, `max` of the policy entry that the power policy header names (byte +9 in version 2.x, byte +10 in version 3.x); these are the numbers of a power-limit slider | control 0x2080a61c (`_nv058595rm`) |
+| `supply_limits` | the limit of each supply or rail: every policy in use with a limit below 1,000 W or 1,000 A, with the `rail` that its power channel measures (slot, each connector, core rail), and `min`, `rated`, `max` in `_mw` or `_ma` | the tables of [power-policy.md](power-policy.md) and section 4; unit: inference |
 | `power_note`, `temperature_note`, `protection_note` | why a limit is missing. With index 0xff (most notebooks) stock answers "not supported" | the same control: 0x56 |
 | `temperature_c` | per used thermal policy: `min`, `default`, `max` target | control 0x2080852a (`_nv058653rm`, `_nv059230rm`, reply `_nv016327rm`) |
 | `slowdown_c`, `shutdown_c` | the temperature at which the card slows down for protection, and at which it switches off (Maxwell to Volta); `nvidia-smi` shows them as GPU Slowdown Temp and GPU Shutdown Temp | control 0x20808546 |

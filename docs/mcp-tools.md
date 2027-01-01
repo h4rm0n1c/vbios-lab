@@ -187,6 +187,10 @@ a short curve. Optional: `fuses` (`{fuse id: value}`), `temperature_c`, `pairs` 
 `ratio_after_rounding`), `rail` (0 or 1, for boards with two voltage rails). Domain units are the image's (`GPC2CLK`
 is twice the GPC clock).
 
+Pascal and GV100 replies also give `minimum_mv`, the rail's minimum voltage (null with `minimum_not_available` when the image
+states none). `rail.rail_mv` is never below it; `rail.set_by` then names `minimum voltage` and `rail.domains_ask_mv` gives what the
+requested clocks need by themselves. A point below it has `below_minimum_voltage`.
+
 Kepler and Maxwell images take `mhz` or `clocks` for `GPC2CLK` only, `pstate` (a P-state id with clock steps; 15 is P0
 and the default) and `fuses` `{"speedo": N}`, N = 1..4095 (also `speedo_version`). `pairs` fit the speed fuse and need `temperature_c`.
 Their reply: `limits_mv`, `boost_table_max_mhz` (the highest core clock of this P-state; null: not in the image) and, for each point,

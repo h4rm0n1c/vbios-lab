@@ -77,8 +77,8 @@ def protection(records, generation, decoded):
             i = ((decoded.get("bit") or {}).get("i") or {}).get("fields") or {}
             if i.get("board_project") in VOLTA_15C and (i.get("build_number") or VOLTA_15C_BEFORE) < VOLTA_15C_BEFORE:
                 return 15
-            w = ((decoded.get("thermal_policy") or {}).get("header") or {}).get("word7")
-            return None if w is None else w / 32
+            w = ((decoded.get("thermal_policy") or {}).get("header") or {}).get("hotspot_offset_c")
+            return w
         return None
     def degrees(register):
         c, o = celsius(register), offset(register)
@@ -89,6 +89,12 @@ def protection(records, generation, decoded):
     if shutdown is not None:
         out["shutdown_c"] = shutdown
     return out
+
+def _rails(policy, topology):
+    """The limits by supply: each policy in use below 1 kW or 1 kA (stock's tables use 1,001 W and 5,001 W for "no limit") and what its channel measures."""
+    channels = {c.get("index"): c for c in (topology or {}).get("channels") or [] if c.get("rail_name")}
+    return [{"rail": channels[e["channel_index"]]["rail_name"], "policy": i, "class": e["class"], **{k + e["limit_unit"].replace("m", "_m").lower(): e[k] for k in ("min", "rated", "max")}}
+            for i, e in enumerate(policy.get("entries") or []) if e.get("channel_index") in channels and 0 < e["rated"] < 1000000] if policy.get("status") == "decoded" else []
 
 def _no_temperature(t):
     t = t or {}
@@ -116,6 +122,9 @@ def limits(decoded, records=(), generation=None):
     if not ev:
         return section("absent", [], reason="no limit found: %s; %s" % (why, _no_temperature(decoded.get("thermal_policy"))))
     out = section("decoded", ev, power_mw=power, temperature_c=temp, **guard)
+    rails = _rails(policy, decoded.get("power_topology"))
+    if rails:
+        out["supply_limits"] = rails
     if why:
         out["power_note"] = why
     if not temp:

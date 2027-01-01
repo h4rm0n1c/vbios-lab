@@ -830,7 +830,7 @@ give the full rules of the 0.5.0 rows.
 | BIT 'P' power pointers (dwords 10, 11) | 2 | #1414 | pending |
 | BIT 'P' PERF TEST SPEC pointer (dword 17) | 2 | #1415 | pending |
 | BIT 'P' board pointers (+0x14, +0x3c, +0x40, +0x48, +0x4c, +0x50, +0x70, +0x94) | 2 | stock `_nv037435rm`; NVIDIA BIT document names | read |
-| BIT 'P' +0x54, +0x58, +0x5c, +0x60, +0x64: memory clock per strap, fan cooler / policy, DI/DT, fan test | 0x10 (DI/DT also 0x20) | stock readers, docs/board.md section 8; names envytools, nouveau | read |
+| BIT 'P' +0x54, +0x58, +0x5c, +0x60, +0x64: memory clock per strap, fan cooler / policy, DI/DT, fan test | 0x10 (DI/DT also 0x20); fan curve, temperature filter, fan stop and speed loop in [docs/thermal-fan.md](docs/thermal-fan.md) | stock readers, docs/board.md section 8; names envytools, nouveau | read |
 | Noise-aware PLL table ('C' v1 +0x0e) | 0x10, 0x20 | stock `_nv000300rm`; the name is an inference | read |
 | Virtual straps (BIT 'V') | 1, 2 | stock `_nv000354rm`, `_nv000919rm` | read |
 | DisplayPort info (BIT 'd') | 0x40 to 0x42 | stock `_nv049179rm`; names nouveau | read |
@@ -842,8 +842,7 @@ give the full rules of the 0.5.0 rows.
 | Voltage map | 0x20 (modes 0 to 3, 22-bit limits) | #1374 | merged |
 | Voltage-map evaluation | 0x20, caller inputs only | #1444 | pending |
 | Thermal records | 0x20 and above | #1375 | merged |
-| Power Policy (TGP limits) | 0x2X | research record on #1413 (comment 7681902037) | pending |
-| Power Policy (TGP limits) | 0x3X | #1413 | pending |
+| Power Policy ('P'+0x2c) | 0x2X, 0x3X: every policy with its channel, limits, filter and relationships; what is not known is in `unknown` ([docs/power-policy.md](docs/power-policy.md)) | stock `_nv000255rm`, `_nv013040rm`; NVIDIA nvgpu headers | read; public source |
 | PERF TEST SPEC | header 13, 14+ (positional fields) | #1415 | pending |
 | Factory OC (BIT 'P' +0x98) | 0x10 structure ([flag, value] sections) | #1451: no stock derivation | pending, observed |
 | DCB 4.x devices | 0x40 to 0x42, entry 8 bytes | master `rom_dcb`, `display_outputs` | merged |
@@ -862,10 +861,10 @@ give the full rules of the 0.5.0 rows.
 | Factory OC reading | 0x10: flag 1 = used; section 2 [0] base, [1] boost; section 1 [0] GPC delta; MCLK slot by the Clocks table | #1451 (no stock derivation); corpus relation in Limits | pending, observed |
 | Voltage Device Table ('P'+0x0c) | 0x50 header: mode, PWM Hz, min / max, base / scale (22-bit signed); entries kept as count only | #1416 (`_nv000251rm`) | pending |
 | Voltage Device ('P'+0x6c) | 0x1X, entry >= 24: type, rail, settle, PWM Hz, min / max / base / scale, operation | #1313, #332 | pending |
-| Voltage Rail ('P'+0x68) | 0x1X / 0x2X: split rail flag, boot uV; v1 VFE indices | #1313 (`_nv000915rm`) | pending |
+| Voltage Rail ('P'+0x68) | 0x1X / 0x2X: split rail flag, boot uV; v1: equation of each limit, of the minimum voltage and of the boot voltage | #1313 (`_nv000915rm`) | pending |
 | VFE table ('P'+0x20) | 0x3X: header, variables (types 0..12), equations (types 0..7), value table; ranges, coefficients and criteria also as IEEE-754 singles | stock `_nv000273rm`, `_nv013056rm`, `_nv013100rm`; #530 / #332 names; corpus check of the singles | read; pending; inference |
 | Voltage map | 0x1X: min / max (& 0x1fffff), three coefficients | merged report `vbios-voltage-map-rea/parser.md`; envytools header | merged |
-| Power Sensors ('P'+0x28) | >= 0x20: class; class 1 only: I2C device index, shunts (INA3221 three, INA219 one; mOhm or 1/256 mOhm), config word | #1419 (`_nv013039rm`); envytools for the config name | pending |
+| Power Sensors ('P'+0x28) | >= 0x20: class; class 1 only: I2C device index, shunts (INA3221 three, INA219 one; mOhm or 1/256 mOhm), config word, Mask/Enable word, GPIO function, slope and offset of the current | #1419 (`_nv013039rm`); envytools for the config name | pending |
 | External power monitor | DCB I2C devices table: type (0x4e INA3221), address, port select; port table logical port; CCB entry | #1419 (`_nv060134rm`) | pending |
 | Boost table ('P'+0x30) | 0x11: rows (level, domain index, min / max MHz), sub-entries | envytools; #1361 (GM107 level / domain word) | public layout; pending |
 | CSTEP table ('P'+0x34) | 0x10: index records (level, domain, entry range), entries (MHz, voltage-map entry) | envytools; #1361 | public layout; pending |
@@ -891,12 +890,12 @@ give the full rules of the 0.5.0 rows.
 | Kepler: thermal coolers ('P'+0x18) | 0x10: entries, the entry the cooler code uses | R470 `_nv000178rm`; envytools names | reader; public layout |
 | DCB GPIO Assignment Table | 0x40, 0x41; 2-byte 3.x entries by the public layout; hotplug pins | stock `_nv059910rm`, master `DcbGpioEntry`; DCB 4.x specification; envytools | merged; public layout |
 | Thermal Device ('P'+0x14) | 0x1X; 0x2X positional | stock `_nv000264rm`, `_nv013051rm`, `_nv013052rm` | read |
-| Thermal Channel ('P'+0x48) | 0x1X; 0x2X positional | stock `_nv000263rm` | read |
+| Thermal Channel ('P'+0x48) | 0x1X with channel type, location and the primary channels; 0x2X positional | stock `_nv000263rm` | read |
 | Thermal Adjustment ('P'+0x4c) | 0x1X | stock `_nv000261rm` | read |
-| Thermal Policy ('P'+0x50) | 0x10 | stock `_nv000267rm`, `_nv013046rm` | read |
+| Thermal Policy ('P'+0x50) | 0x10: limits, the thresholds and steps of the control loop, and what each policy changes ([docs/thermal-fan.md](docs/thermal-fan.md)) | stock `_nv000267rm`, `_nv013046rm` | read |
 | Thermal Monitor ('P'+0x94) | 0x1X | stock `_nv000265rm` | read |
 | Voltage Policy ('P'+0x70) | 0x1X, 0x2X | stock `_nv000276rm` | read |
-| Power Topology ('P'+0x3c) | 0x1X, 0x2X: channels and relationships | stock `_nv000257rm`, `_nv013044rm`, `_nv013045rm` | read |
+| Power Topology ('P'+0x3c) | 0x1X, 0x2X: supply or rail of each channel, how it is measured, and what it is the sum of | stock `_nv000257rm`, `_nv013044rm`, `_nv013045rm` | read |
 | Power Leakage ('P'+0x40) | 0x1X, 0x2X | stock `_nv000253rm` | read |
 | DCB 4.3 header | 0x43 (32-bit pointers); fields of 0x40 to 0x42 headers | stock `_nv000066rm`, master `rom_dcb::parse_header` | merged |
 | Board cross-reference (`board_xref`) | per DCB output: connector, CCB port, hotplug lines and their GPIO pins | the DCB, connector and GPIO rows above; DCB 4.x specification (hotplug lines) | merged; public layout |
@@ -914,7 +913,7 @@ Not decoded (the reason is in `decode.NOT_DECODED` and in every profile):
 - Boost and CSTEP on Pascal and later, and versions other than 0x11 / 0x10;
 - Power Policy 0x4X;
 - Voltage Device Table 0x50 mode 1 GPIO pins (entry bytes 0, 1);
-- Power Sensors 0x20 sensor bytes 13 and on, and header bytes 4 and on;
+- Power Sensors 0x20: bytes that no source names are in `unknown`;
 - BIT 'M' version 3;
 - the contents of an InfoROM (JFFS objects);
 - Thermal Device 0x2X and Thermal Channel 0x2X (positional only), Thermal Policy 0x20 / 0x30;
@@ -1316,7 +1315,7 @@ itself.
   visible as the claim; the conflict is reported separately. Census, coverage, population, NVRS difference and
   firmware census exclude flagged images by default and report how to include them. BIOS version numbering is
   supporting observation only. See docs/identity-conflict.md.
-- Power limits are in mW by inference (stock applies no scaling). An index of 0xff means no TGP policy.
+- Power limits are in mW, or in mA where `limit_unit` says so. The units are an inference: stock applies no scaling. An index of 0xff means no TGP policy.
 - The voltage-map evaluation is the stock arithmetic (#1444) on caller-supplied speedo, fuse version and
   temperature. It infers none of them, selects no entry for any clock, and is not a physical limit.
 - The InfoROM location is image-relative and file offset; the driver's translation into the PROM window is not

@@ -94,6 +94,7 @@ Keys added in 0.5.0 (the full source text is in `vbioslab/evidence.py`; the rule
 | bit-M-public, mem-xlat, mem-info-public, mem-clock-public, mem-tweak-public, mem-train, mem-partition, mem-strap | public layout | n/a | docs/memory.md |
 | mem-config | inference | n/a | docs/memory.md |
 | bit-P-board, therm-device, therm-device2, therm-channel, therm-channel2, therm-adjust, therm-policy, therm-monitor, vpol, ptopo, pleak, init-len | stock-derived | read | docs/board.md |
+| ptopo-rails, ptopo-use, psens-names, therm-channel-names, vrail-names, vdev10-names | public source | n/a | names of power channels, sensors, thermal channels and voltage fields: NVIDIA nvgpu headers and a public header made from NVIDIA's Windows driver; docs/board.md |
 | gpio, dcb43 | stock-derived | merged | docs/board.md |
 | therm-units, cstep-step, mhz-2x, vdt50-settle, psens-class, pleak-type3 | stock-derived (inferences named in the text) | read | docs/board.md, docs/release-0.9.8.md |
 | vmap20-header | public layout | n/a | nouveau bios/vmap.c |

@@ -26,8 +26,8 @@ TWO_RAILS = ("[I] each program has one equation per rail, in rail order; a clock
              "above the minimum voltage stock asked both rails of two Tesla P100 for the same voltage")
 CURVE_MV = (625, 675, 725, 775, 825, 875, 925, 975, 1025, 1075)
 CHECKED = {1: "GP100: the operating points the stock driver sent to two Tesla P100 PCIe cards (public nvdriver branch of dcr000): "
-              "all 27 voltages above the card's minimum, one fitted fuse value per card, and the three fabric clocks of 46 of "
-              "47 points. The temperature of a point is not recorded",
+              "all voltages of both rails, the minimum voltage included, one fitted fuse value per card, and the three fabric "
+              "clocks of 46 of 47 points. The temperature of a point is not recorded",
            3: "GV100: 14 GPC curve points and 8 memory/video points of two V100-PCIE-32GB cards under stock (nvdriver #534 "
               "captures), one fitted fuse value per card. No slave-domain point was checked",
            2: "GP10x: 11 PMU-evaluated points (GPC, memory, video) of one GTX 1080 Ti (GP102, VBIOS 86.02.39.00.9E) running "
@@ -47,6 +47,8 @@ RULES = {
                              "The stock RM code passes a V/F point's clock; whether that is already rounded was not traced",
     "ratio_after_rounding": "[I] the master is the curve value after the clock step: stock's points of two Tesla P100 need it. Taken "
                             "over for the other Pascal chips without a check. It does not reproduce the GV100 capture #689",
+    "minimum": "[O] the rail does not go below the value of its minimum-voltage equation, rounded up to the 6.25 mV step; "
+               "domains[].rail_mv is what the domain itself asks for",
     "table": "[O] a memory or video clock needs its program entry's voltage equation, rounded up to the 6.25 mV step",
 }
 
@@ -371,6 +373,10 @@ class Board:
                 out |= self._check_root(i, 2)
         return out
 
+    def minimum(self, ctx):
+        """The rail's minimum voltage (uV), rounded up to what the regulator can set."""
+        return self.rail_step(max(self.v_lo, math.ceil(self.evaluate(self.rail["vmin_limit_vfe"], dict(ctx, uv=self.v_lo)) - 0.01)))
+
     def fuse_range(self, var):
         lo, hi = self.vars[var]["out_range_f32"]
         bounded = lambda a, b: _finite(a) and _finite(b) and abs(a) < 1e30 and abs(b) < 1e30
@@ -580,6 +586,39 @@ def _span(values, div=1):
     return lo if lo == hi else [lo, hi]
 
 
+def _minimums(board, deps, given, temperature, ctxs):
+    """([set of minimum voltages that go with sample i], what else was unknown), or (None, reason)."""
+    if board.rail.get("vmin_limit_vfe") is None:
+        return None, "the rail table names no minimum-voltage equation"
+    try:
+        need = board._check_root(board.rail["vmin_limit_vfe"], 2)
+        ranges = _fuse_vars(board, need)
+    except Refused as exc:
+        return None, str(exc)
+    extra, unknown = {i: x for i, x in ranges.items() if i not in given and i not in _fuse_vars(board, deps)}, {}
+    if None in extra.values():
+        return None, "fuse %s has no bounded clamp: give it in fuses" % ", ".join(str(i) for i, x in sorted(extra.items()) if x is None)
+    combos = [{}]
+    for i, x in sorted(extra.items()):
+        combos = [c | {i: v} for c in combos for v in _spread(*x, 4)]
+        unknown["fuse %d" % i] = {"range_over_clamp": [round(v, 3) for v in x], "only_for": "minimum voltage"}
+    new = {d[1] for d in need if d[0] == "temperature"} - {d[1] for d in deps if d[0] == "temperature"}
+    temps = _temps(temperature, new) if new else [None]
+    if new and temperature is None:
+        unknown["temperature of the minimum voltage"] = {"range_c": [0, 105], "channels": sorted(new), "step_c": TEMP_STEP}
+    out = []
+    for ctx in ctxs:
+        out.append({board.minimum(dict(ctx, fuse=ctx["fuse"] | c, temp=ctx["temp"] if t is None else _ctx({}, t)["temp"]))
+                    for c in combos for t in temps})
+    return out, unknown
+
+
+def _below(uvs, mins):
+    """True when each `uvs` is below the minimum voltage, text when only some are, False when none is."""
+    got = [u < m for u, ms in zip(uvs, mins) if u is not None for m in ms]
+    return "for some fuse/temperature values" if any(got) and not all(got) else bool(got) and all(got)
+
+
 def _limit_state(uvs, limits):
     """Text verdict over the samples: uvs[i] is the rail of sample i (None: no voltage), limits[i] its limits."""
     over, unknown, total = {}, 0, len(uvs)
@@ -693,6 +732,12 @@ def vf_curve(decoded, mhz=None, mv=None, clocks=None, fuses=None, temperature_c=
     if outside:
         out["inputs"]["outside_clamp"] = outside
     out["limits_mv"] = {name: _span([x.get(name) for x in limits], 1000) for name in limits[0]}
+    mins, more = _minimums(board, deps, given, temperature, ctxs)
+    if mins is None:
+        out["minimum_mv"], out["minimum_not_available"] = None, more
+    else:
+        out["minimum_mv"] = _span([m for ms in mins for m in ms], 1000)
+        unknown.update(more)
 
     if request:
         out["mode"] = "clocks"
@@ -732,14 +777,22 @@ def vf_curve(decoded, mhz=None, mv=None, clocks=None, fuses=None, temperature_c=
         setters = sorted({n for i, r in enumerate(rail) if r is not None for n in need if need[n][i] == r})
         setters = setters or sorted(n for n in need if None in need[n])
         out["domains"] = rows
+        below = _below(rail, mins) if mins else False
+        if below:                                     # the rail never goes below its minimum
+            setters = ([] if below is True else setters) + ["minimum voltage"]
+            asked = _span(rail, 1000)
+            pairs_ = [(None if u is None else max(u, m), lim) for u, ms, lim in zip(rail, mins, limits) for m in ms]
+            rail, limits = [u for u, _ in pairs_], [lim for _, lim in pairs_]
         out["rail"] = {"rail_mv": _span(rail, 1000), "set_by": setters, "limits": _limit_state(rail, limits),
                        "covers": "only the requested domains; every other running domain also needs its own voltage"}
+        if below:
+            out["rail"]["domains_ask_mv"] = asked
         if set(rows) - set(need):
             out["rail"]["excludes"] = sorted(set(rows) - set(need))
             out["evidence_status"] = "partial"
             out["coverage"] = "rail of %s only" % ", ".join(sorted(need))
         if None in rail:
-            out["rail"]["no_voltage_for"] = "%d of %d samples" % (rail.count(None), len(ctxs))
+            out["rail"]["no_voltage_for"] = "%d of %d samples" % (rail.count(None), len(rail))
         if mhz is not None:
             out["at_that_point"] = _at_points(board, ratio_names, ctxs, need[board.gpc], slave_rule, other)
     else:
@@ -769,6 +822,8 @@ def vf_curve(decoded, mhz=None, mv=None, clocks=None, fuses=None, temperature_c=
                     if alt != at:
                         row.setdefault(other, {})[n] = _span(alt)
             row["limits"] = _limit_state([uv] * len(ctxs), limits)
+            if mins and _below([uv] * len(ctxs), mins):
+                row["below_minimum_voltage"] = _below([uv] * len(ctxs), mins)
             table.append(row)
         out["points"] = table
         if mv is not None:
@@ -786,10 +841,10 @@ def vf_curve(decoded, mhz=None, mv=None, clocks=None, fuses=None, temperature_c=
     out["domain_ratios_percent"] = {n: d["ratio"] for n, d in board.domains.items() if d["kind"] == "ratio"}
     out["table_domains"] = tables
     out["rules"] = [RULES[k] for k in ("voltage_for_clock", "clock_step", "ratio", slave_rule)] \
-        + ([RULES["table"]] if tables else [])
+        + ([RULES["table"]] if tables else []) + ([RULES["minimum"]] if mins else [])
     out["checked_against_hardware"] = CHECKED[board.hal]
     out["notes"] = ["A curve voltage is what stock asks for, not a proof of stability.",
-                    "Not applied: power, thermal and reliability arbitration, any minimum-voltage floor, fuse-version "
+                    "Not applied: power, thermal and reliability arbitration, fuse-version "
                     "fallback to the default value, fabric ratios other than the VBIOS ones."]
     out["evidence"] = cite(*EVIDENCE)
     return out

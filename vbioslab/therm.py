@@ -7,7 +7,7 @@ version and size checks, and the entry types the parser accepts. Names of the ty
 the decoders report values as stored, with the stock parser's internal type where it maps one.
 """
 import re
-from container import u8, u16, u32
+from container import u8, u16
 from evidence import section, unsupported
 
 def _end(b, a, n):
@@ -123,6 +123,8 @@ def thermal_device2(b, a, v, hdr):
 
 # ---------------------------------------------------------------- Thermal Channel (P+0x48)
 
+CHANNEL_TYPE = ("GPU_AVG", "GPU_MAX", "BOARD", "MEMORY", "PWR_SUPPLY")      # byte 3 bits 3:0; header bytes 4 to 8 name the first channel of each type
+
 def thermal_channel(b, a, devices=None):
     h = head(b, a, "therm-channel")
     if isinstance(h, dict):
@@ -143,7 +145,7 @@ def thermal_channel(b, a, devices=None):
                        reason="entry size %d < 5 (stock reads 5 bytes per entry and does not check)" % es)
     if not _end(b, a, 9):
         return section("truncated", ["therm-channel"], version=v, header=hdr)
-    hdr["unknown"] = [[k, 1, b[a + k]] for k in range(4, 9)]
+    hdr["primary_channels"] = {t: None if b[a + 4 + k] == 0xff else b[a + 4 + k] for k, t in enumerate(CHANNEL_TYPE)}
     devs = (devices or {}).get("entries") if (devices or {}).get("status") in ("decoded", "refused") else None
     bad = []
 
@@ -151,18 +153,18 @@ def thermal_channel(b, a, devices=None):
         r = {"class": f[0]}
         if f[0] != 1:
             r["skipped_by_stock"] = True
-            r["unknown"] = [[k, 1, f[k]] for k in range(1, 5)]
             return r
-        r.update(device_index=f[1], provider_index=f[2], byte3_low=f[3] & 0xf, byte3_bit4=f[3] >> 4 & 1,
-                 byte3_bits5_6=f[3] >> 5 & 3, byte3_bit7=f[3] >> 7, byte4=f[4])
-        if r["byte3_low"] > 4 or r["byte3_bit7"]:
+        kind = f[3] & 0xf
+        r.update(device_index=f[1], provider_index=f[2], channel_type=CHANNEL_TYPE[kind] if kind < 5 else kind,
+                 location=("internal", "external")[f[3] >> 4 & 1], target_gpu=f[3] >> 5 & 3, flags=f[4])
+        if kind > 4 or f[3] >> 7:
             bad.append(i)
         if devs is not None:
             d = next((x for x in devs if x["index"] == f[1]), None)
             r["device_class"] = d["class"] if d else None
         return r
     ents, status = rows(b, a, hs, es, n, "therm-channel", "5b", one)
-    out = section(status, ["therm-channel"], version=v, header=hdr, entries=ents)
+    out = section(status, ["therm-channel", "therm-channel-names"], version=v, header=hdr, entries=ents)
     if bad:
         out.update(status="refused", reason="entries %s: byte 3 low nibble > 4 or bit 7 set (stock 0x40)" % bad)
     return out
@@ -207,6 +209,10 @@ def thermal_adjustment(b, a):
 
 # ---------------------------------------------------------------- Thermal Policy (P+0x50)
 
+POLICY_TYPES = {1: "vpstate", 2: "vf_point", 3: "voltage", 4: "power_limit"}      # what one step of the policy changes
+THRESHOLDS = ("lowest_above", "steps_down_above", "one_step_down_above", "hold_from", "release_below")
+POWER_POLICY = {0: "power_target_index", 1: "power_target_floor_index"}             # field of the power policy header
+
 def thermal_policy(b, a):
     h = head(b, a, "therm-policy")
     if isinstance(h, dict):
@@ -222,11 +228,10 @@ def thermal_policy(b, a):
                        reason="header < 6, more than 16 entries or entry < 0x18 (stock 0x40)")
     if not _end(b, a, hs):
         return section("truncated", ["therm-policy"], version=v, header=hdr)
-    hdr.update(byte4=b[a + 4], byte5=b[a + 5], byte6=b[a + 6] if hs >= 7 else None,
-               word7=u16(b, a + 7) if hs >= 9 else None, byte9=b[a + 9] if hs >= 10 else None,
-               byte10_bits=[b[a + 10] & 1, b[a + 10] >> 1 & 1] if hs >= 11 else None)
-    if hdr["word7"] is not None:
-        hdr["word7_c"] = hdr["word7"] / 32
+    index = lambda at: None if hs <= at or b[a + at] == 0xff else b[a + at]
+    hdr.update(acoustic_policy_index=index(4), platform_request_policy_index=index(5), memory_policy_index=index(6),
+               hotspot_offset_c=u16(b, a + 7) / 32 if hs >= 9 else None, slowdown_policy_index=index(9),
+               unknown=[[10, 1, b[a + 10]]] if hs >= 11 else [])
     fmt = "2b3w4d" if es < 0x1c else "2b3w5d" if es < 0x28 else "2b3w8d"
     bad = []
 
@@ -239,28 +244,36 @@ def thermal_policy(b, a):
             bad.append(i)
             return r
         d8 = f[8]
-        r.update(byte1=f[1], word2=f[2], word4=f[4], word6=f[6], policy_type=d8 >> 28 & 7, d8_bit31=d8 >> 31,
-                 d8_low16=d8 & 0xffff, d8_bits16_19=d8 >> 16 & 0xf, d8_bits20_23=d8 >> 20 & 0xf,
-                 byte12=f[12] & 0xff, byte13=f[12] >> 8 & 0xff,
-                 s16_14_22=[s16(f[12] >> 16), s16(f[16] & 0xffff), s16(f[16] >> 16), s16(f[20] & 0xffff), s16(f[20] >> 16)])
-        r.update(limit_rated_c=f[2] / 32, limit_min_c=f[4] / 32, limit_max_c=f[6] / 32, sampling_ms=d8 & 0xffff,
-                 offsets_c=[x / 32 for x in r["s16_14_22"]])
-        if r["policy_type"] not in (1, 2, 3, 4):
+        kind, d24, unknown = d8 >> 28 & 7, f.get(24, 0), [[12, 1, f[12] & 0xff], [13, 1, f[12] >> 8 & 0xff]]
+        offsets = [s16(f[12] >> 16), s16(f[16] & 0xffff), s16(f[16] >> 16), s16(f[20] & 0xffff), s16(f[20] >> 16)]
+        r.update(thermal_channel_index=f[1], policy_type=kind, changes=POLICY_TYPES.get(kind), limit_rated_c=f[2] / 32, limit_min_c=f[4] / 32,
+                 limit_max_c=f[6] / 32, sampling_ms=d8 & 0xffff, steps_down=d8 >> 16 & 0xf, steps_up=d8 >> 20 & 0xf, offsets_c=[x / 32 for x in offsets],
+                 thresholds_c={k: (f[2] + x) / 32 for k, x in zip(THRESHOLDS, offsets)})
+        if kind not in POLICY_TYPES or offsets != sorted(offsets, reverse=True):
             bad.append(i)
-        if 24 in f:
-            r.update(d24_low16=f[24] & 0xffff, d24_bit16=f[24] >> 16 & 1, d24_bit17=f[24] >> 17 & 1,
-                     d24_bits18_25=f[24] >> 18 & 0xff, d24_bit31=f[24] >> 31)
-        if 28 in f:
-            r["d28_36"] = [[f[k] >> 16 & 0xff, f[k] & 0xffff] for k in (28, 32, 36)]
-            r["d28_36_c"] = [w / 32 for _, w in r["d28_36"]]
-        return r
+        curve = 28 in f and d24 >> 31
+        if kind == 4:
+            # 0 = by the two bits; 1, 2, 3 = mode 0, 1, 2. Stock looks at the selector on some chips only
+            r.update(power_step_mw=d24 & 0xffff, power_policy=POWER_POLICY[int(bool(d8 >> 31 or curve))])
+            if d24 >> 18 & 0xff:
+                unknown.append(["24 bits 18..25", 1, d24 >> 18 & 0xff])
+        else:
+            r["not_below_base_clock"] = bool(d8 >> 31)
+            if kind == 3:
+                r["voltage_step_uv"] = d24 & 0xffff
+            elif d24 & 0xffff:
+                unknown.append([24, 2, d24 & 0xffff])
+        if d24 >> 16 & 3:
+            unknown.append(["24 bits 16..17", 1, d24 >> 16 & 3])
+        if curve:
+            r["curve"] = [{"vpstate_index": f[k] >> 16 & 0xff, "temp_c": (f[k] & 0xffff) / 32} for k in (28, 32, 36)]
+        return dict(r, unknown=unknown)
     ents, status = rows(b, a, hs, es, n, "therm-policy", fmt, one)
-    out = section(status, ["therm-policy", "therm-units"], version=v, header=hdr, entries=ents,
-                  note="the 2b3w4d reader splits bytes 12..23 into dwords; byte 12 / 13 and the five s16 at 14..22 "
-                       "are reported from them. Temperatures are in 1/32 degC; offsets_c are added to limit_rated_c. "
-                       "word4 / word2 / word6 are the minimum, default and maximum that stock's control 0x2080852a gives")
+    out = section(status, ["therm-policy", "therm-units", "therm-policy-use", "therm-policy-roles"], version=v, header=hdr, entries=ents,
+                  note="limit_min_c, limit_rated_c and limit_max_c are the minimum, default and maximum that stock's control 0x2080852a gives. "
+                       "thresholds_c = limit_rated_c + offsets_c")
     if bad:
-        out.update(status="refused", reason="entries %s: class other than 0..2 or policy type 0 / 5..7 (stock 0x40)" % bad)
+        out.update(status="refused", reason="entries %s: class other than 0..2, policy type 0 or 5..7, or thresholds that are not in falling order" % bad)
     return out
 
 # ---------------------------------------------------------------- Thermal Monitor (P+0x94)

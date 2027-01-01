@@ -164,21 +164,24 @@ runs the other initialisers of that stage one by one, which is why `--patience` 
 **A reply that rests on a failed initialiser** says `NOT A NORMAL ANSWER`: when the function read an object whose initialiser failed, or when it succeeded and put
 nothing into its buffers. This does not find every effect of a failure: a value that another object should have filled in can still be wrong.
 
-**The test.** `nvx-pascal` compares what `vbios-lab` decodes with what the driver answers from the same file: power policy, temperature policy, the mask of the thermal
-channels and the INA3221 sensors. Each expected value is the driver's reply. One line for each table and image says equal, different or no answer.
+**The test.** `nvx-pascal` compares what `vbios-lab` decodes with what the driver answers from the same file: power policy (limits, and all
+other fields), power topology, temperature policy, thermal channels and the INA3221 sensors. Each expected value is the driver's reply. One line for each table and image says equal, different or no answer.
 
     ./nvx-pascal board1.rom board2.rom ...                        # at most 3 worlds are built at a time
 
-Result of 31 December 2026, one public VBIOS for each row:
+Result of 1 January 2027, one public VBIOS for each row (the laptop row is from 31 December 2026, when the test had four tables):
 
 | Board | Chip | Initialisers that failed | Tables equal |
 |---|---|---|---|
-| Tesla P40 | GP102 | none | 4 of 4 |
-| GTX 1080 Ti | GP102 | `Fan` | 4 of 4 |
-| Tesla P4 | GP104 | none | 4 of 4 |
-| GTX 1080 | GP104 | `Fan` | 4 of 4 |
-| GTX 1060 6GB | GP106 | `Fan` | 4 of 4 |
+| Tesla P40 | GP102 | none | 6 of 6 |
+| GTX 1080 Ti | GP102 | `Fan` | 6 of 6 |
+| Tesla P4 | GP104 | none | 6 of 6 |
+| GTX 1080, Gainward | GP104 | `Fan` | 6 of 6 |
+| GTX 1080, NVIDIA | GP104 | `Fan` | 6 of 6; stock adds a power policy on this board ([docs/power-policy.md](../docs/power-policy.md)) |
+| GTX 1060 6GB | GP106 | `Fan` | 6 of 6 |
 | GTX 1060, laptop | GP106 | none | 4 of 4 |
+
+The file must be a whole VBIOS. Some public files hold only the first image (about 60 KB); the driver then fails at the start and every table says `no answer`.
 
 ### Not working yet: GP107 (GTX 1050, GTX 1050 Ti)
 
@@ -203,7 +206,7 @@ All results come from code that ran or was read on a computer without the card. 
 | Tool | Answers | Cannot prove |
 |---|---|---|
 | `nvx-exec` | what a function or RM control of the driver reads, writes and returns, in a world made from a recorded trace | what a card does; also, no access in a run does not mean that the driver never makes it |
-| `nvx-pascal` | whether four VBIOS tables, as `vbios-lab` decodes them, equal what the driver answers for a Pascal file | what a card does: the registers are a P40's. A table that neither reads is not compared |
+| `nvx-pascal` | whether the power, temperature and sensor tables, as `vbios-lab` decodes them, equal what the driver answers for a Pascal file | what a card does: the registers are a P40's. A table that neither reads is not compared |
 | `nvx-ctldiff` | which RM controls get another reply from nvdriver than from the driver | that nvdriver is wrong: a difference is a question. No difference is not parity |
 | `nvx-replay` | the same for each request that CUDA, Vulkan, OpenGL and nvidia-smi were recorded to send, and what a commit made worse | anything that needs a running engine: "changed: 0" can mean "not seen" |
 | `nvx-grcmp` | where nvdriver's graphics setup writes other values than the driver did (GM107; GP10x with the Tesla P40 trace) | that the code works on a card. The list comes from one card, and microcode words (`*`) are not compared |

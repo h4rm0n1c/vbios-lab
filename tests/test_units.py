@@ -23,9 +23,10 @@ class Thermal(unittest.TestCase):
         e = s["entries"][0]
         self.assertEqual((e["limit_min_c"], e["limit_rated_c"], e["limit_max_c"], e["sampling_ms"]), (60.0, 80.0, 95.0, 100))
         self.assertEqual(e["offsets_c"], [1000.0, 3.0, 1.0, -0.0625, -6.0625])
-        # _nv013096rm keeps (word2 + offset) * 8 in 1/256 degC
-        self.assertEqual([(e["word2"] + x) * 8 / 256 for x in e["s16_14_22"]], [e["limit_rated_c"] + c for c in e["offsets_c"]])
-        self.assertEqual((e["word2"], e["word4"], e["word6"], e["d8_low16"]), (2560, 1920, 3040, 100))
+        # _nv013096rm keeps (word 2 + offset) * 8 in 1/256 degC
+        self.assertEqual(list(e["thresholds_c"].values()), [1080.0, 83.0, 81.0, 79.9375, 73.9375])
+        self.assertEqual((e["changes"], e["steps_down"], e["steps_up"], e["not_below_base_clock"]), ("vf_point", 2, 1, True))
+        self.assertEqual(s["entries"][1]["not_below_base_clock"], False)
 
 
 class Power(unittest.TestCase):
@@ -34,7 +35,7 @@ class Power(unittest.TestCase):
         s = pwrtables.power_topology(bytes([0x10, 6, 18, 2, 6, 0]) + one + H("0000") + struct.pack("<4I", 0, 0x1000, 0, 0), 0)
         a, b = s["channels"]
         self.assertEqual((a["fixed_voltage_uv"], a["power_slope"], a["power_offset_mw"]), (12000000, 0.9921875, -1200))
-        self.assertEqual((a["d2"], a["d6"], a["d10"]), (12000000, 0xfe0, 0xfffffb50))
+        self.assertEqual((a["kind"], a["rail_name"]), ("sensor", "OUTPUT_NVVDD"))
         self.assertNotIn("fixed_voltage_uv", b)                                       # type 0: stock skips it
 
     def test_leakage_type_3(self):

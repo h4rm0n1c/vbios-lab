@@ -140,18 +140,19 @@ def voltage_device(b, a):
         e = a + hs + i * es
         p1, p2 = u32(b, e + 8), u32(b, e + 12)
         row = {"type": b[e], "pwm": b[e] == 0x02, "rail_index": b[e + 1], "settle_us": u16(b, e + 2),
-               "pwm_frequency_hz": None if b[e] == 1 else u32(b, e + 4) & 0xffffff, "byte7": b[e + 7],
+               "pwm_frequency_hz": None if b[e] == 1 else u32(b, e + 4) & 0xffffff, "ext_device_index": None if b[e + 7] == 0xff else b[e + 7],
                "min_uv": p1 & 0xffffff, "operation": OPS.get((p1 >> 24) + 1, (p1 >> 24) + 1),
                "max_uv": p2 & 0xffffff, "hi_offset_flag": p2 >> 24 & 1,
                "base_uv": s22(u32(b, e + 16)), "offset_scale_uv": s22(u32(b, e + 20)),
-               "unknown": [[15, 1, p2 >> 25], [19, 1, b[e + 19]], [23, 1, b[e + 23]]] + [[k, 1, b[e + k]] for k in range(28 if es >= 32 else 24, es)]}
+               "voltage_steps": b[e + 19],
+               "unknown": [[15, 1, p2 >> 25], [23, 1, b[e + 23]]] + [[k, 1, b[e + k]] for k in range(28 if es >= 32 else 24, es)]}
         if b[e] == 1:
             row["vid"] = _vid(u32(b, e + 4), b[e + 1], row["min_uv"], row["max_uv"], row["base_uv"], row["offset_scale_uv"])
             row["unknown"].insert(0, [6, 1, b[e + 6]])
         if es >= 32:
             p5 = u32(b, e + 24); row["gpio_function"] = p5 & 0xff; row["hi_offset"] = p5 >> 8
         rows.append(row)
-    return section("decoded", ["vdev10"], version=v, header={"header_size": hs, "entry_size": es, "entry_count": n,
+    return section("decoded", ["vdev10", "vdev10-names"], version=v, header={"header_size": hs, "entry_size": es, "entry_count": n,
                    "unknown": [[k, 1, b[a + k]] for k in range(4, hs) if _end(b, a, k + 1)]}, entries=rows)
 
 def voltage_rail(b, a):
@@ -168,11 +169,14 @@ def voltage_rail(b, a):
         row = {"boot_uv": u32(b, e)}
         if v & 0xf0 == 0x10:
             row.update(rel_limit_vfe=none(b[e + 4]), alt_rel_limit_vfe=none(b[e + 5]), ov_limit_vfe=none(b[e + 6]))
-            row["unknown"] = [[k, 1, b[e + k]] for k in range(7, es)]
+            for k, name in enumerate(("power_equation", "boot_voltage_vfe", "vmin_limit_vfe", "margin_limit_vfe"), 7):
+                if k < es:
+                    row[name] = b[e + k] if k == 7 else none(b[e + k])
+            row["unknown"] = [[k, 1, b[e + k]] for k in range(11, es)]
         else:
             row["unknown"] = [[k, 1, b[e + k]] for k in range(4, es)]
         rows.append(row)
-    return section("decoded", ["vrail"], version=v, header={"header_size": hs, "entry_size": es, "entry_count": n,
+    return section("decoded", ["vrail"] + ["vrail-names"] * (v & 0xf0 == 0x10), version=v, header={"header_size": hs, "entry_size": es, "entry_count": n,
                    "split_rail": b[a + 4] == 1, "hal_raw": b[a + 4], "unknown": [[k, 1, b[a + k]] for k in range(5, hs)]}, entries=rows)
 
 # ---------------------------------------------------------------- 'P'+0x20 version 0x30: VFE variables and equations
@@ -303,6 +307,12 @@ def power_sensors(b, a, base=None):
                 row.update(shunt_fx8_8=bool(fx), shunt_raw=sh, shunt_mohm=[x / 256 if fx else x for x in sh],
                            config=u16(b, e + 5 + 2 * channels))
                 named |= set(range(5, 7 + 2 * channels))
+                if channels == 1:                      # INA219; the name is an inference: 0x4000 and 0x2000 fit this register of the chip
+                    row["calibration"] = u16(b, e + 9); named |= {9, 10}
+                if channels == 3 and es >= 21:         # INA3221 (stock takes a slope of 0 as 1.0)
+                    row.update(mask_enable=u16(b, e + 13), gpio_function=b[e + 15], current_slope=(u16(b, e + 17) or 4096) / 4096,
+                               current_offset_raw=u16(b, e + 19))
+                    named |= {13, 14, 15, 17, 18, 19, 20}
                 if any(m > 100 for m in row["shunt_mohm"]):
                     row["flag"] = "shunt above 100 mOhm (#1419 refuses)"
             else:
@@ -312,8 +322,14 @@ def power_sensors(b, a, base=None):
             named |= {1, 5, 11, 12} | ({13, 14, 15, 16, 17, 18, 19, 20} if "extra_words" in row else set())
         row["unknown"] = [[k, 1, b[e + k] & (0xfe if k == 2 and ("shunt_raw" in row or row["class"] == 2) else
                                     0xf if k == 9 and row["class"] == 2 else 0xff)]
-                          for k in range(1, es) if k not in named]
+                          for k in range(1, es) if k not in named and row["class"]]
+        row["unknown"] = [x for x in row["unknown"] if x[2]]
+        if not row["unknown"]:
+            del row["unknown"]
         rows.append(row)
     ev = ["psens", "psens-class", "psens-config"] + (["ina3221"] if any("device" in r for r in rows) else []) + ["psens-counter"] * any(r["class"] == 2 for r in rows)
-    return section(status, ev, version=v, header={"header_size": hs, "entry_size": es, "entry_count": n,
-                   "unknown": [[k, 1, b[a + k]] for k in range(4, hs)]}, entries=rows)
+    hdr = {"header_size": hs, "entry_size": es, "entry_count": n}
+    if hs >= 8:
+        hdr["ba_script_pointer"] = u32(b, a + 4)
+    left = [[k, 1, b[a + k]] for k in range(8 if hs >= 8 else 4, hs) if b[a + k]]
+    return section(status, ev + ["psens-names"], version=v, header=dict(hdr, **({"unknown": left} if left else {})), entries=rows)

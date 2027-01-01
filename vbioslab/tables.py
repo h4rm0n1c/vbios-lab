@@ -5,6 +5,7 @@ truncation; nothing is read past a size the table header declares, except where 
 from container import u8, u16, u32, s32
 from evidence import section, unsupported
 import domain_identity
+from pwrpolicy import power_policy      # 'P'+0x2c; callers find every 'P' table here
 
 def _end(b, a, n):
     return a + n <= len(b)
@@ -270,67 +271,6 @@ def thermal(b, a):
         return section("refused", ["thermal"], version=v, reason="no record before the end")
     return section("truncated" if end == "truncated" else "decoded", ["thermal"], version=v,
                    header={"header_size": hs, "record_size": rs, "declared": n}, end=end, records=recs)
-
-# ---------------------------------------------------------------- Power policy (P+0x2c)
-
-# 3.x, stock _nv013040rm: the class is (entry byte 0x42 << 4 | byte 0 & 0xf), cut to 8 bits; entries of fewer than 0x43 bytes
-# have no byte 0x42. Stock skips classes 0 and 7, builds the classes below and rejects the whole table for any other.
-PP3_CLASS_HIGH = 0x42
-PP3_CLASSES = frozenset((1, 2, 3, 4, 5, 6, 8, 9, 10, 0x10, 0x11, 0x12, 0x13))
-
-def power_policy(b, a):
-    v = u8(b, a)
-    if v is None:
-        return section("absent", ["pp20", "pp3x"], reason="pointer outside the file")
-    fam = v & 0xf0
-    if fam == 0x10:
-        return unsupported(["pp20"], "version 0x%02x: stock parses nothing for 0x1X" % v, version=v)
-    if fam not in (0x20, 0x30):
-        return unsupported(["pp20", "pp3x"], "version 0x%02x (only 0x2X and 0x3X)" % v, version=v)
-    key = "pp20" if fam == 0x20 else "pp3x"
-    if not _end(b, a, 4):
-        return section("truncated", [key], version=v)
-    hs, es, n = b[a + 1:a + 4]
-    if fam == 0x20:
-        if hs < 7 or es < 22:
-            return section("refused", [key], version=v, reason="header %d < 7 or entry %d < 22" % (hs, es))
-        idx = u8(b, a + 9) if hs > 10 else None
-        hdr = {"header_size": hs, "entry_size": es, "entry_count": n, "tgp_index": idx,
-               "unknown": [[4, 2, u16(b, a + 4)]] + [[k, 1, u8(b, a + k)] for k in (6, 7, 8, 0x0a) if k < hs]}
-    else:
-        if hs <= 0x0a or es < 14 or n == 0 or n > 32:
-            return section("refused", [key], version=v, reason="header %d, entry %d, count %d" % (hs, es, n))
-        idx = u8(b, a + 0x0a)
-        hdr = {"header_size": hs, "entry_size": es, "entry_count": n, "tgp_index": idx,
-               "unknown": [[0x0b, 1, u8(b, a + 0x0b)]] if hs > 0x0b else []}
-    if not _end(b, a, hs):
-        return section("truncated", [key], version=v, header=hdr)
-    rows, status = [], "decoded"
-    for i in range(n):
-        e = a + hs + i * es
-        if not _end(b, e, es):
-            status = "truncated"; break
-        cls = b[e] & 0xf
-        if fam == 0x30 and es > PP3_CLASS_HIGH:
-            cls = (b[e + PP3_CLASS_HIGH] << 4 | cls) & 0xff
-        skipped = cls in (0, 7)
-        if (cls >= 10 if fam == 0x20 else not (skipped or cls in PP3_CLASSES)):
-            return section("refused", [key], version=v, header=hdr, reason="entry %d class %d (stock rejects the table)" % (i, cls))
-        rows.append({"class": cls, "flag_bit4": b[e] >> 4 & 1, "byte1": b[e + 1], "min": u32(b, e + 2),
-                     "rated": u32(b, e + 6), "max": u32(b, e + 10), "skipped_by_stock": skipped})
-    out = section(status, [key, "pp-unit"], version=v, header=hdr, entries=rows)
-    if idx is not None and idx < len(rows) and rows[idx]["skipped_by_stock"]:
-        out["tgp_mw"] = None
-        out["note"] = "TGP index 0x%02x names an entry of class %d, which stock skips: no TGP policy" % (idx, rows[idx]["class"])
-    elif idx is not None and idx < len(rows):
-        t = rows[idx]
-        out["tgp_mw"] = {"min": t["min"], "rated": t["rated"], "max": t["max"], "class": t["class"]}
-        if not t["min"] <= t["rated"] <= t["max"]:
-            out["tgp_mw"]["flag"] = "limits not ordered"
-    elif idx is not None:
-        out["tgp_mw"] = None
-        out["note"] = "TGP index 0x%02x >= entry count: no TGP policy" % idx
-    return out
 
 # ---------------------------------------------------------------- PERF TEST SPEC (P+0x44)
 
