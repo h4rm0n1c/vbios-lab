@@ -14,7 +14,7 @@ Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
 ## 0.17.1
 
 Corrections only. **`vbios_memprog`** now gives seven values only where NVIDIA's driver writes them, and **`vbios_power_counter`** sets one configuration bit as the driver does on
-Pascal. The voltage, clock and power rules were compared with two real Tesla P100 cards. Changes: [docs/release-0.17.1.md](docs/release-0.17.1.md). An inventory must be built again.
+Pascal. The voltage, clock and power rules were compared with two real Tesla P100 cards, read by [apollo-mg](https://github.com/apollo-mg/). Changes: [docs/release-0.17.1.md](docs/release-0.17.1.md). An inventory must be built again.
 
 ## 0.17.0
 
@@ -1430,6 +1430,12 @@ VBIOS version. The `population --out` tables name images only by a legacy-image 
 ## Tests
 
 `python3 -m unittest discover -s tests`
+
+## Thanks
+
+- [apollo-mg](https://github.com/apollo-mg/) read the registers of two Tesla P100 cards at several clocks for this project ([measurements](https://github.com/apollo-mg/Project-Apollo/blob/main/data/receipts/nvdriver-p100/RESULT_P100_POINTS.md)). They showed an error in the
+  power counter, which 0.17.1 corrects, and they confirm the P100 rules for voltage, fabric clocks and memory on real cards.
+- The authors of nvdriver, envytools and nouveau, and all who published traces and VBIOS images.
 
 ## Licence
 

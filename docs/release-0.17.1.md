@@ -17,12 +17,12 @@ Corrections only. The MCP server has the same 47 tools as 0.17.0.
 
   The words were compared with the end of all 1,149 switch scripts that the driver built offline: 62,336 of 62,456 are equal. The others are the script slot in `0x..65c` and bit 0 of
   `0x..390`, which do not come from the clock row alone.
-- **`vbios_power_counter`**, Pascal: bit 25 of `0x020154 + 4n` is set only if one of the two extra words is not 0. Registers of two Tesla P100 cards showed the error.
+- **`vbios_power_counter`**, Pascal: bit 25 of `0x020154 + 4n` is set only if one of the two extra words is not 0. The registers that [apollo-mg](https://github.com/apollo-mg/) read on two Tesla P100 cards showed the error.
 - **`memorder`**: a GDDR5X board no longer needs the register `0x..344` for strap byte 6. The steps are the same.
 
 ## Compared with two Tesla P100 cards
 
-apollo-mg read the registers of two Tesla P100 PCIe cards at several clocks. The rules for the voltage rails, the minimum voltage, the fabric clocks and the memory row agree with
+Thanks to [apollo-mg](https://github.com/apollo-mg/), who read the registers of two Tesla P100 PCIe cards at several clocks for this project. The rules for the voltage rails, the minimum voltage, the fabric clocks and the memory row agree with
 them. At load the voltage is 0 to 3 steps of 6.25 mV above the calculated value, as on the cards compared before: the firmware adds
 them on its own, and the tool does not compute them. See [vf-curve.md](vf-curve.md).
 
