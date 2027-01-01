@@ -1050,13 +1050,13 @@ class Switch(Script):
                 v = v.put(0xfc0, (self.entry_word(FB + 0x290) >> 17 & 0x3f) << 6)
             self.update(reg, v, "MR4", fn, old=old)
         use35 = t.any(lambda b, s, _: s[1] >> 7)
-        use53 = t.any(lambda b, s, _: s[6])
+        use53 = not self.x and t.any(lambda b, s, _: s[6])
         if use35 or use53:
             reg = FB + 0x344
             old = self.old(reg)
             v = old
             if use35: v = v.put(1, S[1] >> 7)
-            if not self.x and use53: v = v.put(0xff0, S[6] << 4)
+            if use53: v = v.put(0xff0, S[6] << 4)
             self.update(reg, v, "MR6 / MR7 from strap byte 6 and byte 1 bit 7", fn, old=old)
         reg = FB + 0x348
         old = self.old(reg)

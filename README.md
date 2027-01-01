@@ -8,8 +8,13 @@ decodes far more; it uses envytools as one of its sources and as a reference.
 The folder [nvx/](nvx/README.md) goes one step further: what does NVIDIA's driver **do** with a value? It runs the driver's own code offline, and holds
 a map from the bytes of a GM107 VBIOS to the registers that they reach.
 
-Version 0.17.0. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
+Version 0.17.1. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
 Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
+
+## 0.17.1
+
+Corrections only. **`vbios_memprog`** now gives seven values only where NVIDIA's driver writes them, and **`vbios_power_counter`** sets one configuration bit as the driver does on
+Pascal. The voltage, clock and power rules were compared with two real Tesla P100 cards. Changes: [docs/release-0.17.1.md](docs/release-0.17.1.md). An inventory must be built again.
 
 ## 0.17.0
 
