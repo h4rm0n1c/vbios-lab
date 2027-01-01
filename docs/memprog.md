@@ -46,20 +46,20 @@ the switch up and the switch down, on a GTX 750 Ti (GM107), a Tesla P40 (GP102),
 | Table bits | Register bits (`0x..` = `0x10f` or `0x9a0`) |
 |---|---|
 | base 0x08 bit 0 | `0x..200` bit 11 |
-| base 0x08 bits 3:2, strap 0x07 bit 7 | `0x..808` bit 5: 1 if the first is 0 or the second is 1 |
+| base 0x08 bits 3:2, strap 0x07 bit 7 | `0x..808` bit 5: the second, if the first is not 0. If it is 0 stock leaves the bit |
 | base 0x11 bits 3:2 | `0x..65c` bits 7:4 and 3:0: slot of the row's memory script |
 | base 0x11 bit 4, 5 (Pascal) | `0x..d34` bit 27, 31; inverted in `0x9a1f34`, `0x9a1f38` bit 16 |
 | base 0x11 bit 6, 7 (Pascal) | `0x..338` bit 8, `0x..978` bit 7 |
 | base 0x13 bits 1:0 (Pascal) | `0x..8e0` bits 7:4 and 3:0: slot of a script of the second list |
 | strap 0x01 bit 0, 1 | `0x..614` bit 8, `0x..610` bit 8 |
-| strap 0x01 bit 2, 3, 5 | inverted: `0x..808` bit 21 (GM107 also 29), `0x..200` bit 12, `0x..330` bit 7 |
+| strap 0x01 bit 2, 3, 5 | inverted: `0x..808` bit 21 (without a use flag; GM107 also 29, with one), `0x..200` bit 12, `0x..330` bit 7 |
 | strap 0x01 bit 6, 7 | `0x..348` bit 3, `0x..344` bit 0 |
 | strap 0x02 bits 1:0, bit 4 | `0x..604` bits 9:8, `0x..348` bit 7 |
 | strap 0x02 bit 6 (GM107), bit 7 | inverted: `0x..824` bit 13, bits 25:24 |
 | strap 0x03 bits 3:0 | `0x..870`, in each of the 8 half bytes |
-| strap 0x03 bits 5:4 | `0x1373ec` bits 17:16; clears one of `0x..824` bits 9, 19, 7, 5 (values 0 to 3) |
+| strap 0x03 bits 5:4 | `0x1373ec` bits 17:16, only if the used rows differ in bits 7:4 of this byte; clears one of `0x..824` bits 9, 19, 7, 5 (values 0 to 3) |
 | strap 0x03 bits 7:6 | clears one of `0x..824` bits 10, 31, 8, 6; `0x..800` bits 5:4 = bits 5:4 xor bits 7:6 |
-| strap 0x04 | `0x..694` bytes 1 and 3, if it is not 0; `0x..698` and `0x..69c` in each byte if strap 0x07 bits 3:2 are 0, else 0 there |
+| strap 0x04 | `0x..694` bytes 1 and 3 (with the DRAM PLL only if it is not 0); `0x..698` and `0x..69c` in each byte if strap 0x07 bits 3:2 are 0, else 0 there |
 | strap 0x07 bit 1 | `0x..910`, `0x..914`: bit 24; inverted in bits 17 and 31 |
 | strap 0x07 bit 4 (GM107), bit 7 | inverted: `0x..824` bit 14; `0x..808` bits 23 and 25 (GM107 also 28) |
 | strap 0x07 bit 5 | `0x..978` bit 8, with the DRAM PLL and strap 0x07 bits 3:2 = 2 |
@@ -77,8 +77,8 @@ the switch up and the switch down, on a GTX 750 Ti (GM107), a Tesla P40 (GP102),
 | timing 0x32 bits 6:4 (GM107), bit 7 | `0x..ec8` bits 2:0, bit 5 |
 | base 0x11 bit 7 (GDDR5X) | the fast mode: `0x..200` bits 0 and 19, `0x..354` bit 9, `0x..590` bit 17, `0x..82c` bit 15, `0x..8d0`, `0x..b04`, `b08`, `b14`, `b18` upper half; not `0x..978` bit 7 |
 | strap 0x0a bit 3, bit 6; base 0x08 bit 7 (GDDR5X) | `0x..354` bit 5; `0x..348` bit 6, bit 2 |
-| timing 0x33 bits 3:0, 1:0 (Pascal GDDR5) | `0x..250` bits 3:0, `0x..33c` bits 8:7 |
-| timing 0x14 bits 6:4 (Pascal GDDR5) | `0x..33c` bits 6:4 = value + 1 |
+| timing 0x33 bits 3:0, 1:0 (Pascal GDDR5 boards with EDC: BIT 'i' +0x25 bit 6) | `0x..250` bits 3:0, `0x..33c` bits 8:7 |
+| timing 0x14 bits 6:4 (Pascal GDDR5 boards with EDC) | `0x..33c` bits 6:4 = value + 1 |
 
 **Memory voltage.** On Pascal, strap byte 0x02 bit 2 moves the GPIO line with the function "FBVDDQ select" (0x18), bit 3 the line "FBVREF select" (0x2e).
 1 selects the "off" state of the line in the DCB GPIO table and 0 the "on" state. The VBIOS does not say which voltage a state gives.

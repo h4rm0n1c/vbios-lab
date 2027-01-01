@@ -166,7 +166,8 @@ def timing_rows(d, strap, info3, x5, limit=None, mhz=0, fast=0, pascal=False, gm
 # Bits of the Memory Clock Table row (B: base entry, S: strap entry) and of its Memory Tweak entry (T), and the register bits
 # that stock makes of them. Found by changing each table bit in stock's own memory and building the switch again
 # (docs/memprog.md). Stock sets a use flag per field when the board has a row that uses it (_nv045883rm); without the flag
-# the register keeps its value. `gate`: "set" = a used row has the field above 0, None = no flag. Read from stock's flags after each table bit was set in no row, one row and
+# the register keeps its value. `gate`: "set" = a used row has the field above 0, None = no flag, "EDC" = the board has the flag of
+# BIT 'i' +0x25 bit 6, "differ" = the used rows do not all have the same bits 7:4 of this byte. Read from stock's flags after each table bit was set in no row, one row and
 # all rows.
 _V = lambda v: v
 _LOW = lambda *bits: lambda v: sum(1 << b for i, b in enumerate(bits) if i != v)      # all bits 1, but the one of this value 0
@@ -179,7 +180,7 @@ CONTROL = (
     ("B", 0x11, 7, 1, None, "P", ((0x978, 1 << 7, lambda v: v << 7),)),
     ("S", 1, 0, 1, "set", "MPX", ((0x614, 1 << 8, lambda v: v << 8),)),
     ("S", 1, 1, 1, "set", "MPX", ((0x610, 1 << 8, lambda v: v << 8),)),
-    ("S", 1, 2, 1, "set", "MPX", ((0x808, 1 << 21, lambda v: (v ^ 1) << 21),)),
+    ("S", 1, 2, 1, None, "MPX", ((0x808, 1 << 21, lambda v: (v ^ 1) << 21),)),
     ("S", 1, 2, 1, "set", "M", ((0x808, 1 << 29, lambda v: (v ^ 1) << 29),)),
     ("S", 1, 3, 1, "set", "MPX", ((0x200, 1 << 12, lambda v: (v ^ 1) << 12),)),
     ("S", 1, 5, 1, "set", "MPX", ((0x330, 1 << 7, lambda v: (v ^ 1) << 7),)),
@@ -190,7 +191,8 @@ CONTROL = (
     ("S", 2, 6, 1, None, "M", ((0x824, 1 << 13, lambda v: (v ^ 1) << 13),)),
     ("S", 2, 7, 1, None, "MPX", ((0x824, 3 << 24, lambda v: 3 * (v ^ 1) << 24),)),
     ("S", 3, 0, 4, "set", "MPX", ((0x870, ALL, lambda v: v * 0x11111111),)),
-    ("S", 3, 4, 2, None, "MPX", ((0x1373ec, 3 << 16, lambda v: v << 16), (0x824, 0x802a0, _LOW(9, 19, 7, 5)))),
+    ("S", 3, 4, 2, "differ", "MPX", ((0x1373ec, 3 << 16, lambda v: v << 16),)),
+    ("S", 3, 4, 2, None, "MPX", ((0x824, 0x802a0, _LOW(9, 19, 7, 5)),)),
     ("S", 3, 6, 2, None, "MPX", ((0x824, 0x80000540, _LOW(10, 31, 8, 6)),)),
     ("S", 7, 1, 1, None, "MPX", tuple((r, 0x81020000, lambda v: 0x1000000 if v else 0x80020000) for r in (0x910, 0x914))),
     ("S", 7, 4, 1, None, "M", ((0x824, 1 << 14, lambda v: (v ^ 1) << 14),)),
@@ -209,9 +211,9 @@ CONTROL = (
     ("B", 8, 7, 1, None, "X", ((0x348, 1 << 2, lambda v: v << 2),)),
     ("B", 0x11, 0, 1, None, "PX", ((0x13202c, 1 << 9, lambda v: v << 9),)),
     ("S", 1, 4, 1, "set", "MPX", ((0x100770, 1 << 2, lambda v: v << 2),)),
-    ("T", 0x33, 0, 4, None, "P", ((0x250, 0xf, _V),)),
-    ("T", 0x33, 0, 2, None, "P", ((0x33c, 3 << 7, lambda v: v << 7),)),
-    ("T", 0x14, 4, 3, None, "P", ((0x33c, 7 << 4, lambda v: (v + 1 & 7) << 4),)),
+    ("T", 0x33, 0, 4, "EDC", "P", ((0x250, 0xf, _V),)),
+    ("T", 0x33, 0, 2, "EDC", "P", ((0x33c, 3 << 7, lambda v: v << 7),)),
+    ("T", 0x14, 4, 3, "EDC", "P", ((0x33c, 7 << 4, lambda v: (v + 1 & 7) << 4),)),
     ("S", 8, 0, 1, None, "MPX", ((0x82c, 1 << 20, lambda v: v << 20),)),
     ("S", 0x0a, 4, 2, "S2", "PX", ((0x100770, 3, _V),)),      # the flag is that of byte 2 bits 1:0
     ("S", 2, 0, 2, "set", "M", ((0x100770, 3, _V),)),
@@ -229,10 +231,10 @@ CONTROL = (
 def _field(d, byte, lo, width):
     return int.from_bytes(d[byte:byte + 2], "little") >> lo & ((1 << width) - 1) if byte < len(d) else None
 
-def control_rows(row, used, kind, dram=False):
+def control_rows(row, used, kind, dram=False, edc=True):
     """(rows, kept). `row` is (base entry, strap entry, tweak entry) of the clock, `used` the same for each used row of the
-    table at this strap index, `dram` true above the reference PLL's range. rows: as timing_rows, for the register bits that come from the table. kept: the bits that stock
-    leaves as they are on this board, because no row uses the field."""
+    table at this strap index, `dram` true above the reference PLL's range, `edc` the EDC flag of the board. rows: as timing_rows, for the register bits that come from the table. kept: the bits that stock
+    leaves as they are on this board, because no row uses the field, the rows do not differ in it, or the board has no EDC."""
     acc, kept = {}, {}
     def put(to, reg, mask, value, why):
         m, v, w = to.get(reg, (0, 0, []))
@@ -242,18 +244,19 @@ def control_rows(row, used, kind, dram=False):
         v = _field(row[k], byte, lo, width)
         if v is None or kind not in chips: continue
         every = [_field(u[k], byte, lo, width) for u in used]
-        on = gate is None or any(u[1][2] & 3 for u in used) if gate == "S2" else gate is None or any(every)
+        on = {None: True, "set": any(every), "S2": any(u[1][2] & 3 for u in used), "EDC": edc,
+              "differ": len({u[k][byte] >> 4 for u in used}) > 1}[gate]
         where = "%s byte 0x%02x bit%s" % ({"B": "base", "S": "strap", "T": "timing"}[part], byte, "s %d:%d" % (lo + width - 1, lo) if width > 1 else " %d" % lo)
         for reg, mask, fn in outs:
             put(acc if on else kept, reg, mask, fn(v) if on else 0, where)
     b, s, t = row
     put(acc, 0x24c, 0x7f << 24, max(_field(t, 0x2c, 6, 7), _field(t, 0x2b, 0, 5 if kind == "M" else 6)) << 24, "larger of timing word 0x2c bits 12:6 and byte 0x2b")
-    put(acc, 0x808, 1 << 5, (_field(s, 7, 7, 1) or not _field(b, 8, 2, 2)) << 5, "strap byte 0x07 bit 7, base byte 0x08 bits 3:2")
+    put(*((acc, 0x808, 1 << 5, _field(s, 7, 7, 1) << 5) if _field(b, 8, 2, 2) else (kept, 0x808, 1 << 5, 0)), "strap byte 0x07 bit 7, if base byte 0x08 bits 3:2 are not 0")
     if dram and _field(s, 7, 2, 2) == 2:            # below that range, with the value 0, stock did not use this bit
         put(acc, 0x978, 1 << 8, _field(s, 7, 5, 1) << 8, "strap byte 0x07 bit 5")
     mode, delay = _field(s, 7, 2, 2), s[4]          # the kind of training: 2 = with data. 3 acts as 0, but without the delay
     for r in (0x698, 0x69c): put(acc, r, ALL, delay * 0x01010101 if mode == 0 else 0, "strap byte 0x04, if strap byte 0x07 bits 3:2 are 0")
-    if delay: put(acc, 0x694, 0xff00ff00, delay * 0x01000100, "strap byte 0x04")      # with 0 stock leaves the register as it is
+    if delay or not dram: put(acc, 0x694, 0xff00ff00, delay * 0x01000100, "strap byte 0x04")      # with 0 and the DRAM PLL stock leaves the register as it is
     # bit 30 of 0x824 is set with the value 2; with another value it is 0 on a P40 and 1 on a GTX 1070, so it is not given
     fast = mode == 2
     for r, m, v in ((0x824, 0x74000000 if fast else 0x34000000, 0x74000000 if fast else 0),
@@ -364,7 +367,9 @@ def tables(path, strap, mhz):
     # Some boards have an empty timing entry. _nv045776rm stops the switch when the row has no CL but another row of the strap has one
     if not times[4] & 0x7f:
         raise Refused("timing entry %d, for %d MHz on strap index %d, is empty (CL 0): stock refuses this switch" % (sub[0], mhz, g))
-    return dict(bytes=b, image=r, family=fam, decoded=dec, memory=mem, types=types, clock=clock, base=base, info3=info3, limit=limit,
+    token = next((k for k in r["bit"]["tokens"] if k["id"] == "i"), None)
+    edc = token is not None and token["size"] > 0x25 and bool(b[base + token["rel"] + 0x25] & 0x40)
+    return dict(bytes=b, image=r, edc=edc, family=fam, decoded=dec, memory=mem, types=types, clock=clock, base=base, info3=info3, limit=limit,
                 ramcfg_index=g, entry=e, above=above, parts=parts, row=(entry, sub, times),
                 used=[parts(x) for x in clock["entries"] if not x["unused"] and x["straps"][g]["timing_index"] < len(tweak["entries"])],
                 info_index=None if not sel["info_entries"] else min(sel["info_entries"], key=lambda e: (e["slot"], e["index"]))["index"],
@@ -379,9 +384,13 @@ def build(path, strap, mhz):
     if not ptr:
         raise Refused("no PLL info pointer in BIT 'C'")
     rows, freq = pll_rows(decode.pll_table(b, base, container.expansion(b, base), ptr), entry, mhz, fam in ("GP107", "GP108"))
-    control, kept = control_rows((entry, sub, times), used, "M" if fam.startswith("GM") else "X" if "GDDR5X" in types else "P", freq["path"] == "DRAM PLL")
+    control, kept = control_rows((entry, sub, times), used, "M" if fam.startswith("GM") else "X" if "GDDR5X" in types else "P", freq["path"] == "DRAM PLL", t["edc"])
     def full(o): return o if o > 0xffff else 0x9a0000 + o if o > 0xfff else fb + o
-    rows = [(full(o), m, v & m, w, k) for o, m, v, w, k in merged(timing_rows(times, sub, info3, "GDDR5X" in types, limit, mhz, entry[17] >> 7, fam.startswith("GP"), fam in ("GM107", "GM108")) + control)] + rows + voltage_rows(sub, used, dec.get("gpio") or {}, fam.startswith("GP"))
+    timing = timing_rows(times, sub, info3, "GDDR5X" in types, limit, mhz, entry[17] >> 7, fam.startswith("GP"), fam in ("GM107", "GM108"))
+    if not any(u[1][6] for u in used):              # the use flag of strap byte 6
+        timing = [x for x in timing if x[0] != 0x344]
+        kept.append((0x344, 0xff0, "strap byte 0x06"))
+    rows = [(full(o), m, v & m, w, k) for o, m, v, w, k in merged(timing + control)] + rows + voltage_rows(sub, used, dec.get("gpio") or {}, fam.startswith("GP"))
     reg, sh, mask = STRAP[fam[:2]]
     return section("decoded", sorted({k for *_, k in rows} | {"memprog-strap"}), evidence_class="offline derivation; not run on hardware",
                    family=fam, strap=strap, ramcfg_index=g, memory_types=types, mhz=mhz,

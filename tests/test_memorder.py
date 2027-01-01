@@ -41,6 +41,28 @@ class Rules(unittest.TestCase):
 class Scripts(unittest.TestCase):
     """The model against scripts of stock's builder. An image that the index does not hold is a named skip."""
 
+    def test_words_are_the_end_of_each_script(self):
+        """Each word of memprog is what the register holds after stock's script. Two are not: the script slots in 0x..65c depend on the
+        clock when the driver loaded, and stock leaves bit 0 of 0x..390 clear when the word was there before."""
+        import memprog, re
+        compared = 0
+        for c in FIXTURE:
+            try:
+                path = image(c["rom_sha256_prefix"], c["board"])
+            except (OSError, ValueError):
+                continue
+            end = {int(a, 16): v for a, v in c["regs"].items()}
+            for step in c["steps"]:
+                write = re.match(r"\[0x(\w+)\]=0x(\w+)", step)
+                if write: end[int(write[1], 16)] = int(write[2], 16)
+            for w in memprog.build(path, c["strap"], c["mhz"])["registers"]:
+                at, mask = int(w["address"], 16), int(w["mask"], 16)
+                if at not in end or at & 0xfff == 0x65c: continue
+                if at == 0x9a0390: mask &= ~1
+                self.assertEqual(end[at] & mask, int(w["value"], 16) & mask, (c["board"], c["case"], w["address"]))
+                compared += 1
+        if not compared: self.skipTest("no image of the fixture is indexed")
+
     def test_stock_scripts(self):
         compared, missing = 0, set()
         for c in FIXTURE:
