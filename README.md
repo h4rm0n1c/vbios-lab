@@ -556,7 +556,7 @@ parts with the `reply_part` argument every tool takes (docs/mcp-tools.md, "Retri
 - `vbios_locate`: one address between `pointer` (as stored in the ROM), `image` and `file` coordinates, with the
   IFR prefix and the expansion-ROM delta applied as stock does (`_nv060069rm`), and the decoded table at or below it.
 - `vbios_read`: up to 256 bytes at an address, in the same coordinates.
-- `vbios_memprog`: the timing, mode register and PLL words of stock's GDDR5 memory switch for one strap and clock,
+- `vbios_memprog`: the timing, mode register, control, PLL and voltage line words of stock's GDDR5 and GDDR5X memory switch for one strap and clock,
   derived from the image (Maxwell, Pascal). Not a proof that a clock is safe. See [docs/memprog.md](docs/memprog.md).
 - `vbios_power_counter`: the register words of the power counter in the GPU for one voltage, temperature and leakage current, and the register to
   read (Maxwell, Pascal). See [docs/power-counter.md](docs/power-counter.md).

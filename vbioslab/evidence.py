@@ -572,6 +572,11 @@ CITES.update({
                     "the PLL info table, spread from memory map bytes 8, 17, 18; docs/memprog.md lists the captures"),
     "memprog-timing": ("stock-derived", "read", "_nv020814rm / _nv045800rm write the first eleven dwords of the Memory Tweak Table entry"),
     "memprog-mode": ("stock-derived", "read", "_nv020814rm and the functions it calls (_nv045776rm, _nv044293rm, _nv045791rm: MR0, MR1, MR6, MR8), _nv000298rm: from CL, WL, WR, timing bytes 46 and 47, strap byte 6"),
+    "memprog-x5": ("stock-derived", "read", "GDDR5X: _nv044294rm gives 0x..2a0 bits 31:27 (13 in the fast mode, else 26) and 0x..2a8 bits 31:30 and 15 fixed values, and "
+                   "writes timing dwords 13, 14, 15 to 0x..390, 0x..394, 0x..508; the fast mode is bit 7 of clock table byte 0x11. MR0 with WR above 19: (WR - 20) / 2. Found in stock "
+                   "run offline with a GTX 1080 VBIOS (881 changed tables), equal to a recorded GTX 1080 Ti switch"),
+    "memprog-gpio": ("stock-derived", "read", "stock run offline: strap byte 0x02 bit 2 moves the DCB GPIO line of function 0x18 (FBVDDQ), bit 3 that of 0x2e (FBVREF); register 0xd610 + 4 * pin, "
+                     "bit 12 data, bit 13 output off"),
     "memprog-limit": ("stock-derived", "read", "_nv000180rm: bytes 5 and 6, bits 12:0, of the Memory Information Table entry, in MHz; "
                       "_nv020814rm sets 0x..338 bits 11:10 when it is not 0 and below the target clock"),
     "memprog-flag": ("stock-derived", "read", "_nv000234rm, _nv020814rm: 0x10fd40 / 0x9a0d40 bit 5 = strap entry byte 8 bit 6"),

@@ -166,8 +166,7 @@ image offsets and up to 256 bytes as hex. It reads the file you name; it does no
 
 ### `vbios_memprog`
 Inputs: `image`, `strap` (0 to 31, read on the board), `mhz` (memory clock). Returns `registers` (address, mask, value,
-source), `frequency`, `strap_register` and `not_derived`. GM107 to GM206 and GP102 to GP108 with GDDR5, and GDDR5X without
-MR0; other images give `evidence_status` `not_available` with a `reason`. Rules, comparison and limits:
+source), `frequency`, `strap_register` and `not_derived`. GM107 to GM206 and GP102 to GP108 with GDDR5 or GDDR5X; other images give `evidence_status` `not_available` with a `reason`. Rules, comparison and limits:
 [memprog.md](memprog.md).
 
 ### `vbios_power_counter`

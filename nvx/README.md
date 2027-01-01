@@ -181,6 +181,9 @@ Result of 1 January 2027, one public VBIOS for each row (the laptop row is from 
 | GTX 1060 6GB | GP106 | `Fan` | 6 of 6 |
 | GTX 1060, laptop | GP106 | none | 4 of 4 |
 
+The same start can build a memory switch with the tables of that board: `nvx/check_memory_switch.py --chip GP104 --rom FILE --mhz 405 3003 --show` prints
+stock's script with its order, delays and waits, and compares the words with `vbios-lab memprog` ([docs/memprog.md](../docs/memprog.md)).
+
 The file must be a whole VBIOS. Some public files hold only the first image (about 60 KB); the driver then fails at the start and every table says `no answer`.
 
 ### Not working yet: GP107 (GTX 1050, GTX 1050 Ti)

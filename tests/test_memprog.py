@@ -33,6 +33,14 @@ class Pll(unittest.TestCase):
         self.assertEqual(self.words(PASCAL, mem_entry(3, 40), 3615), {0x132024: 0x53301, 0x132030: 4, 0x132034: 0xf9690000, 0x132004: 0x10d01})
         self.assertEqual(self.words(PASCAL, mem_entry(3, 50), 405), {0x132024: 0x43b01, 0x132030: 0x10000006, 0x132034: 0x06671000})
 
+    def test_gp107_exact_clock(self):                       # stock 580.178.04 offline with a GTX 1050 Ti VBIOS
+        for mhz, want in ((3003, (0x53201, 0x01c70004, 0xfb4f01c7)), (3100, (0x63901, 0xfd091009, 0xf5b0fd09)),
+                          (3504, (0x53601, 0xf25f1009, 0xeb74f25f)), (4004, (0x53401, 0x0ed10004, 0x080a0ed1))):
+            rows, f = memprog.pll_rows(PASCAL, mem_entry(3, 40), mhz, True)[:2]
+            w = {a: v for a, _, v, _, _ in rows}
+            self.assertEqual((w[0x132024], w[0x132030], w[0x132034]), want, mhz)
+            self.assertLess(abs(f["memory_khz"] - mhz * 1000), 100)
+
     def test_frequency_above_stock(self):
         for mhz in range(3400, 4500, 37):
             f = memprog.pll_rows(PASCAL, mem_entry(3, 40), mhz)[1]["memory_khz"]
@@ -68,8 +76,21 @@ class Timing(unittest.TestCase):
 
     def test_board_scopes(self):
         self.assertEqual([self.rows(info3=x)[0x330] for x in (2, 3, 0x0a)], [(0x3f, 0x24), (0x3f, 0x14), (0x3f, 0x24)])
-        r = self.rows(x5=True)
-        self.assertNotIn(0x300, r); self.assertEqual(r[0x2a0][0], 0xefffffff)
+        self.assertNotIn(0x340, self.rows())
+
+    def test_gddr5x(self):                                  # words of stock 580.178.04 with a GTX 1080 VBIOS, and of a recorded GTX 1080 Ti (WR 22)
+        import struct
+        def rows(words, fast, **more):
+            d = bytearray(64)
+            for i, w in {**words, **more}.items(): struct.pack_into("<I", d, 4 * int(str(i).strip("w")), w)
+            return {o: v & m for o, m, v, _, _ in memprog.timing_rows(bytes(d), bytes(11), 3, True, fast=fast, pascal=True)}
+        top = {0: 0x13408a33, 1: 0x30f54391, 2: 0x55140700, 4: 0x7d830032, 6: 0x51000608, 13: 0x2a80052b, 14: 0x3041, 15: 0x80000001}
+        r = rows(top, 1)
+        self.assertEqual([r[o] for o in (0x300, 0x2a0, 0x2a8, 0x340, 0x390, 0x394, 0x508)], [0x67, 0x6d830032, 0x51000608, 0x800, 0x2a80052b, 0x3041, 0x80000001])
+        slow = rows(top, 0)
+        self.assertEqual((slow[0x2a0], slow[0x2a8]), (0xd5830032, 0x11008608))
+        self.assertEqual(rows({1: 0x3115c393, 2: 0x55160800}, 1)[0x300], 0x177)
+        self.assertEqual([rows({**top, 2: wr << 16}, 1)[0x300] >> 8 for wr in (16, 20, 21, 22, 28)], [12, 0, 0, 1, 4])
 
     def test_strap_register(self):
         self.assertEqual((memprog.STRAP["GM"], memprog.STRAP["GP"]), ((0x101000, 2, 0xf), (0x10ebb0, 0, 0x1f)))
@@ -95,7 +116,7 @@ class Control(unittest.TestCase):
                         for at, value in values.items(): entry[int(at, 16)] = value
                 if part:
                     for i in s["tweak_shared_by"] if part == "T" else [s["row"]]: rows[i]["BST".index(part)][byte] ^= 1 << bit
-                got, _kept = memprog.control_rows(rows[s["row"]], rows, s["pascal"], s["dram_pll"])
+                got, _kept = memprog.control_rows(rows[s["row"]], rows, s.get("kind") or ("P" if s["pascal"] else "M"), s["dram_pll"])
                 stock = {int(r, 16): v for r, v in {**s["base"], **changed}.items()}
                 for r, mask, value, why, _key in got:
                     word = stock.get(full(r))
@@ -103,21 +124,21 @@ class Control(unittest.TestCase):
                     with self.subTest(board=s["board"], khz=s["khz"], changed=(part, hex(byte), bit), register=hex(full(r)), rule=why):
                         self.assertEqual(int(word, 16) & mask, value)
                     compared += 1
-        self.assertEqual(compared, 5933)
+        self.assertEqual(compared, 15023)
 
     def test_a_field_that_no_row_uses_is_kept(self):
         base, strap, tweak = bytes(20), bytes(11), bytearray(0x44)
-        rows, kept = memprog.control_rows((base, strap, tweak), [(base, strap, tweak)], True)
+        rows, kept = memprog.control_rows((base, strap, tweak), [(base, strap, tweak)], "P")
         self.assertNotIn(0x100778, [r[0] for r in rows])
         self.assertIn((0x100778, 0x777), [k[:2] for k in kept])
         tweak[0x30] = 3
-        rows, kept = memprog.control_rows((base, strap, bytes(0x44)), [(base, strap, bytes(0x44)), (base, strap, tweak)], True)
+        rows, kept = memprog.control_rows((base, strap, bytes(0x44)), [(base, strap, bytes(0x44)), (base, strap, tweak)], "P")
         self.assertIn((0x100778, 0x700, 0), [r[:3] for r in rows])        # another row uses it: stock writes the 0 of this row
         self.assertIn((0x100778, 0x77), [k[:2] for k in kept])
 
     def test_slots_fill_in_the_order_of_the_rows(self):
         def row(i): b = bytearray(20); b[0x11] = i << 2; return bytes(b), bytes(11), bytes(0x44)
-        def slot(i, order): return [v for r, _m, v, *_ in memprog.control_rows(row(i), [row(x) for x in order], True)[0] if r == 0x65c]
+        def slot(i, order): return [v for r, _m, v, *_ in memprog.control_rows(row(i), [row(x) for x in order], "P")[0] if r == 0x65c]
         self.assertEqual([slot(i, (0, 1, 2)) for i in (0, 1, 2)], [[0], [0x11], [0x22]])
         self.assertEqual([slot(2, (0, 2, 2)), slot(3, (0, 3))], [[0x11], []])
 
@@ -126,6 +147,24 @@ def image(prefix):
     path = mcp_server.image_path(prefix)
     if not os.path.isfile(path): raise OSError("indexed image is not on this machine: %s" % path)
     return path
+
+
+class Voltage(unittest.TestCase):
+    GPIO = {"entries": [dict(function=f, pin=p, on_data=0, on_enable=1, off_data=1, off_enable=1) for f, p in ((0x18, 8), (0x2e, 10))]}
+
+    def rows(self, own, *others, pascal=True):
+        used = [(None, bytes([0, 0, b])) for b in (own, *others)]
+        return {a: v for a, _, v, _, _ in memprog.voltage_rows(bytes([0, 0, own]), used, self.GPIO, pascal)}
+
+    def test_lines(self):
+        self.assertEqual(self.rows(0x0c, 0), {0xd630: 0x1000, 0xd638: 0x1000})
+        self.assertEqual(self.rows(0, 0x0c), {0xd630: 0, 0xd638: 0})
+        self.assertEqual(self.rows(4, 4), {})                # FBVDDQ: the rows must differ. FBVREF: a row must have the bit
+        self.assertEqual(self.rows(8, 8), {0xd638: 0x1000})
+
+    def test_maxwell_always_selects_on(self):                # stock with a GTX 750 Ti VBIOS that has both lines
+        for own, other in ((0x0c, 0), (8, 4)):
+            self.assertEqual(self.rows(own, other, pascal=False), {0xd630: 0, 0xd638: 0x1000})
 
 
 class Captures(unittest.TestCase):
@@ -146,7 +185,7 @@ class Captures(unittest.TestCase):
                 compared += len(got)
         if missing:
             self.skipTest("images not in VBIOSLAB_INDEX: %s; %d values compared" % (", ".join(sorted(missing)), compared))
-        self.assertEqual(compared, 415)
+        self.assertEqual(compared, 495)
 
     def test_wrong_strap_does_not_match(self):
         c = next(c for c in FIXTURE["captures"] if c["board"] == "GTX 750 Ti" and c["mhz"] == 2700)
