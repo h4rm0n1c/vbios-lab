@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "vbioslab"))
@@ -185,7 +186,7 @@ class Synthetic(unittest.TestCase):
 
         self.refused(var_type, "type 7")
         self.refused(eq_type, "type 7")
-        self.refused(lambda d: d["clock_domains"]["header"].update(clocks_hal=1), "clocks HAL 1")
+        self.refused(lambda d: d["clock_domains"]["header"].update(clocks_hal=0), "clocks HAL 0")
         self.refused(lambda d: d["clock_programming"].update(version=0x35), "0x35")
         self.refused(lambda d: d.update(fll_table={"status": "absent"}), "fll_table")
         self.refused(lambda d: d["voltage_device"]["entries"][0].update(offset_scale_uv=900000), "voltage step")
@@ -246,6 +247,38 @@ TI = [(562.5, 405, "0x40"), (568.75, 540, "0x40"), (575, 648, "0x40"), (637.5, 8
       (568.75, 405, "MCLK"), (568.75, 810, "MCLK")]
 
 
+# Tesla P100 PCIe, two cards under the stock driver: (rail 0 mV, rail 1 mV, GPC2CLK, domain 0x4000, 0x2000, 0x8000 in MHz) of every
+# operating point above 1900 MHz that its PMU was sent; from the public nvdriver branch gp100-pmu of dcr000 (gp100_ladder.rs,
+# `stock_uv`: the highest voltage over four starts). The card's minimum voltage is the lowest value of the list.
+P100 = "b689edac7f83"
+P100_STOCK = {
+    "A": [
+        (681.25, 681.25, 1923, 1898, 1847, 1721), (681.25, 687.5, 1949, 1949, 1898, 1771),
+        (681.25, 687.5, 1974, 1949, 1898, 1771), (681.25, 687.5, 1999, 2050, 1999, 1847),
+        (681.25, 687.5, 2050, 2050, 1999, 1847), (681.25, 681.25, 2075, 2050, 1999, 1847),
+        (681.25, 687.5, 2100, 2126, 2075, 1923), (681.25, 681.25, 2126, 2126, 2075, 1923),
+        (681.25, 687.5, 2151, 2126, 2075, 1923), (681.25, 687.5, 2176, 2176, 2126, 1974),
+        (681.25, 687.5, 2202, 2176, 2126, 1974), (693.75, 693.75, 2227, 2227, 2176, 2025),
+        (693.75, 693.75, 2252, 2227, 2176, 2025), (700, 700, 2278, 2278, 2227, 2050),
+        (712.5, 712.5, 2328, 2328, 2278, 2100), (712.5, 712.5, 2354, 2328, 2278, 2100),
+        (725, 725, 2379, 2379, 2328, 2151), (731.25, 731.25, 2430, 2404, 2354, 2176),
+        (743.75, 743.75, 2455, 2455, 2404, 2227), (750, 750, 2505, 2505, 2455, 2252), (750, 750, 2531, 2505, 2455, 2252),
+        (762.5, 762.5, 2556, 2505, 2455, 2278), (775, 775, 2581, 2556, 2505, 2328),
+        (793.75, 793.75, 2657, 2607, 2556, 2379)],
+    "B": [
+        (712.5, 718.75, 1949, 1923, 1873, 1746), (712.5, 718.75, 1974, 1974, 1923, 1797),
+        (712.5, 718.75, 1999, 1974, 1923, 1797), (712.5, 718.75, 2025, 2025, 1974, 1822),
+        (712.5, 718.75, 2050, 2025, 1974, 1822), (712.5, 718.75, 2075, 2075, 2025, 1873),
+        (712.5, 718.75, 2100, 2075, 2025, 1873), (712.5, 718.75, 2126, 2126, 2075, 1923),
+        (712.5, 718.75, 2151, 2126, 2075, 1923), (725, 725, 2176, 2176, 2126, 1974),
+        (731.25, 731.25, 2252, 2227, 2176, 2025), (743.75, 743.75, 2278, 2278, 2227, 2050),
+        (743.75, 743.75, 2303, 2278, 2227, 2050), (750, 750, 2328, 2328, 2278, 2100), (750, 750, 2354, 2328, 2278, 2100),
+        (762.5, 762.5, 2379, 2379, 2328, 2151), (781.25, 781.25, 2455, 2455, 2404, 2227),
+        (781.25, 781.25, 2480, 2455, 2404, 2227), (793.75, 793.75, 2505, 2505, 2455, 2252),
+        (793.75, 793.75, 2531, 2505, 2455, 2252), (800, 800, 2556, 2505, 2455, 2278),
+        (812.5, 812.5, 2581, 2556, 2505, 2328), (831.25, 831.25, 2657, 2607, 2556, 2379)]}
+
+
 class StockPoints(unittest.TestCase):
     def decoded(self, prefix):
         try:
@@ -302,6 +335,40 @@ class StockPoints(unittest.TestCase):
             got = vfcurve.vf_curve(d, clocks={name: mhz}, fuses={"7": fuse}, temperature_c=25)["rail"]["rail_mv"]
             self.assertEqual(got, mv, (name, mhz))
 
+    def p100_points(self, card, fuse, temps):
+        """Points of a card whose two voltages (above the minimum) and three fabric clocks all come out at one of `temps`."""
+        d, rows = self.decoded(P100), P100_STOCK[card]
+        lowest, good = min(r[0] for r in rows), []
+        for v0, v1, gpc, *fabric in rows:
+            for t in temps:
+                r = [vfcurve.vf_curve(d, mhz=gpc, fuses={"7": fuse}, temperature_c=t, rail=k) for k in (0, 1)]
+                mv = [x["rail"]["rail_mv"] for x in r]
+                at = r[0]["at_that_point"]
+                if (mv == [v0, v1] or v0 == lowest and mv[0] <= v0) and [at["XBAR2CLK"], at["0x2000"], at["SYS2CLK"]] == fabric:
+                    good.append(gpc)
+                    break
+        return [r[2] for r in rows], good
+
+    def test_p100_stock_points_with_one_fuse_value_per_card(self):
+        points, good = self.p100_points("B", 1931, (40,))
+        self.assertEqual((len(points), good), (23, points))
+        # card A's points were recorded at several temperatures, which the source does not state
+        points, good = self.p100_points("A", 2054, (22, 26, 42, 50, 62))
+        self.assertEqual((len(points), [p for p in points if p not in good]), (24, [2379]))
+
+    def test_p100_voltages_need_the_10_mv_points(self):
+        d = self.decoded(P100)
+        for card, fuse, temp, n in (("A", 2054, 46, 13), ("B", 1931, 40, 14)):
+            rows = [r for r in P100_STOCK[card] if r[0] == r[1] and r[2] > 2160]
+            self.assertEqual(len(rows), n)
+            for r in rows:
+                self.assertEqual(vfcurve.vf_curve(d, mhz=r[2], fuses={"7": fuse}, temperature_c=temp)["rail"]["rail_mv"], r[0], (card, r[2]))
+        with unittest.mock.patch.dict(vfcurve.POINT_STEP_UV, {1: 6250}):
+            for card in P100_STOCK:
+                pairs = [[r[0], r[2]] for r in P100_STOCK[card] if r[0] == r[1] and r[2] > 2160]
+                fit = vfcurve.vf_curve(d, mhz=2379, pairs=pairs, pair_kind="lowest_voltage_for")["fit"]
+                self.assertFalse(fit["reproduces_all"])
+
     def test_fuse_outside_the_clamp_is_said(self):
         d = self.decoded(V100_32)
         ends = vfcurve.vf_curve(d, mv=1000)["inputs"]["unknown"]["fuse 7"]["range_over_clamp"]
@@ -326,7 +393,7 @@ class StockPoints(unittest.TestCase):
         whole = {"chain": [{"complete": True}]}
         text = vfcurve._why(whole, {"family": "GF100", "generation": "Fermi"}, "x")
         self.assertRegex(text, "no voltage rules for GF100 .*does not say that the image has no such tables")
-        self.assertIn("no voltage rules for GP100", vfcurve._why(whole, {"family": "GP100", "generation": "Pascal"}, "x"))
+        self.assertEqual(vfcurve._why(whole, {"family": "GP100", "generation": "Pascal"}, "x"), "GP100 image: x")
         self.assertIn("shorter than", vfcurve._why({"chain": [{"complete": False}]}, {"family": "GM107", "generation": "Maxwell1"}, "x"))
         self.assertEqual(vfcurve._why(whole, {"family": "GP104", "generation": "Pascal"}, "x"), "GP104 image: x")
         self.assertIn("identity_conflict", vfcurve._why(dict(whole, identity_conflict={"a": 1}), {"family": "GP104", "generation": "Pascal"}, "x"))

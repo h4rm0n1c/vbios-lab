@@ -3,7 +3,7 @@ import vfcurve
 
 
 def t_vf_curve(image, mhz=None, mv=None, clocks=None, fuses=None, temperature_c=None, pairs=None,
-               pair_kind="curve_point", slave_rule="ratio_before_rounding", rail=0, pstate=None):
+               pair_kind="curve_point", slave_rule=None, rail=0, pstate=None):
     import mcp_server
     return vfcurve.from_file(mcp_server.image_path(image), mhz=mhz, mv=mv, clocks=clocks, fuses=fuses,
                              temperature_c=temperature_c, pairs=pairs, pair_kind=pair_kind, slave_rule=slave_rule,

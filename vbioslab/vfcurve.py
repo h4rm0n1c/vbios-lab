@@ -11,31 +11,41 @@ import inventory
 import mapvolt
 from evidence import cite
 
-VOLT_STEP_UV = 6250
-SUPPORTED_HAL = {2: "GP102/GP104/GP106/GP107/GP108 (clocks HAL 2)", 3: "GV100 (clocks HAL 3)"}
+VOLT_STEP_UV = 6250                                   # what the regulator can set
+# distance between two points of the GPC curve: stock's ClockManager slot +0x660, per chip. GP100..GP108 _nv019795rm returns
+# 10000; GV100 _nv019796rm returns 6250 unless bit 3 of register 0x136e90 or a registry option asks for 10000
+POINT_STEP_UV = {1: 10000, 2: 10000, 3: 6250}
+SUPPORTED_HAL = {1: "GP100 (clocks HAL 1)", 2: "GP102/GP104/GP106/GP107/GP108 (clocks HAL 2)", 3: "GV100 (clocks HAL 3)"}
 SLAVE_RULES = ("ratio_before_rounding", "ratio_after_rounding")
+CHIP_SLAVE_RULE = {1: "ratio_after_rounding", 2: "ratio_after_rounding", 3: "ratio_before_rounding"}
 PAIR_KINDS = ("curve_point", "lowest_voltage_for")
 FUSE_SAMPLES, TEMP_STEP = 32, 5
 TWO_RAILS = ("[I] each program has one equation per rail, in rail order; a clock needs both rails: ask again with the other "
-             "rail. The rule that keeps the two rails close to each other (voltage policy table) is not applied. No two-rail "
-             "board was checked on hardware")
+             "rail. The rule that keeps the two rails close to each other (voltage policy table) is not applied. Checked on GP100 only: "
+             "above the minimum voltage stock asked both rails of two Tesla P100 for the same voltage")
 CURVE_MV = (625, 675, 725, 775, 825, 875, 925, 975, 1025, 1075)
-CHECKED = {3: "GV100: 14 GPC curve points and 8 memory/video points of two V100-PCIE-32GB cards under stock (nvdriver #534 "
+CHECKED = {1: "GP100: the operating points the stock driver sent to two Tesla P100 PCIe cards (public nvdriver branch of dcr000): "
+              "all 27 voltages above the card's minimum, one fitted fuse value per card, and the three fabric clocks of 46 of "
+              "47 points. The temperature of a point is not recorded",
+           3: "GV100: 14 GPC curve points and 8 memory/video points of two V100-PCIE-32GB cards under stock (nvdriver #534 "
               "captures), one fitted fuse value per card. No slave-domain point was checked",
            2: "GP10x: 11 PMU-evaluated points (GPC, memory, video) of one GTX 1080 Ti (GP102, VBIOS 86.02.39.00.9E) running "
               "under nvdriver with stock PMU firmware (nvdriver FIELD-REPORT-gtx-1080ti-gp102.md). NOT checked: any "
-              "slave-domain point, GP104/106/107/108, P40"}
+              "slave-domain point, GP104/106/107/108, P40, and the 10 mV curve points (only one of the 11 points lies "
+              "on the GPC curve above its start)"}
 EVIDENCE = ("vfe-eval", "vfe-grid", "vfe-ratio", "vfe-limits")
 RULES = {
-    "voltage_for_clock": "[D] stock takes the first V/F point that reaches the clock (_nv012733rm 0x6319090); [O] 6.25 mV steps, "
-                         "whole-MHz points floored to the clock step",
+    "voltage_for_clock": "[D] stock takes the first V/F point that reaches the clock (_nv012733rm 0x6319090); the points are 10 mV "
+                         "apart on Pascal and 6.25 mV on GV100 (ClockManager slot +0x660), and the answer is rounded up to the "
+                         "regulator's 6.25 mV step; [O] whole-MHz points floored to the clock step",
     "clock_step": "[D] stock quantises through NDIV = clock x divider / reference and back with integer division "
                   "(_nv012721rm 0x633c0a0, _nv014137rm 0x633c1a0); [I] the step value here comes from the FLL table",
     "ratio": "[D] slave = master MHz x ratio // 100 (_nv012735rm 0x631a770), then the domain's quantise method; [I] that "
              "method rounds down",
     "ratio_before_rounding": "[I] the master is the curve value before the clock step: rests on one stock capture (#689). "
                              "The stock RM code passes a V/F point's clock; whether that is already rounded was not traced",
-    "ratio_after_rounding": "[I] caller's choice: ratio of the rounded master clock. It does not reproduce #689",
+    "ratio_after_rounding": "[I] the master is the curve value after the clock step: stock's points of two Tesla P100 need it. Taken "
+                            "over for the other Pascal chips without a check. It does not reproduce the GV100 capture #689",
     "table": "[O] a memory or video clock needs its program entry's voltage equation, rounded up to the 6.25 mV step",
 }
 
@@ -101,7 +111,8 @@ class Board:
         if len(nafll) != 1 or 0 in next(iter(nafll), (0, 0)):
             raise Refused("the NAFLL entries do not give one reference clock and divider")
         ref, mdiv = next(iter(nafll))
-        # GP10x domains are 2x clocks (GPC2CLK); GV100's are 1x and use half the step.
+        self.point_uv = POINT_STEP_UV[self.hal]
+        # Pascal domains are 2x clocks (GPC2CLK); GV100's are 1x and use half the step.
         self.step = ref / mdiv / (2 if self.hal == 3 else 1)
         self.step_basis = "FLL table ref %d MHz / mdiv %d%s" % (ref, mdiv, " / 2 (1x domains)" if self.hal == 3 else "")
 
@@ -281,11 +292,20 @@ class Board:
         return int(n * self.step)
 
     def grid(self, top=None):
-        return range(self.v_lo, (top or self.v_hi) + 1, VOLT_STEP_UV)
+        """Voltages of the curve's points."""
+        return range(self.v_lo, (top or self.v_hi) + 1, self.point_uv)
+
+    def point_at(self, uv):
+        """Voltage of the curve point that a rail at `uv` runs on: the highest one that is not above it."""
+        return uv - (uv - self.v_lo) % self.point_uv if uv > self.v_lo else uv
+
+    def rail_step(self, uv):
+        """`uv` rounded up to a voltage the regulator can set."""
+        return self.v_lo + -(-(uv - self.v_lo) // VOLT_STEP_UV) * VOLT_STEP_UV
 
     def clock_at(self, domain, ctx, rule):
         """Clock of a curve or ratio domain at ctx["uv"]."""
-        raw = self.evaluate(self._vf(self.gpc_prog), ctx)
+        raw = self.evaluate(self._vf(self.gpc_prog), dict(ctx, uv=self.point_at(ctx["uv"])))
         dom = self.domains[domain]
         if dom["kind"] == "curve":
             return self.quantise(raw)
@@ -324,11 +344,11 @@ class Board:
             else:
                 got = self.quantise((int(raw) if rule == "ratio_before_rounding" else self.quantise(raw)) * dom["ratio"] // 100)
             if got >= int(mhz):
-                return uv, reasons
+                return self.rail_step(uv), reasons
         free = dict(ctx, free=True)
         for uv in self.grid(self.device["max_uv"]):
             if self.clock_at(domain, dict(free, uv=uv), rule) >= int(mhz):
-                return uv, "not reached by the VBIOS curve (voltage up to %g mV, clock cap %d MHz): the polynomial " \
+                return self.rail_step(uv), "not reached by the VBIOS curve (voltage up to %g mV, clock cap %d MHz): the polynomial " \
                            "without those clamps" % (self.v_hi / 1000, top)
         return None, "no voltage up to the rail maximum gives this clock, even without the curve's clamps"
 
@@ -581,14 +601,14 @@ def _limit_state(uvs, limits):
 
 
 def vf_curve(decoded, mhz=None, mv=None, clocks=None, fuses=None, temperature_c=None, pairs=None,
-             slave_rule="ratio_before_rounding", pair_kind="curve_point", rail=0, pstate=None, family=None, generation=None):
+             slave_rule=None, pair_kind="curve_point", rail=0, pstate=None, family=None, generation=None):
     """One request against one image's decoded sections. At most one of mhz (GPC domain), mv and clocks; none gives a
     short curve. Unread fuses and temperature give [min, max] over their clamps, never one assumed value. Images with
-    voltage map 0x20 (Kepler, Maxwell) go to mapvolt.curve."""
+    voltage map 0x20 (Kepler, Maxwell) go to mapvolt.curve. Without `slave_rule` the chip's own rule applies."""
     if pairs is not None and not pairs:
         raise ValueError("pairs is empty: give at least one [mV, MHz], or leave it out")
     if (decoded.get("voltage_map") or {}).get("version") == 0x20:
-        if rail or slave_rule != "ratio_before_rounding" or pair_kind != "curve_point":
+        if rail or slave_rule not in (None, "ratio_before_rounding") or pair_kind != "curve_point":
             raise ValueError("rail, slave_rule and pair_kind do not apply to Kepler and Maxwell images")
         try:
             return mapvolt.curve(decoded, family, generation, mhz=mhz, mv=mv, clocks=clocks, fuses=fuses,
@@ -601,12 +621,13 @@ def vf_curve(decoded, mhz=None, mv=None, clocks=None, fuses=None, temperature_c=
         raise ValueError("rail must be 0 or 1, not %r" % (rail,))
     if sum(x is not None for x in (mhz, mv, clocks)) > 1:
         raise ValueError("give at most one of mhz, mv and clocks")
-    if slave_rule not in SLAVE_RULES:
+    if slave_rule is not None and slave_rule not in SLAVE_RULES:
         raise ValueError("slave_rule must be one of %s, not %r" % (", ".join(SLAVE_RULES), slave_rule))
     if pair_kind not in PAIR_KINDS:
         raise ValueError("pair_kind must be one of %s, not %r" % (", ".join(PAIR_KINDS), pair_kind))
-    other = next(r for r in SLAVE_RULES if r != slave_rule)
     board = Board(decoded, rail)
+    slave_rule = slave_rule or CHIP_SLAVE_RULE[board.hal]
+    other = next(r for r in SLAVE_RULES if r != slave_rule)
     given = _given_fuses(board, fuses)
     temperature = None
     if temperature_c is not None:
@@ -618,7 +639,8 @@ def vf_curve(decoded, mhz=None, mv=None, clocks=None, fuses=None, temperature_c=
            "units": "MHz of the image's clock domains (%s%s); mV on %s"
                     % (board.gpc, ", twice the GPC clock tools show" if board.gpc == "GPC2CLK" else "",
                        "the shared rail" if board.rails == 1 else "rail %d of %d" % (rail, board.rails)),
-           "steps": {"clock_mhz": board.step, "clock_basis": board.step_basis, "voltage_mv": 6.25,
+           "steps": {"clock_mhz": board.step, "clock_basis": board.step_basis, "voltage_mv": VOLT_STEP_UV / 1000,
+                     "curve_point_mv": board.point_uv / 1000,
                      "voltage_grid_mv": [board.v_lo / 1000, board.v_hi / 1000]},
            "slave_rule": slave_rule}
     if board.rails > 1:
@@ -812,8 +834,8 @@ def _short(record):
 def _why(record, ids, detail):
     """The reason of a refusal: a chip without rules, a file that is too short, or the table at fault."""
     chip = ids.get("family") or ids.get("generation") or "this chip"
-    if ids.get("generation") not in COVERED or ids.get("family") == "GP100":
-        return ("there are no voltage rules for %s in this tool (Kepler, Maxwell, GP102..GP108 and GV100 only); this does not "
+    if ids.get("generation") not in COVERED:
+        return ("there are no voltage rules for %s in this tool (Kepler, Maxwell, Pascal and GV100 only); this does not "
                 "say that the image has no such tables. Detail: %s" % (chip, detail))
     if _short(record):
         return "the file is shorter than the lengths in its image headers: a part of the %s image is missing. Detail: %s" % (chip, detail)

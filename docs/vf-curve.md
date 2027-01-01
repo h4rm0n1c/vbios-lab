@@ -18,20 +18,22 @@ vfcurve.from_file("v100.rom", mv=800, pairs=[[750, 1305], [850, 1530]])   # fit 
 |---|---|---|
 | Equation | own value (quadratic, min/max, compare), clamped to its out range, then the `next` equation is added | table layout from `vfe3x`; how equations combine is not read in stock code (PMU firmware). Checked by the points below |
 | GPC curve | the `MASTER_RATIO` program's equation, MHz | same |
-| Clock step | whole MHz, floored to FLL `ref / mdiv` (GV100: half of it, 7.5 MHz; GP10x 2x domains: 25.3125) | [D] `_nv012721rm` 0x633c0a0, `_nv014137rm` 0x633c1a0 quantise through an integer divider; the divider values are runtime fields, so taking them from the FLL table is [I], and so is the halving on GV100. [O] all points below lie on this grid |
-| Voltage for a clock | lowest 6.25 mV step whose curve reaches it | [D] `_nv012733rm` 0x6319090 takes the first V/F point that reaches the clock; [O] captures |
+| Clock step | whole MHz, floored to FLL `ref / mdiv` (GV100: half of it, 7.5 MHz; Pascal 2x domains: 25.3125) | [D] `_nv012721rm` 0x633c0a0, `_nv014137rm` 0x633c1a0 quantise through an integer divider; the divider values are runtime fields, so taking them from the FLL table is [I], and so is the halving on GV100. [O] all points below lie on this grid |
+| Points of the curve | Pascal: every 10 mV, GV100: every 6.25 mV, from 450 mV | [D] ClockManager slot +0x660, used by `_nv020616rm`: GP100 to GP108 `_nv019795rm` returns 10000; GV100 `_nv019796rm` returns 6250, or 10000 when bit 3 of register 0x136e90 or a registry option asks for it (not read here). [O] the points below |
+| Voltage for a clock | the first point whose curve reaches it, rounded up to the 6.25 mV step of the regulator. Example: point 710 mV, rail 712.5 mV | [D] `_nv012733rm` 0x6319090 takes the first V/F point that reaches the clock; [O] captures |
 | Voltage step and grid | 6.25 mV from the voltage variable's low clamp | [O] stock V100 `voltStepuV` 6250 (nvdriver HANDOFF, live `0x2080b202`/`b205`); GP102 PWM period 160. The period is not in the VBIOS: a PWM device other than base 300000 uV, scale 1000000 uV is refused. A GPIO regulator (type 1) states its step itself; only 6.25 mV is accepted. Entries for other operations (`LPWR_SLEEP`, `IPC_VMIN`) do not set the rail and are not used |
 | Fabric (ratio) clocks | master x ratio // 100, then the clock step | [D] `_nv012735rm` 0x631a770 (inverse `_nv012738rm` 0x631a6c0 rounds up). That the quantise method rounds down is [I] |
-| Ratio before rounding | the master is the curve value **before** the step (default) | [I], one capture: #689 (XBAR 1192.5 / SYS 1162.5 / NVD 1132.5 at GPC 1252.5). Stock RM code (`_nv012745rm` 0x6318a30) passes a V/F point's clock; if that point is already rounded, the rule is wrong there. Not traced. The other rule is reported wherever it differs |
+| Ratio and rounding | Pascal: the master is the curve value **after** the clock step. GV100: **before** it. `slave_rule` overrides | Pascal: [O] GP100 points below; GP102 to GP108 [I], taken over from GP100. GV100: [I], one capture: #689 (XBAR 1192.5 / SYS 1162.5 / NVD 1132.5 at GPC 1252.5). Stock RM code (`_nv012745rm` 0x6318a30) passes a V/F point's clock. Where the point is rounded was not traced. The other rule is reported wherever it differs |
 | Memory and video clocks | the lowest table entry that covers the clock; its equation (uV), rounded up to the step | [O] points below |
 | Limits | rail table `rel_limit_vfe`, `alt_rel_limit_vfe`, `ov_limit_vfe` equations; voltage device `max_uv` | indices: public layout. A stock V100 reports 1068.75 and 1125 mV, as computed. No minimum-voltage limit is read; that stock V100 also reports `vminLimit` 625 mV, so a lower answer would be raised to it |
 
 Not applied: power, thermal and reliability arbitration, minimum-voltage floors, the fuse-version fallback to the
 default value, and any clock not requested (the shared rail must also meet it).
 
-**Boards with two rails** (some GP104 and GP107): each program has one equation per rail, in rail order [I]. `rail`
+**Boards with two rails** (GP100, some GP104 and GP107): each program has one equation per rail, in rail order [I]. `rail`
 selects the rail; a clock needs both. The voltage policy rule that keeps the two rails close to each other is not
-applied. In the corpus both rails of these boards ask for the same GPC voltage. No such board was checked on hardware.
+applied. In the corpus both rails of these boards ask for the same GPC voltage. Two Tesla P100 do so too, above their
+minimum voltage. At the minimum voltage stock sets rail 1 one step higher than rail 0 in most points; that is not computed.
 
 ## Unread inputs
 
@@ -68,14 +70,25 @@ clamped curve, which is what stock would ask.
   that day logged 34..37 C; no temperature was recorded with the curve capture itself in the notes read.
 - No XBAR/SYS/NVD point was checked except #689, whose fuse is not read.
 
+**GP100** (two Tesla P100 PCIe 16 GB under the stock driver; source: `gp100_ladder.rs` in the public nvdriver branch
+`gp100-pmu` of dcr000, the operating points the driver sent to the PMU; tables of VBIOS 86.00.41.00.06, sha256
+`b689edac7f83`; the cards have other builds of that VBIOS):
+
+- All 27 voltages above the minimum voltage (13 and 14 points, 693.75 to 831.25 mV, both rails) with one fuse value per
+  card: 2054 and 1931. With 6.25 mV points no fuse value does that. The fuse values are fitted, not read.
+- The three fabric clocks of all points above 1900 MHz: card B 23 of 23 at 40 C; card A 23 of 24 when each point may
+  have its own temperature (the source states none). The one that differs, 2379 MHz, is one clock step off in one domain.
+- The firmware adds 0 to 3 voltage steps to these values on its own while a load runs. That is not computed.
+
 **GP102** (one GTX 1080 Ti, VBIOS 86.02.39.00.9E, stock PMU firmware under nvdriver, nvdriver
 `FIELD-REPORT-gtx-1080ti-gp102.md`): 11 GPC, memory and video points, one fuse value (1984..1993 at 24 C, 1977..1989 at
 25 C; over all temperatures 1966..1993 at 24..30 C). The report gives 24..25 C for a neighbouring stock run, not for
 these points. One of the 11 (GPC2CLK 278 at 450 mV, the bottom step) constrains nothing. These are fitted as
-`lowest_voltage_for`; as curve points they do not all fit.
+`lowest_voltage_for`; as curve points they do not all fit. Only one point (GPC2CLK 1215 at 593.75 mV) tests the curve; it
+fits 10 mV points and 6.25 mV points. Up to version 0.14.0 this tool used 6.25 mV points on GP102 to GP108, which was wrong.
 
 **Not checked:** GP104, GP106, GP107, GP108 and the P40 (no stock voltage/clock pair was found in the captures
-searched), every GP10x XBAR/SYS clock, and every clock above stock. GP100 and other chips are refused.
+searched), every GP10x XBAR/SYS clock, and every clock above stock.
 
 On the corpus (339 distinct GP10x, GP100 and GV100 images): 338 answer; the GP100 image is refused.
 
