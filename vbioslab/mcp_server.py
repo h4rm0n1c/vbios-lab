@@ -1485,9 +1485,11 @@ def _too_large(name, size, budget, args, budget_arg, snap):
     detail = {}
     if snap is not None:
         nxt = retrieval.request(name, args, budget_arg, snap.id, "")
-        how.append("or, as a fallback, read this reply whole in parts: call %s with arguments %s (an outline whose "
-                   "next_requests fetch every part; reply %s is kept %d s; docs/mcp-tools.md, Retrieving large results)"
-                   % (name, reply.dumps(nxt["arguments"]), snap.id, snap.expires_in()))
+        # Not the whole arguments: next_request has them, and a list of sections would be in the reply two times.
+        how.append("or, as a fallback, read this reply whole in parts: send next_request, which is this call with "
+                   "\"reply_part\":%s (an outline whose next_requests fetch every part; reply %s is kept %d s; "
+                   "docs/mcp-tools.md, Retrieving large results)"
+                   % (reply.dumps(nxt["arguments"][retrieval.PARAM]), snap.id, snap.expires_in()))
         detail = {"reply_id": snap.id, "result_sha256": snap.sha256, "result_bytes": snap.bytes,
                   "hash_scope": HASH_SCOPE, "expires_in_seconds": snap.expires_in(), "next_request": nxt}
     else:

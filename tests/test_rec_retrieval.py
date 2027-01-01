@@ -186,7 +186,9 @@ class MechanismTests(RetrievalCase):
     def setUpClass(cls):
         import synth
         cls.tmp = tempfile.TemporaryDirectory()
-        cls.image = os.path.join(cls.tmp.name, "synth.rom")
+        folder = os.path.join(cls.tmp.name, "a" * 200)       # the path is a part of the refusal: a long one must fit too
+        os.mkdir(folder)
+        cls.image = os.path.join(folder, "synth.rom")
         with open(cls.image, "wb") as f:
             f.write(synth.build(full=True, pascal=True))
 
