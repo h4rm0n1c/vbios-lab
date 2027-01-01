@@ -3,7 +3,7 @@ import os
 import bit, display, tables, perf, power, catalogue, clocks as clk
 import kepler as k470
 import memory
-import gpio, therm, pwrtables, pwrpolicy, boardext, initscript, dcb43, clockrange, limits, lowpower, memclock, power_counter
+import gpio, therm, pwrtables, pwrpolicy, boardext, initscript, dcb43, clockrange, limits, lowpower, memclock, power_counter, board_power
 from container import inforom, resolve, u16, u32
 from evidence import section
 
@@ -278,6 +278,8 @@ def decode(b, base, exp, bitdir, family):
     out["limits"] = limits.limits(out, scripts, generation)
     out["memory_clocks"] = memclock.memory_clocks(out, generation)
     out["power_sensing"] = power_counter.power_sensing(out, generation)
+    out["power_sensing"].update(board_power.summary(out, generation, family))
+    out["power_sensing"]["evidence"] = out["power_sensing"]["evidence"] + ["board-power-shown"]
     return out
 
 def with_inforom(out, b, base, images):

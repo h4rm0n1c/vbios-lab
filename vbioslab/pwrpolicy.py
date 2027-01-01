@@ -46,7 +46,10 @@ def _header(b, a, hs, es, n, new):
     if hs >= at + 16:
         h["external_power_limits"] = {"D%d" % (k + 2): u32(b, a + at + 4 * k) for k in range(4)}
         named.update(range(at, at + 16))
-    h["unknown"] = [[k, 1, b[a + k]] for k in range(4, hs) if k not in named]
+    left = {k: b[a + k] for k in range(4, hs) if k not in named}
+    if new and 0x25 in left:                           # evidence "board-power-shown"
+        h["hide_board_power"] = bool(left[0x25] & 1); left[0x25] &= 0xfe
+    h["unknown"] = [[k, 1, x] for k, x in left.items()]
     return h
 
 def _class_fields(cls, e, new, take):

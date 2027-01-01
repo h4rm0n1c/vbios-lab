@@ -60,7 +60,7 @@ schemas; `tests/test_docs.py` checks registered tool and input names against thi
 
 | Tier | Tools |
 |---|---|
-| Image only (a path works unconfigured) | `vbios_profile`, `vbios_locate`, `vbios_read`, `vbios_vf_curve`, `vbios_memprog`, `vbios_power_counter`, `vbios_initregs`, `vbios_objvbios` with `image` |
+| Image only (a path works unconfigured) | `vbios_profile`, `vbios_locate`, `vbios_read`, `vbios_vf_curve`, `vbios_memprog`, `vbios_board_power`, `vbios_power_counter`, `vbios_initregs`, `vbios_objvbios` with `image` |
 | Corpus index | `vbios_find`, `vbios_census`, `vbios_select`, `vbios_pairwise`, `vbios_coverage`, `nvrs_diff`, `fw_vbios_ucodes` with `census`, and every image tool given a SHA-256 prefix |
 | Stock object and Unicorn Python | `stock_hal`, `stock_gpu_children`, `stock_gpu_hal_slot` |
 | Stock object (and nvdriver tools) | `stock_control`, `stock_address`, `stock_callsites`, `stock_field_writers`, `stock_register_refs`, `fw_index`, `fw_xref`, `fw_list`/`fw_info`/`fw_disasm` with `source=stock` |
@@ -168,6 +168,12 @@ image offsets and up to 256 bytes as hex. It reads the file you name; it does no
 Inputs: `image`, `strap` (0 to 31, read on the board), `mhz` (memory clock). Returns `registers` (address, mask, value,
 source), `frequency`, `strap_register` and `not_derived`. GM107 to GM206 and GP102 to GP108 with GDDR5 or GDDR5X; other images give `evidence_status` `not_available` with a `reason`. Rules, comparison and limits:
 [memprog.md](memprog.md).
+
+### `vbios_board_power`
+Inputs: `image`; `readings` of the power sensors, `{"0.0": mW}` or `{"0.0": {"mw": N, "ma": N, "mv": N}}` with the names `SENSOR.INPUT`; `pstate` (P0 to P15) for boards with an estimate for
+each P-state. Returns `nvidia_smi_power` with `nvidia_smi_reason`, `board_power`, each of the `channels` with `made_of` and its value or `no_value` with a reason, and `inputs`: the readings that
+exist and if the board power needs them. Without `readings` nothing is missing but the values. `flag`: the board power needs more than one sensor. Maxwell, Pascal and Volta; other chips give
+`evidence_status` `not_available` with a `reason`. Rules, comparison and limits: [board-power.md](board-power.md).
 
 ### `vbios_power_counter`
 Inputs: `image`, `mv` (core voltage), `temperature_c`, and `leakage_ma` or `fuses` (`{"9": N}`: raw values of the fuse fields). Returns for each

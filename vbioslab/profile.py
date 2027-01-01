@@ -260,7 +260,8 @@ def text(p):
                      + (f"; {dv.get('type_name') or hex(dv['type'])} at 0x{dv['address_7bit']:02x}, port {dv.get('logical_port')}"
                         if isinstance(dv, dict) else f"; {dv}" if dv else ""))
     how = p["power_sensing"]
-    if how["status"] == "decoded": L.append("  board power by: " + how["kind"])
+    if how["status"] == "decoded": L.append("  board power by: " + how["kind"] + ("; " + how["flag"] if "flag" in how else ""))
+    L.append("  nvidia-smi power: %s (%s)" % (how["nvidia_smi_power"], how["nvidia_smi_reason"]))
     if "voltage_map_evaluation" in p:
         e = p["voltage_map_evaluation"]
         L.append(f"  evaluation (caller inputs {e.get('inputs')}; not a physical limit): "

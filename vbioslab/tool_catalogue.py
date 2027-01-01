@@ -130,6 +130,10 @@ CATALOGUE = {
         space="Coordinates of offset: pointer (value stored in the ROM, default), image or file.")},
     "vbios_memprog": {"effects": READ, "narrow": None, "params": _p(
         image=IMAGE, strap="Strap value read on the board (0..31).")},
+    "vbios_board_power": {"effects": READ, "narrow": None, "params": _p(
+        image=IMAGE,
+        readings="{\"SENSOR.INPUT\": mW} or {\"SENSOR.INPUT\": {\"mw\": N, \"ma\": N, \"mv\": N}}; the names are in inputs.",
+        pstate="P0 to P15, for estimates per P-state.")},
     "vbios_power_counter": {"effects": READ, "narrow": None, "params": _p(
         image=IMAGE,
         mv="Core voltage in mV, 300..2000.",

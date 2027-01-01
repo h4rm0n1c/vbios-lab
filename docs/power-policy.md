@@ -79,4 +79,4 @@ Not in that answer, so read from stock's code only: filter size or divisor, `per
 
 ## Not known
 
-Class 2 and 10 byte 0x12 (stock wants it to be not zero), the two `scales_raw`, flag bit 5 of classes 2, 3, 6 and 10, header bytes 0x24 to 0x27, and the violation fields.
+Class 2 and 10 byte 0x12 (stock wants it to be not zero), the two `scales_raw`, flag bit 5 of classes 2, 3, 6 and 10, header bytes 0x24, 0x26, 0x27 and bits 1 to 7 of 0x25 (bit 0 is `hide_board_power`, [board-power.md](board-power.md)), and the violation fields.

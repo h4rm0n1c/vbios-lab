@@ -255,6 +255,11 @@ CITES = {
                       "value is a current, +5 window, +9 bits 7:4 mode, +11 / +12 entry of the Power Leakage table for leakage / scale, dwords +13 / +17 "
                       "for types 7 and 8. The Therm HAL writes them (slot 392)"),
     "power-sensing": ("stock-derived", "read", "R580 _nv013043rm: class 1 = I2C sensor chip, class 2 = counter in the GPU. The answer is what the VBIOS lists"),
+    "board-power": ("stock-derived", "read", "PMU firmware of 580.178.04, run offline: sensor rows and sums GM107 0x13b67, GM20x 0x17b88 and 0x17eda, GP100 0x128e1, "
+                    "GP102 to GP108 0x1c6fb, GV100 0x18c54; estimates GM107 0x13b87, GP102 to GP108 0x1caaa (fixed) and 0x1caf0 (P-states)"),
+    "board-power-shown": ("stock-derived", "read", "libnvidia-ml.so.580.178.04 0xfda90 (nvmlDeviceGetPowerUsage): not supported when control 0x2080a618 has version >= 0x30 "
+                          "and byte 0x35 set, then when control 0x2080a612 has byte 0 != 1 or channel 0xff at 0x10. Byte 0x35 is Power Policy header byte 0x25 bit 0 "
+                          "(_nv013040rm, _nv051701rm); _nv051722rm sets it for the GP107 boards G210-0000/0001 and G212-0500..0502 below a build number"),
     "power-counter": ("stock-derived", "read", "configuration _nv059271rm (GM10x), _nv059272rm (GM20x), _nv059273rm (GP10x); scale _nv015562rm and the "
                       "PMU firmware, run offline; compared with a GTX 750 Ti (docs/power-counter.md)"),
     "psens-config": ("public layout", "n/a", "envytools: u16 at +11 'config' of an INA3221 sensor entry; nouveau "

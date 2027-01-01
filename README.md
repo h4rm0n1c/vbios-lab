@@ -8,8 +8,14 @@ decodes far more; it uses envytools as one of its sources and as a reference.
 The folder [nvx/](nvx/README.md) goes one step further: what does NVIDIA's driver **do** with a value? It runs the driver's own code offline, and holds
 a map from the bytes of a GM107 VBIOS to the registers that they reach.
 
-Version 0.15.0. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
+Version 0.16.0. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
 Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
+
+## 0.16.0
+
+**`vbios_board_power`** makes the board power from sensor readings as NVIDIA's driver does, and says whether `nvidia-smi` shows it or `[N/A]`, with the reason: for example why a GTX 1050
+shows `N/A`. Boards whose power needs more than one sensor are flagged. Maxwell, Pascal and Volta. Rules, comparison and limits:
+[docs/board-power.md](docs/board-power.md); changes: [docs/release-0.16.0.md](docs/release-0.16.0.md). An inventory must be built again.
 
 ## 0.15.0
 
@@ -524,6 +530,7 @@ vbioslab/regress.py            known-answer regression runner
 vbioslab/memseq.py             PMU memory scripts: read, label, compare, run offline (command only, docs/memseq.md)
 vbioslab/memprog.py            memory switch register words and their MCP tool (tools_memprog.py, docs/memprog.md)
 vbioslab/power_counter.py      power counter words, sensor chip or counter, and the MCP tool (tools_power_counter.py, docs/power-counter.md)
+vbioslab/board_power.py        board power from sensor readings, and if nvidia-smi shows it, and the MCP tool (tools_board_power.py, docs/board-power.md)
 vbioslab/pmu_images.py         one profile per PMU firmware image, and the registers behind its ports (docs/firmware.md)
 vbioslab/vfcurve.py            voltage/frequency evaluator and its MCP tool (tools_vfcurve.py, docs/vf-curve.md)
 vbioslab/mapvolt.py            the same for Kepler and Maxwell: clock steps, P-states and voltage map 0x20
@@ -567,6 +574,8 @@ parts with the `reply_part` argument every tool takes (docs/mcp-tools.md, "Retri
 - `vbios_read`: up to 256 bytes at an address, in the same coordinates.
 - `vbios_memprog`: the timing, mode register, control, PLL and voltage line words of stock's GDDR5 and GDDR5X memory switch for one strap and clock,
   derived from the image (Maxwell, Pascal). Not a proof that a clock is safe. See [docs/memprog.md](docs/memprog.md).
+- `vbios_board_power`: the board power and the power of each supply from sensor readings, as NVIDIA's driver makes them, and whether `nvidia-smi`
+  shows it (Maxwell, Pascal, Volta). See [docs/board-power.md](docs/board-power.md).
 - `vbios_power_counter`: the register words of the power counter in the GPU for one voltage, temperature and leakage current, and the register to
   read (Maxwell, Pascal). See [docs/power-counter.md](docs/power-counter.md).
 - `vbios_vf_curve`: the rail voltage an image asks for at a clock, or the clock it asks for at a voltage, also for
