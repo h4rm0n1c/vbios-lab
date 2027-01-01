@@ -231,6 +231,9 @@ class Synthetic(unittest.TestCase):
         self.assertEqual(second["limits_mv"]["rail maximum (voltage device)"], 1250)
         self.assertEqual(vfcurve.vf_curve(d, clocks={"MCLK": 877}, rail=1)["rail"]["rail_mv"], 906.25)
         self.assertEqual(second["rails"]["count"], 2)
+        for master, slave, reported in ((0, 1, {"least": 0.0, "most": 181.25, "applied": False}), (1, 0, None)):
+            d["voltage_policy"] = {"entries": [{"master_domain": master, "slave_domain": slave, "slave_minus_master_mv": [0.0, 181.25]}]}
+            self.assertEqual(vfcurve.vf_curve(d, mhz=1380).get("rail_1_minus_rail_0_mv"), reported)
         with self.assertRaisesRegex(vfcurve.Refused, "no rail 1"):
             vfcurve.vf_curve(synthetic(), mhz=1380, rail=1)
 
