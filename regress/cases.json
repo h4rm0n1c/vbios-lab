@@ -57,8 +57,8 @@
    ],
    "evidence": "objvbios-verify-2026-12-17.md",
    "expected": {
-    "images": 1211,
-    "comparable_fields": 58430,
+    "images": 1213,
+    "comparable_fields": 58554,
     "disagreements": 0
    }
   },
@@ -71,11 +71,11 @@
    "evidence": "initregs-vs-nvbios-2026-12-17.md",
    "expected": {
     "image_sha256_prefix": "7071feb3ffb6",
-    "ours_registers": 919,
+    "ours_registers": 927,
     "nvbios_registers": 927,
     "ours_only": 0,
-    "nvbios_only": 8,
-    "nvbios_only_in_stock_skipped_generic_condition": 8
+    "nvbios_only": 0,
+    "nvbios_only_in_stock_skipped_generic_condition": 0
    }
   },
   {
@@ -98,21 +98,21 @@
    ],
    "evidence": "vbios-ucode-census-2026-12-17.md",
    "expected": {
-    "p_v2": 828,
+    "p_v2": 830,
     "p_v1": 328,
     "bit_without_p": 23,
     "without_bit": 32,
-    "populated_descriptors": 2359,
-    "empty_descriptors": 1460,
+    "populated_descriptors": 2365,
+    "empty_descriptors": 1464,
     "app_target_forms": {
-     "1/1 V1": 828,
+     "1/1 V1": 830,
      "2/1 V1": 200,
      "3/1 V1": 200,
-     "4/1 V1": 647,
-     "5/0 V2": 456,
+     "4/1 V1": 649,
+     "5/0 V2": 458,
      "5/1 V1": 28
     },
-    "expansion_adjusted": 628
+    "expansion_adjusted": 630
    }
   },
   {
@@ -122,7 +122,7 @@
    ],
    "evidence": "objvbios-verify-2026-12-17.md; vbios-ucode-census-2026-12-17.md",
    "expected": {
-    "images": 1211,
+    "images": 1213,
     "differing_pointers": 0
    }
   },
