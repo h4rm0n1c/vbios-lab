@@ -66,7 +66,8 @@ The file is data, not code, but whoever can write the folder can falsify replies
 
 More on what a reply does and does not show:
 - `mclk`: [E] against [O], all six captured switch scripts (750 Ti 405/2700/405 MHz, P40 405/3615/405 MHz; 627 steps) are equal word
-  for word; `--trained` sets two flags that stock sets when it loads the training patterns. Not
+  for word (checked again on 1 January 2027). For the P40: --chip GP102 --at 175591.755 --trained, 3615000. `--trained`
+  sets two flags that stock sets when it loads the training patterns. check_memory_switch.py repeats the three P40 switches. Not
   covered: a board without its own trace, and what the PMU and the memory then do.
 - The whole start of stock runs for a GTX 750 Ti (GM107) and a Tesla P40 (GP102; --chip GP102). With --chip GP104 or GP106
   it also runs for boards without a fan; GP107 does not work yet; on a board with a fan stock's Fan initialiser fails (the P40 has none). Without --falcon pmu, the PMU firmware does not run: on GP10x each request of stock gets a modelled "done, no error" (the form of the
@@ -3073,7 +3074,7 @@ def blame_lines(world, rec, tail=12):
 
 
 # The memory-clock switch. Stock builds a script for its PMU; the words are at ClockManager+0x1658 when it is submitted.
-MCLK_BUILD, MCLK_SUBMIT = "_nv020828rm", "_nv020823rm"
+MCLK_BUILD, MCLK_SUBMIT, MCLK_POWER = "_nv020828rm", "_nv020823rm", "_nv043113rm"
 MCLK_BEFORE = ["_nv044233rm gpu MemorySystem", "_nv020549rm gpu ClockManager", "MemorySystem@0x6b0 0"]
 
 
@@ -3105,11 +3106,14 @@ def build_mclk(world, khz, trained=False, timeout=30.0):
     if trained:
         E.cpu.mem_write(fb + 0x8cd3, b"\1\1")
 
-    def submitted():
+    def submitted():  # stock waits for the PMU after this point, so the run ends here
+        E.cpu.emu_stop()
         buffer = E.q(clk + 0x1658)
         start, end = E.q(buffer + 0x10), E.q(buffer + 0x40)
         scripts.append(struct.unpack(f"<{(end - start) // 4}I", E.read(start, end - start)))
     world.at_entry(MCLK_SUBMIT, submitted)
+    if world.chip.startswith("GP"):  # stock first takes memory out of a power-saving state and waits for the PMU
+        world.answer(MCLK_POWER, 0, "the PMU has left the memory power-saving state")
     records.append(world.call(MCLK_BUILD, ["gpu", "ClockManager", str(khz), "0"], timeout))
     return script_steps(scripts[0]) if scripts else None, records
 
@@ -3169,13 +3173,20 @@ def cmd_writes(ns):
 _warm = None
 
 
+def own_recording(ns):
+    """The recording that this world was made from, for --at without --trace: only the P40's own world has one that knows times."""
+    path = ns.trace or (fw.nvx_where.P40_TRACE if ns.chip == "GP102" and not ns.rom else None)
+    return path and str(Path(path).resolve())
+
+
 def open_world(ns):
     world = _warm or World(ns.chip, stage=getattr(ns, "stage", "load"), trace=ns.trace, rom=ns.rom, assume=pairs(ns.assume),
                            patience=getattr(ns, "patience", None), card=getattr(ns, "card", None))
     if ns.at is not None:
-        if not (ns.trace or getattr(world, "trace_path", None)):
+        path = world.trace_path if world is _warm else own_recording(ns)
+        if not path:
             raise Missing("--at needs --trace")
-        world.at(ns.trace or world.trace_path, ns.at)
+        world.at(path, ns.at)
     if getattr(ns, "falcon", None):
         import nvx_live
         try:
@@ -3225,7 +3236,7 @@ def cmd_serve(ns):
         except OSError:
             path.unlink()
     _warm = World(ns.chip, trace=ns.trace, rom=ns.rom, patience=ns.patience, assume=pairs(ns.assume), card=ns.card)
-    _warm.trace_path = ns.trace and str(Path(ns.trace).resolve())
+    _warm.trace_path = own_recording(ns)
     server, old = socket.socket(socket.AF_UNIX), os.umask(0o077)
     server.bind(str(path))
     os.umask(old)
