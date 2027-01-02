@@ -8,8 +8,13 @@ decodes far more; it uses envytools as one of its sources and as a reference.
 The folder [nvx/](nvx/README.md) goes one step further: what does NVIDIA's driver **do** with a value? It runs the driver's own code offline, and holds
 a map from the bytes of a GM107 VBIOS to the registers that they reach.
 
-Version 0.17.1. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
+Version 0.18.0. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
 Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
+
+## 0.18.0
+
+NVIDIA's driver replaces some values of the VBIOS for listed boards. **`vbios_profile`** now shows them in `driver_changes`, the VBIOS value next to the driver's value, and
+**`vbios_vf_curve`** uses them. The curve calculates like NVIDIA's own PMU program, and gives the boot voltage of Pascal and Volta boards. Changes: [docs/release-0.18.0.md](docs/release-0.18.0.md). An inventory must be built again.
 
 ## 0.17.1
 
