@@ -68,13 +68,13 @@ class Refused(ValueError):
     """The tables or the chip are outside the rules that are established."""
 
 
-_F32 = struct.Struct("<f")
+_PACK, _UNPACK = struct.Struct("<f").pack, struct.Struct("<f").unpack
 
 
 def f32(x):
     """`x` rounded to the 32-bit float that NVIDIA's PMU program calculates with."""
     try:
-        return _F32.unpack(_F32.pack(x))[0]
+        return _UNPACK(_PACK(x))[0]
     except OverflowError:
         raise Refused("a value of an equation is too large for a 32-bit float")
 
@@ -102,6 +102,7 @@ class Board:
             raise Refused("clocks HAL %r: voltage/clock rules are established only for %s"
                           % (self.hal, "; ".join(SUPPORTED_HAL.values())))
         self.vars, self.equs, self.programs = vm["variables"], vm["equation_entries"], cp["entries"]
+        self._known = {}                              # equations that passed the checks
 
         volt = [v for v in self.vars if v["name"] == "voltage"]
         if len(volt) != 1:
@@ -183,6 +184,12 @@ class Board:
         return eq[self.rail_index]
 
     def _equation(self, i):
+        e = self._known.get(i)
+        if e is None:
+            e = self._known[i] = self._checked_equation(i)
+        return e
+
+    def _checked_equation(self, i):
         if i is None or not 0 <= i < len(self.equs):
             raise Refused("equation index %r is outside the table" % i)
         e = self.equs[i]

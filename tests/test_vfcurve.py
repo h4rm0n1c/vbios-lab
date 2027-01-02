@@ -117,6 +117,7 @@ def made_up():
     ends = lambda a, b, top, nxt=None, lo=-FLT, hi=FLT: {"type": 2, "name": "min/max", "next": nxt, "max": top, "equations": [a, b],
                                                          "out_range_f32": [lo, hi]}
     board = object.__new__(vfcurve.Board)
+    board._known = {}
     board.vars = [variable("fuse", 1700.5, 2200.25, fuse_id=7, scale_raw=4096, offset_raw=0),
                   variable("temperature", 10.0, 105.0, channel=0), variable("voltage", 450000.0, 1175000.0),
                   variable("product", variables=[0, 1]), variable("sum", variables=[3, 2]), variable("voltage", 7.5, 7.5),
