@@ -268,11 +268,11 @@ def control_rows(row, used, kind, dram=False, edc=True):
         put(acc, r, m, v, "strap byte 0x07 bits 3:2")
     for r, byte, lo, slots in ((0x65c, 0x11, 2, 3), (0x8e0, 0x13, 0, 2)):
         # an index into a list of scripts. _nv045445rm gives the slots when the driver loads: the script of the present clock keeps the
-        # slot in use (a card starts at the lowest clock, in slot 0), then the rows fill the free slots in order
+        # slot in use (a card starts at the lowest clock, in slot 0), then the rows fill the free slots in the order of the clock.
+        # _nv045446rm gives the slots of the second list in the order of the clock only
         v = _field(b, byte, lo, 2)
         if v is None: continue
-        first = min(used, key=lambda u: int.from_bytes(u[0][2:4], "little") & 0x3fff)
-        order = list(dict.fromkeys(_field(u[0], byte, lo, 2) for u in (first, *used)))
+        order = list(dict.fromkeys(_field(u[0], byte, lo, 2) for u in sorted(used, key=lambda u: int.from_bytes(u[0][2:4], "little") & 0x3fff)))
         if v in order[:slots] and max(order) < slots:
             put(acc, r, 0xff, order.index(v) * 0x11, "base byte 0x%02x bits %d:%d, slot of the memory script" % (byte, lo + 1, lo))
     put(acc, 0x800, 3 << 4, (_field(s, 3, 4, 2) ^ _field(s, 3, 6, 2)) << 4, "strap byte 0x03 bits 5:4 xor bits 7:6")
@@ -371,7 +371,8 @@ def tables(path, strap, mhz):
     edc = token is not None and token["size"] > 0x25 and bool(b[base + token["rel"] + 0x25] & 0x40)
     return dict(bytes=b, image=r, edc=edc, family=fam, decoded=dec, memory=mem, types=types, clock=clock, base=base, info3=info3, limit=limit,
                 ramcfg_index=g, entry=e, above=above, parts=parts, row=(entry, sub, times),
-                used=[parts(x) for x in clock["entries"] if not x["unused"] and x["straps"][g]["timing_index"] < len(tweak["entries"])],
+                # stock sorts the rows by clock (_nv045883rm) before it uses them; rows of the same clock keep their order
+                used=[parts(x) for x in sorted(clock["entries"], key=lambda x: x["max_mhz"]) if not x["unused"] and x["straps"][g]["timing_index"] < len(tweak["entries"])],
                 info_index=None if not sel["info_entries"] else min(sel["info_entries"], key=lambda e: (e["slot"], e["index"]))["index"],
                 info_entries=sel["info_entries"])
 

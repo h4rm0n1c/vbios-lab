@@ -153,10 +153,10 @@ class Control(unittest.TestCase):
         self.assertEqual([slot(i, (0, 1, 2)) for i in (0, 1, 2)], [[0], [0x11], [0x22]])
         self.assertEqual([slot(2, (0, 2, 2)), slot(3, (0, 3))], [[0x11], []])
 
-    def test_the_script_of_the_lowest_clock_has_slot_0(self):
+    def test_slots_are_in_the_order_of_the_clock(self):     # _nv045883rm sorts the rows
         def row(i, mhz): b = bytearray(20); b[0x11] = i << 2; b[2:4] = (mhz | 0x4000).to_bytes(2, "little"); return bytes(b), bytes(11), bytes(0x44)
         used = [row(1, 3000), row(2, 810), row(0, 405)]
-        self.assertEqual([v for u in used for r, _m, v, *_ in memprog.control_rows(u, used, "P")[0] if r == 0x65c], [0x11, 0x22, 0])
+        self.assertEqual([v for u in used for r, _m, v, *_ in memprog.control_rows(u, used, "P")[0] if r == 0x65c], [0x22, 0x11, 0])
 
 
 def image(prefix):

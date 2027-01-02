@@ -63,6 +63,35 @@ class Scripts(unittest.TestCase):
                 compared += 1
         if not compared: self.skipTest("no image of the fixture is indexed")
 
+    def test_rows_out_of_order(self):
+        """Stock sorts the clock rows before it uses them. With the rows of a GTX 1080 Ti in reverse order it built the same 49 scripts."""
+        import memprog, tempfile
+        done = 0
+        for c in FIXTURE:
+            try:
+                path = image(c["rom_sha256_prefix"], c["board"])
+            except (OSError, ValueError):
+                continue
+            t = memprog.tables(path, c["strap"], c["mhz"])
+            h, rows = t["clock"]["header"], [e["index"] for e in t["clock"]["entries"] if not e["unused"]]
+            size = h["base_entry_size"] + h["strap_entry_count"] * h["strap_entry_size"]
+            start = t["base"] + t["clock"]["rel"] + h["header_size"]
+            data = bytearray(t["bytes"])
+            for to, source in zip(rows, reversed(rows)):
+                data[start + to * size:start + (to + 1) * size] = t["bytes"][start + source * size:start + (source + 1) * size]
+            self.assertNotEqual(data, t["bytes"])
+            with tempfile.NamedTemporaryFile(suffix=".rom") as f:
+                f.write(data); f.flush()
+                regs = {int(a, 16): v for a, v in c["regs"].items()}
+                got = memorder.build(f.name, c["strap"], c["mhz"], None, regs, c["state"], bool(c["trained"]))
+            self.assertEqual([x["step"] for x in got["steps"]], c["steps"], (c["board"], c["case"])); done += 1
+        if not done: self.skipTest("no image of the fixture is indexed")
+
+    def test_partition_mask(self):
+        for mask in (0, 1 << 16, -1):
+            with self.assertRaisesRegex(memorder.Refused, "fbp_mask"):
+                memorder.build("none", 0, 405, 810, {}, {"fbp_mask": mask})
+
     def test_stock_scripts(self):
         compared, missing = 0, set()
         for c in FIXTURE:

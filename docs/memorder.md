@@ -62,7 +62,8 @@ The order below is the order of the script. Times are constants of stock's code 
 | `start_framebuffer` | `800` or EDC replay on, periodic training, `op20` start, `op34(0xb)`, `200` bit 11, L2 setting | periodic training if `S[7]` bit 1. Vendor commands by board flags | 1000 ns after `0x..340`; 4 ns in the vendor commands |
 
 Script slots: when the driver loads, the script of the present clock keeps the slot that `0x..65c` shows; each other
-used row takes the first free slot (`_nv045445rm`).
+used row takes the first free slot (`_nv045445rm`), in the order of the clock: `_nv045883rm` sorts the rows before.
+The second list (`0x..8e0`) has its slots in the order of the clock only (`_nv045446rm`).
 
 ## GM107
 

@@ -105,7 +105,7 @@ touch the register bits. `kept` lists these bits for the board. The flags were r
 strap 0x02 bits 1:0; the inverted fields of strap 0x01 have the same rule as the others.
 
 **Script slots.** The clock table header points to a list of 3 scripts, on Pascal also to a second list of 2; each of 817 images has exactly
-these counts. Stock loads them into slots in the order of the rows, after the script of the clock that the card runs at, which stays in the
+these counts. Stock loads them into slots in the order of the clock (`_nv045883rm` sorts the rows), after the script of the clock that the card runs at, which stays in the
 slot in use (`_nv045445rm`). The tool assumes a card that starts at its lowest clock in slot 0.
 
 **Compared with the recorded switches** (last value of each register, 13 scripts of five boards, whole words and control bits together): 489 registers equal, 6 differ.

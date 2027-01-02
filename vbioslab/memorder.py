@@ -233,12 +233,11 @@ class Tables:
 
     def script_slot(self, load_slot, load_mhz=None):
         """The slot of 0x65c that holds the target row's script (_nv045445rm, at driver load): the script of the clock of
-        that time stays in the slot in use, then each used row takes the first free one. None: no slot for it."""
-        mhz_of = lambda u: int.from_bytes(u[0][2:4], "little") & 0x3fff    # the row's lowest clock
+        that time stays in the slot in use, then each used row takes the first free one, in the order of the clock. None: no slot for it."""
         if load_mhz:
             first = memprog.tables(self.path, self.strap, load_mhz)["row"][0]
         else:                   # 0: stock could not read the clock, and its row lookup (_nv045096rm) ends at the last row
-            first = (min if load_mhz is None else max)(self.used, key=mhz_of)[0]
+            first = self.used[0 if load_mhz is None else -1][0]
         ids = list(dict.fromkeys(b[0x11] >> 2 & 3 for b in (first, *(u[0] for u in self.used))))
         if load_slot > 2 or len(ids) > 3:
             return None
@@ -1268,6 +1267,9 @@ def build(path, strap, to_mhz, from_mhz=None, regs=None, state=None, trained=Fal
     if unknown:
         raise Refused("unknown driver state: %s" % ", ".join(sorted(unknown)))
     state = {**STATE, **(state or {})}
+    mask = state["fbp_mask"]
+    if mask is not None and not 0 < mask < 1 << 16:
+        raise Refused("fbp_mask 0x%x: it must name at least one of the partitions 0 to 15 and no other" % mask)
     if from_mhz == to_mhz:
         return {"to_mhz": to_mhz, "steps": [], "note": "stock builds no script when the clock does not change"}
     tables = Tables(path, strap, to_mhz)
