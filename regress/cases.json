@@ -57,8 +57,8 @@
    ],
    "evidence": "objvbios-verify-2026-12-17.md",
    "expected": {
-    "images": 1213,
-    "comparable_fields": 58554,
+    "images": 1223,
+    "comparable_fields": 59174,
     "disagreements": 0
    }
   },
@@ -86,8 +86,8 @@
    ],
    "evidence": "vbios-ucode-census-2026-12-17.md",
    "expected": {
-    "images": 9,
-    "parsed": 9,
+    "images": 14,
+    "parsed": 14,
     "coordinate_agreements": true
    }
   },
@@ -98,21 +98,21 @@
    ],
    "evidence": "vbios-ucode-census-2026-12-17.md",
    "expected": {
-    "p_v2": 830,
+    "p_v2": 840,
     "p_v1": 328,
     "bit_without_p": 23,
     "without_bit": 32,
-    "populated_descriptors": 2365,
-    "empty_descriptors": 1464,
+    "populated_descriptors": 2395,
+    "empty_descriptors": 1484,
     "app_target_forms": {
-     "1/1 V1": 830,
+     "1/1 V1": 840,
      "2/1 V1": 200,
      "3/1 V1": 200,
-     "4/1 V1": 649,
-     "5/0 V2": 458,
+     "4/1 V1": 659,
+     "5/0 V2": 468,
      "5/1 V1": 28
     },
-    "expansion_adjusted": 630
+    "expansion_adjusted": 640
    }
   },
   {
@@ -122,7 +122,7 @@
    ],
    "evidence": "objvbios-verify-2026-12-17.md; vbios-ucode-census-2026-12-17.md",
    "expected": {
-    "images": 1213,
+    "images": 1223,
     "differing_pointers": 0
    }
   },
@@ -173,7 +173,7 @@
    ],
    "evidence": "power-policy-v20-layout-2026-12-14.md (class-byte layout/mask); corpus census in this regression",
    "expected": {
-    "matching_images": 6,
+    "matching_images": 7,
     "row_index": 14,
     "raw_class": 42,
     "decoded_class": 10
