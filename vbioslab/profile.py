@@ -16,6 +16,7 @@ import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import inventory, tables, memory
 import identity
+import boardrules
 from decode import NOT_DECODED
 from evidence import CITES, cite
 from views import summary
@@ -77,6 +78,7 @@ def build(path, veval=None, strap=None, row=None):
          "display": d["display"], "inforom": d["inforom"], "perf_test_spec": d["perf_test_spec"],
          "not_decoded": NOT_DECODED}
     p["memory_tables"] = d.get("memory")
+    p["driver_changes"] = boardrules.driver_changes(d, r["inferred"]["family"])
     # Every other decoded section under its inventory name (power_topology, voltage_policy, power_leakage,
     # init_scripts, gpio, thermal_*, clock_programming, board_xref, ...), so that no decoded table is missing
     # from the profile while the census can count it.
@@ -129,6 +131,7 @@ def text(p):
     L += conflict_lines(i)
     if i.get("r470_unchecked"):
         L.append("Kepler    rules not checked against R470 (R580 / nvdriver only): " + ", ".join(i["r470_unchecked"]))
+    L += boardrules.text(p["driver_changes"])
     L.append("")
     ifr = c["ifr"]
     L.append(f"container {c['file_kind']}, image at file 0x{c['prefix_bytes']:x}"

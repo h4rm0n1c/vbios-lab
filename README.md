@@ -583,7 +583,8 @@ parts with the `reply_part` argument every tool takes (docs/mcp-tools.md, "Retri
 - `vbios_find`: corpus images by text, device id, chip, generation or BIOS version.
 - `vbios_profile`: one image; by default identity, containers (IFR base, expansion-ROM delta), BIT tokens and
   every table pointer in stored, image and file coordinates; `sections` for full decoded sections, `strap` for
-  memory configurations.
+  memory configurations. Section `driver_changes` lists the values that stock 580.178.04 replaces for this board
+  (GM107 to GV100), each with the VBIOS value and the driver value. The rules are in `vbioslab/board_rules.json`.
 - `vbios_locate`: one address between `pointer` (as stored in the ROM), `image` and `file` coordinates, with the
   IFR prefix and the expansion-ROM delta applied as stock does (`_nv060069rm`), and the decoded table at or below it.
 - `vbios_read`: up to 256 bytes at an address, in the same coordinates.
@@ -595,7 +596,9 @@ parts with the `reply_part` argument every tool takes (docs/mcp-tools.md, "Retri
   read (Maxwell, Pascal). See [docs/power-counter.md](docs/power-counter.md).
 - `vbios_vf_curve`: the rail voltage an image asks for at a clock, or the clock it asks for at a voltage, also for
   clocks above stock, against the VBIOS voltage limits (Kepler, Maxwell, Pascal, GV100). Unread fuses and temperature give
-  ranges; measured pairs can fit a fuse. A curve voltage is not a proof of stability. See [docs/vf-curve.md](docs/vf-curve.md).
+  ranges; measured pairs can fit a fuse. A curve voltage is not a proof of stability. Where the driver replaces
+  equations for the board, the reply uses the driver's values and also gives the answer from the VBIOS alone.
+  See [docs/vf-curve.md](docs/vf-curve.md).
 - `vbios_census`, `vbios_select`: distinct corpus images by `select` conditions, counted by any fields.
   Census excludes structural identity conflicts by default and reports the excluded count; add
   `identity_conflict=true` to inspect those images explicitly. Find and select return aggregate conflict counts,

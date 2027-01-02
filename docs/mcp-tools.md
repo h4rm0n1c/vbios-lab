@@ -138,7 +138,9 @@ with the values that exist (at most 20, most frequent first). Evidence: identity
 ### `vbios_profile`
 Inputs: `image`; `sections` (names to return in full); `strap` (memory configuration); `row` (the same
 for boards with selection mode 4, [memory.md](memory.md)); `path` (one subtree,
-for example `memory_tables.clock`; a bad step lists the keys). Returns identity, containers (IFR base, image
+for example `memory_tables.clock`; a bad step lists the keys). Section `driver_changes` holds the values that
+stock 580.178.04 sets over the VBIOS for this board ([vf-curve.md](vf-curve.md), "Boards where the driver changes
+the equations"). Returns identity, containers (IFR base, image
 chain, expansion-ROM delta, stock's `+0x1250` / `+0x124c` pair and whether it agrees with the profile),
 BIT tokens, every table pointer in stored, image and file coordinates, and the list of sections with their
 status (`absent` for a section that is null for this image, for example `pstate40_domains` on a P-state 5.0 image), and `census_names` (the profile sections that `vbios_census`/`vbios_select` know under another name, e.g.
@@ -184,7 +186,8 @@ leakage current, but the leakage word with the voltage and the temperature gives
 ### `vbios_vf_curve`
 The voltage an image asks for at a clock, or the clock it asks for at a voltage. Kepler, Maxwell, Pascal and
 GV100; other chips and unknown table types give `evidence_status` `not_available` with a `reason`. Rules, proof and limits:
-[vf-curve.md](vf-curve.md).
+[vf-curve.md](vf-curve.md). Where stock replaces equations for the board, the reply uses the driver's values,
+says so in `answer_uses` and gives `answer_with_raw_vbios_values`.
 
 Inputs: `image`; at most one of `mhz` (GPC domain), `mv` or `clocks` (`{domain: MHz}`, each independent); none gives
 a short curve. Optional: `fuses` (`{fuse id: value}`), `temperature_c`, `pairs` (measured `[mV, MHz]` or

@@ -8,6 +8,7 @@ import bisect
 import math
 import operator
 
+import boardrules
 import tables
 from evidence import cite
 
@@ -41,10 +42,11 @@ class Refused(ValueError):
     """The tables are outside the rules that are established."""
 
 
-def board_patches(rows, header, family, project):
-    """Stock's own corrections of voltage map entries for three board numbers; returns (rows, notes)."""
+def board_patches(rows, header, functions):
+    """Stock's own corrections of voltage map entries, for the `functions` whose board list names the board
+    (boardrules); returns (rows, notes)."""
     rows, notes = [dict(r, coefficients=list(r["coefficients"])) for r in rows], []
-    if family == "GM107" and project in ("2010-0050", "2010-0051"):              # _nv060909rm
+    if "_nv060909rm" in functions:
         first, last = header["byte7"], header.get("byte12", 0xff)
         for i in {first, last} if 0xff not in (first, last) else ():
             c = rows[i]["coefficients"] if i < len(rows) else []
@@ -52,7 +54,7 @@ def board_patches(rows, header, family, project):
             if new:
                 c[0] = new
                 notes.append(i)
-    elif family == "GM200" and project == "G600-0000" and len(rows) > 2:          # _nv060910rm
+    elif "_nv060910rm" in functions and len(rows) > 2:
         for i, lo, hi, c0 in ((1, 0x113113, 0x11ebc6, 0x1461525), (2, 0x1229cd, 0x12eb1e, 0x157d4b8)):
             if (rows[i]["min"], rows[i]["max"], rows[i]["coefficients"][0]) != (lo, hi, c0):
                 rows[i].update(min=lo, max=hi)
@@ -147,7 +149,7 @@ class Board:
         vm, cs, ps, dev = need
         self.family, self.generation = family, generation
         project = ((d.get("bit") or {}).get("i") or {}).get("fields", {}).get("board_project")
-        rows, self.patched = board_patches(vm["entries"], vm["header"], family, project)
+        rows, self.patched = board_patches(vm["entries"], vm["header"], {r["function"] for r, _ in boardrules.hits(d, family)})
         self.project, self.map = project, dict(vm, entries=rows)
         self.levels = regulator_levels(dev)
         self.mode = dev["fields"]["mode"]

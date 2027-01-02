@@ -1,0 +1,174 @@
+{
+ "about": "Values that stock driver 580.178.04 sets over the VBIOS for listed boards, GM107 to GV100. A board entry is [project, SKU, chip SKU, build number above, build number below]; both bounds are exclusive, null is any (_nv060129rm). A BIOS version entry is [BIT 'B' version, OEM version] (_nv060128rm).",
+ "driver": "580.178.04",
+ "rules": [
+  {"function": "_nv020001rm", "chips": ["GP102", "GP104", "GP106", "GP107", "GP108"], "table": "clock programming", "condition": null, "state": "meaning not established", "not_established": "consumer of object +0xd0/+0xd4 not followed, so the meaning of the pair is unknown", "lists": [
+    {"boards": [["G610", "0000", "400", null, "0x1521937"], ["G611", "0000", "400", null, "0x1521937"], ["G611", "0030", "450", null, "0x1521937"], ["G611", "0050", "350", null, "0x1521937"], ["G611", "0051", "350", null, "0x1521937"], ["G410", "0015", "140", null, "0x1521937"], ["G410", "0020", "300", null, "0x1521937"], ["G410", "0025", "150", null, "0x1521937"], ["G410", "0030", "400", null, "0x1521937"], ["G410", "0040", "410", null, "0x1521937"], ["G410", "0050", "410", null, "0x1521937"], ["G410", "0100", "100", null, "0x1521937"], ["G411", "0000", "400", null, "0x1521937"], ["G411", "0020", "200", null, "0x1521937"], ["G411", "0077", "200", null, "0x1521937"], ["G413", "0000", "400", null, "0x1521937"], ["G413", "0005", "410", null, "0x1521937"]],
+     "changes": [{"field": "clock programming entry 12 object +0xd0 (kHz)", "driver": 500000, "no_vbios_value": "not a value of the VBIOS: the driver sets it"}, {"field": "clock programming entry 12 object +0xd4", "driver": 48, "no_vbios_value": "not a value of the VBIOS: the driver sets it"}]},
+    {"boards": [["G210", "0000", "400", null, "0x1527a2e"], ["G210", "0001", "300", null, "0x1527a2e"], ["G110", "0000", "300", null, "0x1527a2e"], ["G110", "0002", "310", null, "0x1527a2e"], ["G111", "0000", "310", null, "0x1527a2e"], ["G111", "0001", "310", null, "0x1527a2e"]],
+     "changes": [{"field": "clock programming entry 12 object +0xd0 (kHz)", "driver": 500000, "no_vbios_value": "not a value of the VBIOS: the driver sets it"}, {"field": "clock programming entry 12 object +0xd4", "driver": 54, "no_vbios_value": "not a value of the VBIOS: the driver sets it"}]}
+  ]},
+  {"function": "_nv020000rm", "chips": ["GP104"], "table": "clock programming", "condition": "runs 020001 first; only if type 4 and max == 4004", "state": "established", "only_if": [[["cp", 10, "max_mhz"], 4004]], "lists": [
+    {"boards": [["G413", "0000", null, null, "0x13cc656"]],
+     "changes": [{"field": "clock programming entry 10 (MCLK) max MHz", "driver": 4513, "read": ["cp", 10, "max_mhz"]}]}
+  ]},
+  {"function": "_nv019999rm", "chips": ["GP102"], "table": "clock programming", "condition": "only when the VBIOS holds exactly 90/3417; runs 020001 first", "state": "established", "only_if": [[["cp_ratio", 12, "SYS2CLK"], 90], [["cp", 26, "max_mhz"], 3417]], "lists": [
+    {"boards": [["G611", "0000", "400", null, "0x15d87df"], ["G611", "0030", "450", null, "0x15d87df"], ["G611", "0050", "350", null, "0x15d87df"], ["G611", "0031", "450", null, "0x15dadb3"], ["G611", "0032", "450", null, "0x15dadb3"]],
+     "changes": [{"field": "clock programming entry 12 SYS2CLK ratio percent", "driver": 85, "read": ["cp_ratio", 12, "SYS2CLK"]}, {"field": "clock programming entry 26 SYS2CLK max MHz", "driver": 3240, "read": ["cp", 26, "max_mhz"]}]}
+  ]},
+  {"function": "_nv020376rm", "chips": ["GP100"], "table": "frequency controller group (ClockManager+0x1690)", "condition": "list2 off when registry RmDisableCLFCWar1969099=1", "state": "meaning not established", "not_established": "field names and units inside the controller entry", "lists": [
+    {"boards": [["H403", "0201", null, null, "0x13fbc66"], ["H400", "0201", null, null, "0x13fbc66"]],
+     "changes": [{"field": "every frequency controller, gain_proportional", "driver": 1011712, "read": ["fct", "gain_proportional"]}, {"field": "every frequency controller, integral_decay", "driver": 0, "read": ["fct", "integral_decay"]}, {"field": "every frequency controller, frequency_cap_mhz", "driver": 26, "read": ["fct", "frequency_cap_mhz"]}]},
+    {"boards": [["H403", "0201", null, null, "0x15a2a4a"]],
+     "changes": [{"field": "every frequency controller, voltage_delta_min_uv", "driver": -18750, "read": ["fct", "voltage_delta_min_uv"]}, {"field": "every frequency controller, voltage_delta_max_uv", "driver": 18750, "read": ["fct", "voltage_delta_max_uv"]}]}
+  ]},
+  {"function": "_nv020377rm", "chips": ["GV100"], "table": "frequency controller group", "condition": null, "state": "meaning not established", "not_established": "field names and units inside the controller entry", "lists": [
+    {"boards": [["G503", "0201", null, null, "0x159cecb"], ["G503", "0202", null, null, "0x159cecb"]],
+     "changes": [{"field": "every frequency controller, gain_proportional", "driver": 1101824, "read": ["fct", "gain_proportional"]}, {"field": "every frequency controller, voltage_delta_min_uv", "driver": -31250, "read": ["fct", "voltage_delta_min_uv"]}, {"field": "every frequency controller, voltage_delta_max_uv", "driver": 31250, "read": ["fct", "voltage_delta_max_uv"]}]}
+  ]},
+  {"function": "_nv050693rm", "chips": ["GM107", "GM108", "GM200", "GM204", "GM206"], "table": "P-state clock step offsets", "condition": "build < 0x111ab34 (second branch is a notebook rule)", "state": "established", "lists": [
+    {"boards": [["2010", "0050", null, null, "0x111ab34"], ["2010", "0051", null, null, "0x111ab34"]],
+     "changes": [{"field": "P0 GPC2CLK clock offset minimum kHz", "driver": -2000000, "no_vbios_value": "the tool does not decode this field"}, {"field": "P0 GPC2CLK clock offset maximum kHz", "driver": 2000000, "no_vbios_value": "the tool does not decode this field"}]}
+  ]},
+  {"function": "_nv050634rm", "chips": ["GM107"], "table": "BIT 'i' flags (board +0x540 bit 4)", "condition": null, "state": "established", "lists": [
+    {"boards": [["2012", "0504", null, null, "0x21324934"], ["2010", "0500", null, null, "0x21324934"], ["G200", "0500", null, null, "0x21333778"]],
+     "changes": [{"field": "auto boosted clocks supported", "driver": 1, "no_vbios_value": "the tool does not decode this field"}]}
+  ]},
+  {"function": "_nv050691rm", "chips": ["GM200"], "table": "P-state perf entries", "condition": null, "state": "meaning not established", "not_established": "identity of the structure holding the type 0x0d entries", "lists": [
+    {"boards": [["G600", "0000", null, null, null]],
+     "changes": [{"field": "P-state perf entry type 0x0d value (2000000 before)", "driver": 2004000, "no_vbios_value": "the driver object field has no decoded VBIOS field in this tool"}]}
+  ]},
+  {"function": "_nv050701rm", "chips": ["GM200"], "table": "virtual P-state table", "condition": "second change only if build < 0x127e597", "state": "established", "lists": [
+    {"boards": [["G600", "0000", null, null, null]],
+     "changes": [{"field": "virtual P-state rated_tdp GPC2CLK kHz", "driver": 2004000, "read": ["vp_khz", "rated_tdp"]}, {"field": "virtual P-state turbo_boost GPC2CLK kHz", "driver": 2152000, "read": ["vp_khz", "turbo_boost"], "build_below": "0x127e597"}]}
+  ]},
+  {"function": "_nv050676rm", "chips": ["GM200"], "table": "P-state table", "condition": "only if 3004 (16 of the 17 hit images; one already has 3304)", "state": "established", "lists": [
+    {"boards": [["G600", "0000", null, null, null]],
+     "changes": [{"field": "P2 memory clock MHz (per P-state here)", "driver": 3300, "read": ["pstate", "MCLK"]}]}
+  ]},
+  {"function": "_nv050635rm", "chips": ["GP102"], "table": "BIT 'i' flags", "condition": null, "state": "established", "lists": [
+    {"boards": [["G611", "0000", null, null, "0x1441bef"]],
+     "changes": [{"field": "auto boosted clocks supported", "driver": 1, "no_vbios_value": "the tool does not decode this field"}]}
+  ]},
+  {"function": "_nv050682rm", "chips": ["GP102"], "table": "P-state table", "condition": null, "state": "established", "lists": [
+    {"boards": [["G611", "0000", "400", null, "0x15d87df"], ["G611", "0030", "450", null, "0x15d87df"], ["G611", "0050", "350", null, "0x15d87df"], ["G611", "0031", "450", null, "0x15dadb3"], ["G611", "0032", "450", null, "0x15dadb3"]],
+     "changes": [{"field": "SYS2CLK max MHz of P-state objects 1 to 3 (all P-states shown)", "driver": 3240, "read": ["pstate", "SYS2CLK"]}]}
+  ]},
+  {"function": "_nv050702rm", "chips": ["GP104"], "table": "virtual P-state table", "condition": "only if selector 0xf==7 and row 6 is type 3 with 5005", "state": "established", "only_if": [[["vp_selector", 15], 7], [["vp_row", 6, "MCLK"], 5005]], "lists": [
+    {"boards": [["G413", "0000", null, null, "0x13cc656"]],
+     "changes": [{"field": "virtual P-state selector 0x0f row", "driver": 8, "read": ["vp_selector", 15]}, {"field": "virtual P-state row 6 MCLK MHz", "driver": 4513, "read": ["vp_row", 6, "MCLK"]}, {"field": "virtual P-state row 7 MCLK MHz", "driver": 4513, "read": ["vp_row", 7, "MCLK"]}]}
+  ]},
+  {"function": "_nv050683rm", "chips": ["GP104"], "table": "P-state table", "condition": "3-P-state VBIOS", "state": "established", "lists": [
+    {"boards": [["G413", "0000", null, null, "0x13cc656"]],
+     "changes": [{"field": "memory clock MHz of P-state object 2 (CUDA P2; all P-states shown)", "driver": 4513, "read": ["pstate", "MCLK"]}]}
+  ]},
+  {"function": "_nv051029rm", "chips": ["GP104", "GP106"], "table": "VFE equation table", "condition": null, "state": "established", "lists": [
+    {"boards": [["2914", "0010", "725", null, "0x14be4b2"], ["2914", "0030", "750", null, "0x14be4b2"], ["2915", "0010", "750", null, "0x14be4b2"], ["G418", "0501", "950", null, "0x14be4b2"], ["G418", "0502", "975", null, "0x14be4b2"], ["G418", "0532", "985", null, "0x14be4b2"]],
+     "changes": [{"field": "equation 0x94 (added)", "driver": {"variable": 0, "c0": 377500, "c1": -181.25, "c2": 0, "lo": 12500, "hi": 68750}, "read": ["vfe_add", 148], "note": "variable 0 is the speed fuse; the function never stores c2, so stock uses what that memory held before; 0 is taken here"}, {"field": "equation 0x7a next equation", "driver": 148, "read": ["vfe", 122, "next"]}, {"field": "equation 0x92 next equation", "driver": 148, "read": ["vfe", 146, "next"]}]}
+  ]},
+  {"function": "_nv050703rm", "chips": ["GP107"], "table": "virtual P-state header", "condition": null, "state": "established", "lists": [
+    {"boards": [["G210", "0000", null, null, "0x1455edf"], ["G210", "0001", null, null, "0x1455edf"]],
+     "changes": [{"field": "virtual P-state selector 0x13 (cuda_max) row", "driver": 255, "read": ["vp_selector", 19]}]},
+    {"boards": [["G210", "0000", null, null, "0x1455eaa"], ["G210", "0001", null, null, "0x1455ec0"], ["2904", "0001", null, null, "0x145aebf"]],
+     "changes": [{"field": "virtual P-state selector 0x13 (cuda_max) row", "driver": 255, "read": ["vp_selector", 19]}]}
+  ]},
+  {"function": "_nv051030rm", "chips": ["GP107"], "table": "VFE equation table", "condition": null, "state": "established", "lists": [
+    {"boards": [["G210", "0000", null, null, "0x1455edf"], ["G210", "0001", null, null, "0x1455edf"]],
+     "changes": [{"field": "equation 0x00 range low", "driver": 1025000, "read": ["vfe", 0, "lo"]}, {"field": "equation 0x00 range high", "driver": 1056250, "read": ["vfe", 0, "hi"]}, {"field": "equation 0x00 c0", "driver": 1100000, "read": ["vfe", 0, "c0"]}, {"field": "equation 0x17 range low", "driver": 581093.5625, "read": ["vfe", 23, "lo"]}, {"field": "equation 0x17 range high", "driver": 637872.3125, "read": ["vfe", 23, "hi"]}, {"field": "equation 0x17 c0", "driver": 816811.375, "read": ["vfe", 23, "c0"]}, {"field": "equation 0x17 c2", "driver": -2.1175535283579627e-12, "read": ["vfe", 23, "c2"]}, {"field": "equation 0x1b range low", "driver": 584360.9375, "read": ["vfe", 27, "lo"]}, {"field": "equation 0x1b range high", "driver": 642806.6875, "read": ["vfe", 27, "hi"]}, {"field": "equation 0x1b c0", "driver": 826999.125, "read": ["vfe", 27, "c0"]}, {"field": "equation 0x1b c2", "driver": -2.1318689001625923e-12, "read": ["vfe", 27, "c2"]}, {"field": "equation 0x1f range low", "driver": 584360.9375, "read": ["vfe", 31, "lo"]}, {"field": "equation 0x1f range high", "driver": 642806.6875, "read": ["vfe", 31, "hi"]}, {"field": "equation 0x1f c0", "driver": 826999.125, "read": ["vfe", 31, "c0"]}, {"field": "equation 0x1f c2", "driver": -2.1318689001625923e-12, "read": ["vfe", 31, "c2"]}, {"field": "equation 0x23 range low", "driver": 629249.6875, "read": ["vfe", 35, "lo"]}, {"field": "equation 0x23 range high", "driver": 700246.625, "read": ["vfe", 35, "hi"]}, {"field": "equation 0x23 c0", "driver": 923994.625, "read": ["vfe", 35, "c0"]}, {"field": "equation 0x23 c2", "driver": -3.4650609204850413e-12, "read": ["vfe", 35, "c2"]}, {"field": "equation 0x27 range low", "driver": 671648.125, "read": ["vfe", 39, "lo"]}, {"field": "equation 0x27 range high", "driver": 748055.5, "read": ["vfe", 39, "hi"]}, {"field": "equation 0x27 c0", "driver": 988854.5, "read": ["vfe", 39, "c0"]}, {"field": "equation 0x27 c2", "driver": -4.9336194851701265e-12, "read": ["vfe", 39, "c2"]}, {"field": "equation 0x2b range low", "driver": 681011.6875, "read": ["vfe", 43, "lo"]}, {"field": "equation 0x2b range high", "driver": 794952.75, "read": ["vfe", 43, "hi"]}, {"field": "equation 0x2b c0", "driver": 1154039.625, "read": ["vfe", 43, "c0"]}, {"field": "equation 0x2b c2", "driver": -3.849569534669639e-12, "read": ["vfe", 43, "c2"]}, {"field": "equation 0x2f range low", "driver": 759795.3125, "read": ["vfe", 47, "lo"]}, {"field": "equation 0x2f range high", "driver": 879601.25, "read": ["vfe", 47, "hi"]}, {"field": "equation 0x2f c0", "driver": 1257171.5, "read": ["vfe", 47, "c0"]}, {"field": "equation 0x2f c2", "driver": -7.1254942050902326e-12, "read": ["vfe", 47, "c2"]}, {"field": "equation 0x37 range low", "driver": 671648.125, "read": ["vfe", 55, "lo"]}, {"field": "equation 0x37 range high", "driver": 748055.5, "read": ["vfe", 55, "hi"]}, {"field": "equation 0x37 c0", "driver": 988854.5, "read": ["vfe", 55, "c0"]}, {"field": "equation 0x37 c2", "driver": -4.9336194851701265e-12, "read": ["vfe", 55, "c2"]}, {"field": "equation 0x3b range low", "driver": 629249.6875, "read": ["vfe", 59, "lo"]}, {"field": "equation 0x3b range high", "driver": 700246.625, "read": ["vfe", 59, "hi"]}, {"field": "equation 0x3b c0", "driver": 923994.625, "read": ["vfe", 59, "c0"]}, {"field": "equation 0x3b c2", "driver": -3.4650609204850413e-12, "read": ["vfe", 59, "c2"]}, {"field": "equation 0x3f range low", "driver": 584360.9375, "read": ["vfe", 63, "lo"]}, {"field": "equation 0x3f range high", "driver": 642806.6875, "read": ["vfe", 63, "hi"]}, {"field": "equation 0x3f c0", "driver": 826999.125, "read": ["vfe", 63, "c0"]}, {"field": "equation 0x3f c2", "driver": -2.1318689001625923e-12, "read": ["vfe", 63, "c2"]}, {"field": "equation 0x43 range low", "driver": 581093.5625, "read": ["vfe", 67, "lo"]}, {"field": "equation 0x43 range high", "driver": 637872.3125, "read": ["vfe", 67, "hi"]}, {"field": "equation 0x43 c0", "driver": 816811.375, "read": ["vfe", 67, "c0"]}, {"field": "equation 0x43 c2", "driver": -2.1175535283579627e-12, "read": ["vfe", 67, "c2"]}, {"field": "equation 0x47 range low", "driver": 581093.5625, "read": ["vfe", 71, "lo"]}, {"field": "equation 0x47 range high", "driver": 637872.3125, "read": ["vfe", 71, "hi"]}, {"field": "equation 0x47 c0", "driver": 816811.375, "read": ["vfe", 71, "c0"]}, {"field": "equation 0x47 c2", "driver": -2.1175535283579627e-12, "read": ["vfe", 71, "c2"]}]},
+    {"boards": [["2904", null, "725", null, "0x144a476"], ["2904", null, "750", null, "0x144a461"]],
+     "changes": [{"field": "equation 0x02 range low", "driver": 1056250, "read": ["vfe", 2, "lo"]}, {"field": "equation 0x02 range high", "driver": 1075000, "read": ["vfe", 2, "hi"]}, {"field": "equation 0x02 c0", "driver": 1101250, "read": ["vfe", 2, "c0"]}, {"field": "equation 0x07 range low", "driver": 1056250, "read": ["vfe", 7, "lo"]}, {"field": "equation 0x07 range high", "driver": 1075000, "read": ["vfe", 7, "hi"]}, {"field": "equation 0x07 c0", "driver": 1101250, "read": ["vfe", 7, "c0"]}, {"field": "equation 0x39 range low", "driver": 631249.6875, "read": ["vfe", 57, "lo"]}, {"field": "equation 0x39 range high", "driver": 702246.625, "read": ["vfe", 57, "hi"]}, {"field": "equation 0x39 c0", "driver": 925994.625, "read": ["vfe", 57, "c0"]}, {"field": "equation 0x3d range low", "driver": 673648.125, "read": ["vfe", 61, "lo"]}, {"field": "equation 0x3d range high", "driver": 750055.5, "read": ["vfe", 61, "hi"]}, {"field": "equation 0x3d c0", "driver": 990854.5, "read": ["vfe", 61, "c0"]}, {"field": "equation 0x41 range low", "driver": 683011.6875, "read": ["vfe", 65, "lo"]}, {"field": "equation 0x41 range high", "driver": 796952.75, "read": ["vfe", 65, "hi"]}, {"field": "equation 0x41 c0", "driver": 1156039.625, "read": ["vfe", 65, "c0"]}, {"field": "equation 0x55 range low", "driver": 631249.6875, "read": ["vfe", 85, "lo"]}, {"field": "equation 0x55 range high", "driver": 702246.625, "read": ["vfe", 85, "hi"]}, {"field": "equation 0x55 c0", "driver": 925994.625, "read": ["vfe", 85, "c0"]}, {"field": "equation 0x59 range low", "driver": 673648.125, "read": ["vfe", 89, "lo"]}, {"field": "equation 0x59 range high", "driver": 750055.5, "read": ["vfe", 89, "hi"]}, {"field": "equation 0x59 c0", "driver": 990854.5, "read": ["vfe", 89, "c0"]}, {"field": "equation 0x5d range low", "driver": 683011.6875, "read": ["vfe", 93, "lo"]}, {"field": "equation 0x5d range high", "driver": 796952.75, "read": ["vfe", 93, "hi"]}, {"field": "equation 0x5d c0", "driver": 1156039.625, "read": ["vfe", 93, "c0"]}, {"field": "equation 0x69 range low", "driver": 673648.125, "read": ["vfe", 105, "lo"]}, {"field": "equation 0x69 range high", "driver": 750055.5, "read": ["vfe", 105, "hi"]}, {"field": "equation 0x69 c0", "driver": 990854.5, "read": ["vfe", 105, "c0"]}, {"field": "equation 0x6d range low", "driver": 631249.6875, "read": ["vfe", 109, "lo"]}, {"field": "equation 0x6d range high", "driver": 702246.625, "read": ["vfe", 109, "hi"]}, {"field": "equation 0x6d c0", "driver": 925994.625, "read": ["vfe", 109, "c0"]}, {"field": "equation 0x81 range low", "driver": 673648.125, "read": ["vfe", 129, "lo"]}, {"field": "equation 0x81 range high", "driver": 750055.5, "read": ["vfe", 129, "hi"]}, {"field": "equation 0x81 c0", "driver": 990854.5, "read": ["vfe", 129, "c0"]}, {"field": "equation 0x85 range low", "driver": 631249.6875, "read": ["vfe", 133, "lo"]}, {"field": "equation 0x85 range high", "driver": 702246.625, "read": ["vfe", 133, "hi"]}, {"field": "equation 0x85 c0", "driver": 925994.625, "read": ["vfe", 133, "c0"]}]}
+  ]},
+  {"function": "_nv050684rm", "chips": ["GV100"], "table": "P-state table", "condition": "3-P-state VBIOS", "state": "established", "lists": [
+    {"boards": [["G500", "0000", "400", null, "0x1623da3"]],
+     "changes": [{"field": "P2 max MHz of clock domain 0 (all P-states shown)", "driver": 1335, "read": ["pstate", 0]}, {"field": "P2 max MHz of clock domain 1 (all P-states shown)", "driver": 1267, "read": ["pstate", 1]}, {"field": "P2 max MHz of clock domain 3 (all P-states shown)", "driver": 1237, "read": ["pstate", 3]}, {"field": "P2 max MHz of clock domain 5 (all P-states shown)", "driver": 1200, "read": ["pstate", 5]}]}
+  ]},
+  {"function": "_nv050637rm", "chips": ["GV100"], "table": "P-state / virtual P-state header flags", "condition": null, "state": "meaning not established", "not_established": "user-facing name of the feature behind the controls", "lists": [
+    {"boards": [["G500", "0000", "400", null, null], ["G500", "0000", "875", null, null]],
+     "changes": [{"field": "P-state header flag bit 2 copy (controls 0x2080a02a, 0x2080e02c)", "driver": 1, "no_vbios_value": "the tool does not decode this field"}]}
+  ]},
+  {"function": "_nv051031rm", "chips": ["GV100"], "table": "VFE equation table", "condition": "only if those exact values", "state": "established", "only_if": [[["vfe", 4, "lo"], -75000], [["vfe", 4, "c1"], -25000]], "lists": [
+    {"boards": [["G500", "0200", "893", null, "0x17493e3"]],
+     "changes": [{"field": "equation 0x04 range low", "driver": 0, "read": ["vfe", 4, "lo"]}, {"field": "equation 0x04 c1", "driver": 0, "read": ["vfe", 4, "c1"]}]}
+  ]},
+  {"function": "_nv051718rm", "chips": ["GM204"], "table": "Pmgr+0x1030 object", "condition": "Pmgr+0x1030 nonzero", "state": "meaning not established", "not_established": "meaning", "lists": [
+    {"boards": [["G401", "0000", null, null, "0x11ed661"], ["G401", "0010", null, null, "0x11ed661"]],
+     "changes": [{"field": "Pmgr+0x1030 object byte +0x1034", "driver": "1000 / x", "no_vbios_value": "the driver object field has no decoded VBIOS field in this tool"}]}
+  ]},
+  {"function": "_nv051721rm", "chips": ["GP106"], "table": "power policy table", "condition": "second branch also needs bios_version (051572)", "state": "meaning not established", "not_established": "name of +0x3c4", "lists": [
+    {"boards": [["2914", "0030", "750", null, "0x1620987"]],
+     "changes": [{"field": "power policy +0x3c4", "driver": 32001, "no_vbios_value": "the driver object field has no decoded VBIOS field in this tool"}]}
+  ]},
+  {"function": "_nv051690rm", "chips": ["GP106"], "table": "power sensor / relationship table", "condition": "board AND bios_version (65 pairs) AND build in range", "state": "established", "lists": [
+    {"boards": [["G410", "0020", null, "0x13e6ab8", "0x150af5a"], ["G410", "0030", null, "0x13e6ab8", "0x150af5a"], ["G410", "0100", null, "0x13e6ab8", "0x150af5a"]],
+     "bios_versions": [["0x86060e00", "0xf"], ["0x86060e00", "0x13"], ["0x86060e00", "0x14"], ["0x86060e00", "0x15"], ["0x86060e00", "0x16"], ["0x86060e00", "0x3a"], ["0x86060e00", "0x71"], ["0x86060e00", "0xa9"], ["0x86060e00", "0xb3"], ["0x86061300", "0xe"], ["0x86061300", "0xf"], ["0x86061300", "0x11"], ["0x86061300", "0x12"], ["0x86063900", "0x12"], ["0x86063900", "0x13"], ["0x86063900", "0x14"], ["0x86063900", "0x15"], ["0x86063900", "0x16"], ["0x86063900", "0x17"], ["0x86063900", "0x18"], ["0x86063900", "0x19"], ["0x86061100", "0xf"], ["0x86061100", "0x10"], ["0x86061100", "0x18"], ["0x86061100", "0x22"], ["0x86061100", "0x23"], ["0x86061100", "0x48"], ["0x86061100", "0x61"], ["0x86061100", "0x6d"], ["0x86063c00", "0x3a"], ["0x86063c00", "0x3b"], ["0x86063c00", "0x3c"], ["0x86063c00", "0x3d"], ["0x86063c00", "0x3e"], ["0x86063c00", "0x3f"], ["0x86063c00", "0x40"], ["0x86063c00", "0x41"], ["0x86063c00", "0xb2"], ["0x86063c40", "0x21"], ["0x86063c40", "0x23"], ["0x86063c40", "0x24"], ["0x86063c40", "0x25"], ["0x86063c40", "0x26"], ["0x86063c40", "0x27"], ["0x86063c40", "0xb"], ["0x86064500", "0x20"], ["0x86064500", "0x21"], ["0x86064500", "0x22"], ["0x86064500", "0x23"], ["0x86064500", "0x24"], ["0x86064500", "0x25"], ["0x86064500", "0x26"], ["0x86064500", "0x27"], ["0x86064500", "0x60"], ["0x86064500", "0x8d"], ["0x86064500", "0xb7"], ["0x86064500", "0xb9"], ["0x86064500", "0xba"], ["0x86064500", "0xbb"], ["0x86064500", "0xbc"], ["0x86064500", "0xc0"], ["0x86065600", "0xa"], ["0x86065600", "0xb"], ["0x86065800", "0x14"], ["0x86065800", "0x15"]],
+     "changes": [{"field": "power channel 7 and two relationships (added when missing)", "driver": "12 V channel, weights +-0x1000", "no_vbios_value": "the tool does not decode this field"}]}
+  ]},
+  {"function": "_nv051691rm", "chips": ["GP107"], "table": "power policy table", "condition": null, "state": "established", "lists": [
+    {"boards": [["G210", "0001", null, null, "0x14467bb"]],
+     "changes": [{"field": "power policy entry 1 limits (+0xbc, +0xc4) mW", "driver": 31280, "no_vbios_value": "the driver object field has no decoded VBIOS field in this tool"}]},
+    {"boards": [["G210", "0000", null, null, "0x14467bb"]],
+     "changes": [{"field": "power policy entry 1 limits (+0xbc, +0xc4) mW", "driver": 31455, "no_vbios_value": "the driver object field has no decoded VBIOS field in this tool"}]}
+  ]},
+  {"function": "_nv051722rm", "chips": ["GP107"], "table": "power policy table header", "condition": null, "state": "established", "lists": [
+    {"boards": [["G210", "0000", null, null, "0x1582e61"], ["G210", "0001", null, null, "0x1582e61"], ["G212", "0500", null, null, "0x15d3b1b"], ["G212", "0501", null, null, "0x15d3b1b"], ["G212", "0502", null, null, "0x15d3b1b"]],
+     "changes": [{"field": "board power hidden (NVML power usage not supported)", "driver": 1, "no_vbios_value": "the tool does not decode this field"}]}
+  ]},
+  {"function": "_nv051692rm", "chips": ["GV100"], "table": "power policy table", "condition": "+0x20==1", "state": "meaning not established", "not_established": "name of the field", "lists": [
+    {"boards": [["G503", "0201", null, null, "0x15a30dd"], ["G503", "0202", null, null, "0x15a30dd"]],
+     "changes": [{"field": "power policy entry 1 +0x34", "driver": 4096, "no_vbios_value": "the driver object field has no decoded VBIOS field in this tool"}]}
+  ]},
+  {"function": "_nv051723rm", "chips": ["GV100"], "table": "power policy table", "condition": null, "state": "meaning not established", "not_established": "meaning of +0x358", "lists": [
+    {"boards": [["G503", "0201", null, null, "0x15a30dd"], ["G503", "0202", null, null, "0x15a30dd"]],
+     "changes": [{"field": "power policy list", "driver": "adds class 3 policy 100000/300000 mW", "no_vbios_value": "the driver object field has no decoded VBIOS field in this tool"}]},
+    {"boards": [["G503", "0201", null, null, "0x16458d6"], ["G503", "0202", null, null, "0x16458d6"], ["G503", "0203", null, null, "0x16458d6"], ["G503", "0204", null, null, "0x16458d6"], ["G503", "0211", null, null, "0x16458d6"], ["G503", "0240", null, null, "0x16458d6"], ["G503", "0250", null, null, "0x16458d6"]],
+     "changes": [{"field": "power policy 0 minimum mW", "driver": 70000, "no_vbios_value": "the driver object field has no decoded VBIOS field in this tool"}]},
+    {"boards": [["G500", "0000", null, null, "0x168009f"]],
+     "changes": [{"field": "power policies 0, 14, 15 +0x358", "driver": 1, "no_vbios_value": "the driver object field has no decoded VBIOS field in this tool"}]}
+  ]},
+  {"function": "_nv051662rm", "chips": ["GP100"], "table": "power policy table", "condition": null, "state": "meaning not established", "not_established": "names of fields", "lists": [
+    {"boards": [["H403", "0201", null, null, null]],
+     "changes": [{"field": "power policy entry 5 +0xcc, +0xd0, +0xd4", "driver": "0xff, 6, low bits 6", "no_vbios_value": "the driver object field has no decoded VBIOS field in this tool"}]}
+  ]},
+  {"function": "_nv051673rm", "chips": ["GP100"], "table": "Pmgr+0x5e0 group", "condition": null, "state": "meaning not established", "not_established": "meaning", "lists": [
+    {"boards": [["H403", "0201", null, null, null]],
+     "changes": [{"field": "Pmgr+0x5e0 group entry 2 +0x58..+0x64", "driver": "values set by the driver (not listed here)", "no_vbios_value": "the driver object field has no decoded VBIOS field in this tool"}]}
+  ]},
+  {"function": "_nv051688rm", "chips": ["GP100"], "table": "power sensor table", "condition": null, "state": "established", "lists": [
+    {"boards": [["H403", "0201", null, null, null]],
+     "changes": [{"field": "power sensor channel 0x0b", "driver": "12 V channel added when missing", "no_vbios_value": "the tool does not decode this field"}]}
+  ]},
+  {"function": "_nv051719rm", "chips": ["GP100"], "table": "power policy table", "condition": null, "state": "established", "lists": [
+    {"boards": [["H400", "0201", null, null, "0x14099ce"]],
+     "changes": [{"field": "power policy 0x0b and relationship 3", "driver": "removed", "no_vbios_value": "the driver object field has no decoded VBIOS field in this tool"}]},
+    {"boards": [["H403", "0201", null, null, null]],
+     "changes": [{"field": "power policy 0x0b", "driver": "class 4 policy, 1000..105000 mW, added when missing", "no_vbios_value": "the driver object field has no decoded VBIOS field in this tool"}]}
+  ]},
+  {"function": "_nv051689rm", "chips": ["GP104"], "table": "power sensor / relationship table", "condition": "board AND bios_version (4 pairs)", "state": "established", "lists": [
+    {"boards": [["G410", "0015", null, "0x144fab3", "0x144fab5"]],
+     "bios_versions": [["0x86045400", "0x2f"], ["0x86045400", "0x3a"], ["0x86045400", "0x3b"], ["0x86045400", "0x6b"]],
+     "changes": [{"field": "power channel and relationships (added when missing)", "driver": "12 V channel, weights +-0x1000", "no_vbios_value": "the tool does not decode this field"}]}
+  ]},
+  {"function": "_nv051720rm", "chips": ["GP104"], "table": "power policy table", "condition": "build < 0x13ce95c", "state": "established", "lists": [
+    {"boards": [["G411", "0000", null, null, "0x13ce95c"], ["G411", "0020", null, null, "0x13ce95c"], ["G413", "0000", null, null, "0x13ce95c"]],
+     "changes": [{"field": "power target policy", "driver": "a second copy is added and used", "no_vbios_value": "the tool does not decode this field"}]}
+  ]},
+  {"function": "_nv051538rm", "chips": ["GM108"], "table": "power device table", "condition": null, "state": "established", "lists": [
+    {"boards": [["2702", "0001", "646", null, "0x17ba4df"]],
+     "changes": [{"field": "power device entry 1 (type 0x0d)", "driver": "removed", "no_vbios_value": "the tool does not decode this field"}]}
+  ]},
+  {"function": "_nv060909rm", "chips": ["GM107"], "table": "voltage map table (limit entries)", "condition": null, "state": "established", "lists": [
+    {"boards": [["2010", "0050", null, null, null], ["2010", "0051", null, null, null]],
+     "changes": [{"field": "c0 of the maximum-voltage entry", "driver": null, "read": ["vmap_limit"], "replace": [[22208000, -97, 21984512], [24619571, -156, 24260147]]}]}
+  ]},
+  {"function": "_nv060910rm", "chips": ["GM200"], "table": "voltage map table", "condition": "build < 0x127e597", "state": "established", "lists": [
+    {"boards": [["G600", "0000", null, null, "0x127e597"]],
+     "changes": [{"field": "voltage map entry 1 min", "driver": 1126675, "read": ["vmap", 1, "min"]}, {"field": "voltage map entry 1 max", "driver": 1174470, "read": ["vmap", 1, "max"]}, {"field": "voltage map entry 1 c0", "driver": 21370149, "read": ["vmap", 1, "c0"]}, {"field": "voltage map entry 2 min", "driver": 1190349, "read": ["vmap", 2, "min"]}, {"field": "voltage map entry 2 max", "driver": 1239838, "read": ["vmap", 2, "max"]}, {"field": "voltage map entry 2 c0", "driver": 22533304, "read": ["vmap", 2, "c0"]}]}
+  ]},
+  {"function": "_nv059219rm", "chips": ["GV100"], "table": "thermal device", "condition": "list2 needs _nv018058rm bit 0", "state": "established", "lists": [
+    {"boards": [["G500", "0200", null, null, "0x1573ccf"], ["G500", "0201", null, null, "0x1573ccf"], ["G503", "0200", null, null, "0x1573ccf"], ["G503", "0201", null, null, "0x1573ccf"], ["G503", "0202", null, null, "0x1573ccf"]],
+     "changes": [{"field": "Therm+0x7320 hotspot offset (1/256 C)", "driver": 3840, "no_vbios_value": "the driver object field has no decoded VBIOS field in this tool"}]},
+    {"boards": [["G500", "0200", null, null, "0x15a35da"], ["G500", "0201", null, null, "0x15a35da"], ["G503", "0200", null, null, "0x15a35da"], ["G503", "0201", null, null, "0x15a35da"], ["G503", "0202", null, null, "0x15a35da"]],
+     "changes": [{"field": "Therm+0x731b", "driver": 0, "no_vbios_value": "the driver object field has no decoded VBIOS field in this tool"}]}
+  ]}
+ ]
+}

@@ -6,7 +6,9 @@ there. Rules and their proof are in docs/vf-curve.md and in RULES below. Everyth
 refused (`Refused`), never guessed.
 """
 import math
+import struct
 
+import boardrules
 import inventory
 import mapvolt
 from evidence import cite
@@ -56,11 +58,25 @@ RULES = {
 
 
 PCIE = "PCIEGENCLK"
+# what of a reply depends on the equations' values
+RESULT_KEYS = ("evidence_status", "reason", "mode", "fit", "limits_mv", "minimum_mv", "domains", "rail", "points",
+               "at_that_point", "table_domains_max_mhz", "pcie_generation_max")
 COVERED = ("Kepler", "Maxwell1", "Maxwell2", "Pascal", "Volta")
 
 
 class Refused(ValueError):
     """The tables or the chip are outside the rules that are established."""
+
+
+_F32 = struct.Struct("<f")
+
+
+def f32(x):
+    """`x` rounded to the 32-bit float that NVIDIA's PMU program calculates with."""
+    try:
+        return _F32.unpack(_F32.pack(x))[0]
+    except OverflowError:
+        raise Refused("a value of an equation is too large for a 32-bit float")
 
 
 def _finite(x):
@@ -172,6 +188,9 @@ class Board:
         e = self.equs[i]
         if e["type"] not in (1, 2, 3):
             raise Refused("equation %d has type %d: only quadratic, min/max and compare are established" % (i, e["type"]))
+        if not all(map(_finite, e.get("coefficients_f32", []) + [e.get("criteria_f32", 0.0)])) \
+                or not e["out_range_f32"][0] <= e["out_range_f32"][1]:
+            raise Refused("equation %d holds a value that is not a number, or a range that is upside down" % i)
         if e["type"] == 3 and e["function"] > 2 or e["type"] == 3 and "criteria_f32" not in e:
             raise Refused("equation %d: compare function %d or 16-bit criteria is not established" % (i, e["function"]))
         return e
@@ -253,20 +272,36 @@ class Board:
             a, b = v["variables"]
             x = self._value(a, ctx)
             if t == 5:
-                r = 0.0 if x == 0 else x * self._value(b, ctx)
+                r = 0.0 if x == 0 else f32(x * self._value(b, ctx))
             else:
-                r = x + self._value(b, ctx)
+                r = f32(x + self._value(b, ctx))
         return min(max(r, lo), hi)
 
     def evaluate(self, i, ctx):
-        """Equation `i`: its own result, clamped to its out range, plus the `next` chain."""
-        e = self._equation(i)
+        """Equation `i` and its `next` chain in 32-bit floats: each result limited to its own out range, then added one
+        after the other, from the first. Checked against NVIDIA's PMU program, run offline."""
+        total, left = self._one(self._equation(i), ctx), 64
+        while self.equs[i]["next"] is not None:
+            i, left = self.equs[i]["next"], left - 1
+            if not left:
+                raise Refused("equation %d: the chain does not end" % i)
+            total = f32(total + self._one(self._equation(i), ctx))
+        return total
+
+    def whole(self, i, ctx):
+        """The answer of equation `i`: MHz or uV, the whole part, as the PMU program returns it."""
+        r = self.evaluate(i, ctx)
+        if not abs(r) < 2 ** 31:
+            raise Refused("equation %d: the answer does not fit 32 bits" % i)
+        return int(r)
+
+    def _one(self, e, ctx):
         if e["type"] == 1:
             a, b, c = e["coefficients_f32"]
             r = a
             if b or c:
                 t = self._value(e["variable"], ctx)
-                r += b * t + c * t * t
+                r = f32(f32(f32(f32(c * t) + b) * t) + a)
         elif e["type"] == 2:
             sides = e["equations"]
             if ctx.get("free") and not e["max"]:          # extrapolation: drop constant upper caps
@@ -277,10 +312,7 @@ class Board:
             t, c = self._value(e["variable"], ctx), e["criteria_f32"]
             r = self.evaluate(e["equations"][0 if (t == c, t >= c, t > c)[e["function"]] else 1], ctx)
         lo, hi = e["out_range_f32"]
-        r = min(max(r, lo), hi)
-        if e["next"] is not None:
-            r += self.evaluate(e["next"], ctx)
-        return r
+        return min(max(r, lo), hi)
 
     def _is_constant(self, i):
         e = self._equation(i)
@@ -319,8 +351,7 @@ class Board:
 
     def table_voltage(self, eq, ctx):
         """A table entry's voltage, rounded up to the step and not below the lowest step."""
-        uv = self.evaluate(eq, ctx)
-        return max(self.v_lo, int(math.ceil((uv - 0.01) / VOLT_STEP_UV)) * VOLT_STEP_UV)
+        return max(self.v_lo, -(-self.whole(eq, ctx) // VOLT_STEP_UV) * VOLT_STEP_UV)
 
     def program_max(self, domain):
         dom = self.domains[domain]
@@ -364,7 +395,7 @@ class Board:
                           ("ov_limit_vfe", "overvoltage limit")):
             i = self.rail.get(key)
             if i is not None:
-                out[name] = self.evaluate(i, dict(ctx, uv=self.v_lo))
+                out[name] = self.whole(i, dict(ctx, uv=self.v_lo))
         return out
 
     def limit_inputs(self):
@@ -377,7 +408,25 @@ class Board:
 
     def minimum(self, ctx):
         """The rail's minimum voltage (uV), rounded up to what the regulator can set."""
-        return self.rail_step(max(self.v_lo, math.ceil(self.evaluate(self.rail["vmin_limit_vfe"], dict(ctx, uv=self.v_lo)) - 0.01)))
+        return self.rail_step(max(self.v_lo, self.whole(self.rail["vmin_limit_vfe"], dict(ctx, uv=self.v_lo))))
+
+    def boot(self, given):
+        """(uV values, fuse id, range or None when given) of the rail's boot voltage, equation type 4. NVIDIA's start program in the VBIOS
+        calculates it in whole numbers, not the PMU program: limit(c0 + c1 * x + (c2 * x * x >> 8)) >> 4."""
+        i = self.rail.get("boot_voltage_vfe")
+        e = self.equs[i] if i is not None and i < len(self.equs) else None
+        if e is None or e["type"] != 4 or "type4_raw" not in e or e["next"] is not None:
+            raise Refused("the rail table names no boot voltage equation of type 4")
+        v = self._variable(e["variable"])
+        lo, hi = v["out_range_f32"]
+        if v["type"] != 4 or not (_finite(lo) and _finite(hi) and 0 <= lo <= hi < 1 << 16):
+            raise Refused("the boot voltage does not use a fuse with a range")
+        lo, hi = int(lo), int(hi)
+        known = given.get(v["fuse_id"])
+        xs = range(lo, hi + 1) if known is None else [min(max(int(known), lo), hi)]
+        low, high, c0, c1, c2 = e["type4_raw"]
+        return ([min(max(c0 + c1 * x + (c2 * x * x >> 8), low), high) >> 4 for x in xs], v["fuse_id"],
+                [lo, hi] if known is None and lo != hi else None)
 
     def fuse_range(self, var):
         lo, hi = self.vars[var]["out_range_f32"]
@@ -734,6 +783,14 @@ def vf_curve(decoded, mhz=None, mv=None, clocks=None, fuses=None, temperature_c=
     if outside:
         out["inputs"]["outside_clamp"] = outside
     out["limits_mv"] = {name: _span([x.get(name) for x in limits], 1000) for name in limits[0]}
+    try:
+        uvs, fuse, over = board.boot(given)
+    except Refused as exc:
+        out["boot"] = {"mv": None, "reason": str(exc)}
+    else:
+        out["boot"] = {"mv": _span(uvs, 1000), "note": "calculated by the start program of the VBIOS, before the step of the regulator"}
+        if over:
+            out["boot"]["over_fuse"] = {"fuse": fuse, "range": over}
     mins, more = _minimums(board, deps, given, temperature, ctxs)
     if mins is None:
         out["minimum_mv"], out["minimum_not_available"] = None, more
@@ -879,12 +936,29 @@ def from_file(path, **request):
     out = {"image": {"sha256": r["sha256"], "device": r["device"]}}
     try:
         ids = r.get("inferred") or {}
-        out.update(vf_curve(r["decoded"], family=ids.get("family"), generation=ids.get("generation"), **request))
+        out.update(driver_curve(r["decoded"], family=ids.get("family"), generation=ids.get("generation"), **request))
     except Refused as exc:
         out.update(evidence_status="not_available", reason=_why(r, ids, str(exc)))
         return out
     if _short(r):
         out["incomplete_file"] = "the file is shorter than the lengths in its image headers; the tables used here are in the part that is there"
+    return out
+
+
+def driver_curve(decoded, family=None, generation=None, **request):
+    """vf_curve on the equations stock uses. Where stock replaces VFE equations for this board (boardrules), the reply
+    holds the answer with the driver's values and, in `answer_with_raw_vbios_values`, the one with the VBIOS's own."""
+    patched, used = boardrules.apply_vfe(decoded, family)
+    if not used:
+        return vf_curve(decoded, family=family, generation=generation, **request)
+    out = vf_curve(patched, family=family, generation=generation, **request)
+    out["answer_uses"] = "driver values: stock %s replaces VFE equations on this board (%s)" % (boardrules.DATA["driver"],
+                                                                                           ", ".join(used))
+    try:
+        raw = vf_curve(decoded, family=family, generation=generation, **request)
+    except (Refused, ValueError) as exc:
+        raw = {"evidence_status": "not_available", "reason": str(exc)}
+    out["answer_with_raw_vbios_values"] = {k: raw[k] for k in RESULT_KEYS if k in raw}
     return out
 
 

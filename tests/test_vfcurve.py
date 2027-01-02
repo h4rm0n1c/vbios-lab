@@ -109,6 +109,64 @@ def synthetic():
     }
 
 
+def made_up():
+    """A table with every variable and equation type; the numbers are not from a card."""
+    f = lambda k: vfcurve.f32(k)
+    compare = lambda v, at, then, other, function: {"type": 3, "name": "compare", "variable": v, "next": None, "function": function,
+                                                    "out_range_f32": [-FLT, FLT], "criteria_f32": at, "equations": [then, other]}
+    ends = lambda a, b, top, nxt=None, lo=-FLT, hi=FLT: {"type": 2, "name": "min/max", "next": nxt, "max": top, "equations": [a, b],
+                                                         "out_range_f32": [lo, hi]}
+    board = object.__new__(vfcurve.Board)
+    board.vars = [variable("fuse", 1700.5, 2200.25, fuse_id=7, scale_raw=4096, offset_raw=0),
+                  variable("temperature", 10.0, 105.0, channel=0), variable("voltage", 450000.0, 1175000.0),
+                  variable("product", variables=[0, 1]), variable("sum", variables=[3, 2]), variable("voltage", 7.5, 7.5),
+                  variable("fuse", fuse_id=9, scale_raw=6000, offset_raw=-40), variable("product", 0.0, 2e7, variables=[2, 1])]
+    q = lambda v, c, nxt=None, lo=-FLT, hi=FLT: quad([f(k) for k in c], v, lo, hi, nxt)
+    board.equs = [q(0, (-9250.3, 5.17, -0.00091), 1), q(1, (0, 6.1, -0.0051), 2), q(2, (0, 0.0105, -4e-9), 3), q(4, (0, -1e-5, 0)),
+                  ends(0, 5, 0, 6, 0.0, 1900.0), q(6, (1500, 1.3, 0)), q(7, (0, -3.3e-6, 0), None, -40.0, 0.0), compare(2, 700000.0, 4, 5, 1),
+                  compare(1, 30.0, 5, 4, 0), compare(1, 30.0, 5, 4, 2), q(5, (1, 2.5, 0.1)), ends(0, 5, 1)]
+    return board
+
+
+class AgainstNvidia(unittest.TestCase):
+    def test_answers_are_those_of_the_pmu_program(self):
+        """Expected: NVIDIA's own evaluator (PMU program of GV100, 580.178.04), run offline on this table."""
+        board = made_up()
+        for root, uv, temp, raw, want in (
+                (0, 506250, -10, (1981, 14), 1765), (0, 850000, 83, (1868, 146), 3727),       # the order of the sum decides
+                (1, 1025000, 81, (1715, -88), 7008), (1, 1206250, 49, (1847, -107), 7089),
+                (0, 600000, 63, (1944, 33), 2578), (1, 1087500, 30, (2256, -258), 6855),      # 64-bit floats give another number
+                (2, 887500, 66, (1894, -48), 6158), (4, 468750, 100, (2063, 144), 1681), (5, 468750, 100, (2063, 144), 1721),
+                (6, 1000000, -10, (1682, 81), -33), (11, 443750, 47, (1794, 96), 1630), (3, 975000, 12, (2053, -35), -9),
+                (7, 468750, 100, (2063, 144), 1721), (7, 975000, 12, (2053, -35), 1341), (8, 468750, 100, (2063, 144), 1681),
+                (9, 975000, 12, (2053, -35), 1341), (10, 975000, 12, (2053, -35), 25), (11, 975000, 12, (2053, -35), 4025)):
+            fuse = {7: raw[0], 9: (raw[1] * 6000 >> 12) - 40}
+            self.assertEqual(board.whole(root, {"uv": uv, "temp": {0: temp}, "fuse": fuse}), want, (root, uv, temp, raw))
+
+    def test_values_that_are_no_answer_are_refused(self):
+        ctx = {"uv": 800000, "temp": {0: 40}, "fuse": {7: 1900, 9: 0}}
+        for change in ({"coefficients_f32": [3e9, 0.0, 0.0]}, {"coefficients_f32": [float("nan"), 0.0, 0.0]},
+                       {"coefficients_f32": [0.0, 3e38, 0.0]}, {"out_range_f32": [5.0, 1.0]}, {"next": 10}):
+            board = made_up()
+            board.equs[10].update(change)
+            with self.assertRaises(vfcurve.Refused, msg=str(change)):
+                board.whole(10, ctx)
+
+    def test_boot_voltage_is_the_one_of_the_start_program(self):
+        """Expected: NVIDIA's start program of a GP100 VBIOS (BIT 'p' application 4), run offline on these rows."""
+        board, usual = made_up(), [10000000, 12000000, 19000000, -4300, 0]
+        board.rail = {"boot_voltage_vfe": 0}
+        for x, raw, want in ((1700, usual, 730625), (2000, usual, 650000), (2199, usual, 625000), (1999, usual[:4] + [57], 705877),
+                             (1999, usual[:4] + [-57], 625000), (1900, [10400000] * 2 + usual[2:], 650000)):
+            board.equs[0] = {"type": 4, "variable": 0, "next": None, "type4_raw": raw}
+            self.assertEqual(board.boot({7: x}), ([want], 7, None), (x, raw))
+        board.equs[0]["type4_raw"] = usual
+        values, fuse, over = board.boot({})
+        self.assertEqual((min(values), max(values), len(values), fuse, over), (625000, 730625, 501, 7, [1700, 2200]))
+        board.rail = {"boot_voltage_vfe": 1}
+        self.assertRaises(vfcurve.Refused, board.boot, {})
+
+
 class Synthetic(unittest.TestCase):
     def test_unknown_fuse_is_a_range_over_the_whole_clamp(self):
         d = synthetic()

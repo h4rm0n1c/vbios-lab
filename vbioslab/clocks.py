@@ -441,6 +441,8 @@ def _equation(b, e, size, read, wide):
                  coefficient_count={1: 3, 2: 6, 3: 10}.get(d0 >> 16 & 0xf))
     if t in (0, 4, 5):
         x["stock"] = "type %d: entry skipped by stock (not instantiated)" % t
+    if t == 4:      # the start program of the VBIOS reads it: low, high, c0, c1, c2, whole numbers
+        x["type4_raw"] = [v - ((v & 1 << 31) << 1) for v in (*x["out_range_raw"], d0, d1, d2)]
     x["unknown"] = [[0x17, 1, flags & 0xe0]] + [[k, 1, b[e + k]] for k in range(read, size)] if read >= 24 else \
         [[k, 1, b[e + k]] for k in range(read, size)]
     return x

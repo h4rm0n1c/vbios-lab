@@ -196,12 +196,11 @@ class Rules(unittest.TestCase):
     def test_board_corrections(self):
         row = lambda c0, c2: {"mode": 1, "link": 255, "min": 1, "max": 2, "coefficients": [c0, 0, c2, 0, 0, 0]}
         rows, head = [row(1, 1), row(22208000, -97), row(24619571, -156)], {"byte7": 1, "byte8": 0, "byte12": 2}
-        new, notes = mapvolt.board_patches(rows, head, "GM107", "2010-0051")
+        new, notes = mapvolt.board_patches(rows, head, {"_nv060909rm"})
         self.assertEqual(([r["coefficients"][0] for r in new], notes), ([1, 0x14f7500, 0x1722e33], [1, 2]))
         self.assertEqual(rows[1]["coefficients"][0], 22208000)                   # the decoded table is not changed
-        for family, project in (("GM107", "2010-0052"), ("GM204", "2010-0050"), ("GM107", None)):
-            self.assertEqual(mapvolt.board_patches(rows, head, family, project)[1], [])
-        new, notes = mapvolt.board_patches(rows, head, "GM200", "G600-0000")
+        self.assertEqual(mapvolt.board_patches(rows, head, set())[1], [])
+        new, notes = mapvolt.board_patches(rows, head, {"_nv060910rm"})
         self.assertEqual(([(r["min"], r["max"]) for r in new[1:]], notes), ([(1126675, 1174470), (1190349, 1239838)], [1, 2]))
 
     def test_refusals_and_bad_requests(self):

@@ -16,7 +16,8 @@ vfcurve.from_file("v100.rom", mv=800, pairs=[[750, 1305], [850, 1530]])   # fit 
 
 | Item | Rule | Basis |
 |---|---|---|
-| Equation | own value (quadratic, min/max, compare), clamped to its out range, then the `next` equation is added | table layout from `vfe3x`; how equations combine is not read in stock code (PMU firmware). Checked by the points below |
+| Equation | own value (quadratic, min/max, compare), limited to its out range; then the `next` equations are added one after the other, from the first. 32-bit floats; the answer is the whole part | [D] the evaluator in NVIDIA's PMU programs: GP100 `0x15700`, GP102 to GP108 `0x1fb2c`, GV100 `0x1bf6a`. [O] run offline: the same answers |
+| Boot voltage (`boot`) | equation type 4: `limit(c0 + c1 * x + (c2 * x * x >> 8)) >> 4` uV in whole numbers, `x` = the speed fuse | [D] and [O] NVIDIA's start program in the VBIOS (BIT 'p' application 4; GP100 `0x79f`, GV100 `0x9fe`). The PMU program does not calculate this type. A Tesla V100 starts at 718.75 mV, as calculated. The value is before the step of the regulator |
 | GPC curve | the `MASTER_RATIO` program's equation, MHz | same |
 | Clock step | whole MHz, floored to FLL `ref / mdiv` (GV100: half of it, 7.5 MHz; Pascal 2x domains: 25.3125) | [D] `_nv012721rm` 0x633c0a0, `_nv014137rm` 0x633c1a0 quantise through an integer divider; the divider values are runtime fields, so taking them from the FLL table is [I], and so is the halving on GV100. [O] all points below lie on this grid |
 | Points of the curve | Pascal: every 10 mV, GV100: every 6.25 mV, from 450 mV | [D] ClockManager slot +0x660, used by `_nv020616rm`: GP100 to GP108 `_nv019795rm` returns 10000; GV100 `_nv019796rm` returns 6250, or 10000 when bit 3 of register 0x136e90 is set (not read here). A virtual call there can override the bit; what it asks was not traced. [O] the points below |
@@ -37,6 +38,27 @@ table says how far it may be from rail 0: 0 to 181.25 mV above it on all 26 boar
 inference, and the P100 points below agree with it). So a higher rail 0 also moves rail 1. The tool gives this range and does not change a value. In the corpus both rails of these boards ask for the same GPC voltage. Two Tesla P100 do so too, above their
 minimum voltage. Each rail has its own minimum-voltage equation. On the P100 rail 1's is about 5 mV higher, so at the
 minimum voltage rail 1 is one step higher than rail 0, or equal, depending on the temperature.
+
+## Boards where the driver changes the equations
+
+Stock 580.178.04 replaces some VFE equations for listed boards, after it reads the VBIOS. The tool does the same:
+
+| Boards | Function | Change |
+|---|---|---|
+| GP107: some GTX 1050 and 1050 Ti boards | `_nv051030rm` | range, c0 and c2 of 12 or 13 equations |
+| GP104, GP106: some notebook boards | `_nv051029rm` | a new equation 0x94 (uses the speed fuse), added to equations 0x7a and 0x92 |
+| GV100: G500-0200 with an early VBIOS | `_nv051031rm` | equation 4: range minimum and c1 become 0 |
+
+The board is matched by project, SKU, chip SKU and the build number of the VBIOS (`vbioslab/board_rules.json`). For
+such a board the reply is the answer with the driver's values. `answer_uses` says so, and
+`answer_with_raw_vbios_values` holds the answer from the VBIOS alone. For all other images the reply does not change.
+
+`_nv051029rm` never stores a c2 value for its new equation, so stock uses what that memory held before. The tool takes 0.
+
+The profile section `driver_changes` shows every value that a rule replaces, also outside the voltage curve
+(GM107 to GV100): the `vbios` value and the `driver` value. A `vbios` value of null has a reason: the tool does not
+decode that field. Registry keys, fuses and other conditions at run time are not evaluated; `condition` states them.
+Where the meaning of a value is not established, `state` says so.
 
 ## Unread inputs
 
