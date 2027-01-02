@@ -124,6 +124,12 @@ class Equations(unittest.TestCase):
         row, = [r for r in boardrules.driver_changes(d, "GV100")["rules"] if r["function"] == "_nv051031rm"]
         self.assertFalse(row["applies"])
 
+    def test_a_condition_that_can_not_be_read_is_not_met(self):
+        d = {"bit": board("G413", "0000", "400", 0x13cc655)}
+        rule = next(r for r in boardrules.driver_changes(d, "GP104")["rules"] if r["function"] == "_nv020000rm")
+        self.assertIs(rule["applies"], False)
+        self.assertIn("could not be read", rule["why_not"])
+
     def test_the_section_gives_both_values(self):
         s = boardrules.driver_changes(gp107_equations(), "GP107")
         rows = {r["function"]: r for r in s["rules"]}

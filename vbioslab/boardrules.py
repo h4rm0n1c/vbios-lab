@@ -186,12 +186,13 @@ def read(decoded, spec):
 
 
 def _unmet(decoded, rule):
-    """The values of `only_if` that the VBIOS is seen not to hold."""
+    """The values of `only_if` that the VBIOS does not hold, or that could not be read."""
     out = []
     for spec, want in rule.get("only_if", ()):
         try:
             got = read(decoded, spec)
-        except LookupError:
+        except LookupError as exc:
+            out.append("%s could not be read: %s" % (" ".join(str(x) for x in spec), exc))
             continue
         if got != want:
             out.append("%s is %s, not %s" % (" ".join(str(x) for x in spec), got, want))
