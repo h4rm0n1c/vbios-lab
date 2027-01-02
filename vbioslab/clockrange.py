@@ -165,7 +165,7 @@ def step(mhz, up=False):
     return (n + 1) * 405 // 16 if up and v < mhz else v
 
 
-def _delta(foc, clock):
+def delta(foc, clock):
     """The factory delta in whole MHz, cut towards zero."""
     khz = ((foc or {}).get("semantic") or {}).get(clock + "_delta_khz") or 0
     return -(-khz // 1000) if khz < 0 else khz // 1000
@@ -190,11 +190,11 @@ def _p0_gp10x(d, names, p0):
         percent, end = 85, 3240
     sys2 = min(p0["SYS2CLK"][1], end)
     foc = _optional(d, "factory_oc")
-    delta, mclk = _delta(foc, "gpc"), _delta(foc, "mclk")
-    if delta:
+    more, mclk = delta(foc, "gpc"), delta(foc, "mclk")
+    if more:
         g = min(step(-(-sys2 * 100 // percent), True), step(gpc["max_mhz"]))
-        sys2 = step(step(g + delta) * percent // 100)
-        p0["GPC2CLK"][1] = step(p0["GPC2CLK"][1] + delta)
+        sys2 = step(step(g + more) * percent // 100)
+        p0["GPC2CLK"][1] = step(p0["GPC2CLK"][1] + more)
     p0["SYS2CLK"][1] = sys2
     if mclk and MCLK_NAME in p0:
         p0[MCLK_NAME] = [v + mclk for v in p0[MCLK_NAME]]

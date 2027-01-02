@@ -2,15 +2,15 @@
  "about": "Values that stock driver 580.178.04 sets over the VBIOS for listed boards, GM107 to GV100. A board entry is [project, SKU, chip SKU, build number above, build number below]; both bounds are exclusive, null is any (_nv060129rm). A BIOS version entry is [BIT 'B' version, OEM version] (_nv060128rm).",
  "driver": "580.178.04",
  "rules": [
-  {"function": "_nv020001rm", "chips": ["GP102", "GP104", "GP106", "GP107", "GP108"], "table": "clock programming", "condition": null, "state": "meaning not established", "not_established": "consumer of object +0xd0/+0xd4 not followed, so the meaning of the pair is unknown", "lists": [
+  {"function": "_nv020001rm", "chips": ["GP102", "GP104", "GP106", "GP107", "GP108"], "table": "clock programming", "condition": null, "state": "established", "lists": [
     {"boards": [["G610", "0000", "400", null, "0x1521937"], ["G611", "0000", "400", null, "0x1521937"], ["G611", "0030", "450", null, "0x1521937"], ["G611", "0050", "350", null, "0x1521937"], ["G611", "0051", "350", null, "0x1521937"], ["G410", "0015", "140", null, "0x1521937"], ["G410", "0020", "300", null, "0x1521937"], ["G410", "0025", "150", null, "0x1521937"], ["G410", "0030", "400", null, "0x1521937"], ["G410", "0040", "410", null, "0x1521937"], ["G410", "0050", "410", null, "0x1521937"], ["G410", "0100", "100", null, "0x1521937"], ["G411", "0000", "400", null, "0x1521937"], ["G411", "0020", "200", null, "0x1521937"], ["G411", "0077", "200", null, "0x1521937"], ["G413", "0000", "400", null, "0x1521937"], ["G413", "0005", "410", null, "0x1521937"]],
-     "changes": [{"field": "clock programming entry 12 object +0xd0 (kHz)", "driver": 500000, "no_vbios_value": "not a value of the VBIOS: the driver sets it"}, {"field": "clock programming entry 12 object +0xd4", "driver": 48, "no_vbios_value": "not a value of the VBIOS: the driver sets it"}]},
+     "changes": [{"field": "clock programming entry 12 curve slope limit: from this voltage up (uV)", "driver": 500000, "read": ["cp_fll", 12, 0]}, {"field": "clock programming entry 12 curve slope limit: MHz for each uV, 20.12 fixed point", "driver": 48, "read": ["cp_fll", 12, 1]}]},
     {"boards": [["G210", "0000", "400", null, "0x1527a2e"], ["G210", "0001", "300", null, "0x1527a2e"], ["G110", "0000", "300", null, "0x1527a2e"], ["G110", "0002", "310", null, "0x1527a2e"], ["G111", "0000", "310", null, "0x1527a2e"], ["G111", "0001", "310", null, "0x1527a2e"]],
-     "changes": [{"field": "clock programming entry 12 object +0xd0 (kHz)", "driver": 500000, "no_vbios_value": "not a value of the VBIOS: the driver sets it"}, {"field": "clock programming entry 12 object +0xd4", "driver": 54, "no_vbios_value": "not a value of the VBIOS: the driver sets it"}]}
+     "changes": [{"field": "clock programming entry 12 curve slope limit: from this voltage up (uV)", "driver": 500000, "read": ["cp_fll", 12, 0]}, {"field": "clock programming entry 12 curve slope limit: MHz for each uV, 20.12 fixed point", "driver": 54, "read": ["cp_fll", 12, 1]}]}
   ]},
   {"function": "_nv020000rm", "chips": ["GP104"], "table": "clock programming", "condition": "runs 020001 first; only if type 4 and max == 4004", "state": "established", "only_if": [[["cp", 10, "max_mhz"], 4004]], "lists": [
     {"boards": [["G413", "0000", null, null, "0x13cc656"]],
-     "changes": [{"field": "clock programming entry 10 (MCLK) max MHz", "driver": 4513, "read": ["cp", 10, "max_mhz"]}]}
+     "changes": [{"field": "clock programming entry 10 (MCLK) max MHz", "driver": 4513, "read": ["cp", 10, "max_mhz"]}, {"field": "clock programming entry 10 (MCLK) voltage equation", "driver": 51, "read": ["cp_vfe", 10]}]}
   ]},
   {"function": "_nv019999rm", "chips": ["GP102"], "table": "clock programming", "condition": "only when the VBIOS holds exactly 90/3417; runs 020001 first", "state": "established", "only_if": [[["cp_ratio", 12, "SYS2CLK"], 90], [["cp", 26, "max_mhz"], 3417]], "lists": [
     {"boards": [["G611", "0000", "400", null, "0x15d87df"], ["G611", "0030", "450", null, "0x15d87df"], ["G611", "0050", "350", null, "0x15d87df"], ["G611", "0031", "450", null, "0x15dadb3"], ["G611", "0032", "450", null, "0x15dadb3"]],
@@ -90,9 +90,9 @@
     {"boards": [["G500", "0200", "893", null, "0x17493e3"]],
      "changes": [{"field": "equation 0x04 range low", "driver": 0, "read": ["vfe", 4, "lo"]}, {"field": "equation 0x04 c1", "driver": 0, "read": ["vfe", 4, "c1"]}]}
   ]},
-  {"function": "_nv051718rm", "chips": ["GM204"], "table": "Pmgr+0x1030 object", "condition": "Pmgr+0x1030 nonzero", "state": "meaning not established", "not_established": "meaning", "lists": [
+  {"function": "_nv051718rm", "chips": ["GM204"], "table": "power policy table", "condition": "the table has a base sampling period", "state": "established", "lists": [
     {"boards": [["G401", "0000", null, null, "0x11ed661"], ["G401", "0010", null, null, "0x11ed661"]],
-     "changes": [{"field": "Pmgr+0x1030 object byte +0x1034", "driver": "1000 / x", "no_vbios_value": "the driver object field has no decoded VBIOS field in this tool"}]}
+     "changes": [{"field": "base periods in one slow sample (header byte 0x1e)", "driver": "1000 / base sampling period in ms", "no_vbios_value": "the driver object field has no decoded VBIOS field in this tool"}]}
   ]},
   {"function": "_nv051721rm", "chips": ["GP106"], "table": "power policy table", "condition": "second branch also needs bios_version (051572)", "state": "meaning not established", "not_established": "name of +0x3c4", "lists": [
     {"boards": [["2914", "0030", "750", null, "0x1620987"]],
@@ -113,9 +113,9 @@
     {"boards": [["G210", "0000", null, null, "0x1582e61"], ["G210", "0001", null, null, "0x1582e61"], ["G212", "0500", null, null, "0x15d3b1b"], ["G212", "0501", null, null, "0x15d3b1b"], ["G212", "0502", null, null, "0x15d3b1b"]],
      "changes": [{"field": "board power hidden (NVML power usage not supported)", "driver": 1, "no_vbios_value": "the tool does not decode this field"}]}
   ]},
-  {"function": "_nv051692rm", "chips": ["GV100"], "table": "power policy table", "condition": "+0x20==1", "state": "meaning not established", "not_established": "name of the field", "lists": [
+  {"function": "_nv051692rm", "chips": ["GV100"], "table": "power topology table", "condition": "channel +0x20==1", "state": "established", "lists": [
     {"boards": [["G503", "0201", null, null, "0x15a30dd"], ["G503", "0202", null, null, "0x15a30dd"]],
-     "changes": [{"field": "power policy entry 1 +0x34", "driver": 4096, "no_vbios_value": "the driver object field has no decoded VBIOS field in this tool"}]}
+     "changes": [{"field": "power channel 1 current slope (4096 = 1.0)", "driver": 4096, "no_vbios_value": "the driver object field has no decoded VBIOS field in this tool"}]}
   ]},
   {"function": "_nv051723rm", "chips": ["GV100"], "table": "power policy table", "condition": null, "state": "meaning not established", "not_established": "meaning of +0x358", "lists": [
     {"boards": [["G503", "0201", null, null, "0x15a30dd"], ["G503", "0202", null, null, "0x15a30dd"]],
@@ -125,9 +125,9 @@
     {"boards": [["G500", "0000", null, null, "0x168009f"]],
      "changes": [{"field": "power policies 0, 14, 15 +0x358", "driver": 1, "no_vbios_value": "the driver object field has no decoded VBIOS field in this tool"}]}
   ]},
-  {"function": "_nv051662rm", "chips": ["GP100"], "table": "power policy table", "condition": null, "state": "meaning not established", "not_established": "names of fields", "lists": [
+  {"function": "_nv051662rm", "chips": ["GP100"], "table": "power sensor table", "condition": null, "state": "meaning not established", "not_established": "names of fields", "lists": [
     {"boards": [["H403", "0201", null, null, null]],
-     "changes": [{"field": "power policy entry 5 +0xcc, +0xd0, +0xd4", "driver": "0xff, 6, low bits 6", "no_vbios_value": "the driver object field has no decoded VBIOS field in this tool"}]}
+     "changes": [{"field": "power sensor 5 +0xcc, +0xd0, +0xd4", "driver": "0xff, 6, low bits 6", "no_vbios_value": "the driver object field has no decoded VBIOS field in this tool"}]}
   ]},
   {"function": "_nv051673rm", "chips": ["GP100"], "table": "Pmgr+0x5e0 group", "condition": null, "state": "meaning not established", "not_established": "meaning", "lists": [
     {"boards": [["H403", "0201", null, null, null]],

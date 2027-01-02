@@ -13,6 +13,7 @@ import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "vbioslab"))
+import boardrules  # noqa: E402
 import inventory  # noqa: E402
 import mcp_server  # noqa: E402
 import vfcurve  # noqa: E402
@@ -117,7 +118,7 @@ def made_up():
     ends = lambda a, b, top, nxt=None, lo=-FLT, hi=FLT: {"type": 2, "name": "min/max", "next": nxt, "max": top, "equations": [a, b],
                                                          "out_range_f32": [lo, hi]}
     board = object.__new__(vfcurve.Board)
-    board._known = {}
+    board._known, board._moving = {}, {}
     board.vars = [variable("fuse", 1700.5, 2200.25, fuse_id=7, scale_raw=4096, offset_raw=0),
                   variable("temperature", 10.0, 105.0, channel=0), variable("voltage", 450000.0, 1175000.0),
                   variable("product", variables=[0, 1]), variable("sum", variables=[3, 2]), variable("voltage", 7.5, 7.5),
@@ -183,6 +184,15 @@ class Synthetic(unittest.TestCase):
         self.assertEqual(r["rounded_down_to_mv"], 937.5)
         self.assertEqual(r["points"][0]["GPCCLK"], 1372)          # raw 995+0: the grid below 995 in halves of 15
         self.assertEqual(r["points"][0]["GPCCLK"], mini_clock(15, mini_eq(d, 0, 937500, 1900, 0)))
+
+    def test_slope_limit_uses_the_rounded_clock_of_the_point_before(self):
+        d = synthetic()
+        d["voltage_map"]["equation_entries"][0] = quad((-5400.0, 0.012, 0.0), 0)      # 75 MHz for each point
+        d["clock_programming"]["entries"][0]["fll_data"] = [500000, 23]                # 23 * 6250 >> 12 = 35 MHz for each point
+        at = lambda mv: vfcurve.vf_curve(d, mv=mv, fuses={"7": 1900})["points"][0]["GPCCLK"]
+        # 525 is below the limit's start; 525 + 35 = 560 -> 555, 590 -> 585, 620 -> 615
+        self.assertEqual([at(mv) for mv in (493.75, 500, 506.25, 512.5)], [525, 555, 585, 615])
+        self.assertEqual([vfcurve.vf_curve(d, mhz=mhz, fuses={"7": 1900})["rail"]["rail_mv"] for mhz in (525, 540, 585)], [493.75, 500, 506.25])
 
     def test_ratio_domains_and_which_domain_sets_the_rail(self):
         d = synthetic()
@@ -369,6 +379,10 @@ P100_CLOCKS = [(84, 83, 81, 75), (85, 84, 82, 76), (85, 85, 83, 77), (95, 94, 92
                (100, 99, 97, 89), (100, 99, 97, 90), (101, 99, 97, 90), (101, 100, 98, 91), (102, 100, 98, 91)]
 
 
+def _ctx(fuse, temp, mv):
+    return {"fuse": {7: fuse}, "temp": {0: temp, 1: temp}, "uv": int(mv * 1000)}
+
+
 class StockPoints(unittest.TestCase):
     def decoded(self, prefix):
         try:
@@ -428,7 +442,7 @@ class StockPoints(unittest.TestCase):
             for t in (temp, temp + 0.5, temp + 1):        # nvidia-smi shows whole degrees
                 ctx, asked = {"fuse": {7: fuse}, "temp": {0: t}, "uv": boards[0].v_lo}, []
                 for b in boards:
-                    need = b.voltage_for(b.gpc, 2 * mhz, ctx, "ratio_after_rounding", {})[0] if mhz else 0
+                    need = b.voltage_for(b.gpc, 2 * mhz, ctx, "ratio_after_rounding")[0] if mhz else 0
                     asked.append(max(need, b.minimum(ctx)))
                 top = most * 6250 if mhz else 0
                 if 0 <= 300000 + pwm * 6250 - asked[1] <= top and any(0 <= uv - asked[0] <= top for uv in rail[f]): return True
@@ -460,13 +474,28 @@ class StockPoints(unittest.TestCase):
         self.assertEqual(vfcurve.vf_curve(d, pairs=pairs, slave_rule="ratio_after_rounding")["evidence_status"], "not_found")
 
     def test_gtx_1080_ti_points(self):
-        d = self.decoded(GP102)
+        # nvdriver ran this card and does not send the factory offset
+        d = dict(self.decoded(GP102), factory_oc=None)
         r = vfcurve.vf_curve(d, mv=600, pairs=[list(p) for p in TI], pair_kind="lowest_voltage_for", temperature_c=25)
         self.assertTrue(r["fit"]["reproduces_all"])
         fuse = r["fit"]["compatible"][0][0]
         for mv, mhz, name in TI[:7] + TI[9:]:
             got = vfcurve.vf_curve(d, clocks={name: mhz}, fuses={"7": fuse}, temperature_c=25)["domains"][name]["rail_mv"]
             self.assertEqual(got, mv, (name, mhz))
+
+    def test_points_with_a_factory_offset(self):
+        """Public points of two cards under drivers that send the offset (nvdriver #545 and #530): GPC MHz, half of GPC2CLK."""
+        for prefix, family, offset, temps, points, without in (
+                ("1965538aaf44", "GP104", 254, (41,), ((1987, 1000),), False),
+                ("061564677b2f", "GP102", 26, (40, 50, 60), ((1771, 962.5), (1873, 1050), (1885, 1062.5)), True)):
+            d = self.decoded(prefix)
+            fits = []
+            for oc in (d["factory_oc"], None):
+                b = vfcurve.Board(boardrules.apply_programs(dict(d, factory_oc=oc), family)[0])
+                self.assertEqual((b.factory_mhz, b.slope), (offset if oc else 0, (500000, 117)))
+                at = lambda fuse, t, mv: b.clock_at(b.gpc, _ctx(fuse, t, mv), "ratio_after_rounding") // 2
+                fits.append(any(all(any(at(fuse, t, mv) == mhz for t in temps) for mhz, mv in points) for fuse in range(1660, 2090, 6)))
+            self.assertEqual(fits, [True, without], prefix)
 
     def p100_points(self, card, fuse, temps):
         """Points of a card whose two voltages (above the minimum) and three fabric clocks all come out at one of `temps`."""

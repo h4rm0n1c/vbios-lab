@@ -12,7 +12,7 @@
     python3 -m vbioslab memprog FILE --strap N --mhz M [--json OUT]
                                                                 memory switch register words for one strap and clock (GDDR5)
     python3 -m vbioslab memorder FILE --strap N --to MHZ [--from MHZ] [--regs JSON] [--trained] [--json OUT]
-                                                                the whole memory switch script, step by step (Pascal; docs/memorder.md)
+                                                                the whole memory switch script, step by step (Maxwell, Pascal; docs/memorder.md)
     python3 -m vbioslab board-power FILE [--reading SENSOR.INPUT=MW[,MA,MV] ...] [--pstate P0] [--json OUT]
     python3 -m vbioslab power-counter FILE --mv MV --temperature C (--leakage-ma MA | --fuse ID=VALUE ...) [--json OUT]
                                                                 register words of the power counter in the GPU (Maxwell, Pascal)

@@ -9,6 +9,7 @@ import math
 import struct
 
 import boardrules
+import clockrange
 import inventory
 import mapvolt
 from evidence import cite
@@ -53,6 +54,10 @@ RULES = {
                             "over for the other Pascal chips without a check. It does not reproduce the GV100 capture #689",
     "minimum": "[O] the rail does not go below the value of its minimum-voltage equation, rounded up to the 6.25 mV step; "
                "domains[].rail_mv is what the domain itself asks for",
+    "slope_limit": "[D] from `from_mv` up, the clock of a curve point is at most `mhz_per_point` above the one of the point before it "
+                   "(PMU 0x276af, numbers of the clock program); applied before the clock step",
+    "factory_offset": "[D] the factory offset is added to the clock of a curve point after the clock step, in whole MHz, and the sum is rounded "
+                      "down to a clock step again (PMU 0x2482f); ratio domains follow the GPC clock with its offset",
     "table": "[O] a memory or video clock needs its program entry's voltage equation, rounded up to the 6.25 mV step",
 }
 
@@ -102,7 +107,7 @@ class Board:
             raise Refused("clocks HAL %r: voltage/clock rules are established only for %s"
                           % (self.hal, "; ".join(SUPPORTED_HAL.values())))
         self.vars, self.equs, self.programs = vm["variables"], vm["equation_entries"], cp["entries"]
-        self._known = {}                              # equations that passed the checks
+        self._known, self._moving = {}, {}            # equations that passed the checks; whether one uses the voltage
 
         volt = [v for v in self.vars if v["name"] == "voltage"]
         if len(volt) != 1:
@@ -140,6 +145,8 @@ class Board:
 
         names = [e["identity"]["name"] for e in cd["stock"]["entries"]]
         self.domains, ratio_masters = {}, []
+        foc = d.get("factory_oc") if self.hal == 2 else None
+        self.factory_mhz, memory_mhz = clockrange.delta(foc, "gpc"), clockrange.delta(foc, "mclk")
         for i, e in enumerate(cd["entries"]):
             if e.get("usage") != "MASTER":
                 continue
@@ -155,7 +162,8 @@ class Board:
                         self.domains[names[s["domain_index"]]] = {"kind": "ratio", "index": s["domain_index"],
                                                                   "ratio": s["ratio"]}
             elif types == {"MASTER_TABLE"}:
-                rows = [(p["max_mhz"], self._vf(p)) for p in progs]
+                more = memory_mhz if names[i] == clockrange.MCLK_NAME else 0
+                rows = [(p["max_mhz"] + more, self._vf(p)) for p in progs]
                 self.domains[names[i]] = {"kind": "table", "index": i, "rows": rows}
                 slaves = sorted({s["domain_index"] for p in progs for s in p["slaves"] if s["domain_index"] is not None})
                 for j in slaves:
@@ -165,6 +173,9 @@ class Board:
         if not ratio_masters:
             raise Refused("no single FLL MASTER_RATIO program for the GPC domain")
         self._check_root(self._vf(self.gpc_prog), 1)
+        base, ramp = self.gpc_prog.get("fll_data") or (0, 0)
+        self.slope = (base, ramp * self.point_uv >> 12) if ramp else None      # the ramp is MHz for each uV, 20.12 fixed point
+        self._curves = {}
 
         pstate = d.get("pstate") or {}
         p0 = [e for e in pstate.get("entries", []) if e.get("level") == 15]
@@ -174,6 +185,9 @@ class Board:
                 c = p0[0].get("clocks", [])
                 if dom["index"] < len(c) and c[dom["index"]].get("max_mhz"):
                     self.p0_max[name] = c[dom["index"]]["max_mhz"]
+            if self.hal == 2:                         # with the factory offset and the SYS rule, as stock makes them
+                made = (clockrange.ranges(d).get("pstates") or {}).get("P0") or {}
+                self.p0_max.update({n: made[n][1] for n in self.p0_max if n in made})
 
     # ---- tables ------------------------------------------------------------------------------
 
@@ -287,13 +301,40 @@ class Board:
     def evaluate(self, i, ctx):
         """Equation `i` and its `next` chain in 32-bit floats: each result limited to its own out range, then added one
         after the other, from the first. Checked against NVIDIA's PMU program, run offline."""
-        total, left = self._one(self._equation(i), ctx), 64
+        total, left = self._term(i, ctx), 64
         while self.equs[i]["next"] is not None:
             i, left = self.equs[i]["next"], left - 1
             if not left:
                 raise Refused("equation %d: the chain does not end" % i)
-            total = f32(total + self._one(self._equation(i), ctx))
+            total = f32(total + self._term(i, ctx))
         return total
+
+    def _term(self, i, ctx):
+        """Equation `i` without its chain. With `still` in the context, one that does not use the voltage is calculated once."""
+        still = ctx.get("still")
+        if still is None or self._uses_voltage(i):
+            return self._one(self._equation(i), ctx)
+        if i not in still:
+            still[i] = self._one(self._equation(i), ctx)
+        return still[i]
+
+    def _uses_voltage(self, i):
+        """Whether equation `i`, without its chain, can change with the voltage."""
+        if i not in self._moving:
+            e = self._equation(i)
+            self._moving[i] = True                    # also the answer for references that do not end
+            var = lambda k: self.vars[k]["type"] == 2 or any(map(var, self.vars[k].get("variables") or ()))
+            self._moving[i] = (e["type"] in (1, 3) and var(e["variable"])) or e["type"] != 1 and any(map(self._chain_moves, e["equations"]))
+        return self._moving[i]
+
+    def _chain_moves(self, i):
+        seen = set()
+        while i is not None and i not in seen:
+            if self._uses_voltage(i):
+                return True
+            seen.add(i)
+            i = self._equation(i)["next"]
+        return False
 
     def whole(self, i, ctx):
         """The answer of equation `i`: MHz or uV, the whole part, as the PMU program returns it."""
@@ -347,14 +388,49 @@ class Board:
         """`uv` rounded up to a voltage the regulator can set."""
         return self.v_lo + -(-(uv - self.v_lo) // VOLT_STEP_UV) * VOLT_STEP_UV
 
+    def _gpc(self, ctx, uv, limit=True):
+        """(MHz before the clock step, MHz after it) of the GPC curve point at `uv`, with the factory offset and the slope limit."""
+        key = (tuple(sorted(ctx["fuse"].items())), tuple(sorted(ctx["temp"].items())), bool(ctx.get("free")))
+        if key not in self._curves:
+            if len(self._curves) > 4096:
+                self._curves.clear()
+            self._curves[key] = {}, {}, {}
+        plain, curve, still = self._curves[key]
+
+        def whole(at):
+            if at not in plain:
+                plain[at] = int(self.evaluate(self._vf(self.gpc_prog), dict(ctx, uv=at, still=still)))
+            return plain[at]
+
+        if not (limit and self.slope) or uv < self.slope[0]:
+            raw = whole(uv)
+        else:
+            # each point needs the one before it: go up from the last known one, or from the first that is limited
+            first = self.v_lo + -(-max(self.slope[0] - self.v_lo, 0) // self.point_uv) * self.point_uv
+            at = max(curve, default=first - self.point_uv)
+            last = self.quantise(curve[at] if curve else whole(at)) if at >= self.v_lo else 0
+            while at < uv:
+                at += self.point_uv
+                curve[at] = min(whole(at), last + self.slope[1])
+                last = self.quantise(curve[at])
+            raw = curve[uv]
+        if not self.factory_mhz:
+            return raw, self.quantise(raw)
+        return raw + self.factory_mhz, self.quantise(self.quantise(raw) + self.factory_mhz)
+
+    def _clock(self, dom, point, rule):
+        if dom["kind"] == "curve":
+            return point[1]
+        return self.quantise(point[rule == "ratio_after_rounding"] * dom["ratio"] // 100)
+
     def clock_at(self, domain, ctx, rule):
         """Clock of a curve or ratio domain at ctx["uv"]."""
-        raw = self.evaluate(self._vf(self.gpc_prog), dict(ctx, uv=self.point_at(ctx["uv"])))
-        dom = self.domains[domain]
-        if dom["kind"] == "curve":
-            return self.quantise(raw)
-        master = int(raw) if rule == "ratio_before_rounding" else self.quantise(raw)
-        return self.quantise(master * dom["ratio"] // 100)
+        return self._clock(self.domains[domain], self._gpc(ctx, self.point_at(ctx["uv"])), rule)
+
+    def reaches(self, domain, ctx, rule, mhz):
+        """Whether the clock at ctx["uv"] is `mhz` or more. The slope limit only lowers a clock: try without it first."""
+        at = self._gpc(ctx, self.point_at(ctx["uv"]), limit=False)
+        return self._clock(self.domains[domain], at, rule) >= mhz and self.clock_at(domain, ctx, rule) >= mhz
 
     def table_voltage(self, eq, ctx):
         """A table entry's voltage, rounded up to the step and not below the lowest step."""
@@ -364,9 +440,12 @@ class Board:
         dom = self.domains[domain]
         if dom["kind"] == "table":
             return max(m for m, _ in dom["rows"])
-        return self.gpc_prog["max_mhz"] * dom["ratio"] // 100
+        top = self.gpc_prog["max_mhz"]
+        if self.factory_mhz:
+            top = self.quantise(top + self.factory_mhz)
+        return top * dom["ratio"] // 100
 
-    def voltage_for(self, domain, mhz, ctx, rule, cache):
+    def voltage_for(self, domain, mhz, ctx, rule):
         """(uV or None, extrapolation reason or None) for `domain` to run at `mhz`."""
         dom, top = self.domains[domain], self.program_max(domain)
         if dom["kind"] == "table":
@@ -377,16 +456,8 @@ class Board:
                 over = "above the top table entry (%d MHz): the VBIOS states no voltage for it; this is the top entry's" % top
             return self.table_voltage(min(rows)[1], dict(ctx, uv=self.v_lo)), over
         reasons = "above the program maximum (%d MHz)" % top if mhz > top else None
-        root, gpc = self._vf(self.gpc_prog), self.domains[self.gpc]
         for uv in self.grid():
-            if uv not in cache:
-                cache[uv] = self.evaluate(root, dict(ctx, uv=uv))
-            raw = cache[uv]
-            if dom is gpc:
-                got = self.quantise(raw)
-            else:
-                got = self.quantise((int(raw) if rule == "ratio_before_rounding" else self.quantise(raw)) * dom["ratio"] // 100)
-            if got >= int(mhz):
+            if self._clock(dom, self._gpc(ctx, uv), rule) >= int(mhz):
                 return self.rail_step(uv), reasons
         free = dict(ctx, free=True)
         for uv in self.grid(self.device["max_uv"]):
@@ -557,9 +628,9 @@ def _reproduces(board, pair, ctx, rule, kind):
         rows = [(m, eq) for m, eq in dom["rows"] if m >= mhz]
         return bool(rows) and board.table_voltage(min(rows)[1], dict(ctx, uv=board.v_lo)) == uv
     if kind == "curve_point":
-        return board.clock_at(name, dict(ctx, uv=uv), rule) == mhz
-    return board.clock_at(name, dict(ctx, uv=uv), rule) >= mhz and \
-        (uv <= board.v_lo or board.clock_at(name, dict(ctx, uv=uv - VOLT_STEP_UV), rule) < mhz)
+        return board.reaches(name, dict(ctx, uv=uv), rule, mhz) and board.clock_at(name, dict(ctx, uv=uv), rule) == mhz
+    return board.reaches(name, dict(ctx, uv=uv), rule, mhz) and \
+        (uv <= board.v_lo or not board.reaches(name, dict(ctx, uv=uv - VOLT_STEP_UV), rule, mhz))
 
 
 def _pair_deps(board, pair):
@@ -741,6 +812,10 @@ def vf_curve(decoded, mhz=None, mv=None, clocks=None, fuses=None, temperature_c=
                      "curve_point_mv": board.point_uv / 1000,
                      "voltage_grid_mv": [board.v_lo / 1000, board.v_hi / 1000]},
            "slave_rule": slave_rule}
+    if board.slope:
+        out["slope_limit"] = {"from_mv": board.slope[0] / 1000, "mhz_per_point": board.slope[1]}
+    if board.factory_mhz:
+        out["factory_offset_mhz"] = board.factory_mhz
     if board.rails > 1:
         out["rails"] = {"this": rail, "count": board.rails, "note": TWO_RAILS}
     fitted = None
@@ -807,14 +882,13 @@ def vf_curve(decoded, mhz=None, mv=None, clocks=None, fuses=None, temperature_c=
 
     if request:
         out["mode"] = "clocks"
-        caches = [{} for _ in ctxs]
         need, rows = {}, {}
         for name, want in request.items():
             if name in unavailable:
                 rows[name] = {"request_mhz": want, "rail_mv": None, "limits": "limit unknown",
                               "not_available": unavailable[name]}
                 continue
-            res = [board.voltage_for(name, want, c, slave_rule, caches[i]) for i, c in enumerate(ctxs)]
+            res = [board.voltage_for(name, want, c, slave_rule) for c in ctxs]
             need[name] = [uv for uv, _ in res]
             row = {"request_mhz": want, "rail_mv": _span(need[name], 1000),
                    "limits": _limit_state(need[name], limits)}
@@ -830,7 +904,7 @@ def vf_curve(decoded, mhz=None, mv=None, clocks=None, fuses=None, temperature_c=
             if top is not None:
                 row["above_stock_p0"] = want > top
             if board.domains[name]["kind"] == "ratio":
-                alt = [board.voltage_for(name, want, c, other, caches[i])[0] for i, c in enumerate(ctxs)]
+                alt = [board.voltage_for(name, want, c, other)[0] for c in ctxs]
                 if alt != need[name]:
                     row["rail_mv_" + other] = _span(alt, 1000)
             rows[name] = row
@@ -910,6 +984,7 @@ def vf_curve(decoded, mhz=None, mv=None, clocks=None, fuses=None, temperature_c=
     out["domain_ratios_percent"] = {n: d["ratio"] for n, d in board.domains.items() if d["kind"] == "ratio"}
     out["table_domains"] = tables
     out["rules"] = [RULES[k] for k in ("voltage_for_clock", "clock_step", "ratio", slave_rule)] \
+        + ([RULES["slope_limit"]] if board.slope else []) + ([RULES["factory_offset"]] if board.factory_mhz else []) \
         + ([RULES["table"]] if tables else []) + ([RULES["minimum"]] if mins else [])
     out["checked_against_hardware"] = CHECKED[board.hal]
     out["notes"] = ["A curve voltage is what stock asks for, not a proof of stability.",
@@ -953,13 +1028,15 @@ def from_file(path, **request):
 
 
 def driver_curve(decoded, family=None, generation=None, **request):
-    """vf_curve on the equations stock uses. Where stock replaces VFE equations for this board (boardrules), the reply
+    """vf_curve on the values stock uses. Where stock replaces VFE equations or clock programs for this board (boardrules), the reply
     holds the answer with the driver's values and, in `answer_with_raw_vbios_values`, the one with the VBIOS's own."""
     patched, used = boardrules.apply_vfe(decoded, family)
+    patched, programs = boardrules.apply_programs(patched, family)
+    used += programs
     if not used:
         return vf_curve(decoded, family=family, generation=generation, **request)
     out = vf_curve(patched, family=family, generation=generation, **request)
-    out["answer_uses"] = "driver values: stock %s replaces VFE equations on this board (%s)" % (boardrules.DATA["driver"],
+    out["answer_uses"] = "driver values: stock %s replaces table values on this board (%s)" % (boardrules.DATA["driver"],
                                                                                            ", ".join(used))
     try:
         raw = vf_curve(decoded, family=family, generation=generation, **request)

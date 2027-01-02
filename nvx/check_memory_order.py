@@ -12,9 +12,9 @@ files named in BOARDS; they are read only. Default: all boards for which the fil
 Setup). A world takes minutes to start the first time.
 
 Register states: `low` and `high` are two times of the public P40 recording; `after X` are the register writes of stock's
-own switch to X, applied to the world. Training: `loaded` = patterns were just loaded (MemorySystem+0x8cd3 = 1), `old` =
-loaded before and used (0). Driver state given to the model: the flag above, fbp_mask (gpu HAL +0x3a0), last_train_khz
-(ClockManager+0x151c), retrain_once (MemorySystem+0x8cd6).
+own switch to X, applied to the world. Training: `loaded` = patterns were just loaded (MemorySystem+0x8cd3 = 1, and
++0x8cd4 = 1 on GM107, GM200, GM206), `old` = loaded before and used (0). Driver state given to the model: the flag above,
+fbp_mask (gpu HAL +0x3a0), last_train_khz (ClockManager+0x151c), retrain_once (MemorySystem+0x8cd6), display (OBJGPU+0x1f70).
 
 It also builds the three recorded P40 switches and compares them with regress/memseq-p40.json. Exit status 1 if a step
 differs."""
@@ -37,6 +37,7 @@ BOARDS = {
     "g1080": ("GP104", "gainward-gtx-1080-8192-1737770773.rom", 4513, 5005),
     "g1080ti": ("GP102", "asus-gtx-1080-ti-11264-1737770527.rom", 5005, 5505),
     "gm107": ("GM107", None, 2505, 2700),
+    "asus750ti": ("GM107", "asus-gtx-750-ti-2048-1737770462.rom", 2505, 2700),       # on the recorded card, so with its strap
     # other memory straps, so other memory vendors: Micron (m) and Hynix (h). A strap needs its own world
     "p40m": ("GP102", "dell-tesla-p40-23552-1737768504.rom", 3003, 3615),
     "p40h": ("GP102", "dell-tesla-p40-23552-1737768504.rom", 3003, 3615),
@@ -56,7 +57,7 @@ BOARDS = {
 }
 # the two recorded cards: their images and, for the GTX 750 Ti, its strap
 OWN_ROM = {"p40": HERE / "deps/p40/vbios.rom", "gm107": HERE / "deps/gm107/vbios.rom"}
-STRAP = {"gm107": 6, "p40m": 1, "p40h": 2, "p4m": 1, "g1050m": 1, "g1050h": 6, "g1050ti7": 7, "g1060m": 1, "g1060h2": 2, "g1060h6": 6,
+STRAP = {"gm107": 6, "asus750ti": 6, "p40m": 1, "p40h": 2, "p4m": 1, "g1050m": 1, "g1050h": 6, "g1050ti7": 7, "g1060m": 1, "g1060h2": 2, "g1060h6": 6,
          "g1060-6h": 2, "msi1060h": 6, "msi1060h-gp104": 6, "g1070m": 1, "g1070h-mobile": 2}
 
 # runs inside `nvx-exec py`: w is the world, X the module nvx_exec
@@ -74,12 +75,21 @@ if job["strap"]:
 
 def at_builder():
     if control.get("trained") is not None:
-        E.cpu.mem_write(fb + 0x8cd3, bytes([control["trained"], 0]))
+        # The load sets both bytes, and the builder loads when the second is 1, then clears it. _nv044393rm sets it again for
+        # a higher clock. Chips with the empty _nv044392rm in its place keep the byte of the load.
+        once = u(fb + 0x798, 8) == E.address_of("_nv044392rm")
+        E.cpu.mem_write(fb + 0x8cd3, bytes([control["trained"], control["trained"] if once else 0]))
         E.cpu.mem_write(fb + 0x8aa8, (3).to_bytes(4, "little"))       # the patterns are loaded
     if control.get("last_train") is not None:
         E.cpu.mem_write(clk + 0x151c, control["last_train"].to_bytes(4, "little"))
     seen.update(last_train_khz=u(clk + 0x151c), retrain_once=u(fb + 0x8cd6, 1),
                 boundary_khz=1200000 if u(clk + 0x7e0, 1) else 750000)
+
+
+def has_display():
+    # OBJGPU+0x1f70, and the same test of the object as _nv056276rm
+    d = u(w.gpu + 0x1f70, 8)
+    return bool(d) and not u(d + 0x190a, 1)
 
 
 hooked = []
@@ -161,6 +171,7 @@ for case in job["cases"]:
             apply(scripts[case["after"]])
         control.update(trained=case["trained"], last_train=case["last_train"])
         seen.clear()
+        seen["display"] = int(has_display())
         steps, words, reads, why = build(case["khz"])
         return {"steps": steps, "regs": {"0x%06x" % a: v for a, v in sorted(reads.items())}, "state": seen, "why": why}
     print("RESULT " + json.dumps([case["name"], forked(one)]), flush=True)

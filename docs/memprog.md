@@ -52,7 +52,7 @@ the switch up and the switch down, on a GTX 750 Ti (GM107), a Tesla P40 (GP102),
 | base 0x11 bit 6, 7 (Pascal) | `0x..338` bit 8, `0x..978` bit 7 |
 | base 0x13 bits 1:0 (Pascal) | `0x..8e0` bits 7:4 and 3:0: slot of a script of the second list |
 | strap 0x01 bit 0, 1 | `0x..614` bit 8, `0x..610` bit 8 |
-| strap 0x01 bit 2, 3, 5 | inverted: `0x..808` bit 21 (without a use flag; GM107 also 29, with one), `0x..200` bit 12, `0x..330` bit 7 |
+| strap 0x01 bit 2, 3, 5 | inverted: `0x..808` bit 21 (without a use flag; Maxwell also 29, without one), `0x..200` bit 12, `0x..330` bit 7 |
 | strap 0x01 bit 6, 7 | `0x..348` bit 3, `0x..344` bit 0 |
 | strap 0x02 bits 1:0, bit 4 | `0x..604` bits 9:8, `0x..348` bit 7 |
 | strap 0x02 bit 6 (GM107), bit 7 | inverted: `0x..824` bit 13, bits 25:24 |

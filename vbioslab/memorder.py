@@ -1,4 +1,4 @@
-"""The memory switch script of a GM107 or Pascal GDDR5 / GDDR5X board, step by step, as the stock driver 580.178.04 builds it.
+"""The memory switch script of a GM107, GM20x or Pascal GDDR5 / GDDR5X board, step by step, as the stock driver 580.178.04 builds it.
 
     vbios-lab memorder FILE --strap N --to MHZ [--from MHZ] [--regs JSON] [--trained] [--json OUT]
 
@@ -7,7 +7,7 @@ file: {"0x9a0200": "0x02cf9000", ...}) and the driver state, which is also named
 training patterns were just loaded. Each step has the text of stock's script, `why` and `from` (the stock function). A value
 that needs a register that was not given has `mask` (the bits that are known) and `needs`. A case that was not read is
 refused by name. This is an offline derivation, not a capture. Frame buffer registers are named by their
-Pascal addresses in this file; for GM107 they are translated at the input and the output (to_maxwell). The rules and comparisons are in docs/memorder.md."""
+Pascal addresses in this file; for Maxwell they are translated at the input and the output (to_maxwell). The rules and comparisons are in docs/memorder.md."""
 import json, os, re, sys
 import memprog
 from memprog import Refused
@@ -15,8 +15,10 @@ from memprog import Refused
 ALL = 0xffffffff
 FB = 0x9a0000
 BUILDER = "_nv020814rm"
-CHIPS = ("GM107", "GP102", "GP104", "GP106", "GP107")
+CHIPS = ("GM107", "GM200", "GM204", "GM206", "GP102", "GP104", "GP106", "GP107")
 GDDR5, GDDR5X = 8, 0x10
+# MemorySystem HAL +0x798 is an empty function (_nv044392rm): only the first switch after the load, at any clock
+LOAD_ONCE = ("GM107", "GM200", "GM206")
 
 # driver state that is not in the VBIOS and not in a register. None: no default, the steps that need it say so
 STATE = {
@@ -27,6 +29,7 @@ STATE = {
     "load_mhz": None,           # the clock at that time; None: the lowest clock, as on a card that starts; 0: not read
     "train_config_dll": 0,      # ClockManager struct +0x658, registry RMFBTrainingCMOS
     "train_config_data": 0,     # ClockManager struct +0x65c, registry RMFBTrainingCML
+    "display": 1,               # the driver has a display object (OBJGPU+0x1f70); 0: no display engine, or the VBIOS has no display
     "stop_delay_us": 0,         # struct +0x638, registry RmIsoHubMCLKSwitch
     "boundary_khz": 750000,     # struct +0x64c: 750000, or 1200000 if ClockManager+0x7e0 is set
     "fast_l2": 0x15511554,      # MemorySystem+0x8bfc, registry RMG5xL2VidmemPromote (GDDR5X)
@@ -196,6 +199,8 @@ class Tables:
         clock_header = base + t["clock"]["rel"]
         self.settle_us = b[clock_header + 7] or 0x40        # ClockManager+0x1518
         self.settle_reg = bool(b[clock_header + 6] & 4)     # MemorySystem+0x8bf8
+        # MemorySystem+0x8ac4 (_nv000182rm): the bits of 0x824 that stay on while the memory voltage changes; 0: no change
+        self.pads_kept = int.from_bytes(b[clock_header + 8:clock_header + 12], "little") if b[clock_header + 1] >= 12 else 0
         info = t["memory"]["info"]
         at = base + info["rel"] + info["header"]["header_size"] + t["info_index"] * info["header"]["entry_size"]
         d0, b4, w5 = int.from_bytes(b[at:at + 4], "little"), b[at + 4], int.from_bytes(b[at + 5:at + 7], "little")
@@ -282,7 +287,7 @@ class Switch(Script):
 
     def stop_framebuffer(self):
         t, S, B = self.t, self.t.S, self.t.B
-        if t.maxwell:                                       # the display is told by other operations
+        if self.state["display"]:                           # a card without a display engine has no display object
             for text in ("op0b(0x62c040)", "op22(0xa)", "op0b(0x616340)", "op22(0xb)", "op34(0xc)"):
                 self.plain(text, "tell the display side that the frame buffer stop is coming", "_nv056276rm")
         else:
@@ -307,12 +312,24 @@ class Switch(Script):
         self.write(FB + 0x910, value, why, fn)
         self.write(FB + 0x914, value, why, fn)
 
-    def line(self, g, why, trigger_ns=None):
+    def pads_off(self):
+        """_nv045229rm: before the memory voltage changes, 0xe00 bit 0 on and 0x824 down to the bits of the clock table header."""
+        why = "pads for the voltage change (Memory Clock Table header bytes 8 to 11)"
+        self.write(FB + 0xe00, self.old(FB + 0xe00).set(1), why, "_nv045229rm", cache=False)
+        self.write(FB + 0x824, self.now(FB + 0x824).andor(self.t.pads_kept, 0), why, "_nv045229rm", cache=False)
+
+    def pads_on(self):
+        self.write(FB + 0x824, self.now(FB + 0x824), "pads as before the voltage change", cache=False)
+        self.write(FB + 0xe00, self.old(FB + 0xe00), "pads as before the voltage change", cache=False)
+
+    def line(self, g, why, trigger_ns=None, pads=False):
         """A memory voltage GPIO line. Returns after the trigger."""
         reg, mask, value = g[0], g[1], g[2]
         new = self.now(reg).put(mask, value)
         different = new.differs(self.now(reg))
         for _ in self.when(different, "0x%06x differs" % reg, new.needs):
+            if pads:
+                self.pads_off()
             self.write(reg, new, why, cache=False)
             self.write(0x00d604, 1, "apply the GPIO change")
             if trigger_ns:
@@ -469,6 +486,9 @@ class Switch(Script):
 
     def switch_clock(self):
         source, target = self.source, self.t.target
+        divider = self.old(0x132040)
+        for _ in self.when(divider.any(0x10000), "0x132040 bit 16 is 1", divider.needs):
+            self.write(0x132040, divider.clear(0x10000), "the reference divider of the present clock goes off", cache=False)
         has_voltage = self.t.differ(lambda b, s, _: s[2] >> 2 & 1)
         if source == 2:
             if target != 2:
@@ -488,14 +508,18 @@ class Switch(Script):
                 self.enter_dram_pll(source)
 
     def voltage(self):
-        used, settle = False, 0
+        used, settle, changed = False, 0, False
         if self.t.differ(lambda b, s, _: s[2] >> 2 & 1):
             for g in self.t.lines:
                 if g[3].startswith("FBVDDQ"):
                     used = True
-                    if self.line(g, "memory voltage from strap byte 2 bit 2") is not False:
+                    changed = self.line(g, "memory voltage from strap byte 2 bit 2", pads=bool(self.t.pads_kept))
+                    if changed is not False:
                         settle = self.t.settle_us
         self.settle_or_132040(settle)
+        if self.t.pads_kept:
+            for _ in self.when(changed, "the memory voltage line changes", ()):
+                self.pads_on()
         if used:
             self.voltage_done = True
             if self.t.settle_reg:
@@ -855,7 +879,10 @@ class Switch(Script):
         self.update(r24c, self.apply(old, r24c, 0x7f000000), "larger of timing word 248 and timing bytes 0x2c, 0x2d", fn, old=old)
         old = self.old(r224)
         self.update(r224, old.put(0x1f0000, (T[48] >> 3) << 16), "timing byte 0x30 bits 7:3", fn, old=old)
-        if not t.maxwell:
+        if t.maxwell:
+            old = self.old(FB + 0xec4)
+            self.update(FB + 0xec4, self.apply(old, FB + 0xec4, 0x41e0f07), "timing bytes 0x31 and 0x32", "_nv045967rm", old=old)
+        else:
             old = self.old(FB + 0x1f30)
             self.update(FB + 0x1f30, old.put(0xe00, (T[50] >> 4 & 7) << 9), "timing byte 0x32 bits 6:4", "_nv045698rm", old=old)
             old = self.old(FB + 0xec8)
@@ -969,7 +996,7 @@ class Switch(Script):
     def one_shot(self):
         """_nv044393rm, _nv044264rm: the first switch after a load of training patterns."""
         t = self.t
-        if not t.khz > self.state["last_train_khz"] * 101 // 100:
+        if t.family not in LOAD_ONCE and not t.khz > self.state["last_train_khz"] * 101 // 100:
             return
         if self.klass == 2:
             c = self.state["train_config_data"]
@@ -1195,8 +1222,10 @@ class Switch(Script):
         if t.flags & 0x400:
             reg = FB + 0x340
             old = self.now(reg)
-            self.update(reg, old.put(4, 0 if S[7] >> 1 & 1 else 4), "MR4 bit 2", old=old)
-            self.delay(1000, "constant")
+            new = old.put(4, 0 if S[7] >> 1 & 1 else 4)
+            for _ in self.when(new.differs(old), "0x%06x differs" % reg, old.needs):
+                self.write(reg, new, "MR4 bit 2")
+                self.delay(1000, "constant")
         if t.flags & 0x400000:
             for value in (0x5b7, 0x5ca):
                 self.write(FB + 0x324, value, "vendor command")
@@ -1211,8 +1240,9 @@ class Switch(Script):
             u = u.andor(0x3f9fffff, 0x1080000)
             self.training_control(u, "periodic training on (strap byte 7 bit 1)")
         self.plain("op20(0x0, 0x0)", "start the frame buffer", "_nv056274rm")
-        if t.maxwell:
+        if self.state["display"]:
             self.plain("op34(0xd)", "tell the display side that the frame buffer runs", "_nv056274rm")
+            # display head HAL +0x168 (_nv035165rm): two bits for each of the four heads
             self.write(0x62c000, 0x0f0f0f00, "display side runs again", "_nv056274rm")
         else:
             self.plain("op34(0xb)", "tell the frame buffer runs", "_nv056274rm")

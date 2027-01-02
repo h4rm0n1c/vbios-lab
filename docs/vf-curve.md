@@ -20,6 +20,8 @@ vfcurve.from_file("v100.rom", mv=800, pairs=[[750, 1305], [850, 1530]])   # fit 
 | Boot voltage (`boot`) | equation type 4: `limit(c0 + c1 * x + (c2 * x * x >> 8)) >> 4` uV in whole numbers, `x` = the speed fuse | [D] and [O] NVIDIA's start program in the VBIOS (BIT 'p' application 4; GP100 `0x79f`, GV100 `0x9fe`). The PMU program does not calculate this type. A Tesla V100 starts at 718.75 mV, as calculated. The value is before the step of the regulator |
 | GPC curve | the `MASTER_RATIO` program's equation, MHz | same |
 | Clock step | whole MHz, floored to FLL `ref / mdiv` (GV100: half of it, 7.5 MHz; Pascal 2x domains: 25.3125) | [D] `_nv012721rm` 0x633c0a0, `_nv014137rm` 0x633c1a0 quantise through an integer divider; the divider values are runtime fields, so taking them from the FLL table is [I], and so is the halving on GV100. [O] all points below lie on this grid |
+| Slope limit | some boards have it: from the start voltage up, a point is at most `mhz_per_point` above the clock of the point before it. Applied before the clock step. The numbers are the two FLL values of the master clock program; for listed boards the driver sets them (`_nv020001rm`) | [D] PMU `0x276af`; NVIDIA's PMU program run offline gives the same points |
+| Factory offset | the factory overclock of the VBIOS is added to a curve point after the clock step, in whole MHz, and the sum goes down to a clock step again. Ratio domains follow the GPC clock with its offset. The memory offset raises the top memory clock. Pascal only | [D] PMU `0x2482f`. Versions before 0.19 ignored it: the voltage for a clock was too high on a board with a factory overclock |
 | Points of the curve | Pascal: every 10 mV, GV100: every 6.25 mV, from 450 mV | [D] ClockManager slot +0x660, used by `_nv020616rm`: GP100 to GP108 `_nv019795rm` returns 10000; GV100 `_nv019796rm` returns 6250, or 10000 when bit 3 of register 0x136e90 is set (not read here). A virtual call there can override the bit; what it asks was not traced. [O] the points below |
 | Voltage for a clock | the first point whose curve reaches it, rounded up to the 6.25 mV step of the regulator. Example: point 710 mV, rail 712.5 mV | [D] `_nv012733rm` 0x6319090 takes the first V/F point that reaches the clock; [O] captures |
 | Voltage step and grid | 6.25 mV from the voltage variable's low clamp | [O] stock V100 `voltStepuV` 6250 (nvdriver HANDOFF, live `0x2080b202`/`b205`); GP102 PWM period 160. The period is not in the VBIOS: a PWM device other than base 300000 uV, scale 1000000 uV is refused. A GPIO regulator (type 1) states its step itself; only 6.25 mV is accepted. Entries for other operations (`LPWR_SLEEP`, `IPC_VMIN`) do not set the rail and are not used |
@@ -59,6 +61,9 @@ The profile section `driver_changes` shows every value that a rule replaces, als
 (GM107 to GV100): the `vbios` value and the `driver` value. A `vbios` value of null has a reason: the tool does not
 decode that field. Registry keys, fuses and other conditions at run time are not evaluated; `condition` states them.
 Where the meaning of a value is not established, `state` says so.
+
+**Clock programs.** From 0.19 the same is done for the clock programs: `_nv020001rm` gives some GTX 10 boards a slope limit for the
+curve, and some boards another voltage equation for the memory clock. The curve answer uses both.
 
 ## Unread inputs
 

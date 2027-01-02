@@ -111,6 +111,18 @@ def _cp(decoded, i, key):
     return _by_index(_section(decoded, "clock_programming")["entries"], i, "clock programming entry")[key]
 
 
+def _cp_fll(decoded, i, k):
+    """The slope limit of the curve of a program: 0 is the voltage (uV) it starts at, 1 the MHz for each uV."""
+    got = _by_index(_section(decoded, "clock_programming")["entries"], i, "clock programming entry").get("fll_data")
+    if got is None:
+        raise LookupError("entry %d is too short for a slope limit" % i)
+    return got[k]
+
+
+def _cp_vfe(decoded, i):
+    return _cp(decoded, i, "vf")[0]["vfe_equation"]
+
+
 def _cp_ratio(decoded, i, domain):
     names = _domain_names(decoded)
     e = _by_index(_section(decoded, "clock_programming")["entries"], i, "clock programming entry")
@@ -176,7 +188,7 @@ def _vmap_limit(decoded):
     return {str(i): [rows[i]["coefficients"][0], rows[i]["coefficients"][2]] for i in sorted(ids)}
 
 
-READERS = {"vfe": _vfe, "vfe_add": _vfe_add, "fct": _fct, "cp": _cp, "cp_ratio": _cp_ratio, "pstate": _pstate,
+READERS = {"vfe": _vfe, "vfe_add": _vfe_add, "fct": _fct, "cp": _cp, "cp_fll": _cp_fll, "cp_vfe": _cp_vfe, "cp_ratio": _cp_ratio, "pstate": _pstate,
            "vp_khz": _vp_khz, "vp_selector": _vp_selector, "vp_row": _vp_row, "vmap": _vmap, "vmap_limit": _vmap_limit}
 
 
@@ -296,6 +308,37 @@ def apply_vfe(decoded, chip):
         if name not in used:
             used.append(name)
     return dict(decoded, voltage_map=dict(vm, equation_entries=equs)), used
+
+
+def apply_programs(decoded, chip):
+    """(decoded with the clock programs stock uses, [function names]); (decoded, []) when no rule changes one."""
+    cp, out, used = decoded.get("clock_programming") or {}, None, []
+    if cp.get("status") != "decoded":
+        return decoded, []
+    for rule, lists in hits(decoded, chip):
+        if rule["table"] != "clock programming" or _unmet(decoded, rule):
+            continue
+        for c in (c for lst, _entry in lists for c in lst["changes"]):
+            kind, i = c["read"][:2]
+            e = next((e for e in (out or cp["entries"]) if e["index"] == i), None)
+            if e is None or kind == "cp_fll" and e.get("type") != "MASTER_RATIO":       # the only type stock changes
+                continue
+            if out is None:
+                out = copy.deepcopy(cp["entries"])
+                e = next(e for e in out if e["index"] == i)
+            if kind == "cp_fll":
+                e["fll_data"] = list(e.get("fll_data") or (0, 0))
+                e["fll_data"][c["read"][2]] = c["driver"]
+            elif kind == "cp_ratio":
+                j = _domain_names(decoded).index(c["read"][2])
+                next(s for s in e["slaves"] if s["domain_index"] == j)["ratio"] = c["driver"]
+            elif kind == "cp_vfe":
+                e["vf"][0]["vfe_equation"] = c["driver"]
+            else:
+                e[c["read"][2]] = c["driver"]
+            if rule["function"] not in used:
+                used.append(rule["function"])
+    return (decoded, []) if out is None else (dict(decoded, clock_programming=dict(cp, entries=out)), used)
 
 
 def text(section):

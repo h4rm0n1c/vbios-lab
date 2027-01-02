@@ -138,7 +138,7 @@ class Equations(unittest.TestCase):
         c = rows["_nv051722rm"]["changes"][0]
         self.assertIsNone(c["vbios"])
         self.assertTrue(c["vbios_reason"])
-        self.assertEqual(rows["_nv020001rm"]["state"], "meaning not established")
+        self.assertEqual(rows["_nv020001rm"]["state"], "established")
         self.assertTrue(boardrules.text(s))
 
 

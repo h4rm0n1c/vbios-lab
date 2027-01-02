@@ -8,8 +8,15 @@ decodes far more; it uses envytools as one of its sources and as a reference.
 The folder [nvx/](nvx/README.md) goes one step further: what does NVIDIA's driver **do** with a value? It runs the driver's own code offline, and holds
 a map from the bytes of a GM107 VBIOS to the registers that they reach.
 
-Version 0.18.0. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
+Version 0.19.0. Python 3 standard library only for the decoders, plus matplotlib and numpy for figures and optional
 Capstone for `stock_callsites`. Tested with Python 3.13 and matplotlib 3.10.
+
+## 0.19.0
+
+- **`memorder`** now also covers GM200, GM204 and GM206 (GTX 900 series): equal to NVIDIA's driver, run offline, in all 246 switches. For a server board without a display give `"display": 0`.
+- **Corrected:** `vbios_vf_curve` ignored the factory overclock of the VBIOS and the slope limit of some GTX 10 boards, so the voltage for a clock was wrong on those. Please run those again. `memorder` has five corrections for GM107 and notebook boards.
+
+Changes: [docs/release-0.19.0.md](docs/release-0.19.0.md). An inventory must be built again.
 
 ## 0.18.0
 
@@ -1443,6 +1450,8 @@ VBIOS version. The `population --out` tables name images only by a legacy-image 
 
 - [apollo-mg](https://github.com/apollo-mg/) read the registers of two Tesla P100 cards at several clocks for this project ([measurements](https://github.com/apollo-mg/Project-Apollo/blob/main/data/receipts/nvdriver-p100/RESULT_P100_POINTS.md)). They showed an error in the
   power counter, which 0.17.1 corrects, and they confirm the P100 rules for voltage, fabric clocks and memory on real cards.
+- [erSitzt](https://github.com/erSitzt) ran the memory switch calculator of nvdriver with the VBIOS of a Tesla M10. That test led to most of the GM107 corrections of 0.19.0.
+- [SAFry76](https://github.com/SAFry76) compared that calculator with a recording of a real Tesla M10.
 - The authors of nvdriver, envytools and nouveau, and all who published traces and VBIOS images.
 
 ## Licence
